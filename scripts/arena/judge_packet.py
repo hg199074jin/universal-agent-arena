@@ -96,6 +96,8 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
             source = source_dir / filename
             if not source.exists() and filename in {"result.json", "result.md"}:
                 source = source_dir / "snapshot" / filename
+            if not source.exists() and filename in {"result.json", "result.md"}:
+                source = source_dir / "snapshot" / "output" / filename
             if source.exists():
                 text = source.read_text(errors="replace")
                 clean, risk = _sanitize_text(text, identities, paths, redact_identities=not filename.endswith(".patch"))

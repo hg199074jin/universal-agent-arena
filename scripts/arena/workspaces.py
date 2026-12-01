@@ -148,11 +148,22 @@ def _copy_file(source: Path, destination: Path) -> None:
         raise IntegrityError(f"copy did not create an independent inode: {destination}")
 
 
-def _copy_tree(source: Path, destination: Path, exclude: set[str] | None = None) -> dict[str, str]:
+def _copy_tree(
+    source: Path,
+    destination: Path,
+    exclude: set[str] | None = None,
+    exclude_root: set[str] | None = None,
+    exclude_suffixes: set[str] | None = None,
+    exclude_relative: set[str] | None = None,
+) -> dict[str, str]:
     exclude = exclude or set()
+    exclude_root = exclude_root or set()
+    exclude_suffixes = exclude_suffixes or set()
+    exclude_relative = exclude_relative or set()
     hashes: dict[str, str] = {}
     for root, dirs, files in os.walk(source, followlinks=False):
         root_path = Path(root)
+        at_root = root_path == source
         for dirname in list(dirs):
             path = root_path / dirname
             if path.is_symlink():
@@ -163,7 +174,11 @@ def _copy_tree(source: Path, destination: Path, exclude: set[str] | None = None)
             path = root_path / filename
             if path.is_symlink():
                 raise IntegrityError(f"symlink in candidate snapshot: {path}")
-            if filename in exclude:
+            if filename in exclude or (at_root and filename in exclude_root):
+                continue
+            if path.suffix.lower() in exclude_suffixes:
+                continue
+            if path.relative_to(source).as_posix() in exclude_relative:
                 continue
             relative = path.relative_to(source)
             target = destination / relative
@@ -318,7 +333,11 @@ def _repo_status(repo: Path) -> str:
 
 
 def _source_fingerprint(repo: Path) -> str:
-    parts = [_repo_status(repo), _git(repo, "diff", "--binary").stdout]
+    parts = [
+        _repo_status(repo),
+        _git(repo, "diff", "--binary").stdout,
+        _git(repo, "diff", "--cached", "--binary").stdout,
+    ]
     for relative in _git(repo, "ls-files", "--others").stdout.splitlines():
         path = repo / relative
         if path.is_file() and not path.is_symlink():
@@ -498,7 +517,10 @@ def freeze_workspace(workspace: PreparedWorkspace) -> PreparedWorkspace:
         hashes = _copy_tree(
             workspace.cwd,
             snapshot_dir,
-            exclude={".git", "opencode.jsonc", "__pycache__", ".pytest_cache", ".mypy_cache"} | RUNNER_OWNED_FILES,
+            exclude={".git", "__pycache__", ".pytest_cache", ".mypy_cache"},
+            exclude_root=RUNNER_OWNED_FILES | {"opencode.jsonc"},
+            exclude_suffixes={".pyc"},
+            exclude_relative={"output/last-message.txt"},
         )
     workspace.snapshot_dir = snapshot_dir
     workspace.frozen_hashes = hashes
