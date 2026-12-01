@@ -1,0 +1,166 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+from .adapters.base import BaseAdapter
+from .process import pid_start_token, terminate_process_group
+
+
+@dataclass
+class WorkerSpec:
+    worker_id: str
+    cwd: Path
+    argv: list[str]
+    env: dict[str, str]
+    timeout: int
+    adapter: BaseAdapter | None = None
+    log_dir: Path | None = None
+    pid_file: Path | None = None
+
+
+@dataclass
+class WorkerResult:
+    worker_id: str
+    returncode: int | None
+    status: str
+    reason: str = ""
+    stdout_tail: str = ""
+    stderr_tail: str = ""
+    stdout_bytes: int = 0
+    stderr_bytes: int = 0
+    elapsed_seconds: float = 0.0
+    cleanup_verified: bool = True
+    attempts: int = 1
+    observed_concurrency: int = 1
+    envelope: object | None = None
+    log_paths: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def eligible(self) -> bool:
+        return self.status == "SUCCESS" and self.returncode == 0 and self.cleanup_verified
+
+
+class Scheduler:
+    def __init__(self, max_concurrency: int):
+        if not 1 <= max_concurrency <= 4:
+            raise ValueError("max_concurrency must be between 1 and 4")
+        self.max_concurrency = max_concurrency
+        self._lock = threading.Lock()
+        self._active = 0
+        self._peak = 0
+
+    def run(
+        self,
+        specs: list[WorkerSpec],
+        on_update: Callable[[str, str], None] | None = None,
+    ) -> list[WorkerResult]:
+        self._active = 0
+        self._peak = 0
+        with ThreadPoolExecutor(max_workers=self.max_concurrency) as pool:
+            futures = {pool.submit(self._run_one, spec): spec for spec in specs}
+            results = []
+            for future in as_completed(futures):
+                result = future.result()
+                with self._lock:
+                    result.observed_concurrency = self._peak
+                results.append(result)
+                if on_update:
+                    on_update(result.worker_id, result.status)
+        return sorted(results, key=lambda item: specs.index(next(spec for spec in specs if spec.worker_id == item.worker_id)))
+
+    def _record_pid(self, path: Path, worker_id: str, pid: int, start_token: str) -> None:
+        with self._lock:
+            try:
+                data = json.loads(path.read_text())
+            except (FileNotFoundError, json.JSONDecodeError):
+                data = {}
+            data[worker_id] = {"pid": pid, "start_token": start_token}
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+
+    def _run_one(self, spec: WorkerSpec) -> WorkerResult:
+        with self._lock:
+            self._active += 1
+            self._peak = max(self._peak, self._active)
+        if spec.log_dir:
+            spec.log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            stdout_path = spec.log_dir / "stdout.raw"
+            stderr_path = spec.log_dir / "stderr.log"
+        else:
+            stdout_file = tempfile.NamedTemporaryFile(delete=False)
+            stderr_file = tempfile.NamedTemporaryFile(delete=False)
+            stdout_path = Path(stdout_file.name)
+            stderr_path = Path(stderr_file.name)
+            stdout_file.close()
+            stderr_file.close()
+        started = time.monotonic()
+        status = "FAILED"
+        reason = ""
+        returncode = None
+        cleanup_verified = True
+        try:
+            with stdout_path.open("wb") as stdout_handle, stderr_path.open("wb") as stderr_handle:
+                process = subprocess.Popen(
+                    spec.argv,
+                    cwd=spec.cwd,
+                    env=spec.env,
+                    stdin=subprocess.DEVNULL,
+                    stdout=stdout_handle,
+                    stderr=stderr_handle,
+                    start_new_session=True,
+                )
+                start_token = pid_start_token(process.pid)
+                if spec.pid_file is not None:
+                    self._record_pid(spec.pid_file, spec.worker_id, process.pid, start_token)
+                timed_out = False
+                try:
+                    returncode = process.wait(timeout=spec.timeout)
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    cleanup_verified = terminate_process_group(process.pid, reap=lambda: process.wait(timeout=1))
+                    returncode = process.poll()
+            stdout_text = stdout_path.read_text(errors="replace")
+            stderr_text = stderr_path.read_text(errors="replace")
+            envelope = None
+            if spec.adapter is not None:
+                envelope = spec.adapter.parse_output(stdout_text)
+                status, reason = spec.adapter.classify_exit(returncode if returncode is not None else -1, envelope)
+            else:
+                if timed_out:
+                    status, reason = "TIMEOUT", "timeout"
+                elif returncode != 0:
+                    status, reason = "FAILED", f"exit_{returncode}"
+                elif "WAITING" in stdout_text:
+                    status, reason = "BLOCKED", "waiting"
+                else:
+                    status, reason = "SUCCESS", ""
+            if timed_out:
+                status, reason = "TIMEOUT", "timeout"
+            return WorkerResult(
+                worker_id=spec.worker_id,
+                returncode=returncode,
+                status=status,
+                reason=reason,
+                stdout_tail=stdout_text[-16_000:],
+                stderr_tail=stderr_text[-16_000:],
+                stdout_bytes=stdout_path.stat().st_size,
+                stderr_bytes=stderr_path.stat().st_size,
+                elapsed_seconds=round(time.monotonic() - started, 3),
+                cleanup_verified=cleanup_verified,
+                envelope=envelope,
+                log_paths={"stdout": str(stdout_path), "stderr": str(stderr_path)},
+            )
+        finally:
+            with self._lock:
+                self._active -= 1

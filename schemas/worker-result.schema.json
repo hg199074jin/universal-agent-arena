@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena worker result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "summary",
+    "findings",
+    "assumptions",
+    "unresolved_questions",
+    "recommendations"
+  ],
+  "properties": {
+    "schema_version": {"type": "string", "enum": ["1.0"]},
+    "summary": {"type": "string"},
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "finding_id",
+          "statement",
+          "kind",
+          "evidence_refs",
+          "reasoning",
+          "counter_evidence",
+          "limitations",
+          "severity",
+          "confidence",
+          "follow_up"
+        ],
+        "properties": {
+          "finding_id": {"type": "string"},
+          "statement": {"type": "string"},
+          "kind": {"type": "string", "enum": ["fact", "inference", "risk"]},
+          "evidence_refs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["relative_path", "locator", "excerpt_or_value"],
+              "properties": {
+                "relative_path": {"type": "string"},
+                "locator": {"type": "string"},
+                "excerpt_or_value": {"type": "string"}
+              }
+            }
+          },
+          "reasoning": {"type": "string"},
+          "counter_evidence": {"type": "array", "items": {"type": "string"}},
+          "limitations": {"type": "array", "items": {"type": "string"}},
+          "severity": {"type": "string", "enum": ["critical", "important", "minor", "info"]},
+          "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+          "follow_up": {"type": "string"}
+        }
+      }
+    },
+    "assumptions": {"type": "array", "items": {"type": "string"}},
+    "unresolved_questions": {"type": "array", "items": {"type": "string"}},
+    "recommendations": {"type": "array", "items": {"type": "string"}},
+    "changed_files": {"type": "array", "items": {"type": "string"}},
+    "tests": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["summary", "commands", "self_reported"],
+      "properties": {
+        "summary": {"type": "string"},
+        "commands": {"type": "array", "items": {"type": "string"}},
+        "self_reported": {"type": "boolean", "const": true}
+      }
+    }
+  }
+}
