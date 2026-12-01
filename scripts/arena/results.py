@@ -29,12 +29,26 @@ def _extract_json_candidates(text: str) -> list[Any]:
         candidates.append(json.loads(text))
     except json.JSONDecodeError:
         pass
-    for match in re.finditer(r"```(?:json)?\s*(.*?)```", text, re.DOTALL | re.IGNORECASE):
+    fenced_pattern = r"```(?:json)?\s*(.*?)```"
+    remaining = re.sub(fenced_pattern, "", text, flags=re.DOTALL | re.IGNORECASE).strip()
+    if remaining:
+        try:
+            candidates.append(json.loads(remaining))
+        except json.JSONDecodeError:
+            pass
+    for match in re.finditer(fenced_pattern, text, re.DOTALL | re.IGNORECASE):
         try:
             candidates.append(json.loads(match.group(1).strip()))
         except json.JSONDecodeError:
             continue
-    return candidates
+    unique = []
+    seen = set()
+    for candidate in candidates:
+        marker = json.dumps(candidate, sort_keys=True, ensure_ascii=False)
+        if marker not in seen:
+            seen.add(marker)
+            unique.append(candidate)
+    return unique
 
 
 def parse_worker_result(
