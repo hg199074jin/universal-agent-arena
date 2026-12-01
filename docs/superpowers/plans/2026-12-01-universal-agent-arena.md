@@ -106,8 +106,9 @@ V1 不实现 Web UI、独立 MCP Server、远程调度服务或强制 Orca 依�
 5. 检查四个 CLI 是否能继承现有 Magpie / Provider 配置。
 6. Antigravity 执行 agy models，确认当前账号可见的模型清单；不假设 Gemini 4 Neon 一定可用。
 7. 检查 Magpie 是否运行以及对应 CLI 是否已经接入；不得修改 Magpie 配置。
-8. 检查 Orca 可选状态：command -v orca、orca status --json。
-9. 检查 ZCode 当前 Skill 目录和本地 Shell 调用方式。
+8. 在可获取非敏感模型元数据时，比较四个 CLI 的实际 Provider / model ID；若重复或无法确认，发出模型多样性警告，不自动更改路由。
+9. 检查 Orca 可选状态：command -v orca、orca status --json。
+10. 检查 ZCode 当前 Skill 目录和本地 Shell 调用方式。
 
 测试：
 
