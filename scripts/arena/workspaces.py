@@ -293,6 +293,7 @@ def prepare_build_workspaces(
                 _write_readonly(workspace / "TASK.md", task_text)
                 _write_opencode_config(workspace)
                 _write_worker_schema(workspace)
+                (workspace / "output").mkdir(mode=0o700)
                 if config.bootstrap_argv:
                     env = os.environ.copy()
                     for name in config.environment_denylist:

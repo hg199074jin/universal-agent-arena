@@ -90,3 +90,25 @@ class ResultParsingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BuildSnapshotParsingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Build")
+        self.snapshot = self.run.run_dir / "workers/claude/snapshot"
+        self.snapshot.mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_build_result_under_output_is_found(self):
+        (self.snapshot / "output").mkdir()
+        result = valid_result()
+        result["changed_files"] = []
+        result["tests"] = {"summary": "unit tests", "commands": ["python3 -m unittest"], "self_reported": True}
+        (self.snapshot / "output/result.json").write_text(json.dumps(result))
+        parsed = parse_worker_result(self.run, "claude", Path("schemas/worker-result.schema.json"))
+        self.assertTrue(parsed.schema_valid, parsed.errors)
+        self.assertEqual(parsed.parse_status, "file")

@@ -59,7 +59,12 @@ def parse_worker_result(
 ) -> ParsedResult:
     schema = load_worker_schema(schema_path)
     snapshot = run.run_dir / "workers" / worker_id / "snapshot"
-    result_path = snapshot / "result.json"
+    if run.manifest.get("workspace_type") == "Build":
+        result_path = snapshot / "output" / "result.json"
+        if not result_path.exists():
+            result_path = snapshot / "result.json"
+    else:
+        result_path = snapshot / "result.json"
     parsed = ParsedResult(worker_id=worker_id, parse_status="no_usable_result", schema_valid=False)
     candidate: Any = None
     if result_path.exists():

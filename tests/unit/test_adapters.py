@@ -118,3 +118,19 @@ class AdapterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OpenCodeDenialRecoveryTests(unittest.TestCase):
+    def test_denied_tool_with_completed_output_is_eligible(self):
+        stdout = "\n".join([
+            json.dumps({"type": "tool_use", "part": {"state": {"status": "error", "error": "Permission denied: shell"}}}),
+            json.dumps({"type": "text", "part": {"text": "completed"}}),
+        ])
+        envelope = OpenCodeAdapter().parse_output(stdout)
+        self.assertEqual(envelope.status, "SUCCESS")
+        self.assertIn("permission_denied_recovered", envelope.reason)
+
+    def test_denial_without_any_output_is_blocked(self):
+        stdout = json.dumps({"type": "tool_use", "part": {"state": {"status": "error", "error": "Permission denied: shell"}}})
+        envelope = OpenCodeAdapter().parse_output(stdout)
+        self.assertEqual(envelope.status, "BLOCKED")

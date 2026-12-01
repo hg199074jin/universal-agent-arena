@@ -44,8 +44,8 @@ class OpenCodeAdapter(BaseAdapter):
 
     def parse_output(self, stdout: str) -> Envelope:
         messages: list[str] = []
-        blocked = False
-        reason = ""
+        denial_reasons: list[str] = []
+        hard_error = ""
         for line in stdout.splitlines():
             if not line.strip():
                 continue
@@ -56,17 +56,27 @@ class OpenCodeAdapter(BaseAdapter):
             if event.get("type") == "text":
                 messages.append(str((event.get("part") or {}).get("text") or ""))
             if event.get("type") == "error":
-                blocked = True
-                reason = str((event.get("error") or {}).get("message") or "opencode_error")
+                hard_error = str((event.get("error") or {}).get("message") or "opencode_error")
             if event.get("type") == "tool_use":
                 state = (event.get("part") or {}).get("state") or {}
                 text = str(state.get("error") or "").lower()
                 if state.get("status") == "error" and any(word in text for word in ("denied", "permission", "not allowed")):
-                    blocked = True
-                    reason = text
-        status = "BLOCKED" if blocked else ("SUCCESS" if messages else "FAILED")
+                    denial_reasons.append(text)
+        if hard_error:
+            status = "BLOCKED"
+            reason = hard_error
+        elif messages:
+            status = "SUCCESS"
+            reason = f"permission_denied_recovered: {denial_reasons[-1]}" if denial_reasons else ""
+        elif denial_reasons:
+            status = "BLOCKED"
+            reason = denial_reasons[-1]
+        else:
+            status = "FAILED"
+            reason = "no_final_message"
         return Envelope(
             status=status,
             final_message=messages[-1] if messages else "",
-            reason=reason or ("" if messages else "no_final_message"),
+            reason=reason,
+            denied_actions=denial_reasons,
         )
