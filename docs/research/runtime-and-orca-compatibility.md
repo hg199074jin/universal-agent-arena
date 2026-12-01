@@ -4,67 +4,55 @@
 - 用途：Universal Agent Arena 设计依据
 - 结论：四个 CLI 均有非交互执行入口；各自无人值守参数不同；模型由 Magpie / CLI 本机配置继承；Orca 适合做可选 Build 后端。
 
-## 1. CLI 兼容性基线
+## 1. CLI 兼容性基线（2026-12-01 官方文档核对）
 
-| CLI | 非交互命令 | 权限参数 | 结构化输出 | 备注 |
-|---|---|---|---|---|
-| Claude Code | claude -p | --dangerously-skip-permissions；可用时 --permission-prompts none | --output-format json / stream-json | --model 可选，但本项目默认不传 |
-| Codex | codex exec | --yolo | --json；--output-last-message | --yolo 同时绕过审批和沙箱 |
-| Antigravity | agy -p | --dangerously-skip-permissions | --output-format json / stream-json | agy models 查询可用模型；模型 ID 依账号可用性 |
-| OpenCode | opencode run | --auto | --format json | --auto 自动批准未明确拒绝的权限，不是字面 --yolo |
+| CLI | 非交互入口 | 权限参数 | 外层输出 / 可选内容 Schema |
+|---|---|---|---|
+| Claude Code | claude -p | --dangerously-skip-permissions；支持时 --permission-prompts none | --output-format json / stream-json |
+| Codex | codex exec | --yolo；非 Git Document 附加 --skip-git-repo-check | --json、--output-last-message；可选 --output-schema |
+| Antigravity | agy -p | --dangerously-skip-permissions；单独检查 Artifact 审核 | --output-format json / stream-json；可选 --json-schema |
+| OpenCode | opencode run | --auto（按版本探测） | --format json |
 
 ### Claude Code
 
-官方 Headless 文档支持 claude -p，并提供 JSON / Stream JSON 输出。CLI Reference 记录 --dangerously-skip-permissions 和 --permission-mode。无人值守运行还可用 --permission-prompts none，避免等待人工批准；未获准的操作会被拒绝并记录。
+官方权限文档明确 bypassPermissions 可写受保护路径（.git、.claude 等）；显式 deny、ask、强制交互、关键路径删除和管理策略仍可能拒绝或提示。Linux/macOS 非 root 运行；不尝试解除其他安全策略。--permission-prompts none 自 v2.1.259+ 可用，否决无人回答的请求；旧版本需实测，不盲传。--max-turns/--max-budget-usd 是能力可选项，不保证经第三方网关准确计费。
 
-- https://code.claude.com/docs/en/headless
 - https://code.claude.com/docs/en/cli-reference
 - https://code.claude.com/docs/en/permission-modes
+- https://code.claude.com/docs/en/headless
 
 ### Codex
 
-官方 CLI Reference 将 codex exec 定义为稳定的非交互命令。全局参数 --yolo / --dangerously-bypass-approvals-and-sandbox 会同时关闭审批和沙箱，官方明确建议只在外部已加固的环境使用。--json 输出 JSONL 事件，--output-last-message 可把最终消息写入文件。
+官方非交互文档明确默认 Git 检查；在可信非 Git Document 副本中使用 --skip-git-repo-check。--output-schema 可约束最终回复，但不能替代业务结果文件校验。--yolo 绕过审批与沙箱，官方仅建议在外部已加固环境中使用。JSONL 事件不是业务 JSON。
 
-- https://learn.chatgpt.com/docs/cli/reference
+- https://learn.chatgpt.com/docs/developer-commands
+- https://learn.chatgpt.com/docs/non-interactive-mode
 
 ### Antigravity
 
-官方 Headless 文档支持 agy -p、JSON / Stream JSON、--model、--effort、--print-timeout 和 --dangerously-skip-permissions。后者自动批准所有工具请求，包括文件写入和命令执行。agy models 可列出当前账号可用模型。
-
-Google 官方模型目录列出 Gemini 4 Neon，并给出 CLI 模型标识示例；Neon 的可用性取决于 Google AI Pro / Ultra 或 Enterprise 资格，不能假定所有账号都可用。
+官方 Headless 文档支持 -p、JSON 信封/事件流、--print-timeout（当前文档默认 0s，即无限等待）、--json-schema、--model。权限文档明确细粒度 deny/ask/allow 优先于基线，Artifact 审核为独立策略；不宣称该 flag 跳过所有强制审核。探测是否进入 plan 或 WAITING，使用运行器外层超时并按能力设置内部时限；不擅自修改全局设置。具体历史版本变化不作为确定事实，实际以本机测试为准。agy models 确认可用模型；特定模型可能受账号/计划限制。
 
 - https://antigravity.google/docs/cli/headless/
+- https://antigravity.google/docs/cli/reference
+- https://antigravity.google/docs/permissions/
 - https://antigravity.google/docs/models
-- https://antigravity.google/docs/install?tab=cli
 
 ### OpenCode
 
-官方 CLI Commands 文档支持 opencode run 非交互执行、--format json 和 --auto。文档对 --auto 的定义是自动批准未被明确拒绝的权限请求。当前文档没有把 --yolo 作为 run 的标准参数，因此 Adapter 应使用 --auto 并单独测试显式 deny 规则。
+官方命令文档支持非交互 run、--auto、--format json；auto 自动批准未明确拒绝的权限。版本和分支差异以本机 run --help、无害写入与权限测试为准。JSON 事件中间消息不作为最终业务结果。
 
 - https://opencode.ai/docs/cli/commands/
+- https://opencode.ai/docs/cli/
+
+共同约束：外层 CLI 信封和 output/result.json 业务协议分离；文件优先、合法最终 JSON 兜底、文本只作线索。YOLO 不等于 OS 隔离。V1 macOS；探测用 shutil.which()；Windows/Linux 需独立真实验收。具体进程树、环境、成本限制见设计及计划。
 
 ## 2. Magpie 模型路由
 
-Magpie 官方仓库当前列出 Claude Code、Codex、Antigravity CLI、OpenCode 和 ZCode 等 Agent 支持。其网关提供 Anthropic Messages、OpenAI Chat / Responses 和 Gemini API 协议。
-
-Magpie 的设计目标就是在各 Agent 已有配置中选择模型和 Provider，并由本地网关统一路由。因此 Universal Agent Arena 不应再造模型路由，也不应把模型 ID 写进 Skill。
-
-本项目执行时：
-
-- 继承父进程环境和各 CLI 本机配置；
-- 默认不传 --model；
-- 不写入 ~/.claude、~/.codex、~/.config/opencode、~/.gemini 等全局配置；
-- 不读取 Magpie 密钥、OAuth 凭据或 providers.json；
-- 只记录 CLI 或 Magpie 能明确提供的非敏感模型元数据；
-- 如果无法确认真实模型，记录 unknown / inherited；
-- 如果四个 CLI 实际落到相同模型，提示模型多样性不足；若模型 ID 不可见，则明确标记未验证；
-- 不要让四个 CLI 全部使用同一个动态 Smart 路由后，就把它们称为四种模型。
-
-Antigravity 需要特别关注其 Gemini API endpoint 模式。Google 官方文档说明可以通过 modelProvider = gemini、GEMINI_API_KEY 和 GOOGLE_GEMINI_BASE_URL 使用 Gemini-compatible endpoint；Magpie 官方文档也列出 Antigravity CLI 支持。实际使用时，仍应在用户本机执行 agy models 和无害请求，确认当前 Magpie 端点向该 CLI 暴露了所需模型。不要在本仓库写死 Neon 或任何其他模型 ID。
+Magpie 提供多种协议和本机配置接入；本项目不重做路由，不固定模型 ID，不修改全局配置。默认继承现有 CLI 启动入口和环境（可选 denylist，显式严格 allowlist）。特别是 agy 若依赖 Magpie 生成的 Shell 包装器/环境变量，直接运行裸二进制可能绕开网关；通过可信本机 launcher 和实际请求验证。不得读取、导出密钥或自动改配置；只记录非敏感模型元数据。多 CLI 不必然多模型：重复或无法确认时警告；不静默直连。支持与模型权限最终以本机 --help、模型目录和 Smoke Test 为准。
 
 - https://github.com/yetone/magpie
 - https://github.com/yetone/magpie/blob/main/docs/reference.md
-- https://antigravity.google/docs/install?tab=cli
+- https://github.com/yetone/magpie/blob/main/internal/agent/agy.go
 
 ## 3. Orca 适配性
 
@@ -105,11 +93,11 @@ Orca 的 Orchestration 子系统主要提供 Run、Task、Dispatch、Worker 和�
 
 ## 5. 研究限制
 
-本文件是基于公开官方文档和仓库 README 的设计研究，不代表已在用户 Mac 上完成真实执行测试。正式实现前必须执行 Phase 0：
+本文件是基于公开官方文档和仓库 README 的设计研究，不代表已在用户 Mac、Windows 或 Linux 上完成真实执行测试。正式实现前必须执行 Phase 0：
 
 - 检查四个 CLI 是否在 PATH；
 - 检查版本和参数；
 - 检查 Magpie 对各 CLI 的实际路由；
-- 检查 Antigravity 当前账号是否有目标模型；
+- 检查 Antigravity 当前账号可用模型、Magpie 启动入口及 Artifact 审核；
 - 检查 ZCode 的 Shell / Skill 调用权限；
 - 检查 Orca CLI 是否已注册并能连接正在运行的 Orca。

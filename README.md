@@ -15,28 +15,31 @@ An on-demand and repeatable agent arena: multiple independent CLI agents execute
 - **运行器：** Python 标准库 + Git；不依赖额外调度软件
 - **Orca：** 可选的 Worktree / 终端可视化后端，不是必需依赖
 
-## 两种赛马
+## 三个独立维度
 
-| 类型 | 含义 | 用途 |
+| 维度 | 选项 | 默认 |
 |---|---|---|
-| Mission Race | 对任意自然语言任务即时赛马 | 审计资料、企业资料、报告复核、代码开发 |
-| Track Benchmark | 对固定任务集重复测评 | 比较模型、CLI、路由和配置的长期表现 |
+| 赛马类型 | Mission（即时） / Track（固定题库，后续） | Mission |
+| 隔离形态 | Document（含 Research） / Build | 按任务识别 |
+| 评审深度 | Standard / Deep | Standard |
+
+默认四选手；Quick 是两选手预设，按本机配置或轮换选择。有效候选 0 名失败、1 名只核验证据不排名、至少 2 名才比较；缺席显式标记。
 
 ## 赛马流程
 
-1. ZCode 接收自然语言需求并生成统一任务简报。
-2. 四个 CLI Agent 在独立工作区收到相同任务。
-3. Worker 第一轮互相不可见，独立完成分析或开发。
-4. 运行器收集结果、日志、退出状态和证据位置。
-5. 候选成果匿名化为 A / B / C / D。
-6. ZCode 对照原始资料、代码 Diff 和测试记录独立复核。
-7. 输出最终成果、评分卡、争议事项和历史运行档案。
+1. ZCode 冻结同一 TASK.md 和输入/验收标准；运行器通过本机 CLI 并行启动，支持 start/status/wait/cancel。
+2. 选手独立工作，业务结果写 output/result.json；CLI 信封单独保存。
+3. 运行器冻结结果，Build 独立重跑验收；按状态和 Schema 校验确定有效候选数。
+4. 生成脱敏 judge/packet/index.md 和分候选文件；私有日志、真实身份与 blind-map.json 不提供给 Judge。
+5. ZCode 先建立基线，再定向回查证据、评分及裁决；保存 verdict.md / scorecard.json 后才 reveal。
+6. 形成最终报告、证据索引、争议和降级信息。Orca 仅可选 Build 工作区后端。
 
 ## 文档
 
 - [设计规范](docs/superpowers/specs/2026-12-01-universal-agent-arena-design.md)
 - [实施计划](docs/superpowers/plans/2026-12-01-universal-agent-arena.md)
 - [CLI、Magpie 与 Orca 兼容性研究](docs/research/runtime-and-orca-compatibility.md)
+- [审阅意见裁定与修改记录](docs/reviews/2026-12-01-design-review-resolution.md)
 
 ## 重要设计决定
 
@@ -44,12 +47,12 @@ An on-demand and repeatable agent arena: multiple independent CLI agents execute
 - 不修改 Magpie；模型选择和路由在本机 Magpie / CLI 配置中完成。
 - 不在仓库提交模型 ID、API Key 或个人 Provider 配置。
 - 资料分析使用独立输入副本；代码开发使用同一基准 Commit 的独立 Git Worktree。
-- YOLO 只表示 Worker 无需逐项等待批准，不等于操作系统级安全隔离。
+- YOLO 不等于 OS 安全隔离；高风险全权限执行须通过外部隔离门禁，无合适环境则使用受限无人值守或阻断。
 - 不自动 push、部署或合并；最终代码成果需经 ZCode 复核和用户批准。
 - Orca 作为可选后端，不能成为核心运行前提。
 
 ## 当前状态
 
-🚧 当前提交包含设计规范、实施计划和兼容性研究；运行器与 Skill 尚未实现。下一步先完成本机 CLI 预检，再按实施计划逐阶段开发和验收。
+🚧 设计 v0.2（审阅修订）。运行器与 Skill 尚未实现。V1 正式运行宿主为 macOS；Windows/Linux 预留适配，需真机验收。下一步 Phase 0 实测。
 
 Owner: [hg199074jin](https://github.com/hg199074jin) · License: TBD

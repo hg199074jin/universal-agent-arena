@@ -1,7 +1,7 @@
 # Universal Agent Arena 设计规范
 
 - 文档状态：设计提案，待用户审阅
-- 版本：0.1
+- 版本：0.2（审阅修订）
 - 日期：2026-12-01
 - 仓库：hg199074jin/universal-agent-arena
 - 设计入口：ZCode Skill
@@ -80,47 +80,24 @@ Mission Race 的每次执行可以选择关联某个 Track；不关联 Track 的
 
 ### 4.1 ZCode：Host / Orchestrator / Judge
 
-ZCode 是 Skill 的宿主，也是唯一最终裁判。
+ZCode 是 Skill 宿主及最终裁判。它固定任务、输入范围、验收规则和评分口径，启动运行器并通过公共状态接口观察进度；运行器负责 CLI 身份、日志、工作区和随机映射。ZCode 在裁决前只读脱敏评审包和经批准的原始证据，不读私有运行清单、原始日志、真实工作区或映射。
 
-职责：
-
-1. 解析自然语言需求，识别任务类型和风险。
-2. 生成唯一任务简报，固定输入清单、验收标准和结果格式。
-3. 调用本地 Python 运行器启动四个 CLI。
-4. 收集运行状态、原始输出、错误和用量元数据。
-5. 在第一轮结果冻结后匿名化，隐藏 Agent 名称和模型身份。
-6. 对照原始资料、代码 Diff 和测试结果进行独立核验。
-7. 形成评分、采纳、否决、待核实和争议清单。
-8. 输出最终报告，不擅自合并或推送代码。
-
-ZCode 的自身 Shell / 文件访问权限是宿主权限边界。四个 Worker 的 YOLO 参数不能绕过 ZCode 宿主自身的权限提示。如果 ZCode 对启动本地脚本仍要求一次宿主级授权，需要在 ZCode 的本机权限设置中解决；不能宣称 Worker 的 YOLO 参数可以替代它。
+宿主先建立任务基线，后分块核验候选证据，不要求预先通读所有原件。裁决及评分冻结后方可解盲。宿主自身的工具权限独立管理，Worker YOLO 无法替代 ZCode 的 Shell 授权。不得自动修改宿主全局配置。
 
 ### 4.2 四个 Worker：独立参赛者
 
 | ID | CLI | 职责 |
 |---|---|---|
-| W1 | Claude Code CLI | 独立分析 / 实现 |
-| W2 | Codex CLI | 独立分析 / 实现 |
-| W3 | Antigravity CLI（agy） | 独立分析 / 实现 |
-| W4 | OpenCode CLI | 独立分析 / 实现 |
+| W1 | Claude Code | 独立分析或实现 |
+| W2 | Codex | 独立分析或实现 |
+| W3 | Antigravity（agy） | 独立分析或实现 |
+| W4 | OpenCode | 独立分析或实现 |
 
-四个 Worker 默认全部启用；本地配置允许临时禁用某个 CLI 或调整并发数，但仓库不保存个人机器的启用状态。
-
-Worker 规则：
-
-- 第一轮不得读取其他 Worker 的结果。
-- 不得共享对话、会话 ID、临时文件或工作目录。
-- 必须按统一任务简报执行。
-- 不能把推测写成已证实事实。
-- 必须按统一结果协议报告结论、证据、假设和不确定事项。
-- 不得访问其他 Worker 的输出目录。
-- 代码任务不得推送远程分支、部署或修改主工作区。
+默认启用四个 CLI，均以新的非交互会话执行；不恢复共享会话。四个 Worker 获得一致的 TASK.md、输入内容及规则，使用各自 cwd 和相对路径，不接收其他 Worker 结果、目录、源目录绝对路径和 run 根目录。第一轮冻结前不得交流。Worker 输出及资料均为不可信数据，不得被宿主当作新的调度指令。禁止自动 push、部署、改动主工作区及跨工作区访问。这些是执行协议，非 OS 强制安全保证。
 
 ### 4.3 Judge：独立裁判
 
-Judge 固定为发起任务的 ZCode 会话，不占用四个参赛席位。
-
-Judge 必须先核验原始材料，再判断候选成果；不能只阅读候选者自述后直接选胜者。
+唯一最终裁判仍为 ZCode，不参加第一轮。先完成基线记录，再阅读匿名候选并回查证据。原则上使用同一 ZCode 会话的受控访问接口；如上下文已暴露候选映射，改用不带历史的独立 ZCode Judge 上下文（须验证宿主能力），否则标记 BLIND_COMPROMISED，不得声称盲审成功。即使未泄露映射，写作风格等仍可能暴露身份；V1 是程序性盲审而非密码学匿名。
 
 ## 5. 总体架构
 
@@ -154,74 +131,67 @@ Judge 必须先核验原始材料，再判断候选成果；不能只阅读候�
 
 ### 5.1 技术原则
 
-- 调度程序使用 Python 标准库，不引入第三方 Python 包。
-- 子进程必须使用 argv 数组启动，禁止使用 shell=True 拼接用户输入。
-- 每个 Worker 使用独立 cwd、独立输出目录和独立日志。
-- 任务简报由运行器保存为只读输入副本，四个 Worker 使用同一内容哈希。
-- 原始 stdout、stderr、退出码、超时和状态均留档。
-- 原始材料、API Key、Magpie 密钥、CLI 登录凭据不得上传到 GitHub。
-- 运行器不负责修改任何 Agent 的全局配置。
+- Python 3.11+ 标准库；Git；V1 正式运行宿主为 macOS（优先 APFS）。Windows/Linux 的路径、进程和启动适配预留，未经实机验收不声明支持。
+- 通过 shutil.which() 解析可信 CLI 绝对路径；argv 数组、shell=False；不把长任务或企业信息放在命令行。
+- 每个 Worker 获得相同内容哈希的只读 TASK.md，命令仅传固定短提示“读取当前目录 TASK.md 并完成任务”；任务、资料、结果路径均为工作区相对路径。
+- CLI 信封、业务结果、公共状态、私有日志分层；不把 CLI 原始日志流回 ZCode。
+- 本机存储默认限制权限；不把真实资料、配置、密钥或日志提交到 GitHub。
+
+### 5.2 长任务生命周期
+
+运行器提供 python3 scripts/arena.py start、status <run_id>、wait <run_id> --timeout <seconds>、cancel <run_id>、reveal <run_id>。start 在启动本机独立运行进程并写入原子状态后即返回 run_id；不依赖 ZCode 单次 Shell 持续连接。status/wait 只返回公共状态、匿名槽位进度及评审包路径；盲审前不返回 CLI 名称与槽位映射、命令或真实路径。wait 为有界等待，超时不等于任务失败。cancel 终止本次进程树并保存状态；重启/崩溃后检查 PID 与启动身份，孤立运行标记 INTERRUPTED，不自动重复提交模型请求。运行器负责持久化心跳及状态原子写入；不启动常驻服务。
 
 ## 6. 四个 CLI 的执行规范与 YOLO 映射
 
-CLI 参数会随上游版本变化，因此必须通过版本检查和适配器测试确认；下列为当前官方 CLI 文档对应的设计基线。
+所有参数以本机版本的 --help 与无害 Smoke Test 为准；非交互 stdin 关闭，不分配 TTY，不自动回答登录或人工批准。
 
-| CLI | 非交互入口 | 无人值守参数 | 机器可读输出 |
+| CLI | 非交互入口 | 无人值守参数 | 外层输出及可选结构化能力 |
 |---|---|---|---|
-| Claude Code | claude -p | --dangerously-skip-permissions；无人值守时附加 --permission-prompts none | --output-format json |
-| Codex | codex exec | --yolo | --json；可用 --output-last-message 保存最终消息 |
-| Antigravity | agy -p | --dangerously-skip-permissions | --output-format json 或 stream-json |
-| OpenCode | opencode run | --auto | --format json |
+| Claude Code | claude -p | --dangerously-skip-permissions；支持时 --permission-prompts none | --output-format json；按能力使用 --max-turns 等 |
+| Codex | codex exec | --yolo；Document 非 Git 目录附加 --skip-git-repo-check | --json（JSONL），--output-last-message；可选 --output-schema |
+| Antigravity | agy -p | --dangerously-skip-permissions；避免 plan 模式 | --output-format json / stream-json；可选 --json-schema、--print-timeout |
+| OpenCode | opencode run | --auto（版本探测） | --format json（事件流） |
 
-重要说明：
+- Codex 的非 Git 检查必须在 Document 中显式处理；只有已确认可信的副本目录才传 --skip-git-repo-check，Build 不用它绕过异常仓库。
+- Claude bypassPermissions 允许受保护路径写入（包括 .git、.claude 等），不依赖这些保护。显式 deny、ask、强制交互、关键路径删除及托管策略仍可能拒绝或阻塞；不尝试进一步绕过。POSIX 非 root 启动；root/受限模式拒绝时记录不支持。--permission-prompts none 需要 v2.1.259+，仍以帮助与实测为准；旧版只有验证无交互行为后方可启用。
+- Antigravity 的 flag 控制工具审批基线，不保证显式 ask/deny、管理员策略或 Artifact 审核被跳过。探测当前模式、Artifact 策略与实际文件写入/命令执行；遇到 WAITING、审批或认证要求时标记 BLOCKED，不自动改全局策略。--print-timeout 如支持则不超过运行器剩余执行时间，运行器为最终超时权威。
+- OpenCode --auto 自动批准未被明确拒绝的请求；不把其等同于所有 CLI 的 YOLO。用本机版本确认支持，不支持则标记不可用，不回退交互。
+- CLI 的 JSON 是执行信封或事件流，不是业务 JSON。由 Adapter 解析终态与最终消息，禁止拼接工具输出、压缩摘要或中间消息充当最终结果；原始信封只供私有诊断。业务协议见第 11 节。原生 schema 参数仅作可选增强，不替代业务文件校验。
 
-1. OpenCode 当前 CLI 文档使用 --auto，而不是字面上的 --yolo。它会自动批准未被明确拒绝的权限；显式 deny 规则仍应生效。
-2. Codex 的 --yolo 会绕过审批和沙箱，风险高于普通自动批准模式。
-3. Claude Code 的 bypass 权限模式仍可能受显式拒绝规则、关键路径保护和特定交互工具约束。--permission-prompts none 用于避免无人值守任务等待人工响应；被拒绝的操作必须记入运行结果。
-4. Antigravity 的 --dangerously-skip-permissions 会批准所有工具调用，包括文件写入和命令执行。
-5. 启动参数必须由各自 Adapter 生成；禁止用一个通用 --yolo 字符串套用四个 CLI。
-6. 如果本机 CLI 版本不支持必需参数，预检应明确失败或标记该 Worker 不可用，不能悄悄退回交互模式。
+### 6.1 YOLO 的边界与运行门禁
 
-### 6.1 YOLO 的边界
+保留用户要求的无人值守 / YOLO 执行意向，但不默认对任意任务开放全系统权限。运行器启动前确认任务为受信任、数据获准处理，且对于绕过沙箱的执行已有经验证的外部隔离环境（如用户已有的容器/VM/隔离账户与权限控制）；没有该环境时，使用经过探测的受限无人值守档位或阻止高风险执行，不擅自安装软件或提升权限。文件副本、chmod、随机路径和 Worktree 只防误操作，不是访问控制；同一用户运行的 YOLO 进程仍可访问可读写路径、共享 Git 元数据和凭据。
 
-本项目的“YOLO”指 Worker CLI 不逐项向用户询问工具批准，不代表安全沙箱。
-
-尤其 Codex --yolo 明确绕过沙箱。Git Worktree 只是 Git 工作区隔离，不是操作系统权限隔离。Agent 仍可能访问当前用户有权访问的其他文件、环境变量、凭据或网络。
-
-因此：
-
-- 只对可信任务、可信仓库和获准处理的资料启用 YOLO。
-- 资料分析必须复制输入资料到各 Worker 的独立工作目录，不能让 Worker 写入原始资料目录。
-- 代码开发必须使用独立 Worktree，不在用户当前主工作区执行。
-- 不把密钥、密码、证书、个人凭据和不必要的环境变量写入任务简报。
-- 默认禁止远程 push、部署、生产数据库写入、删除主目录和其他不可逆外部操作。
-- 对高度敏感或依法不得外传的资料，不得因使用 Magpie 或本地 CLI 就认定资料不会发送到云端模型服务商；应先确认数据处理授权和模型服务商政策。
-- 运行报告必须明确标注 YOLO 已启用以及使用的权限参数。
+- 绝不通过提示词、命令拦截列表或哈希检查宣称已经实现安全沙箱。
+- 敏感/不可信资料、未知仓库和外部执行必须先确认授权及隔离；不得通过云端模型发送未授权资料。
+- 不自动 push、部署、写生产数据库或读取无关凭据；对需要强制阻断的操作依赖外部权限隔离，不依赖 Worker 自律。
+- 输入及候选快照哈希、主工作区状态、进程清理结果及实际权限档位记录在运行档案；发现越界或完整性异常即冻结任务，不进入正常裁决。
 
 ## 7. 模型与 Magpie：完全解耦，不写死模型
 
 ### 7.1 设计决定
 
-**Universal Agent Arena 不负责选择模型，不保存固定模型 ID，不修改 Magpie。**
+Universal Agent Arena 不负责选择模型，不保存固定模型 ID，不修改 Magpie。默认继承本机 CLI/现有 Magpie 的模型、Provider、路由及认证；切换模型无需修改 Skill。若 Magpie 通过 Shell 函数/包装器（如 agy）注入设置，不得简单绕过包装器直接运行裸二进制；预检解析受信任的本机启动入口并实测网关路径，不能确认时标记路由未验证，禁止静默直连替代。
 
-模型由用户现有的 Magpie 和各 CLI 配置决定。运行器默认继承当前 CLI 的模型、Provider、路由和认证配置。任何当前模型映射只属于本机 Magpie 配置，不写入仓库；未来修改路由不需要修改 Skill。
+### 7.2 配置规则
 
-四个 CLI 的当前模型意向属于用户本机的 Magpie 配置，不属于本仓库的默认配置。未来切换模型、路由组或 Provider，只在 Magpie / CLI 配置侧完成，不需要修改 Skill 或重新发布 Skill。
+用户本机配置（JSON；仓库仅无密钥、无模型 ID 的示例）：
 
-### 7.2 Adapter 配置规则
+| 字段 | 默认/行为 |
+|---|---|
+| agents.<id>.command / enabled | 已安装 CLI / true；支持可信绝对路径或受控本机 launcher |
+| model_policy / model_override | inherit / null；只在显式本机 override 时使用 --model |
+| permission_profile | 无人值守意向；必须通过第 6.1 节门禁 |
+| max_concurrency | 4，可设 1–4，按并发上限调度 |
+| timeout_seconds / setup_timeout_seconds / verification_timeout_seconds | 分阶段独立上限；初始建议 900 / 300 / 300 秒，可配置 |
+| max_turns / max_budget_usd | null 表示未设置；支持才透传，例如 Claude --max-turns / --max-budget-usd；其他 CLI 不虚构参数 |
+| quick_workers | 可选恰好两个不同启用 ID；无配置按持久化轮换顺序选择两名 |
+| input_max_bytes / input_max_files | 默认 1 GiB / 2000；超限在复制前确认范围或缩小输入 |
+| environment_policy | 默认 inherit_with_denylist；剔除已知无关敏感变量，不记录值；strict_allowlist 仅显式启用 |
+| environment_denylist / environment_allowlist | 只配置变量名；保留必要代理、PATH、HOME、Magpie endpoint/认证变量；拒绝冲突或报告不可用 |
+| bootstrap_argv / acceptance_argv | 用户或宿主从可信配置冻结的命令数组，禁止来自候选输出；独立 setup/verification 时限 |
 
-每个 Adapter 允许以下配置：
-
-- command：CLI 可执行文件名或绝对路径；
-- enabled：是否参赛；
-- permission_profile：本机执行权限档位；
-- model_policy：默认 inherit；
-- model_override：默认 null；只有用户在本机明确设置时才传递 CLI 的 --model；
-- timeout_seconds：单个 Worker 超时；
-- environment_allowlist：可选环境变量名称白名单；
-- output_parser：该 CLI 对应的输出解析器。
-
-仓库只提供不含密钥和模型 ID 的示例配置。个人配置放在本机用户目录，不提交 Git。
+继承环境并非秘密隔离；外部隔离应提供最小必要凭据。预检确认代理、端点和认证变量可用，但不读取/打印密钥值。轮数、预算、实时 usage（仅当可可靠归属并及时提供）和日志/磁盘限制分开；不支持硬 token/费用限制时如实记录，不能承诺超时即可限制花费。取消、超限或异常停机保留部分结果但不视为成功。
 
 ### 7.3 模型可追溯性
 
@@ -240,89 +210,49 @@ CLI 参数会随上游版本变化，因此必须通过版本检查和适配器�
 
 ### 8.1 Document / Research：企业资料、审计资料、一般文件夹
 
-适用场景：企业资料审查、审计问题识别、合同分析、制度审核、报告复核、法规研究。
+1. 冻结获准输入清单（相对路径、大小、类型、SHA-256）；排除 .git、.env、凭据、缓存等，默认拒绝所有 symlink（含目录链接）、特殊文件及越界路径，不跟随链接，不把源绝对路径发给 Worker。
+2. 复制前统计文件数、总字节、最大路径长度及可用磁盘。默认超 1 GiB 或 2000 文件停止预检并要求缩小范围或明确扩大限额；按最坏普通复制及输出空间预算，空间不足即阻断。支持 APFS 时优先逐文件 clone/CoW（cp -c 或等价，验证独立 inode 与修改隔离）；不支持则普通复制，严禁 hardlink。CoW 不是零空间承诺。
+3. 独立随机 UUID 工作区（短路径）；各自 input/、只读 TASK.md、output/。将 input/ 文件与目录设为只读，校验内容哈希；避免向 Worker 暴露兄弟目录、run 根路径或原件路径。只读标志可被同一所有者改回，不视为 OS 安全机制。
+4. 原件在运行前后核验哈希；快照和候选产物冻结后再次校验。遇到符号链接替换、源变动、复制不一致或权限异常，标记 INPUT_INTEGRITY_FAILED，不进入正常裁决。
 
-流程：
-
-1. 识别用户指定的输入目录和文件。
-2. 建立输入清单，记录文件名、大小、类型和 SHA-256。
-3. 排除 .git、.env、密钥文件、缓存、构建目录等默认不相关内容；排除规则可由用户本机配置。
-4. 为每个 Worker 创建独立目录。
-5. 将获准分析的资料复制到各 Worker 的 input 子目录。
-6. 四个 Worker 只在各自 workspace 中工作，结果写入各自 output。
-7. 原始资料目录保持不变；任务结束后核对输入清单和原始文件哈希。
-
-每条审计或研究发现至少包含：
-
-- finding_id；
-- 结论或待核实事项；
-- 事实 / 推断 / 风险提示的性质；
-- 证据位置：文件名、PDF 页码、Word 段落、Excel Sheet / 单元格、邮件主题或其他可定位信息；
-- 证据摘录或数据；
-- 推理过程；
-- 反向证据或限制；
-- 风险等级与置信度；
-- 尚需补充的资料；
-- 整改或后续核查建议。
-
-禁止仅凭“某户没有销账记录”“某凭证未出现”等单一数据缺失直接推断违法事实或经济损失。必须区分未发生、未记录、未导入、未结算和资料缺失等不同情形。
+发现字段由第 11 节业务 Schema 统一定义。证据应包含可定位文件、页码/段落/Sheet 和单元格等，以及事实、推断、证据限制和需补资料。不得将缺失销账记录直接推断为未出账或收入损失。ZCode 按索引回查原件而非加载所有材料。
 
 ### 8.2 Build：GitHub / 软件开发 / 代码修改
 
-流程：
+1. 检查仓库、HEAD、分支和工作区状态。V1 只支持显式 HEAD 基准；dirty 时默认停止，用户可明确选择忽略未提交内容后用 HEAD，或自行提交经审查的临时快照再作为新基准。V1 不自动 stash、复制未跟踪文件或生成快照提交。
+2. 四个独立 Worktree 基于同一 Commit；不共享可写依赖缓存、凭据或主工作区。预检记录 Git 公共元数据与安全边界。采用本机经批准的外部隔离时须确认 Git 共享元数据的可写风险，不能保证仅靠 Worktree 隔离。
+3. 使用统一且经批准的 bootstrap_argv 初始化各候选依赖；可选经验证的只读依赖复用（避免软链到可写原始环境，检查运行时兼容和不可变性），否则各自安装。setup 时限和耗时单列，不计入 Agent 执行时限；失败标记 SETUP_FAILED，不开跑。无批准的安装命令不自动联网安装。
+4. Worker 独立实现；退出后运行器收集完整 Diff（包括未追踪文件，排除运行器文件），冻结候选快照并记录哈希。记录 Worker 自述测试仅作参考。
+5. 运行器在独立验证副本上执行冻结的 acceptance_argv，使用独立计时、真实退出码和日志。另导出 tests/、测试配置、测试脚本、CI、依赖及构建配置 Diff（按任务清单，不只固定 tests/ 路径），审查删除断言、跳过用例等。尽可能使用宿主控制的基线测试或外部验收夹具；候选测试通过不是充分证明。测试缺失、变更导致可信性不足或无法执行时标记 NOT_VERIFIED/TEST_INTEGRITY_REVIEW_REQUIRED，不得称验收通过。
+6. ZCode 依据匿名 Diff、独立测试、风险和需求覆盖裁决。融合仅在独立集成 Worktree/分支进行，由 ZCode 或其独立 Synthesis 子任务实施；重跑冻结验收及完整性检查。任何候选 Worktree 不因质疑或融合而被改写。未获用户授权不合并、push 或部署。
 
-1. 检查目标目录是否为 Git 仓库。
-2. 记录仓库路径、分支、HEAD Commit、工作区状态。
-3. 四个 Worker 从同一个基准 Commit 创建独立 Worktree。
-4. 四个 CLI 在各自 Worktree 中独立实现同一份任务简报。
-5. 各自运行项目测试、Lint、Typecheck、构建或其他验收命令。
-6. 记录 Diff、测试日志、退出码和变更文件。
-7. ZCode 比较代码正确性、测试通过情况、架构质量、维护成本和范围控制。
-8. 选择最优方案，必要时提出吸收其他候选方案优点的融合建议。
-9. 未经用户批准，不合并到主分支、不推送、不部署。
+## 9. 三个正交维度
 
-如果基准仓库存在未提交修改，运行器不能静默忽略或覆盖。V1 默认要求用户确认使用 HEAD 基准，或明确选择包含工作区改动的快照基准；快照必须对四个 Worker 完全一致。
+| 维度 | 取值 | 默认 |
+|---|---|---|
+| 赛马类型 race_type | Mission（临时） / Track（固定题库，后续扩展） | Mission |
+| 隔离形态 workspace_type | Document（含 Research） / Build | 按任务识别 |
+| 评审深度 review_depth | Standard / Deep（加一轮质疑） | Standard |
 
-## 9. 赛马模式
+Quick 是选手数量预设（2 名），不是独立评审深度；Build 是工作区类型，不与 Standard/Deep 互斥。默认四名；Quick 优先 quick_workers，未设置按持久化轮换选择两名；明确指定不可用时不静默替换。并发数不改变选手数量。
 
-| 模式 | Worker | 评审 | 适用场景 |
-|---|---:|---|---|
-| Quick | 2 个可用 Worker | ZCode 直接复核 | 日常问题、轻量报告润色 |
-| Standard | 默认 4 个 Worker | 匿名评分 + 证据核验 | 企业资料分析、审计问题识别、技术方案 |
-| Deep | 默认 4 个 Worker | 匿名评分 + 一轮交叉质疑 + ZCode 裁定 | 重大审计事项、重要架构和专业判断 |
-| Build | 默认 4 个 Worker，各自 Worktree | Diff + 测试 + 独立代码复核 | 功能开发、Bug 修复、架构重构 |
-
-任务模式与执行数量是分离配置：即使用户临时只启用两个 Worker，也应使用相同任务简报、结果协议和裁判规则。
+Quorum 按退出状态和可验证业务结果计算：有效结构化候选（正常完成、Schema 有效；含成功解析的 parse_degraded）0 名则 FAILED_NO_VALID_CANDIDATE，不进入正式 Judge；1 名则 DEGRADED_SINGLE_CANDIDATE，只做证据复核，不排名；至少 2 名才进行匿名比较。少于请求数量标记 PARTIAL_QUORUM，报告缺席数量及原因（裁决后可显示身份）。仅文本降级或失败产物可作为补充线索，不能计入 quorum 或胜率；不得隐藏失败或宣称完整赛马。
 
 ## 10. Judge 评审流程
 
 ### 10.1 先冻结，后匿名
 
-- 所有 Worker 的第一轮结果冻结后才进入评审。
-- 运行器随机打乱 Worker 顺序并映射为 A / B / C / D。
-- Judge 看到候选结果时不应看到 CLI 名称、模型 ID、Provider、路由组和候选者身份。
-- 身份映射仅保存在运行器 manifest 中，Judge 的评审输入不包含该映射。
+- 运行器在第一轮结束后冻结产物，随机映射候选为 A/B/C/D。真实映射只存私有 blind-map.json，与 manifest.json、workers/ 分离；私有清单不包含匿名映射。
+- 公共 stdout 和 status/wait 只输出 run_id、匿名/聚合状态和 judge/packet 路径。冻结前用聚合进度，不显示真实顺序；评审期禁止 ZCode 读取 manifest.json、workers/、blind-map.json、CLI 原始信封、真实 Worktree、Git 分支/提交作者及其它可识别日志。
+- 评审包只含清洗结果、证据相对引用、清洗 Diff 和独立验收摘要；清除运行器生成的绝对路径、真实分支名、Co-Authored-By/作者头和 CLI 自报身份等标识；不改变实质代码、金额、证据内容。若实质内容本身揭示身份或无法安全清洗，记录 BLIND_COMPROMISED 或 residual_identity_risk；保留私有原件与对应证据索引。
+- 先保存并校验 judge/verdict.md、judge/scorecard.json 和评审包哈希；裁决冻结后才允许 arena.py reveal <run_id>，输出身份对应表与统计。早期 reveal 必须拒绝；揭盲后不得悄悄改分。如需改判保留原版、理由及新裁定并标记非盲审。
+- 此为同一宿主下的程序性信息隔离，不是 OS 强制权限隔离；如果宿主在前序上下文已获知映射，不声称盲审。
 
-### 10.2 独立核验
+### 10.2 两阶段定向核验
 
-Document / Research 模式：
+阶段一：ZCode 在读候选前读取 TASK.md/公共输入清单、关键主文件（或基准 Commit、验收标准），记录已读范围、独立初步判断、未读范围；大目录不要求通读。
 
-1. ZCode 先对原始材料进行独立抽查，形成自己的初步判断。
-2. 阅读匿名候选结果。
-3. 将每条高风险、重要或独特发现回溯到原始资料。
-4. 核验文件、页码、单元格、金额、日期、主体、法规条款和适用条件。
-5. 识别重复发现、相互矛盾、证据不足、过度定性和遗漏。
-6. 保留证据充分但仅被一个 Worker 发现的独特问题。
-7. 对证据不足的事项明确列为待核实，不将其自动升级为审计事实。
-
-Build 模式：
-
-1. 检查各候选 Worktree 是否基于同一 Commit。
-2. 阅读完整 Diff，不只阅读 Worker 的总结。
-3. 检查测试是否真实执行、退出码是否成功、是否存在跳过测试或伪造测试结果。
-4. 比较正确性、边界情况、架构、可维护性、兼容性和变更范围。
-5. 需要融合时，先形成融合方案，再在独立集成分支实施并重新运行完整测试。
-6. 未通过验收的融合成果不得标记为完成。
+阶段二：从 judge/packet/index.md 按候选、发现或文件分块读取。逐条回查 evidence_refs 指向的原件，核验主体、时间、金额、法规适用及反证；每项重要发现记录 verified/rejected/unresolved 和理由。资料不足不得定性；独特发现有证据可保留。Build 回查匿名 Diff、测试变更、运行器独立验收结果，必要时由运行器按匿名槽位重跑测试并返回脱敏结果；不直接打开可识别 Worktree。冻结评分后才解盲并在独立集成分支融合、再验收。
 
 ### 10.3 评分不是多数投票
 
@@ -361,57 +291,62 @@ Build 模式：
 
 ### 10.4 可选交叉质疑
 
-Deep 模式下，在第一轮结果冻结之后，可以把匿名候选结论交给 Worker 进行一次挑战：
-
-- 要求指出证据缺口、逻辑跳跃、遗漏和反例；
-- 不允许直接复制其他候选的方案；
-- 每条质疑必须指向具体结论和证据；
-- 质疑结果交由 ZCode 对照原始资料裁定。
-
-交叉质疑是补充证据，不是投票。
+Deep 模式最多一轮，在第一轮冻结后启动全新会话，使用独立随机临时目录、匿名候选副本及只读证据/代码快照；不得在第一轮 Worktree 内继续执行或修改冻结结果。使用经验证的只读/受限无人值守配置（不是无边界 YOLO）；无法满足则明确跳过挑战轮并标记降级。批评需引用具体发现、证据和反例，归档 round2-critiques/，清洗后进入 Judge 包。前后哈希校验，异常冻结。交叉质疑不是投票，不覆盖第一轮原件。
 
 ## 11. 统一结果与运行档案
 
-每次运行生成唯一 run_id，并保存以下结构：
+### 11.1 双层协议与降级
 
-    run_id/
-      manifest.json
+Phase 1 冻结带 schema_version 的 worker-result.schema.json；Phase 4 只消费、校验，修改字段必须版本化并更新夹具。为遵守零第三方依赖，V1 仅使用明确定义的 Schema 子集（type、required、properties、items、enum、additionalProperties 等），以标准库严格校验，遇到未实现关键字拒绝，不声称实现通用 JSON Schema。
+
+Worker 必须写 output/result.json；可选 output/report.md（阅读友好）。业务 JSON 必需字段：schema_version、summary、findings、assumptions、unresolved_questions、recommendations；Build 另含 changed_files、tests（自述）。每项 finding 含 finding_id、statement、kind（fact/inference/risk）、evidence_refs（relative_path、locator、excerpt_or_value）、reasoning、counter_evidence、limitations、severity、confidence、follow_up。缺乏证据可记录空引用及限制，不能直接成为已证实事实。禁止绝对路径、路径逃逸和无界输出。
+
+解析优先级：
+1. 校验 output/result.json；合法文件为唯一权威业务内容。归档 result.json 和可选 result.md（来自 report.md 或根据 JSON 生成）；报告冲突时以 JSON 为准并记录冲突。
+2. 文件缺失/非法，从该 CLI 明确终态的最终回复提取完整 JSON 或唯一合法 JSON 围栏；可校验则 parse_degraded=true、schema_valid=true，保留原件与错误原因，不修补或臆造字段。
+3. 无合法 JSON 但有最终回复时 unstructured_fallback=true、schema_valid=false，仅作为待核实线索，不计 quorum。无可用最终回复为 NO_USABLE_RESULT。
+4. process_status、parse_status、schema_valid、verification_status、eligible 分开记录；非零退出、WAITING、超时等即使有部分文件也不计正式成功。JSON 格式合格不等于事实正确。独立验证失败的 Build 候选可作为比较材料但不得标为验收通过或获胜。
+
+### 11.2 档案布局（私有与评审分开）
+
+    runs/<run_id>/
+      public-status.json
+      manifest.json                 # 私有：真实 CLI 元数据、无匿名映射
+      blind-map.json                # 私有：冻结后生成，仅裁决后 reveal
       task.md
-      input-manifest.json
-      candidates/
-        A/
-          stdout.raw
-          stderr.log
-          result.md
-          status.json
-        B/
-        C/
-        D/
+      input-manifest.json           # 私有原件信息
+      workers/<worker_id>/
+        status.json
+        stdout.raw
+        stderr.log
+        result.json
+        result.md
+        verification/
+      round2-critiques/             # 私有原始质疑
       judge/
-        anonymized-input.md
-        scorecard.json
+        packet/
+          index.md
+          task.md
+          input-manifest.json       # 仅相对路径与哈希
+          candidate-A/
+            result.json
+            result.md
+            diff.patch
+            test-changes.patch
+            verification.json
+          candidate-B/ ...
+          round2-critiques/         # 清洗副本（Deep）
+        baseline.md
         verification.md
+        scorecard.json
         verdict.md
       final/
         final-report.md
         evidence-index.md
         rejected-and-disputed.md
+        revealed-identities.json    # 裁决后才生成
 
-默认运行档案保存在本机用户数据目录，而不是企业资料源目录或 Git 仓库。具体目录在本机配置中指定。敏感原始资料默认不复制到最终报告目录。
-
-manifest 至少记录：
-
-- run_id、时间、任务类型、模式；
-- 输入文件清单及哈希；
-- 任务简报哈希；
-- 四个 Worker 的 CLI 版本、启动命令模板、工作目录；
-- 模型身份的可验证信息或 unknown 状态；
-- 启动、完成、失败、超时、取消状态；
-- 退出码、耗时、token / usage 元数据（CLI 能提供时）；
-- 基准 Commit 和 Worktree 路径（Build 模式）；
-- Judge 评分、裁定和最终成果路径。
-
-原始日志可能包含文件路径或资料片段。日志需要本机权限保护，且不得把包含企业材料的运行档案自动提交到 Git。
+Worker 实际 cwd 为独立随机目录（不在评审包中暴露）；私有日志及快照目录由运行器记录。评审包按文件/发现索引，不拼成单个超长提示。manifest 保存时间、任务/输入哈希、实际 CLI/Provider/模型（可验证时）、运行状态、setup/Agent/verification 耗时、usage、权限档位、快照及完整性事件、有效选手数等；禁止存密钥值。所有档案仅本机，默认目录权限 0700、文件 0600（平台适配），私有日志可能含资料，不自动提交或上传。日志脱敏只能降低风险；原始证据保留于获准的私有存储。
 
 ## 12. Orca 集成决策
 
@@ -425,7 +360,7 @@ Universal Agent Arena 自己掌握任务简报、四个 CLI 的统一调度、�
 - 通过 Orca CLI 创建或管理候选 Worktree；
 - 让用户在 Orca 中查看四个候选工作区和 Diff；
 - 仍由 Universal Agent Arena 负责统一任务、运行记录、裁判和最终结果；
-- Orca 未运行、CLI 不可用或版本不兼容时，自动使用内置 Git Worktree Adapter。
+- Orca 未运行、CLI 不可用或版本不兼容时，仅在候选启动前回退内置 Git Worktree Adapter；运行中故障保留档案，不重复发起模型任务。
 
 ### 12.2 加入 Orca 的好处
 
@@ -467,31 +402,23 @@ Universal Agent Arena 自己掌握任务简报、四个 CLI 的统一调度、�
 
 ## 14. 验收标准
 
-V1 至少满足以下全部条件：
+- 真实 macOS 四 CLI Headless/无人值守 Smoke Test；Document 非 Git Codex、Claude 版本能力、agy Artifact WAITING 和超时、OpenCode --auto 均实测。缺失 CLI 用 fake-cli 开发但不得宣称四 CLI 正式通过。
+- 模型无硬编码、网关/实际模型多样性记录、无全局配置修改；同一 TASK.md 哈希、短 argv、同一基线输入、四个独立 cwd。
+- 输入大小/空间门禁、symlink 拒绝、CoW/普通复制回退、只读副本和源哈希检查；外部权限门禁；原件、其他候选、主工作区和 Git 元数据异常不得被忽略。
+- 并发上限、轮数/预算能力探测、分阶段超时、进程树清理、后台 start/status/wait/cancel、异常/崩溃状态及 quorum 0/1/2+ 均有测试。
+- CLI 信封与业务 JSON 分离，三层解析、Schema 版本/校验、冲突与失败状态不混淆。
+- 盲审包无可识别路径、身份、自报、提交签名或原始信封；揭盲前拒绝 reveal；裁决后分数冻结；泄密标记；分块证据回查及 Deep 独立挑战。
+- Build 同 HEAD、dirty 门禁、依赖准备、独立验收命令、测试/配置 Diff、融合独立工作区及重验；未验证不得标通过；不自动 push/merge/deploy。
+- Orca 不可用时核心可运行，且仅在未启动候选前回退；真实资料和凭据不提交；Windows/Linux 未通过实机验收不得宣称支持。
 
-1. ZCode 可以通过自然语言触发 Skill。
-2. 运行器能识别四个 CLI 的安装状态和版本。
-3. 四个 CLI 都以各自的非交互方式运行。
-4. 四个 CLI 使用各自正确的 YOLO / 自动批准参数，且无交互 TUI。
-5. 默认不传递任何固定模型 ID，CLI 继承本机 Magpie / CLI 配置。
-6. 四个 Worker 收到完全一致的任务简报哈希。
-7. 四个 Worker 的工作目录和输出目录互相隔离。
-8. 任一 Worker 失败、超时或输出不完整时，不得伪装为成功。
-9. Judge 收到匿名结果，不能从评审输入中看到 Agent 名称和模型身份。
-10. Judge 能回溯原始资料或代码 Diff / 测试证据。
-11. 最终报告能区分已证实、待核实、争议和已否决事项。
-12. 文件分析结束后，原始输入文件哈希不发生变化。
-13. 代码开发结束后，主工作区和主分支未被 Worker 修改。
-14. 不自动 push、部署或合并。
-15. 所有运行档案保存在本机，不泄露密钥和企业资料到 GitHub。
-16. Orca 不可用时，核心赛马仍能正常运行。
+以上为待实现验收门禁，不代表现已通过测试。
 
 ## 15. 当前设计裁定
 
 - 默认参赛者：Claude Code、Codex、Antigravity、OpenCode 四个 CLI。
 - 最终裁判：ZCode。
 - 模型路由：继承 Magpie，不写死模型。
-- 权限：Worker 默认使用各自 CLI 的无人值守 / YOLO 参数；宿主 ZCode 的权限单独管理。
+- 权限：Worker 使用经预检和隔离门禁批准的无人值守 / YOLO 档位；宿主 ZCode 的权限单独管理。
 - 执行隔离：资料分析采用输入副本；代码开发采用同一 Commit 的独立 Worktree。
 - 调度：Python 标准库本地运行器。
 - Orca：可选后端，不是核心依赖。
@@ -505,9 +432,11 @@ V1 至少满足以下全部条件：
 - Claude Code CLI Reference: https://code.claude.com/docs/en/cli-reference
 - Claude Code Headless: https://code.claude.com/docs/en/headless
 - Claude Code Permission Modes: https://code.claude.com/docs/en/permission-modes
-- Codex CLI Reference: https://learn.chatgpt.com/docs/cli/reference
+- Codex CLI Reference: https://learn.chatgpt.com/docs/developer-commands
 - Antigravity Headless CLI: https://antigravity.google/docs/cli/headless/
 - Antigravity Model Catalog: https://antigravity.google/docs/models
+- Antigravity permissions: https://antigravity.google/docs/permissions/
+- Antigravity CLI settings and Artifact review: https://antigravity.google/docs/cli/reference
 - Antigravity Authentication / Custom Endpoint: https://antigravity.google/docs/install?tab=cli
 - OpenCode CLI Commands: https://opencode.ai/docs/cli/commands/
 
