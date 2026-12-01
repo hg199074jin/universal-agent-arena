@@ -43,14 +43,14 @@
 
 ## 三、模型 / 路由核验（只记录 CLI 暴露的元数据）
 
-| CLI | 版本 | 暴露模型 | Provider | 结论 |
+| CLI | 版本 | 配置证据（只读） | 运行时证据 | 结论 |
 |---|---|---|---|---|
-| Claude Code | 2.1.327 | `stepfun-cn/step-5[1m]` | `firstParty` | 由本机路由决定，非仓库硬编码 |
-| Codex | 0.170.0 | 未暴露 | 未暴露 | `unknown/inherited` |
-| Antigravity | 1.5.21 | 未暴露 | 未暴露 | `unknown/inherited` |
-| OpenCode | 2.2.1 | 未暴露 | 未暴露 | `unknown/inherited` |
+| Claude Code | 2.1.327 | Magpie 路由组 `magpie/group/…` | 信封 `stepfun-cn/step-5[1m]` / `firstParty` | Step 5 成立（运行时信封） |
+| Codex | 0.170.0 | `~/.codex/config.toml`: `model="gpt-6.1-terra"` | 未暴露 | Terra 成立（配置证据） |
+| Antigravity | 1.5.21 | `agy settings.json`: `Gemini 4 Neon (High)` | 未暴露 | Neon 成立（配置证据） |
+| OpenCode | 2.2.1 | opencode 配置: `magpie/auto/deepseek-v4.1-flash` | 未暴露 | DeepSeek Flash 成立（配置证据，Magpie 路由） |
 
-仓库配置均为 `model_policy=inherit`，无模型 ID；四个 CLI 的“模型多样性”不因进程独立而被证明。Magpie 包装器未被使用（agy 为原生二进制）。
+仓库配置均为 `model_policy=inherit`，无模型 ID；四 CLI 模型多样性在运行时未全部由信封证明（仅 Claude 暴露）。Magpie 包装器未被使用（agy 为原生二进制）。
 
 ## 四、本轮修复与验收期缺陷
 
