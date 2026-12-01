@@ -73,6 +73,18 @@ def parse_worker_result(
             parsed.parse_status = "file"
         except json.JSONDecodeError:
             parsed.file_error = "invalid_json"
+    file_schema_error = ""
+    if candidate is not None:
+        try:
+            validate_worker_result(candidate, schema)
+            if run.manifest.get("workspace_type") == "Build":
+                missing = [name for name in ("changed_files", "tests") if name not in candidate]
+                if missing:
+                    raise SchemaError(f"Build result missing required fields: {missing}")
+        except SchemaError as exc:
+            file_schema_error = str(exc)
+            parsed.errors.append(file_schema_error)
+            candidate = None
     if candidate is None and final_message:
         candidates = [item for item in _extract_json_candidates(final_message) if isinstance(item, dict)]
         if len(candidates) == 1:
@@ -82,9 +94,11 @@ def parse_worker_result(
         elif len(candidates) > 1:
             parsed.errors.append("multiple_json_candidates")
     if candidate is None:
-        if final_message:
+        if final_message and not file_schema_error:
             parsed.parse_status = "unstructured_fallback"
             parsed.unstructured_fallback = True
+        elif file_schema_error:
+            parsed.parse_status = "schema_invalid"
         return parsed
     try:
         validate_worker_result(candidate, schema)

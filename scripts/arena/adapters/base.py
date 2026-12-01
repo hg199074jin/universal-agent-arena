@@ -13,6 +13,17 @@ from ..config import ArenaConfig
 TASK_PROMPT = "Read TASK.md in the current directory and complete it exactly."
 
 
+def build_workspace_env(config: ArenaConfig, workspace: Path) -> dict[str, str]:
+    env = os.environ.copy()
+    for name in config.environment_denylist:
+        env.pop(name, None)
+    if config.environment_policy == "strict_allowlist":
+        allowed = set(config.environment_allowlist or []) | {"PWD", "PATH"}
+        env = {key: value for key, value in env.items() if key in allowed}
+    env["PWD"] = str(workspace)
+    return env
+
+
 @dataclass
 class Capability:
     name: str
@@ -63,14 +74,7 @@ class BaseAdapter:
         return Capability(name=self.name, version=version, path=path)
 
     def build_env(self, workspace: Path, config: ArenaConfig) -> dict[str, str]:
-        env = os.environ.copy()
-        for name in config.environment_denylist:
-            env.pop(name, None)
-        if config.environment_policy == "strict_allowlist":
-            allowed = set(config.environment_allowlist or [])
-            env = {key: value for key, value in env.items() if key in allowed}
-        env["PWD"] = str(workspace)
-        return env
+        return build_workspace_env(config, workspace)
 
     def command_for(self, config: ArenaConfig) -> str:
         agent = config.agents.get(self.name)

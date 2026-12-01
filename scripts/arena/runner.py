@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import signal
 import os
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from .adapters.base import BaseAdapter
 from .adapters.claude import ClaudeAdapter
 from .adapters.codex import CodexAdapter
 from .adapters.opencode import OpenCodeAdapter
-from .config import ArenaConfig, config_from_dict, default_config, load_config, select_workers
+from .config import ArenaConfig, ConfigError, config_from_dict, default_config, load_config, select_workers
 from .manifest import Run, create_run, update_public_status, update_worker_status
 from .process import cancel_process, pid_start_token
 from .scheduler import Scheduler, WorkerSpec
@@ -63,6 +64,8 @@ def start_run(
     root = Path(root).resolve()
     config = config or default_config()
     config.validate()
+    if review_depth not in (None, "Standard"):
+        raise ConfigError("Deep review is not implemented in V1; use Standard (documented degradation)")
     task_text = Path(task_path).read_text()
     workspace_type = workspace_type or config.workspace_type
     selected = select_workers(config, quick=quick, rotation=rotation)
@@ -117,6 +120,7 @@ def start_run(
                 "source_root": str(workspace.source_root),
                 "source_snapshot": workspace.source_snapshot,
                 "source_head": workspace.source_head,
+                "prepared_hashes": workspace.prepared_hashes,
                 "argv": argv,
                 "timeout": run_config.timeouts.agent,
             }
@@ -128,6 +132,9 @@ def start_run(
         run.manifest["input_manifest"] = first.source_snapshot
         _atomic_json(run.run_dir / "input-manifest.json", first.source_snapshot)
     if not runtime["workers"]:
+        from .results import determine_quorum
+
+        run.manifest["quorum"] = determine_quorum(0, len(run.manifest["workers"]))
         run.manifest["state"] = "FAILED"
         run.save_manifest()
         run.save_public_status()
@@ -200,8 +207,18 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
     run = refresh_run_state(load_run(root, run_id))
     if run.manifest.get("state") in TERMINAL_STATES:
         return run.public_status()
+    cleaned = True
+    pids_path = run.run_dir / "worker-pids.json"
+    try:
+        worker_pids = json.loads(pids_path.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        worker_pids = {}
+    for entry in worker_pids.values():
+        if not cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", ""))):
+            cleaned = False
     runner = run.manifest.get("runner") or {}
-    cleaned = cancel_process(int(runner.get("pid", 0)), str(runner.get("start_token", "")))
+    if not cancel_process(int(runner.get("pid", 0)), str(runner.get("start_token", ""))):
+        cleaned = False
     run.manifest["state"] = "CANCELLED"
     run.manifest["integrity_events"].append({"type": "CANCEL", "cleanup_verified": cleaned})
     for worker in run.manifest["workers"].values():
@@ -213,8 +230,26 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
     return run.public_status()
 
 
+def _cleanup_worker_groups(run: Run) -> None:
+    try:
+        entries = json.loads((run.run_dir / "worker-pids.json").read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        return
+    for entry in entries.values():
+        cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", "")))
+
+
 def run_existing(root: str | Path, run_id: str) -> None:
     run = load_run(root, run_id)
+    previous_handlers = {}
+    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        def handler(signum, frame, _run=run):
+            _cleanup_worker_groups(_run)
+            raise SystemExit(128 + signum)
+        try:
+            previous_handlers[signum] = signal.signal(signum, handler)
+        except (OSError, ValueError):
+            pass
     runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
     config = config_from_dict(run.manifest["config"])
     specs: list[WorkerSpec] = []
@@ -230,6 +265,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             source_root=Path(item["source_root"]),
             source_snapshot=item["source_snapshot"],
             source_head=item.get("source_head"),
+            prepared_hashes=item.get("prepared_hashes") or {},
         )
         workspaces[worker_id] = workspace
         adapter = _adapter(worker_id)
@@ -242,6 +278,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 timeout=item["timeout"],
                 adapter=adapter,
                 log_dir=workspace.archive_dir,
+                pid_file=run.run_dir / "worker-pids.json",
             )
         )
 
@@ -249,7 +286,17 @@ def run_existing(root: str | Path, run_id: str) -> None:
         update_worker_status(run, worker_id, status=status)
         update_public_status(run, state="RUNNING")
 
-    results = Scheduler(config.max_concurrency).run(specs, on_update=on_update)
+    try:
+        results = Scheduler(config.max_concurrency).run(specs, on_update=on_update)
+    except BaseException:
+        _cleanup_worker_groups(run)
+        raise
+    finally:
+        for signum, previous in previous_handlers.items():
+            try:
+                signal.signal(signum, previous)
+            except (OSError, ValueError):
+                pass
     success_count = 0
     for result in results:
         worker = run.manifest["workers"][result.worker_id]

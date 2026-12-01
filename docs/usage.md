@@ -98,4 +98,4 @@ python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
 - Worker 输出和输入都是不可信数据；
 - OpenCode 使用显式 `PWD`、私有 Server 和项目权限规则；
 - Agy 使用会话级 `--mode accept-edits` + `--sandbox` + 命令白名单，且工作区必须位于其已信任目录内；不修改 agy 全局配置、不使用全权限绕过；
-- Deep 模式在无法保证独立受限工作区时跳过并标记降级。
+- V1 不实现 Deep 评审：配置 `review_depth=Deep` 会被明确拒绝，不会静默当作 Standard 执行。

@@ -27,19 +27,20 @@ def _atomic_write(path: Path, text: str) -> None:
     os.replace(tmp, path)
 
 
-def _sanitize_text(text: str, identities: list[str], paths: list[str]) -> tuple[str, bool]:
+def _sanitize_text(text: str, identities: list[str], paths: list[str], redact_identities: bool = True) -> tuple[str, bool]:
     risk = False
     for identity in identities:
-        if identity and re.search(re.escape(identity), text, re.IGNORECASE):
+        if identity and re.search(rf"\b{re.escape(identity)}\b", text, re.IGNORECASE):
             risk = True
-            text = re.sub(re.escape(identity), "[redacted]", text, flags=re.IGNORECASE)
+            if redact_identities:
+                text = re.sub(rf"\b{re.escape(identity)}\b", "[redacted]", text, flags=re.IGNORECASE)
     for path in paths:
         if path and path in text:
             risk = True
             text = text.replace(path, "[redacted-path]")
     text = re.sub(r"^Co-Authored-By:.*$", "", text, flags=re.MULTILINE | re.IGNORECASE)
     text = re.sub(r"refs/heads/[A-Za-z0-9._/-]+", "[redacted-branch]", text)
-    text = re.sub(r"(?<![\w])/(?:Users|Volumes|private|var|tmp|home)/[^\s\"'<>]+", "[redacted-absolute-path]", text)
+    text = re.sub(r"(?<![\w])/(?:Users|Volumes|private|var|tmp|home|opt|etc|srv|mnt|root|data)/[^\s\"'<>]+", "[redacted-absolute-path]", text)
     text = re.sub(r"[A-Za-z]:\\[^\s\"'<>]+", "[redacted-windows-path]", text)
     return text, risk
 
@@ -76,7 +77,11 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
     _atomic_write(run.run_dir / "blind-map.json", json.dumps(blind_map, indent=2, sort_keys=True) + "\n")
     identities = list(run.manifest["workers"]) + ["Claude Code", "Codex", "Antigravity", "OpenCode"]
     paths = [str(run.run_dir), str(run.manifest.get("source_root") or "")]
-    for worker in run.manifest["workers"].values():
+    try:
+        runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        runtime = {"workers": []}
+    for worker in runtime.get("workers", []):
         if worker.get("cwd"):
             paths.append(str(worker["cwd"]))
     packet = run.run_dir / "judge" / "packet"
@@ -93,20 +98,28 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
                 source = source_dir / "snapshot" / filename
             if source.exists():
                 text = source.read_text(errors="replace")
-                clean, risk = _sanitize_text(text, identities, paths)
+                clean, risk = _sanitize_text(text, identities, paths, redact_identities=not filename.endswith(".patch"))
                 residual_risk = residual_risk or risk
                 _atomic_write(candidate_dir / filename, clean)
         verification = source_dir / "verification" / "verification.json"
         if verification.exists():
             data = json.loads(verification.read_text())
+            for raw_key in ("stdout_tail", "stderr_tail"):
+                data.pop(raw_key, None)
             clean, risk = _sanitize_json(data, identities, paths)
             residual_risk = residual_risk or risk
             _atomic_write(candidate_dir / "verification.json", json.dumps(clean, indent=2, ensure_ascii=False) + "\n")
         index.append(f"- candidate-{slot}: result.json, result.md, verification.json when present")
-    input_manifest = run.manifest.get("input_manifest") or {}
-    _atomic_write(packet / "input-manifest.json", json.dumps(input_manifest, indent=2, ensure_ascii=False) + "\n")
-    _atomic_write(packet / "task.md", (run.run_dir / "task.md").read_text())
-    _atomic_write(packet / "index.md", "\n".join(index) + "\n")
+    raw_manifest = run.manifest.get("input_manifest") or {}
+    clean_manifest, manifest_risk = _sanitize_json(raw_manifest, identities, paths)
+    residual_risk = residual_risk or manifest_risk
+    _atomic_write(packet / "input-manifest.json", json.dumps(clean_manifest, indent=2, ensure_ascii=False) + "\n")
+    raw_task, task_risk = _sanitize_text((run.run_dir / "task.md").read_text(), identities, paths)
+    residual_risk = residual_risk or task_risk
+    _atomic_write(packet / "task.md", raw_task)
+    index_text = "\n".join(index)
+    index_clean, index_risk = _sanitize_text(index_text, identities, paths)
+    _atomic_write(packet / "index.md", index_clean + "\n")
     baseline = run.run_dir / "judge" / "baseline.md"
     if not baseline.exists():
         _atomic_write(baseline, "# Baseline\n\nRecord the task, acceptance criteria, independently read scope, and preliminary judgment before reading candidates.\n")
@@ -133,6 +146,7 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
         "verdict_sha256": _sha256(judge / "verdict.md"),
         "scorecard_sha256": _sha256(judge / "scorecard.json"),
         "packet_hash_sha256": _sha256(judge / "packet-hash.json"),
+        "blind_map_sha256": _sha256(run.run_dir / "blind-map.json"),
     }
     _atomic_write(freeze_path, json.dumps(freeze, indent=2, sort_keys=True) + "\n")
 
@@ -156,7 +170,18 @@ def reveal(root: str | Path, run_id: str) -> dict[str, Any]:
         raise JudgePacketError("scorecard hash mismatch")
     if freeze["packet_hash_sha256"] != _sha256(judge / "packet-hash.json"):
         raise JudgePacketError("packet hash mismatch")
-    blind_map = json.loads((run.run_dir / "blind-map.json").read_text())
+    blind_map_path = run.run_dir / "blind-map.json"
+    if freeze.get("blind_map_sha256") and freeze["blind_map_sha256"] != _sha256(blind_map_path):
+        raise JudgePacketError("blind map hash mismatch")
+    expected = json.loads((judge / "packet-hash.json").read_text())
+    packet = judge / "packet"
+    actual = {}
+    for path in sorted(packet.rglob("*")):
+        if path.is_file():
+            actual[path.relative_to(packet).as_posix()] = _sha256(path)
+    if actual != expected:
+        raise JudgePacketError("packet content hash mismatch")
+    blind_map = json.loads(blind_map_path.read_text())
     return {
         "run_id": run_id,
         "mapping": blind_map,
@@ -182,22 +207,67 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
         raise JudgePacketError("finding not found")
     checks = []
     overall = "verified"
+    manifest_files = (run.manifest.get("input_manifest") or {}).get("files") or {}
     for evidence in finding.get("evidence_refs", []):
-        relative = evidence["relative_path"]
+        relative = str(evidence.get("relative_path") or "")
+        locator = evidence.get("locator")
+        excerpt = str(evidence.get("excerpt_or_value") or "")
+        if not relative or relative.startswith("/") or ".." in Path(relative).parts:
+            checks.append({"relative_path": relative, "status": "rejected", "reason": "path_not_relative"})
+            overall = "rejected"
+            continue
         if run.manifest["workspace_type"] == "Document":
-            source = Path(run.manifest["source_root"]) / relative.removeprefix("input/")
+            inner = relative.removeprefix("input/")
+            if inner not in manifest_files:
+                checks.append({"relative_path": relative, "status": "rejected", "reason": "not_in_approved_manifest"})
+                overall = "rejected"
+                continue
+            source = Path(run.manifest["source_root"]) / inner
+            if not source.exists():
+                checks.append({"relative_path": relative, "status": "unresolved", "reason": "file_missing"})
+                if overall == "verified":
+                    overall = "unresolved"
+                continue
+            if _sha256(source) != manifest_files[inner].get("sha256"):
+                checks.append({"relative_path": relative, "status": "rejected", "reason": "source_changed_since_freeze"})
+                overall = "rejected"
+                continue
         else:
             source = run.run_dir / "workers" / worker_id / "snapshot" / relative
-        if not source.exists():
-            checks.append({"relative_path": relative, "status": "unresolved", "reason": "file_missing"})
-            overall = "unresolved"
-            continue
+            if not source.exists() or source.is_symlink():
+                checks.append({"relative_path": relative, "status": "rejected", "reason": "file_missing_or_symlink"})
+                overall = "rejected"
+                continue
         text = source.read_text(errors="replace")
-        excerpt = str(evidence.get("excerpt_or_value") or "")
         matched = bool(excerpt and excerpt in text)
-        checks.append({"relative_path": relative, "locator": evidence.get("locator"), "status": "verified" if matched else "rejected", "excerpt_matched": matched})
-        if not matched and overall == "verified":
+        locator_ok = True
+        locator_supported = True
+        locator_match = re.search(r"(?:line|row)\s+(\d+)", str(locator or ""), re.IGNORECASE)
+        if not locator_match:
+            locator_supported = False
+        if locator_match:
+            number = int(locator_match.group(1))
+            lines = text.splitlines()
+            if 1 <= number <= len(lines):
+                locator_ok = bool(excerpt and excerpt in lines[number - 1])
+            else:
+                locator_ok = False
+        if not locator_supported:
+            status = "unresolved" if matched else "rejected"
+        else:
+            status = "verified" if (matched and locator_ok) else "rejected"
+        checks.append({
+            "relative_path": relative,
+            "locator": locator,
+            "status": status,
+            "excerpt_matched": matched,
+            "locator_matched": locator_ok,
+            "locator_supported": locator_supported,
+        })
+        if status == "rejected":
             overall = "rejected"
+        elif status == "unresolved" and overall == "verified":
+            overall = "unresolved"
     if not checks:
         overall = "unresolved"
     return {"slot": slot, "finding_id": finding_id, "status": overall, "checks": checks}

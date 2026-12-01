@@ -48,7 +48,6 @@ def main() -> int:
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
-        start_new_session=True,
         env=server_env,
     )
     try:
@@ -79,14 +78,12 @@ def main() -> int:
             env=client_env,
         ).returncode
     finally:
-        try:
-            os.killpg(server.pid, signal.SIGTERM)
-            server.wait(timeout=5)
-        except Exception:
+        if server.poll() is None:
+            server.terminate()
             try:
-                os.killpg(server.pid, signal.SIGKILL)
-            except Exception:
-                pass
+                server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server.kill()
 
 
 if __name__ == "__main__":

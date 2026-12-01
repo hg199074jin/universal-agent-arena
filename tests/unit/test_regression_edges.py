@@ -133,6 +133,8 @@ class RegressionEdgeTests(unittest.TestCase):
             "follow_up": "f",
         }]
         (snapshot / "result.json").write_text(json.dumps(result))
+        run.manifest["source_root"] = str(self.root / "missing-source")
+        run.manifest["input_manifest"] = {"files": {"missing.md": {"sha256": "0" * 64}}}
         run.manifest["workers"]["claude"]["eligible"] = True
         run.save_manifest()
         build_judge_packet(run, self.root)

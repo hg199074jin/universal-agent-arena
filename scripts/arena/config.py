@@ -109,6 +109,8 @@ class ArenaConfig:
             raise ConfigError("workspace_type must be Document or Build")
         if self.review_depth not in {"Standard", "Deep"}:
             raise ConfigError("review_depth must be Standard or Deep")
+        if self.review_depth == "Deep":
+            raise ConfigError("Deep review is not implemented in V1; use Standard (documented degradation)")
         if self.quick_workers is not None:
             if len(self.quick_workers) != 2 or len(set(self.quick_workers)) != 2:
                 raise ConfigError("quick_workers must contain exactly two distinct ids")

@@ -27,6 +27,10 @@ AGY_ALLOWED_COMMANDS = [
     "command(sort)",
     "command(uniq)",
     "command(diff)",
+    "command(which)",
+    "command(pwd)",
+    "command(echo)",
+    "command(true)",
 ]
 
 

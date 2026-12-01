@@ -59,9 +59,12 @@ class ConfigTests(unittest.TestCase):
         config = default_config()
         config.race_type = "Mission"
         config.workspace_type = "Build"
-        config.review_depth = "Deep"
+        config.review_depth = "Standard"
         config.validate()
-        self.assertEqual((config.race_type, config.workspace_type, config.review_depth), ("Mission", "Build", "Deep"))
+        self.assertEqual((config.race_type, config.workspace_type, config.review_depth), ("Mission", "Build", "Standard"))
+        config.review_depth = "Deep"
+        with self.assertRaises(ConfigError):
+            config.validate()
 
     def test_invalid_timeout_and_limits_are_rejected(self):
         config = default_config()

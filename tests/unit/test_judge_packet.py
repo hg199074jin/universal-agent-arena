@@ -7,6 +7,7 @@ from pathlib import Path
 
 from arena.judge_packet import JudgePacketError, build_judge_packet, freeze_verdict, reveal, verify_evidence
 from arena.manifest import create_run
+from arena.workspaces import document_manifest
 
 
 def result_with_identity():
@@ -21,7 +22,7 @@ def result_with_identity():
                 "evidence_refs": [
                     {
                         "relative_path": "input/contract.md",
-                        "locator": "section 3",
+                        "locator": "line 2",
                         "excerpt_or_value": "No payment milestone is stated.",
                     }
                 ],
@@ -49,6 +50,7 @@ class JudgePacketTests(unittest.TestCase):
         self.run = create_run(self.root, task_sha256="b" * 64, workspace_type="Document")
         (self.run.run_dir / "task.md").write_text("# Task\nReview the contract.\n")
         self.run.manifest["source_root"] = str(self.source)
+        self.run.manifest["input_manifest"] = document_manifest(self.source)
         for worker_id in ["claude", "codex"]:
             snapshot = self.run.run_dir / "workers" / worker_id / "snapshot"
             snapshot.mkdir(parents=True)

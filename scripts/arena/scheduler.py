@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -23,6 +24,7 @@ class WorkerSpec:
     timeout: int
     adapter: BaseAdapter | None = None
     log_dir: Path | None = None
+    pid_file: Path | None = None
 
 
 @dataclass
@@ -75,6 +77,18 @@ class Scheduler:
                     on_update(result.worker_id, result.status)
         return sorted(results, key=lambda item: specs.index(next(spec for spec in specs if spec.worker_id == item.worker_id)))
 
+    def _record_pid(self, path: Path, worker_id: str, pid: int, start_token: str) -> None:
+        with self._lock:
+            try:
+                data = json.loads(path.read_text())
+            except (FileNotFoundError, json.JSONDecodeError):
+                data = {}
+            data[worker_id] = {"pid": pid, "start_token": start_token}
+            tmp = path.with_suffix(path.suffix + ".tmp")
+            tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+            os.chmod(tmp, 0o600)
+            os.replace(tmp, path)
+
     def _run_one(self, spec: WorkerSpec) -> WorkerResult:
         with self._lock:
             self._active += 1
@@ -107,6 +121,8 @@ class Scheduler:
                     start_new_session=True,
                 )
                 start_token = pid_start_token(process.pid)
+                if spec.pid_file is not None:
+                    self._record_pid(spec.pid_file, spec.worker_id, process.pid, start_token)
                 timed_out = False
                 try:
                     returncode = process.wait(timeout=spec.timeout)
