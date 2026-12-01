@@ -67,6 +67,13 @@ class DocumentWorkspaceTests(unittest.TestCase):
         with self.assertRaises(IntegrityError):
             freeze_workspace(workspaces["claude"])
 
+    def test_worker_schema_is_available_readonly(self):
+        workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
+        schema = workspaces["claude"].cwd / "worker-result.schema.json"
+        self.assertTrue(schema.exists())
+        self.assertEqual(stat.S_IMODE(schema.stat().st_mode), 0o444)
+        self.assertIn('"schema_version"', schema.read_text())
+
     def test_opencode_permission_config_is_written(self):
         workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
         config = (workspaces["opencode"].cwd / "opencode.jsonc").read_text()

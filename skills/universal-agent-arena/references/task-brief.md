@@ -20,7 +20,7 @@ Freeze this file before starting workers.
 - Build: modify only the supplied worktree; include changed_files and tests in result.json.
 
 ## Output Contract
-Write output/result.json using schema_version 1.0 and the fields in schemas/worker-result.schema.json.
+Read `worker-result.schema.json` and write output/result.json using schema_version 1.0 and the fields in that schema.
 Evidence refs must be relative, locator-specific, and quoted exactly.
 Do not access the network, credentials, sibling workers, the run root, or the main worktree.
 Do not push, merge, deploy, or request artifact review.

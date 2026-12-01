@@ -26,6 +26,7 @@ class RunnerLifecycleTests(unittest.TestCase):
 
     def tearDown(self):
         os.environ.pop("FAKE_MODE", None)
+        os.environ.pop("FAKE_INVALID", None)
         self.tmp.cleanup()
 
     def test_start_status_wait_complete_without_identity_leak(self):
@@ -45,6 +46,14 @@ class RunnerLifecycleTests(unittest.TestCase):
         self.assertEqual(status["state"], "CANCELLED")
         run = load_run(self.root, run_id)
         self.assertEqual(run.manifest["workers"]["claude"]["status"], "CANCELLED")
+
+    def test_no_valid_candidate_finishes_failed_not_interrupted(self):
+        os.environ["FAKE_INVALID"] = "1"
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        final = wait_run(self.root, run_id, timeout=15)
+        self.assertEqual(final["state"], "FAILED")
+        run = load_run(self.root, run_id)
+        self.assertEqual(run.manifest["quorum"]["status"], "FAILED_NO_VALID_CANDIDATE")
 
     def test_wait_timeout_does_not_cancel(self):
         os.environ["FAKE_MODE"] = "sleep"

@@ -16,7 +16,7 @@ def main():
         "assumptions": [],
         "unresolved_questions": [],
         "recommendations": [],
-    }))
+    }) if os.environ.get("FAKE_INVALID") != "1" else {})
     Path("output/report.md").write_text("fake complete\n")
     print(json.dumps({"is_error": False, "subtype": "success", "result": "fake complete"}))
 

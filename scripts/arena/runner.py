@@ -275,8 +275,12 @@ def run_existing(root: str | Path, run_id: str) -> None:
         from .results import finalize_results
         from .judge_packet import build_judge_packet
 
-        finalize_results(run, root)
+        quorum = finalize_results(run, root)
+        if quorum["valid_count"] == 0:
+            update_public_status(run, state="FAILED")
+            return
         build_judge_packet(run, root)
         update_public_status(run, state="AWAITING_JUDGE")
-    except ImportError:
-        update_public_status(run, state="AWAITING_JUDGE")
+    except Exception as exc:
+        run.manifest["integrity_events"].append({"type": "JUDGE_PACKET_FAILED", "detail": str(exc)})
+        update_public_status(run, state="FAILED")

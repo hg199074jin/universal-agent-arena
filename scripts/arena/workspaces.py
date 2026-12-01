@@ -177,6 +177,13 @@ def _write_opencode_config(workspace: Path) -> None:
     _write_readonly(workspace / "opencode.jsonc", OPENCODE_PERMISSIONS)
 
 
+def _write_worker_schema(workspace: Path) -> None:
+    schema_path = Path(__file__).resolve().parents[2] / "schemas" / "worker-result.schema.json"
+    if not schema_path.exists():
+        raise SetupError("worker-result.schema.json is missing from ARENA_ROOT")
+    _write_readonly(workspace / "worker-result.schema.json", schema_path.read_text())
+
+
 def _new_workspace_root() -> Path:
     root = Path(tempfile.mkdtemp(prefix="arena-"))
     root.chmod(0o700)
@@ -226,6 +233,7 @@ def prepare_document_workspaces(
                     (Path(root) / filename).chmod(0o444)
             _write_readonly(workspace / "TASK.md", task_text)
             _write_opencode_config(workspace)
+            _write_worker_schema(workspace)
             (workspace / "output").mkdir(mode=0o700)
             archive_dir = _archive_worker_dir(run_dir, worker_id)
             workspaces[worker_id] = PreparedWorkspace(
@@ -275,6 +283,7 @@ def prepare_build_workspaces(
             try:
                 _write_readonly(workspace / "TASK.md", task_text)
                 _write_opencode_config(workspace)
+                _write_worker_schema(workspace)
                 if config.bootstrap_argv:
                     env = os.environ.copy()
                     for name in config.environment_denylist:
