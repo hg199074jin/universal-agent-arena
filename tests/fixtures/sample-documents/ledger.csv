@@ -1,0 +1,5 @@
+entry_id,date,account,debit_usd,credit_usd,invoice_id,bank_ref,description
+L-001,2026-10-15,Accounts Receivable,50000,0,INV-001,BT-001,Contract SYN-2026-001 payment
+L-002,2026-11-15,Accounts Receivable,30000,0,INV-002,BT-001,Contract SYN-2026-001 payment
+L-003,2026-11-30,Revenue,0,120000,SYN-2026-001,,Full contract revenue recognized
+L-004,2026-11-30,Revenue,0,20000,INV-999,,Other consulting revenue

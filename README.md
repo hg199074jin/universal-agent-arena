@@ -34,12 +34,33 @@ An on-demand and repeatable agent arena: multiple independent CLI agents execute
 5. ZCode 先建立基线，再定向回查证据、评分及裁决；保存 verdict.md / scorecard.json 后才 reveal。
 6. 形成最终报告、证据索引、争议和降级信息。Orca 仅可选 Build 工作区后端。
 
+## 快速开始
+
+在 ZCode 中直接说：
+
+> 启动赛马，分析这个目录：`/path/to/input`
+
+或等价命令行：
+
+```bash
+python3 scripts/arena.py start \
+  --task /path/to/TASK.md \
+  --input /path/to/input-or-repo \
+  --workspace-type Document \
+  --review-depth Standard \
+  --root /path/to/universal-agent-arena
+```
+
+完整流程、配置和安全边界见 [使用说明](docs/usage.md)。
+
 ## 文档
 
+- [使用说明](docs/usage.md)
 - [设计规范](docs/superpowers/specs/2026-12-01-universal-agent-arena-design.md)
 - [实施计划](docs/superpowers/plans/2026-12-01-universal-agent-arena.md)
 - [CLI、Magpie 与 Orca 兼容性研究](docs/research/runtime-and-orca-compatibility.md)
 - [审阅意见裁定与修改记录](docs/reviews/2026-12-01-design-review-resolution.md)
+- [Phase 0 本机预检报告](docs/validation/local-preflight.md)
 
 ## 重要设计决定
 
@@ -53,6 +74,6 @@ An on-demand and repeatable agent arena: multiple independent CLI agents execute
 
 ## 当前状态
 
-🚧 设计 v0.2（审阅修订）。运行器与 Skill 尚未实现。V1 正式运行宿主为 macOS；Windows/Linux 预留适配，需真机验收。下一步 Phase 0 实测。
+✅ 核心 V1 已实现：四个 CLI Adapter、Document/Build 隔离、业务结果协议、匿名评审包、证据核验、裁决冻结与揭盲、ZCode Skill。Phase 0 本机预检与核心真实验收记录见验证文档。V1 正式运行宿主为 macOS；Windows/Linux、Orca 适配器、Track Benchmark 与 Dashboard 暂缓。
 
 Owner: [hg199074jin](https://github.com/hg199074jin) · License: TBD

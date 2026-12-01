@@ -72,6 +72,13 @@ class ResultParsingTests(unittest.TestCase):
         self.assertTrue(parsed.report_conflict)
         self.assertEqual(parsed.result["summary"], "A supported finding.")
 
+    def test_build_result_requires_changed_files_and_tests(self):
+        self.run.manifest["workspace_type"] = "Build"
+        (self.snapshot / "result.json").write_text(json.dumps(valid_result()))
+        parsed = self.parse("")
+        self.assertFalse(parsed.schema_valid)
+        self.assertTrue(any("changed_files" in error or "tests" in error for error in parsed.errors))
+
     def test_quorum_thresholds(self):
         self.assertEqual(determine_quorum(0, 4)["status"], "FAILED_NO_VALID_CANDIDATE")
         self.assertEqual(determine_quorum(1, 4)["status"], "DEGRADED_SINGLE_CANDIDATE")

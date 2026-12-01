@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import os
 import subprocess
@@ -15,7 +16,7 @@ from .adapters.base import BaseAdapter
 from .adapters.claude import ClaudeAdapter
 from .adapters.codex import CodexAdapter
 from .adapters.opencode import OpenCodeAdapter
-from .config import ArenaConfig, default_config, load_config, select_workers
+from .config import ArenaConfig, config_from_dict, default_config, load_config, select_workers
 from .manifest import Run, create_run, update_public_status, update_worker_status
 from .process import cancel_process, pid_start_token
 from .scheduler import Scheduler, WorkerSpec
@@ -70,7 +71,7 @@ def start_run(
         agent.enabled = name in selected
     run = create_run(
         root,
-        task_sha256=__import__("hashlib").sha256(task_text.encode()).hexdigest(),
+        task_sha256=hashlib.sha256(task_text.encode()).hexdigest(),
         workspace_type=workspace_type,
         config=run_config,
         review_depth=review_depth,
@@ -194,15 +195,7 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
 def run_existing(root: str | Path, run_id: str) -> None:
     run = load_run(root, run_id)
     runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
-    config_data = run.manifest["config"]
-    config = default_config()
-    for key, value in config_data.items():
-        if key == "agents":
-            config.agents = {name: __import__("arena.config", fromlist=["AgentConfig"]).AgentConfig(**agent) for name, agent in value.items()}
-        elif key == "timeouts":
-            config.timeouts = __import__("arena.config", fromlist=["Timeouts"]).Timeouts(**value)
-        else:
-            setattr(config, key, value)
+    config = config_from_dict(run.manifest["config"])
     specs: list[WorkerSpec] = []
     workspaces: dict[str, PreparedWorkspace] = {}
     for item in runtime["workers"]:

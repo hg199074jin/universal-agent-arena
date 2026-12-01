@@ -69,6 +69,10 @@ def parse_worker_result(
         return parsed
     try:
         validate_worker_result(candidate, schema)
+        if run.manifest.get("workspace_type") == "Build":
+            missing = [name for name in ("changed_files", "tests") if name not in candidate]
+            if missing:
+                raise SchemaError(f"Build result missing required fields: {missing}")
     except SchemaError as exc:
         parsed.errors.append(str(exc))
         parsed.parse_status = "schema_invalid"
