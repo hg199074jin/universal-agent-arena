@@ -11,7 +11,7 @@ An on-demand and repeatable agent arena: multiple independent CLI agents execute
 - **最终裁判：** ZCode
 - **模型路由：** 继承本机 Magpie / CLI 配置；不在仓库固定模型 ID
 - **执行方式：** 四个 CLI 全部使用 Headless / CLI 模式
-- **权限：** 各 CLI 使用自己的无人值守 / YOLO 参数
+- **权限：** 受限无人值守配置；不自动使用全权限/YOLO 绕过
 - **运行器：** Python 标准库 + Git；不依赖额外调度软件
 - **Orca：** 可选的 Worktree / 终端可视化后端，不是必需依赖
 

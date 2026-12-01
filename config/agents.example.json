@@ -1,9 +1,17 @@
 {
   "agents": {
-    "claude": {"enabled": true},
-    "codex": {"enabled": true},
-    "agy": {"enabled": true},
-    "opencode": {"enabled": true}
+    "claude": {
+      "enabled": true
+    },
+    "codex": {
+      "enabled": true
+    },
+    "agy": {
+      "enabled": true
+    },
+    "opencode": {
+      "enabled": true
+    }
   },
   "max_concurrency": 4,
   "quick_workers": null,
@@ -32,6 +40,7 @@
   "environment_allowlist": null,
   "bootstrap_argv": null,
   "acceptance_argv": null,
+  "workspace_root": null,
   "race_type": "Mission",
   "workspace_type": "Document",
   "review_depth": "Standard"
