@@ -244,9 +244,9 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
         matched = bool(excerpt and excerpt in text)
         locator_ok = True
         locator_supported = True
-        locator_match = re.search(r"(?:line|row)\s+(\d+)", str(locator or ""), re.IGNORECASE)
-        if not locator_match:
-            locator_supported = False
+        locator_text = str(locator or "")
+        locator_match = re.search(r"(?:line|row)\s+(\d+)", locator_text, re.IGNORECASE)
+        section_match = re.search(r"section\s+([0-9A-Za-z.]+)", locator_text, re.IGNORECASE)
         if locator_match:
             number = int(locator_match.group(1))
             lines = text.splitlines()
@@ -254,6 +254,35 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
                 locator_ok = bool(excerpt and excerpt in lines[number - 1])
             else:
                 locator_ok = False
+        elif re.search(r"rows?\s", locator_text, re.IGNORECASE):
+            row_tokens = [tok for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9_-]*", re.split(r"rows?\s", locator_text, maxsplit=1, flags=re.IGNORECASE)[1]) if tok.lower() not in {"and", "column", "amount", "columns"}]
+            if not row_tokens:
+                locator_supported = False
+            else:
+                row_lines = [
+                    line for line in text.splitlines()
+                    if line.split(",")[0].strip() in row_tokens
+                ]
+                if not row_lines:
+                    locator_supported = False
+                else:
+                    locator_ok = bool(excerpt and any(excerpt in line for line in row_lines))
+        elif section_match:
+            token = section_match.group(1)
+            heading_pattern = re.compile(rf"^#+\s*{re.escape(token)}(?:[.)\s]|$)", re.IGNORECASE | re.MULTILINE)
+            headings = list(re.finditer(r"^#+\s.*$", text, re.MULTILINE))
+            section_start = None
+            for index, heading in enumerate(headings):
+                if heading_pattern.match(heading.group(0)):
+                    section_start = heading.start()
+                    section_end = headings[index + 1].start() if index + 1 < len(headings) else len(text)
+                    break
+            if section_start is None:
+                locator_ok = False
+            else:
+                locator_ok = bool(excerpt and excerpt in text[section_start:section_end])
+        elif locator_text.strip():
+            locator_supported = False
         if not locator_supported:
             status = "unresolved" if matched else "rejected"
         else:
