@@ -1,0 +1,38 @@
+{
+  "agents": {
+    "claude": {"enabled": true},
+    "codex": {"enabled": true},
+    "agy": {"enabled": true},
+    "opencode": {"enabled": true}
+  },
+  "max_concurrency": 4,
+  "quick_workers": null,
+  "model_policy": "inherit",
+  "model_override": null,
+  "permission_profile": "restricted-unattended",
+  "timeouts": {
+    "setup": 300,
+    "agent": 900,
+    "verification": 300
+  },
+  "max_turns": null,
+  "max_budget_usd": null,
+  "input_max_bytes": 1073741824,
+  "input_max_files": 2000,
+  "environment_policy": "inherit_with_denylist",
+  "environment_denylist": [
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "NPM_TOKEN",
+    "PYPI_TOKEN",
+    "DOCKER_PASSWORD"
+  ],
+  "environment_allowlist": null,
+  "bootstrap_argv": null,
+  "acceptance_argv": null,
+  "race_type": "Mission",
+  "workspace_type": "Document",
+  "review_depth": "Standard"
+}

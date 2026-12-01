@@ -1,0 +1,82 @@
+import copy
+import json
+import unittest
+from pathlib import Path
+
+from arena.schema import SchemaError, load_worker_schema, validate_worker_result
+
+
+class WorkerSchemaTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.schema = load_worker_schema(Path("schemas/worker-result.schema.json"))
+
+    def valid_result(self):
+        return {
+            "schema_version": "1.0",
+            "summary": "Smoke summary",
+            "findings": [
+                {
+                    "finding_id": "F-1",
+                    "statement": "Contract lacks a payment milestone.",
+                    "kind": "risk",
+                    "evidence_refs": [
+                        {
+                            "relative_path": "input/contract.md",
+                            "locator": "section 3",
+                            "excerpt_or_value": "No payment milestone is stated.",
+                        }
+                    ],
+                    "reasoning": "The clause defines delivery but not payment timing.",
+                    "counter_evidence": [],
+                    "limitations": ["Only the supplied excerpt was reviewed."],
+                    "severity": "important",
+                    "confidence": 0.8,
+                    "follow_up": "Request the full payment schedule.",
+                }
+            ],
+            "assumptions": [],
+            "unresolved_questions": [],
+            "recommendations": [],
+        }
+
+    def test_valid_document_result_passes(self):
+        validate_worker_result(self.valid_result(), self.schema)
+
+    def test_missing_required_field_fails(self):
+        result = self.valid_result()
+        del result["summary"]
+        with self.assertRaises(SchemaError):
+            validate_worker_result(result, self.schema)
+
+    def test_wrong_type_fails(self):
+        result = self.valid_result()
+        result["findings"] = "not-a-list"
+        with self.assertRaises(SchemaError):
+            validate_worker_result(result, self.schema)
+
+    def test_additional_property_fails(self):
+        result = self.valid_result()
+        result["unexpected"] = True
+        with self.assertRaises(SchemaError):
+            validate_worker_result(result, self.schema)
+
+    def test_absolute_and_parent_paths_fail(self):
+        for bad_path in ["/etc/passwd", "../outside.md", "input/../../outside.md"]:
+            result = self.valid_result()
+            result["findings"][0]["evidence_refs"][0]["relative_path"] = bad_path
+            with self.assertRaises(SchemaError):
+                validate_worker_result(result, self.schema)
+
+    def test_unknown_schema_keyword_is_rejected(self):
+        schema = copy.deepcopy(self.schema)
+        schema["properties"]["summary"]["pattern"] = ".*"
+        with self.assertRaises(SchemaError):
+            validate_worker_result(self.valid_result(), schema)
+
+    def test_schema_file_is_json(self):
+        self.assertIsInstance(json.loads(Path("schemas/worker-result.schema.json").read_text()), dict)
+
+
+if __name__ == "__main__":
+    unittest.main()
