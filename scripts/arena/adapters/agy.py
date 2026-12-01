@@ -6,6 +6,29 @@ from pathlib import Path
 from ..config import ArenaConfig
 from .base import BaseAdapter, Envelope, TASK_PROMPT
 
+AGY_ALLOWED_COMMANDS = [
+    "command(printf)",
+    "command(cat)",
+    "command(rg)",
+    "command(ls)",
+    "command(find)",
+    "command(mkdir)",
+    "command(python3)",
+    "command(git)",
+    "command(node)",
+    "command(npm)",
+    "command(pytest)",
+    "command(unittest)",
+    "command(sed)",
+    "command(awk)",
+    "command(head)",
+    "command(tail)",
+    "command(wc)",
+    "command(sort)",
+    "command(uniq)",
+    "command(diff)",
+]
+
 
 class AgyAdapter(BaseAdapter):
     name = "agy"
@@ -21,7 +44,8 @@ class AgyAdapter(BaseAdapter):
             "json_schema": True,
             "print_timeout": True,
             "sandbox": True,
-            "auto_mode": True,
+            "accept_edits": True,
+            "session_command_allowlist": True,
         }
         return capability
 
@@ -35,9 +59,11 @@ class AgyAdapter(BaseAdapter):
             "--print-timeout",
             f"{config.timeouts.agent}s",
             "--mode",
-            "auto",
+            "accept-edits",
             "--sandbox",
             "--disable-slash-commands",
+            "--settings",
+            json.dumps({"permissions": {"allow": AGY_ALLOWED_COMMANDS}}, separators=(",", ":")),
         ]
         argv.extend(self.model_args(config))
         return argv
