@@ -232,6 +232,8 @@ CLI 参数会随上游版本变化，因此必须通过版本检查和适配器�
 - 若 CLI 输出或可用运行元数据提供模型 ID，则记录实际模型 ID；
 - 若无法可靠确认实际模型，则写明 unknown / inherited，不允许猜测；
 - Magpie 路由信息只有在用户提供或可读取的非敏感元数据能够确认时才记录；
+- 如果多个 CLI 实际解析到相同模型，标记 MODEL_DIVERSITY_LOW；如果路由组动态变化或无法确认，标记 model_diversity_unverified。不同 CLI 名称不等于不同模型；
+- 用户需要真正的多模型赛马时，应在 Magpie 中为各 CLI 配置不同模型 / Provider 或明确的路由策略，不能把同一个 Smart 路由误认为四个独立模型；
 - 绝不读取、导出或保存 API Key、OAuth Token 和供应商密码。
 
 ## 8. 两类任务的工作区隔离
