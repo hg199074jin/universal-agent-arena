@@ -1,0 +1,130 @@
+import os
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from arena.config import default_config
+from arena.workspaces import (
+    IntegrityError,
+    SetupError,
+    freeze_workspace,
+    prepare_build_workspaces,
+    prepare_document_workspaces,
+    verify_candidate,
+)
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+class DocumentWorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "contract.md").write_text("Payment due within 30 days.\n")
+        self.config = default_config()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_document_copies_are_independent_readonly_and_same_task(self):
+        workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task\nAnalyze.")
+        self.assertEqual(len(workspaces), 4)
+        task_hashes = {w.task_sha256 for w in workspaces.values()}
+        self.assertEqual(len(task_hashes), 1)
+        first = workspaces["claude"]
+        self.assertNotEqual((first.cwd / "input/contract.md").stat().st_ino, (self.source / "contract.md").stat().st_ino)
+        self.assertEqual(stat.S_IMODE((first.cwd / "input/contract.md").stat().st_mode), 0o444)
+        self.assertEqual(stat.S_IMODE((first.cwd / "TASK.md").stat().st_mode), 0o444)
+        (first.cwd / "input/contract.md").chmod(0o644)
+        (first.cwd / "input/contract.md").write_text("changed")
+        self.assertEqual((self.source / "contract.md").read_text(), "Payment due within 30 days.\n")
+
+    def test_symlinks_are_rejected(self):
+        (self.source / "link.md").symlink_to(self.source / "contract.md")
+        with self.assertRaises(IntegrityError):
+            prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
+
+    def test_special_files_are_rejected(self):
+        os.mkfifo(self.source / "pipe")
+        with self.assertRaises(IntegrityError):
+            prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
+
+    def test_file_count_limit_is_enforced(self):
+        self.config.input_max_files = 1
+        (self.source / "second.md").write_text("second")
+        with self.assertRaises(IntegrityError):
+            prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
+
+    def test_source_change_after_prepare_is_detected_at_freeze(self):
+        workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
+        (self.source / "contract.md").write_text("changed after copy")
+        with self.assertRaises(IntegrityError):
+            freeze_workspace(workspaces["claude"])
+
+    def test_opencode_permission_config_is_written(self):
+        workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
+        config = (workspaces["opencode"].cwd / "opencode.jsonc").read_text()
+        self.assertIn('"permissions"', config)
+        self.assertIn('"shell"', config)
+        self.assertIn('"deny"', config)
+
+
+class BuildWorkspaceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init")
+        git(self.repo, "config", "user.name", "Test")
+        git(self.repo, "config", "user.email", "test@example.com")
+        (self.repo / "README.md").write_text("base\n")
+        git(self.repo, "add", "README.md")
+        git(self.repo, "commit", "-m", "base")
+        self.config = default_config()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_build_worktrees_share_explicit_head(self):
+        head = git(self.repo, "rev-parse", "HEAD")
+        workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
+        self.assertEqual(len(workspaces), 4)
+        self.assertEqual({w.head for w in workspaces.values()}, {head})
+        self.assertEqual(len({w.cwd for w in workspaces.values()}), 4)
+
+    def test_dirty_repo_is_rejected_by_default(self):
+        (self.repo / "README.md").write_text("dirty\n")
+        with self.assertRaises(IntegrityError):
+            prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
+
+    def test_bootstrap_failure_marks_setup_failed(self):
+        self.config.bootstrap_argv = ["python3", "-c", "raise SystemExit(3)"]
+        with self.assertRaises(SetupError):
+            prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
+
+    def test_untracked_files_are_included_in_frozen_snapshot(self):
+        workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
+        workspace = workspaces["codex"]
+        (workspace.cwd / "new.txt").write_text("new file\n")
+        frozen = freeze_workspace(workspace)
+        self.assertTrue((frozen.snapshot_dir / "new.txt").exists())
+        self.assertIn("new.txt", frozen.untracked_files)
+
+    def test_independent_acceptance_failure_is_not_success(self):
+        self.config.acceptance_argv = ["python3", "-c", "raise SystemExit(1)"]
+        workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
+        frozen = freeze_workspace(workspaces["claude"])
+        verification = verify_candidate(frozen, self.config)
+        self.assertEqual(verification["status"], "FAILED")
+        self.assertFalse(verification["passed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

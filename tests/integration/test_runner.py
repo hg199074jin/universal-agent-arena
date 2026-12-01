@@ -1,0 +1,58 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+
+from arena.config import AgentConfig, default_config
+from arena.runner import cancel_run, load_run, start_run, status_run, wait_run
+
+
+FAKE_AGENT = Path(__file__).resolve().parents[1] / "fixtures" / "fake-cli" / "fake_agent.py"
+
+
+class RunnerLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "input.md").write_text("synthetic input\n")
+        self.task = self.root / "TASK.md"
+        self.task.write_text("# Task\nReturn the required JSON.\n")
+        self.config = default_config()
+        self.config.agents = {"claude": AgentConfig(command=str(FAKE_AGENT), enabled=True)}
+        self.config.max_concurrency = 1
+
+    def tearDown(self):
+        os.environ.pop("FAKE_MODE", None)
+        self.tmp.cleanup()
+
+    def test_start_status_wait_complete_without_identity_leak(self):
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        status = status_run(self.root, run_id)
+        self.assertNotIn("claude", json.dumps(status))
+        final = wait_run(self.root, run_id, timeout=15)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        run = load_run(self.root, run_id)
+        self.assertEqual(run.manifest["workers"]["claude"]["status"], "SUCCESS")
+        self.assertTrue((run.run_dir / "workers/claude/snapshot/result.json").exists())
+
+    def test_cancel_terminates_runner_and_marks_cancelled(self):
+        os.environ["FAKE_MODE"] = "sleep"
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        status = cancel_run(self.root, run_id)
+        self.assertEqual(status["state"], "CANCELLED")
+        run = load_run(self.root, run_id)
+        self.assertEqual(run.manifest["workers"]["claude"]["status"], "CANCELLED")
+
+    def test_wait_timeout_does_not_cancel(self):
+        os.environ["FAKE_MODE"] = "sleep"
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        status = wait_run(self.root, run_id, timeout=1)
+        self.assertEqual(status["state"], "RUNNING")
+        cancel_run(self.root, run_id)
+
+
+if __name__ == "__main__":
+    unittest.main()

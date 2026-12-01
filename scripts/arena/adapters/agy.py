@@ -1,0 +1,72 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from ..config import ArenaConfig
+from .base import BaseAdapter, Envelope, TASK_PROMPT
+
+
+class AgyAdapter(BaseAdapter):
+    name = "agy"
+    command = "agy"
+
+    def probe(self):
+        capability = super().probe()
+        capability.max_turns = False
+        capability.budget = False
+        capability.timeout = True
+        capability.flags = {
+            "output_format_json": True,
+            "json_schema": True,
+            "print_timeout": True,
+            "sandbox": True,
+            "auto_mode": True,
+        }
+        return capability
+
+    def build_argv(self, workspace: Path, config: ArenaConfig, workspace_type: str) -> list[str]:
+        argv = [
+            self.command_for(config),
+            "-p",
+            TASK_PROMPT,
+            "--output-format",
+            "json",
+            "--print-timeout",
+            f"{config.timeouts.agent}s",
+            "--mode",
+            "auto",
+            "--sandbox",
+            "--disable-slash-commands",
+        ]
+        argv.extend(self.model_args(config))
+        return argv
+
+    def parse_output(self, stdout: str) -> Envelope:
+        try:
+            data = json.loads(stdout)
+        except json.JSONDecodeError:
+            return Envelope(status="FAILED", reason="invalid_json")
+        raw_status = str(data.get("status") or "").upper()
+        response = str(data.get("response") or "")
+        denied = data.get("denied_actions") or []
+        if raw_status == "WAITING" or "waiting" in raw_status.lower():
+            status = "BLOCKED"
+            reason = "waiting"
+        elif any(word in response.lower() for word in ("authentication required", "login required", "not authenticated")):
+            status = "BLOCKED"
+            reason = "authentication"
+        elif denied:
+            status = "BLOCKED"
+            reason = "permission_denied"
+        else:
+            status = "SUCCESS" if raw_status == "SUCCESS" else "FAILED"
+            reason = raw_status.lower()
+        return Envelope(
+            status=status,
+            final_message=response,
+            reason=reason,
+            usage=data.get("usage"),
+            structured_output=data.get("structured_output"),
+            denied_actions=denied,
+        )
