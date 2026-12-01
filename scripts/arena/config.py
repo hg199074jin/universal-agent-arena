@@ -59,6 +59,7 @@ class ArenaConfig:
     environment_allowlist: list[str] | None = None
     bootstrap_argv: list[str] | None = None
     acceptance_argv: list[str] | None = None
+    workspace_root: str | None = None
     race_type: str = "Mission"
     workspace_type: str = "Document"
     review_depth: str = "Standard"
@@ -97,6 +98,11 @@ class ArenaConfig:
             value = getattr(self, name)
             if value is not None and (not isinstance(value, list) or not all(isinstance(item, str) for item in value)):
                 raise ConfigError(f"{name} must be an array of strings or null")
+        if self.workspace_root is not None:
+            if not isinstance(self.workspace_root, str) or not self.workspace_root.strip():
+                raise ConfigError("workspace_root must be a non-empty path string")
+            if not Path(self.workspace_root).is_absolute():
+                raise ConfigError("workspace_root must be an absolute path")
         if self.race_type not in {"Mission", "Track"}:
             raise ConfigError("race_type must be Mission or Track")
         if self.workspace_type not in {"Document", "Build"}:
@@ -132,6 +138,7 @@ class ArenaConfig:
             "environment_allowlist": self.environment_allowlist,
             "bootstrap_argv": self.bootstrap_argv,
             "acceptance_argv": self.acceptance_argv,
+            "workspace_root": self.workspace_root,
             "race_type": self.race_type,
             "workspace_type": self.workspace_type,
             "review_depth": self.review_depth,

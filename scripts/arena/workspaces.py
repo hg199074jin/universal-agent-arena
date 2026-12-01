@@ -184,7 +184,16 @@ def _write_worker_schema(workspace: Path) -> None:
     _write_readonly(workspace / "worker-result.schema.json", schema_path.read_text())
 
 
-def _new_workspace_root() -> Path:
+def _new_workspace_root(config: ArenaConfig) -> Path:
+    configured = getattr(config, "workspace_root", None)
+    if configured:
+        base = Path(configured).expanduser()
+        if not base.is_absolute():
+            raise IntegrityError("configured workspace_root must be absolute")
+        base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        root = base / f"arena-{secrets.token_hex(8)}"
+        root.mkdir(mode=0o700)
+        return root
     root = Path(tempfile.mkdtemp(prefix="arena-"))
     root.chmod(0o700)
     return root
@@ -211,7 +220,7 @@ def prepare_document_workspaces(
         raise IntegrityError(f"input byte size exceeds limit: {manifest['total_bytes']}")
     if manifest["max_path_length"] > 240:
         raise IntegrityError("input path length exceeds safe limit")
-    workspace_root = _new_workspace_root()
+    workspace_root = _new_workspace_root(config)
     free = shutil.disk_usage(workspace_root).free
     if free < manifest["total_bytes"] * 2 + 16 * 1024 * 1024:
         raise IntegrityError("insufficient disk space for input copies and output")
@@ -271,7 +280,7 @@ def prepare_build_workspaces(
     if _repo_status(repo) and not allow_dirty:
         raise IntegrityError("Build source repository is dirty")
     head = _git(repo, "rev-parse", "HEAD").stdout.strip()
-    workspace_root = _new_workspace_root()
+    workspace_root = _new_workspace_root(config)
     task_hash = hashlib.sha256(task_text.encode()).hexdigest()
     workspaces: dict[str, PreparedWorkspace] = {}
     try:

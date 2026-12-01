@@ -136,3 +136,43 @@ class BuildWorkspaceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ConfiguredWorkspaceRootTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "contract.md").write_text("Payment due within 30 days.\n")
+        self.config = default_config()
+        self.trusted_root = self.root / "trusted"
+        self.trusted_root.mkdir()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_document_workspaces_use_configured_root_and_leave_it_alive(self):
+        self.config.workspace_root = str(self.trusted_root)
+        workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
+        self.assertEqual(len(workspaces), 4)
+        self.assertTrue(self.trusted_root.exists())
+        for worker in workspaces.values():
+            self.assertIn(self.trusted_root.resolve(), worker.cwd.resolve().parents)
+            self.assertTrue(worker.cwd.exists())
+
+    def test_build_workspaces_use_configured_root(self):
+        repo = self.root / "repo"
+        repo.mkdir()
+        git(repo, "init", "-q")
+        git(repo, "config", "user.email", "arena@example.com")
+        git(repo, "config", "user.name", "Arena")
+        (repo / "main.py").write_text("print('hi')\n")
+        git(repo, "add", "main.py")
+        git(repo, "commit", "-qm", "init")
+        self.config.workspace_root = str(self.trusted_root)
+        workspaces = prepare_build_workspaces(self.root / "runs", repo, self.config, "# Task")
+        self.assertEqual(len(workspaces), 4)
+        self.assertTrue(self.trusted_root.exists())
+        for worker in workspaces.values():
+            self.assertIn(self.trusted_root.resolve(), worker.cwd.resolve().parents)

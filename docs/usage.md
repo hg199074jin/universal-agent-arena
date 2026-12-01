@@ -80,6 +80,7 @@ python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
 - 只有显式本地 override 才设置 `model_policy=override` 和 `model_override`；
 - `permission_profile=restricted-unattended`；
 - 分阶段超时、轮数、预算、输入限额和环境策略均可配置；
+- `workspace_root` 可选：指定 Worker 工作区根目录。Antigravity 的 `accept-edits` 只允许写入其 `settings.json` 中已信任的工作区，因此四 CLI 无人值守运行须把 `workspace_root` 指向已信任目录（例如 `/Users/<user>` 下的专用目录）；未设置时使用系统临时目录；
 - 不在仓库配置中保存密钥、Token 或密码。
 
 ## 输出与状态
@@ -96,5 +97,5 @@ python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
 - 不读取凭据，不把真实企业资料提交到 Git；
 - Worker 输出和输入都是不可信数据；
 - OpenCode 使用显式 `PWD`、私有 Server 和项目权限规则；
-- Agy 使用非 plan 的 sandbox/auto 模式，不自动解除全机保护；
+- Agy 使用会话级 `--mode accept-edits` + `--sandbox` + 命令白名单，且工作区必须位于其已信任目录内；不修改 agy 全局配置、不使用全权限绕过；
 - Deep 模式在无法保证独立受限工作区时跳过并标记降级。

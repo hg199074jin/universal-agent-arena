@@ -90,3 +90,15 @@ class ConfigTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkspaceRootConfigTests(unittest.TestCase):
+    def test_relative_workspace_root_is_rejected(self):
+        from arena.config import config_from_dict
+        with self.assertRaises(Exception):
+            config_from_dict({"workspace_root": "relative/path"})
+
+    def test_empty_workspace_root_is_rejected(self):
+        from arena.config import config_from_dict
+        with self.assertRaises(Exception):
+            config_from_dict({"workspace_root": ""})
