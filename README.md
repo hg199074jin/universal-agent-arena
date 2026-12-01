@@ -74,6 +74,6 @@ python3 scripts/arena.py start \
 
 ## 当前状态
 
-✅ 核心 V1 已实现：四个 CLI Adapter、Document/Build 隔离、业务结果协议、匿名评审包、证据核验、裁决冻结与揭盲、ZCode Skill。Phase 0 本机预检与核心真实验收记录见验证文档。V1 正式运行宿主为 macOS；Windows/Linux、Orca 适配器、Track Benchmark 与 Dashboard 暂缓。
+✅ 核心 V1 已实现：四个 CLI Adapter、Document/Build 隔离、业务结果协议、匿名评审包、证据核验、裁决冻结与揭盲、ZCode Skill。Phase 0 本机预检与核心真实验收（Document 4/4、Build 4/4）见验证文档。V1 正式运行宿主为 macOS；Windows/Linux、Orca 适配器、Track Benchmark 与 Dashboard 暂缓。
 
 Owner: [hg199074jin](https://github.com/hg199074jin) · License: TBD
