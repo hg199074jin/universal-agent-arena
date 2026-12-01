@@ -124,6 +124,8 @@ def start_run(
     _atomic_json(run.run_dir / "worker-runtime.json", runtime)
     if workspaces:
         first = next(iter(workspaces.values()))
+        run.manifest["source_root"] = str(first.source_root)
+        run.manifest["input_manifest"] = first.source_snapshot
         _atomic_json(run.run_dir / "input-manifest.json", first.source_snapshot)
     if not runtime["workers"]:
         run.manifest["state"] = "FAILED"

@@ -39,6 +39,13 @@ class RunnerLifecycleTests(unittest.TestCase):
         self.assertEqual(run.manifest["workers"]["claude"]["status"], "SUCCESS")
         self.assertTrue((run.run_dir / "workers/claude/snapshot/result.json").exists())
 
+    def test_manifest_records_source_and_input_manifest_for_judge(self):
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        run = load_run(self.root, run_id)
+        self.assertEqual(run.manifest["source_root"], str(self.source.resolve()))
+        self.assertIn("input.md", run.manifest["input_manifest"]["files"])
+        cancel_run(self.root, run_id)
+
     def test_cancel_terminates_runner_and_marks_cancelled(self):
         os.environ["FAKE_MODE"] = "sleep"
         run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
