@@ -44,6 +44,18 @@ def build_parser() -> argparse.ArgumentParser:
     reveal.add_argument("run_id")
     reveal.add_argument("--root", default=".")
 
+    verify = subparsers.add_parser("verify", help="Re-check one finding by anonymous slot")
+    verify.add_argument("run_id")
+    verify.add_argument("--slot", required=True)
+    verify.add_argument("--finding", required=True)
+    verify.add_argument("--root", default=".")
+
+    freeze = subparsers.add_parser("freeze", help="Freeze verdict and scorecard before reveal")
+    freeze.add_argument("run_id")
+    freeze.add_argument("--verdict", required=True)
+    freeze.add_argument("--scorecard", required=True)
+    freeze.add_argument("--root", default=".")
+
     internal = subparsers.add_parser("_run", help=argparse.SUPPRESS)
     internal.add_argument("run_id")
     internal.add_argument("--root", default=".")
@@ -82,6 +94,18 @@ def main(argv=None) -> int:
     if args.command == "reveal":
         from arena.judge_packet import reveal
         print(json.dumps(reveal(args.root, args.run_id), ensure_ascii=False))
+        return 0
+    if args.command == "verify":
+        from arena.judge_packet import verify_evidence
+        print(json.dumps(verify_evidence(args.root, args.run_id, args.slot, args.finding), ensure_ascii=False))
+        return 0
+    if args.command == "freeze":
+        from arena.judge_packet import freeze_verdict
+        from arena.runner import load_run
+        run = load_run(args.root, args.run_id)
+        scorecard = json.loads(Path(args.scorecard).read_text())
+        freeze_verdict(run, Path(args.verdict).read_text(), scorecard)
+        print(json.dumps({"run_id": args.run_id, "frozen": True}))
         return 0
     return 2
 

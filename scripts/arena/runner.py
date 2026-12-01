@@ -254,6 +254,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             worker["model"] = getattr(result.envelope, "model", None)
             worker["provider"] = getattr(result.envelope, "provider", None)
             worker["usage"] = getattr(result.envelope, "usage", None)
+            worker["final_message"] = getattr(result.envelope, "final_message", "")
         try:
             frozen = freeze_workspace(workspaces[result.worker_id])
             verification = verify_candidate(frozen, config)

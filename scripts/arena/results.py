@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .manifest import Run
+from .schema import SchemaError, load_worker_schema, validate_worker_result
+
+
+@dataclass
+class ParsedResult:
+    worker_id: str
+    parse_status: str
+    schema_valid: bool
+    parse_degraded: bool = False
+    unstructured_fallback: bool = False
+    result: dict[str, Any] | None = None
+    file_error: str | None = None
+    report_conflict: bool = False
+    errors: list[str] = field(default_factory=list)
+
+
+def _extract_json_candidates(text: str) -> list[Any]:
+    candidates: list[Any] = []
+    try:
+        candidates.append(json.loads(text))
+    except json.JSONDecodeError:
+        pass
+    for match in re.finditer(r"```(?:json)?\s*(.*?)```", text, re.DOTALL | re.IGNORECASE):
+        try:
+            candidates.append(json.loads(match.group(1).strip()))
+        except json.JSONDecodeError:
+            continue
+    return candidates
+
+
+def parse_worker_result(
+    run: Run,
+    worker_id: str,
+    schema_path: str | Path,
+    final_message: str = "",
+) -> ParsedResult:
+    schema = load_worker_schema(schema_path)
+    snapshot = run.run_dir / "workers" / worker_id / "snapshot"
+    result_path = snapshot / "result.json"
+    parsed = ParsedResult(worker_id=worker_id, parse_status="no_usable_result", schema_valid=False)
+    candidate: Any = None
+    if result_path.exists():
+        try:
+            candidate = json.loads(result_path.read_text())
+            parsed.parse_status = "file"
+        except json.JSONDecodeError:
+            parsed.file_error = "invalid_json"
+    if candidate is None and final_message:
+        candidates = [item for item in _extract_json_candidates(final_message) if isinstance(item, dict)]
+        if len(candidates) == 1:
+            candidate = candidates[0]
+            parsed.parse_status = "final_json"
+            parsed.parse_degraded = True
+        elif len(candidates) > 1:
+            parsed.errors.append("multiple_json_candidates")
+    if candidate is None:
+        if final_message:
+            parsed.parse_status = "unstructured_fallback"
+            parsed.unstructured_fallback = True
+        return parsed
+    try:
+        validate_worker_result(candidate, schema)
+    except SchemaError as exc:
+        parsed.errors.append(str(exc))
+        parsed.parse_status = "schema_invalid"
+        return parsed
+    parsed.result = candidate
+    parsed.schema_valid = True
+    report_path = snapshot / "report.md"
+    if report_path.exists():
+        report = report_path.read_text(errors="replace")
+        summary = str(candidate.get("summary") or "")
+        parsed.report_conflict = bool(summary and summary not in report)
+    return parsed
+
+
+def determine_quorum(valid_count: int, requested_count: int) -> dict[str, Any]:
+    if valid_count == 0:
+        status = "FAILED_NO_VALID_CANDIDATE"
+    elif valid_count == 1:
+        status = "DEGRADED_SINGLE_CANDIDATE"
+    else:
+        status = "READY_FOR_JUDGE"
+    return {
+        "status": status,
+        "valid_count": valid_count,
+        "requested_count": requested_count,
+        "partial_quorum": valid_count < requested_count,
+        "ranking_allowed": valid_count >= 2,
+    }
+
+
+def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
+    schema_path = Path(root) / "schemas" / "worker-result.schema.json"
+    valid_count = 0
+    integrity_failed = bool(run.manifest.get("integrity_events"))
+    for worker_id, worker in run.manifest["workers"].items():
+        parsed = parse_worker_result(run, worker_id, schema_path, str(worker.get("final_message") or ""))
+        worker["parse_status"] = parsed.parse_status
+        worker["schema_valid"] = parsed.schema_valid
+        worker["parse_degraded"] = parsed.parse_degraded
+        worker["unstructured_fallback"] = parsed.unstructured_fallback
+        worker["report_conflict"] = parsed.report_conflict
+        worker["parse_errors"] = parsed.errors
+        verification_status = worker.get("verification_status")
+        eligible = (
+            worker.get("status") == "SUCCESS"
+            and parsed.schema_valid
+            and verification_status not in {"FAILED", "TIMEOUT", "INTEGRITY_FAILED", "ERROR"}
+            and not integrity_failed
+        )
+        worker["eligible"] = eligible
+        if parsed.result is not None:
+            result_path = run.run_dir / "workers" / worker_id / "result.json"
+            result_path.write_text(json.dumps(parsed.result, indent=2, ensure_ascii=False) + "\n")
+            result_path.chmod(0o600)
+            markdown = run.run_dir / "workers" / worker_id / "result.md"
+            source_report = run.run_dir / "workers" / worker_id / "snapshot" / "report.md"
+            if source_report.exists() and not parsed.report_conflict:
+                markdown.write_text(source_report.read_text(errors="replace"))
+            else:
+                markdown.write_text(f"# {parsed.result.get('summary', 'Result')}\n")
+            markdown.chmod(0o600)
+        if eligible:
+            valid_count += 1
+    quorum = determine_quorum(valid_count, len(run.manifest["workers"]))
+    run.manifest["quorum"] = quorum
+    run.manifest["state"] = "RESULTS_FROZEN"
+    run.save_manifest()
+    run.save_public_status()
+    return quorum
