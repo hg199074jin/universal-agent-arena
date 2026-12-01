@@ -12,8 +12,8 @@ class CodexAdapter(BaseAdapter):
     name = "codex"
     command = "codex"
 
-    def probe(self):
-        capability = super().probe()
+    def probe(self, command=None):
+        capability = super().probe(command)
         capability.max_turns = False
         capability.budget = False
         capability.timeout = False

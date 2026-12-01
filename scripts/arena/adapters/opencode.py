@@ -12,8 +12,8 @@ class OpenCodeAdapter(BaseAdapter):
     name = "opencode"
     command = "opencode"
 
-    def probe(self):
-        capability = super().probe()
+    def probe(self, command=None):
+        capability = super().probe(command)
         capability.max_turns = False
         capability.budget = False
         capability.timeout = False

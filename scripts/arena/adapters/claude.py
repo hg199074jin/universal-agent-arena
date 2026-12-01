@@ -11,8 +11,8 @@ class ClaudeAdapter(BaseAdapter):
     name = "claude"
     command = "claude"
 
-    def probe(self):
-        capability = super().probe()
+    def probe(self, command=None):
+        capability = super().probe(command)
         capability.max_turns = True
         capability.budget = True
         capability.timeout = False

@@ -55,6 +55,14 @@ class RunnerLifecycleTests(unittest.TestCase):
         run = load_run(self.root, run_id)
         self.assertEqual(run.manifest["quorum"]["status"], "FAILED_NO_VALID_CANDIDATE")
 
+    def test_missing_cli_is_marked_missing_not_interrupted(self):
+        self.config.agents = {"claude": AgentConfig(command="/definitely/missing/claude", enabled=True)}
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        final = wait_run(self.root, run_id, timeout=10)
+        self.assertEqual(final["state"], "FAILED")
+        run = load_run(self.root, run_id)
+        self.assertEqual(run.manifest["workers"]["claude"]["status"], "MISSING")
+
     def test_wait_timeout_does_not_cancel(self):
         os.environ["FAKE_MODE"] = "sleep"
         run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")

@@ -43,8 +43,8 @@ class BaseAdapter:
     name = "base"
     command = ""
 
-    def probe(self) -> Capability:
-        path = shutil.which(self.command)
+    def probe(self, command: str | None = None) -> Capability:
+        path = shutil.which(command or self.command)
         if not path:
             return Capability(name=self.name, path=None, noninteractive=False)
         version = "unknown"

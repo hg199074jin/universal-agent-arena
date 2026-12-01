@@ -251,8 +251,8 @@ def prepare_document_workspaces(
         raise
 
 
-def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", str(repo), *args], check=check, capture_output=True, text=True)
+def _git(repo: Path, *args: str, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(repo), *args], check=check, capture_output=True, text=True, env=env)
 
 
 def _repo_status(repo: Path) -> str:
@@ -332,6 +332,24 @@ def _verify_frozen_hashes(snapshot_dir: Path, expected: dict[str, str]) -> None:
         raise IntegrityError("frozen snapshot hash mismatch")
 
 
+def _diff_with_untracked(repo: Path, head: str, untracked: list[str], index_path: Path, paths: list[str] | None = None) -> str:
+    env = os.environ.copy()
+    env["GIT_INDEX_FILE"] = str(index_path)
+    try:
+        _git(repo, "read-tree", head, env=env)
+        if untracked:
+            _git(repo, "add", "-N", "--", *untracked, env=env)
+        argv = ["diff", "--binary", head]
+        if paths:
+            argv.extend(["--", *paths])
+        return _git(repo, *argv, env=env).stdout
+    finally:
+        try:
+            index_path.unlink()
+        except FileNotFoundError:
+            pass
+
+
 def freeze_workspace(workspace: PreparedWorkspace) -> PreparedWorkspace:
     if workspace.snapshot_dir is not None:
         _verify_frozen_hashes(workspace.snapshot_dir, workspace.frozen_hashes)
@@ -352,30 +370,36 @@ def freeze_workspace(workspace: PreparedWorkspace) -> PreparedWorkspace:
         current_head = _git(workspace.source_root, "rev-parse", "HEAD").stdout.strip()
         if current_head != workspace.source_head or _repo_status(workspace.source_root):
             raise IntegrityError("Build source repository changed during run")
-        diff = _git(workspace.cwd, "diff", "--binary", "HEAD").stdout
-        workspace.diff_path = workspace.archive_dir / "diff.patch"
-        workspace.diff_path.write_text(diff)
-        test_diff = _git(
-            workspace.cwd,
-            "diff",
-            "--binary",
-            "HEAD",
-            "--",
-            "tests",
-            "test",
-            "pyproject.toml",
-            "setup.cfg",
-            "tox.ini",
-            "pytest.ini",
-            "package.json",
-            ".github",
-        ).stdout
-        workspace.test_diff_path = workspace.archive_dir / "test-changes.patch"
-        workspace.test_diff_path.write_text(test_diff)
         workspace.untracked_files = _git(workspace.cwd, "ls-files", "--others", "--exclude-standard").stdout.splitlines()
         for relative in workspace.untracked_files:
             if Path(relative).name in EXCLUDED_INPUT_NAMES or Path(relative).suffix.lower() in SENSITIVE_SUFFIXES:
                 raise IntegrityError(f"sensitive untracked file in candidate: {relative}")
+        diff = _diff_with_untracked(
+            workspace.cwd,
+            workspace.source_head,
+            workspace.untracked_files,
+            workspace.archive_dir / ".diff-index",
+        )
+        workspace.diff_path = workspace.archive_dir / "diff.patch"
+        workspace.diff_path.write_text(diff)
+        test_diff = _diff_with_untracked(
+            workspace.cwd,
+            workspace.source_head,
+            workspace.untracked_files,
+            workspace.archive_dir / ".test-diff-index",
+            [
+                "tests",
+                "test",
+                "pyproject.toml",
+                "setup.cfg",
+                "tox.ini",
+                "pytest.ini",
+                "package.json",
+                ".github",
+            ],
+        )
+        workspace.test_diff_path = workspace.archive_dir / "test-changes.patch"
+        workspace.test_diff_path.write_text(test_diff)
         snapshot_dir = workspace.archive_dir / "snapshot"
         if snapshot_dir.exists():
             shutil.rmtree(snapshot_dir)

@@ -92,6 +92,20 @@ def start_run(
     runtime = {"run_id": run.manifest["run_id"], "root": str(root), "workers": []}
     for worker_id, workspace in workspaces.items():
         adapter = _adapter(worker_id)
+        capability = adapter.probe(run_config.agents[worker_id].command)
+        run.manifest["workers"][worker_id]["capability"] = {
+            "version": capability.version,
+            "path": capability.path,
+            "noninteractive": capability.noninteractive,
+            "structured_output": capability.structured_output,
+            "max_turns": capability.max_turns,
+            "budget": capability.budget,
+            "timeout": capability.timeout,
+        }
+        if not capability.path or not capability.noninteractive:
+            run.manifest["workers"][worker_id]["status"] = "MISSING"
+            run.manifest["workers"][worker_id]["eligible"] = False
+            continue
         argv = adapter.build_argv(workspace.cwd, run_config, workspace_type)
         runtime["workers"].append(
             {
@@ -111,6 +125,11 @@ def start_run(
     if workspaces:
         first = next(iter(workspaces.values()))
         _atomic_json(run.run_dir / "input-manifest.json", first.source_snapshot)
+    if not runtime["workers"]:
+        run.manifest["state"] = "FAILED"
+        run.save_manifest()
+        run.save_public_status()
+        return run.manifest["run_id"]
     runner = subprocess.Popen(
         [sys.executable, "-I", str(Path(__file__).resolve().parents[1] / "arena.py"), "_run", run.manifest["run_id"], "--root", str(root)],
         stdin=subprocess.DEVNULL,

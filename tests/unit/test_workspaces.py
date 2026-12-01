@@ -123,6 +123,7 @@ class BuildWorkspaceTests(unittest.TestCase):
         frozen = freeze_workspace(workspace)
         self.assertTrue((frozen.snapshot_dir / "new.txt").exists())
         self.assertIn("new.txt", frozen.untracked_files)
+        self.assertIn("new file", frozen.diff_path.read_text())
 
     def test_independent_acceptance_failure_is_not_success(self):
         self.config.acceptance_argv = ["python3", "-c", "raise SystemExit(1)"]

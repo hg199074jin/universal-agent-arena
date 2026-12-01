@@ -11,8 +11,8 @@ class AgyAdapter(BaseAdapter):
     name = "agy"
     command = "agy"
 
-    def probe(self):
-        capability = super().probe()
+    def probe(self, command=None):
+        capability = super().probe(command)
         capability.max_turns = False
         capability.budget = False
         capability.timeout = True
