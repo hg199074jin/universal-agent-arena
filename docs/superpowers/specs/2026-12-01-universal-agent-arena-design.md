@@ -204,7 +204,7 @@ CLI 参数会随上游版本变化，因此必须通过版本检查和适配器�
 
 **Universal Agent Arena 不负责选择模型，不保存固定模型 ID，不修改 Magpie。**
 
-模型由用户现有的 Magpie 和各 CLI 配置决定。运行器默认继承当前 CLI 的模型、Provider、路由和认证配置。用户当前拟采用的 StepFun / Terra / Neon / DeepSeek Flash 分配只属于本机 Magpie 配置，不写入仓库；未来修改路由不需要修改 Skill。
+模型由用户现有的 Magpie 和各 CLI 配置决定。运行器默认继承当前 CLI 的模型、Provider、路由和认证配置。任何当前模型映射只属于本机 Magpie 配置，不写入仓库；未来修改路由不需要修改 Skill。
 
 四个 CLI 的当前模型意向属于用户本机的 Magpie 配置，不属于本仓库的默认配置。未来切换模型、路由组或 Provider，只在 Magpie / CLI 配置侧完成，不需要修改 Skill 或重新发布 Skill。
 
