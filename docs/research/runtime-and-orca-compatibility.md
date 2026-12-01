@@ -56,7 +56,9 @@ Magpie 的设计目标就是在各 Agent 已有配置中选择模型和 Provider
 - 不写入 ~/.claude、~/.codex、~/.config/opencode、~/.gemini 等全局配置；
 - 不读取 Magpie 密钥、OAuth 凭据或 providers.json；
 - 只记录 CLI 或 Magpie 能明确提供的非敏感模型元数据；
-- 如果无法确认真实模型，记录 unknown / inherited。
+- 如果无法确认真实模型，记录 unknown / inherited；
+- 如果四个 CLI 实际落到相同模型，提示模型多样性不足；若模型 ID 不可见，则明确标记未验证；
+- 不要让四个 CLI 全部使用同一个动态 Smart 路由后，就把它们称为四种模型。
 
 Antigravity 需要特别关注其 Gemini API endpoint 模式。Google 官方文档说明可以通过 modelProvider = gemini、GEMINI_API_KEY 和 GOOGLE_GEMINI_BASE_URL 使用 Gemini-compatible endpoint；Magpie 官方文档也列出 Antigravity CLI 支持。实际使用时，仍应在用户本机执行 agy models 和无害请求，确认当前 Magpie 端点向该 CLI 暴露了所需模型。不要在本仓库写死 Neon 或任何其他模型 ID。
 
