@@ -1119,9 +1119,11 @@ def run_existing(root: str | Path, run_id: str) -> None:
             update_public_status(run, state="FAILED")
             return
         for worker_id, verification in (postrun.get("results") or {}).items():
-            if verification.get("status") == "FAILED":
+            if verification.get("status") in {"FAILED", "TIMEOUT"}:
                 run.manifest["workers"][worker_id]["eligible"] = False
-                run.manifest["workers"][worker_id]["postrun_reason"] = "acceptance_failed"
+                run.manifest["workers"][worker_id]["postrun_reason"] = (
+                    "acceptance_failed" if verification.get("status") == "FAILED" else "acceptance_timeout"
+                )
         run.save_manifest()
     try:
         from .results import finalize_results

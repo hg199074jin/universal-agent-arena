@@ -63,3 +63,11 @@
 - BA-T12：真实 Document Review + Build Winner 各一场自动化部分已完成（CLI/Web E2E）；关键结论/model/usage 证据的操作员独立人工核对仍未完成——完成前不自证 PASS。
 - BA03 RED commit 缺失（测试随 GREEN 提交，负例直接覆盖）——Gate B-a 审阅时请独立复核。
 - DOCX/OCR、L3–L4、ClaimGroup、Deep、multi-panel、arbitration、预算、导出、Build Apply：按计划属 B-b/B-c，未在 B-a 声称。
+
+## Gate B-a 复审残余 P2/P3（非阻塞，随 B-b 处理，2026-12-03）
+
+- deliver 端点：验证失败/未冻结的 RuntimeError → 409 STATE_CONFLICT（非 BLIND_COMPROMISED）；invalid decision_type → 422 INVALID_SCHEMA（**已在本加固 commit 修复**）。
+- execute 响应 preview_ref 指向 deliveries/<id>/v<N>.json（**已修复**）；runner postrun TIMEOUT 标签 acceptance_timeout（**已修复**）。
+- HTTP adapter（BLOCKED 路径）：EXTERNAL_INTENT/RESULT 事件未发（仅成功审计行）；body usage 未nią；run_review 用 default_config() 预算；blind 事实（active_judge_unverified/judge_identity_sealed/operator_identity_visible）未记录；baseline_hash 恒 None —— 随真实授权或 B-b 处理。
+- BA01 加固：evidence/ 目录未进 RUNNER_OWNED_FILES 冲突检查；_copy_tree(exclude={'evidence'}) 仍为全深度排除；_walk_prepared 无敏感名过滤；ingest 超时抛错而非 unsupported(coverage)。
+- record_check 非原子重写 manifest-summary.json（checks.jsonl 为真实记录）；ingest DEFAULT_LIMITS['max_view_bytes']未用（执行用 anchors.MAX_VIEW_BYTES）；version.py 死循环已清理。

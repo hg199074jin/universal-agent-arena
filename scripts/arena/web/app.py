@@ -628,12 +628,17 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         try:
             doc = build_delivery(context, delivery_id=delivery_id, delivery_strategy=strategy)
         except RuntimeError as exc:
-            raise ApiError(409, "BLIND_COMPROMISED", str(exc))
+            # Validation failures and non-frozen runs are state conflicts, not
+            # blind-compromise events (the compromise refusal is rare and
+            # distinguished by message).
+            if "no anonymous projection" in str(exc):
+                raise ApiError(409, "BLIND_COMPROMISED", str(exc))
+            raise ApiError(409, "STATE_CONFLICT", str(exc))
         return 202, {
             "delivery_id": delivery_id,
             "version": doc["version"],
             "state": "DRAFT",
-            "preview_ref": preview_ref,
+            "preview_ref": f"runs/{run_id}/deliveries/{delivery_id}/v{doc['version']}.json",
         }
 
     @staticmethod
@@ -667,7 +672,13 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 base_version=body.get("base_version"),
             )
         except DecisionError as exc:
-            raise ApiError(409, "VERSION_CONFLICT" if "VERSION_CONFLICT" in str(exc) else "BASE_SUPERSEDED", str(exc))
+            if "invalid decision_type" in str(exc):
+                raise ApiError(422, "INVALID_SCHEMA", str(exc))
+            raise ApiError(
+                409,
+                "VERSION_CONFLICT" if "VERSION_CONFLICT" in str(exc) else "BASE_SUPERSEDED",
+                str(exc),
+            )
         return {"decision_id": decision["decision_id"], "version": decision["version"]}
 
     def _exchange(self) -> None:

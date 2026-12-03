@@ -45,3 +45,8 @@
 - 审阅者 magpie-reviewer（独立模型）判 FAIL：P1-1（Build 多 worker `.git` 文件分歧）、P1-2（review 预算/CSV 重复误判）、P1-3（后置验证 eligibility 覆盖）、P1-4（supersede/validate 未接线）、P1-5（worker-result anchor_id schema）。P1-1 已在审阅中途修复并提交（6eab2dd，343 OK）。
 - 整改：Rule Judge 请求=3+checks（锚点数不再耗预算）；duplicate 需 rejected duplicate check；worker_eligible(postrun_verification) 覆盖 finalize；交付版本自增+自动 supersede+不可变 v<N> 文件+DELIVERY_VALIDATED；schema 补 anchor_id/input_snapshot_id；REQUIRES_IDEMPOTENCY 补 3 kind；view 0600/2MiB；PDF 页上限/文档级限制标注/CID 跳过；cached cell_kind；csv row_id 对齐 ingest；fixture hash 内容绑定；plan/preview 不伪造 preview_ref；Build L1 冻结快照根；review 页内嵌锚点/复核/交付/裁定 UI；(a)–(e) 回归测试；tautology 修复；补 docs/validation/phase-b-a 报告。
 - 下一步：冻结 SHA → 重新独立审阅 → Gate B-a 记 PARTIAL/D18。
+
+## Gate B-a 终判 PARTIAL（2026-12-03，冻结 SHA 98f136f）
+
+- 复审（magpie-reviewer，独立模型，冻结树）：首轮 5 P1 全部关闭并验证；(a)–(e) 回归测试实质存在；360 OK（协调者运行）。BA01–BA06 判定 PASS，P0/P1 无未关闭。
+- 按 §10/§12.3：**Gate B-a = PARTIAL**（BA-T06 HTTP 真实 API BLOCKED/BA-T12 待人工核对/Windows BLOCKED），进入 B-b，残余 P2/P3 入 backlog。

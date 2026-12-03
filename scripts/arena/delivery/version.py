@@ -161,25 +161,21 @@ def create_delivery_version(
     known: list[dict] = []
     if previous_versions_path.exists():
         known = json.loads(previous_versions_path.read_text())
-    for delivery in {item.get("delivery_id") for item in known}:
-        if delivery != delivery_id:
+    known_for_delivery = [item for item in known if item.get("delivery_id") == delivery_id]
+    version = (max(int(item.get("version", 0)) for item in known_for_delivery) + 1) if known_for_delivery else 1
+    # A new version invalidates prior approvals: supersede every earlier
+    # version of this delivery (old artifacts are kept, never mutated).
+    for item in known_for_delivery:
+        if int(item.get("version", 0)) >= version:
             continue
-    version = 1
-    if known:
-        version = max(int(item.get("version", 0)) for item in known if item.get("delivery_id") == delivery_id) + 1
-        # A new version invalidates prior approvals: supersede every earlier
-        # version of this delivery (old artifacts are kept, never mutated).
-        for item in known:
-            if item.get("delivery_id") != delivery_id or int(item.get("version", 0)) >= version:
-                continue
-            already = context.deliveries_dir / f"{delivery_id}-v{int(item['version'])}-superseded.json"
-            if not already.exists():
-                supersede_delivery_version(
-                    context,
-                    delivery_id=delivery_id,
-                    version=int(item["version"]),
-                    reason=f"superseded by version {version}",
-                )
+        already = context.deliveries_dir / f"{delivery_id}-v{int(item['version'])}-superseded.json"
+        if not already.exists():
+            supersede_delivery_version(
+                context,
+                delivery_id=delivery_id,
+                version=int(item["version"]),
+                reason=f"superseded by version {version}",
+            )
     record = {
         "delivery_id": delivery_id,
         "version": version,
@@ -196,7 +192,6 @@ def create_delivery_version(
         key=f"delivery-created:{delivery_id}:{version}",
     )
     return record
-
 
 def supersede_delivery_version(context: RunContext, *, delivery_id: str, version: int, reason: str) -> dict:
     record = {
