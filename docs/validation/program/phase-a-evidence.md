@@ -8,14 +8,14 @@
 | 项 | 结果 | 命令 |
 |---|---|---|
 | T00 基线（A01 时点） | **126 tests OK, 36.2s** | `PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` |
-| Gate A 全量（当前） | **238 tests OK, 117.5s** | 同上（126 基线 + 112 新增） |
+| Gate A 全量（复审修复后，当前） | **262 tests OK, 124.9s** | 同上（126 基线 + 131 新增/修复；复审修复前 238 为历史记录） |
 | B01–B08 探针 | 8/8 PASS（A02 后） | `PYTHONPATH=scripts python3 docs/validation/program/red-probes/b-red-probes.py` |
 
 ## T00–T32 映射
 
 | T | 证据 | 结果 |
 |---|---|---|
-| T00 | 基线 126 OK；Gate A 全量 238 OK | PASS |
+| T00 | 基线 126 OK；Gate A 复审修复后全量 **262 OK（124.9s）**（修复前 238 为历史） | PASS |
 | T01 | `tests/unit/test_eligibility.py`、`test_regression_edges.py`、集成 quorum；B01a/B01b 探针 PASS | PASS |
 | T02 | `tests/unit/test_config_resolution.py`（显式>ARENA_CONFIG>repo_local>默认；无效显式不回退；default_config 纯函数） | PASS |
 | T03 | `tests/unit/test_preflight.py`（check-only 默认阻断且不写；`--repair` 锁+备份+原子写+回读；B03 探针） | PASS |
@@ -40,7 +40,7 @@
 | T20 | `test_web_api`（候选投影无身份/路径）、`test_web_pages`（无 innerHTML/eval、CSP、静态白名单、handles 不露路径） | PASS |
 | T21 | `test_web_api.test_pending_candidates_verdict_and_blind_gate`（未冻结 reveal 409）；`test_judge_packet` 哈希门禁 | PASS |
 | T22 | `test_web_api` exchange（128-bit/60s/单次/回放 409/Origin 403/Cookie 属性/fragment 拒绝）、`test_poc_auth` 并发恰一成功 | PASS |
-| T23 | `test_web_api.test_mutation_requires_csrf_origin_and_authorized_run`（跨会话读 200、跨会话 mutation 403、实例绑定见 `test_poc_auth`） | PASS |
+| T23 | `test_web_api.test_mutation_requires_csrf_origin_and_authorized_run` + `test_run_scoped_get_authorization_matrix`（跨会话 run 读取与 mutation 均 403 RUN_UNAUTHORIZED；未认证 401；实例绑定见 `test_poc_auth`） | PASS |
 | T24 | `test_web_api.test_host_origin_and_unknown_paths`（Host 403、CSRF 403、路径 404、artifact 404）、`test_web_pages` CSP | PASS |
 | T25 | 任务页静态结构 + `POST /api/v1/runs`（同一 Runner/422 缺输入/Deep 拒绝/handle 授权）实测；浏览器级 smoke 见下 | PASS |
 | T26 | 评审页结构 + `candidates`/`verdict` API（匿名、pending、真实评分 null、缺席槽不显示） | PASS |

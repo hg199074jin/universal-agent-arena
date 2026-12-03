@@ -18,7 +18,7 @@
     {"id": "A03", "title": "事件日志/不可变 artifact/catalog/锁/SQLite/遥测/恢复", "status": "done", "stage": "A03", "result": "T09–T16 green; commit cb0b863", "tests": "T09–T16"},
     {"id": "A04", "title": "单槽取消/重跑/API/SSE/认证", "status": "done", "stage": "A04", "result": "T17–T24 green; commits 5136a33 + ac957ee", "tests": "T17–T24"},
     {"id": "A05", "title": "三个 Web 页面", "status": "done", "stage": "A05", "result": "T25–T28; commit 5e880e4; no-build frontend; Playwright PARTIAL (structural+boot path only; full session boot blocked by sandbox process control + 60s code window)", "tests": "T25–T28"},
-    {"id": "A06", "title": "自动化/安全/Mac/Windows/安装回滚/Gate A", "status": "done", "stage": "A06", "result": "T29/T32 green; T30 Mac real four-CLI E2E x2 (document PASS_WITH_NOTES 3/4; build PASS 2/4; honest degradations recorded); T31 Windows BLOCKED (no environment); commit 32ec7a6; full suite 238 OK in 117.1s", "tests": "T29–T32"},
+    {"id": "A06", "title": "自动化/安全/Mac/Windows/安装回滚/Gate A", "status": "done", "stage": "A06", "result": "T29/T32 green; T30 Mac real four-CLI E2E x2 (document PASS_WITH_NOTES 3/4; build PASS 2/4; honest degradations recorded); T31 Windows BLOCKED (no environment); commit 32ec7a6; full suite 238 OK pre-remediation (historical), 262 OK in 124.9s after GA remediation", "tests": "T29–T32"},
     {"id": "T33", "title": "Review/Deep/隔离/多格式/融合范围检查", "status": "deferred", "stage": "A06", "note": "明确 deferred/NOT_APPLICABLE，不声称通过未来功能"}
   ]
 }

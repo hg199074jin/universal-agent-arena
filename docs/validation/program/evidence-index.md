@@ -14,12 +14,12 @@
 | G1 独立复核 | `magpie/group/reviewer`（≠ 主开发 free-first）：G1 PASS_WITH_FIXES；CR-001–011 必修、CR-012 可后置；PoC 架构边界确认为可复用种子 | 独立审核 |
 | G1 整改 | commit `d25b10c`：OS 级伴生锁（单一持久锁/flock+msvcrt/无 mtime 夺锁/append 无锁内部重放防自死锁）、Envelope v1 完整校验+golden hash、全 mutation 幂等、torn-tail 先恢复（fsync 备份+RECOVERY_RECORDED）、catalog 根约束/run_id/初始 hash、墓碑终态+registration_hash、Quick payload allocation_key、索引原子重建+INDEX_REBUILDING、遥测 max_bytes 截断、交换码并发恰一成功、landing_path 同源校验、Cookie Secure 可选；全量 `172 tests OK, 37.7s` | 本轮实测 |
 | G1 复审残留整改 | commit `1f5d8e6`：Envelope 严格（nullable 必填/occurred_at UTC 必填/no bool schema/event_id 唯一/必需幂等 key 双侧强制）、注册校验全在全局锁内+symlink 逃逸测试、索引互斥+checkpoint sidecar+损坏 DB→STALE+并发重建串行、LF-only 字节解析+U+2028/2029 round-trip；全量 `179 tests OK, 38.4s` | 本轮实测 |
-| Gate A 全量套件 | 2026-12-03 终跑：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → `Ran 238 tests in 117.142s / OK`（126 基线 + 112 新增） | 本轮实测 |
+| Gate A 全量套件（历史，复审修复前） | 2026-12-03 修复前：`Ran 238 tests in 117.142s / OK`（保留为历史记录；当前为下方 257） | 历史 |
 | Gate A Mac E2E（Document） | run `20261203-095746-e830cd6d`：3/4 valid（agy FAILED 本机认证等待超时，按规则不自动重试）；PASS_WITH_NOTES；赢家 C=opencode(95)；揭盲 B=codex/C=opencode/D=claude；事件链 38 条 valid、chain_ok True、COMPLETED+REVEALED、blind_compromised=false | 本轮实测（真实 CLI 运行） |
 | Gate A Mac E2E（Build） | run `20261203-100329-2cf29caf`：2/4 valid；agy FAILED（独立验收 FAILED）；claude SUCCESS 但 `tests.commands[0]` 非字符串 → schema 排除（诚实降级）；PASS；赢家 D=opencode(92) | 本轮实测（真实 CLI 运行） |
 | Gate A Web smoke（HTTP） | exchange 200（HttpOnly/SameSite=Strict cookie）+ Origin 403 + Origin 缺失 403 + 回放 409 + 过期 401；session 未认证 401；candidates 投影无身份/路径；doctor --rebuild-index 后 history 两 run 可见 | 本轮实测 |
 | Gate A Web smoke（浏览器，Chrome+Playwright，GA-001 关闭） | 真实会话 boot：fragment 清除→`#/task`，页面内 `/api/v1/session` 200+CSRF；T28 中文/空格 handle、600 字长文本、`MISSING_TASK` alert、Tab+Enter 键盘、375px 无溢出；任务页创建 run `20261203-110904-cf40238f`（fake CLI，AWAITING_JUDGE/JUDGING/SEALED/单候选）、历史 2 行索引正常、评审匿名槽 A 无身份+冻结裁决可见；未授权 run 评审 403（授权门生效）。截图/JSON：`browser-smoke/README.md` + 4 PNG | 本轮实测 |
-| Gate A 复审修复（GA-003..GA-009） | `tests/unit/test_gate_a_fixes.py`（16 tests：终态全目标拒绝、BLOCKED→INTERRUPTED raise、catalog 全载荷冲突、freeze/reveal 守卫与不可逆、lease 假时钟四态+doctor --scan-leftovers 只读、取消意图先于 kill/故障注入 INTERRUPTED、回放观测证据按 attempt 隔离）；`test_web_api` 授权矩阵+并发 create_key；T32 版本化 fixture；全量 **257 tests OK**（143.8s） | 本轮实测 |
+| Gate A 复审修复（GA-003..GA-009） | `tests/unit/test_gate_a_fixes.py`（21 tests：终态全目标拒绝、BLOCKED→INTERRUPTED raise、SUCCEEDED→FAILED 拒绝、_run 终态拒绝且零变更、未知 intent 拒绝重发、stale live-PID lease→INTERRUPTED、SUCCESS worker 陈旧 lease 不误伤 RUNNING、catalog 全载荷冲突、freeze/reveal 守卫与不可逆、lease 假时钟四态+doctor --scan-leftovers 只读、取消意图先于 kill/故障注入 INTERRUPTED、回放观测证据按 attempt 隔离）；`test_web_api` 授权矩阵+并发 create_key；T32 版本化 fixture；全量 **262 tests OK**（124.9s） | 本轮实测 |
 
 ## 历史证据（历史报告，非本轮独立验收）
 

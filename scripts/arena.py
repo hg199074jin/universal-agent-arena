@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from arena.config import resolve_config
 from arena.preflight import PreflightError, run_model_preflight
-from arena.runner import cancel_run, run_existing, start_run, status_run, wait_run
+from arena.runner import RunRecoveryError, cancel_run, run_existing, start_run, status_run, wait_run
 from arena.version import __version__
 
 
@@ -207,7 +207,11 @@ def main(argv=None) -> int:
             server.server_close()
         return 0
     if args.command == "_run":
-        run_existing(args.root, args.run_id)
+        try:
+            run_existing(args.root, args.run_id)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         return 0
     if args.command == "preflight":
         from arena.preflight import preflight_passed

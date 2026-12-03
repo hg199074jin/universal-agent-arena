@@ -488,5 +488,152 @@ class ReplayModelEvidenceTests(unittest.TestCase):
         runner_module.cancel_run(self.root, run_id)
 
 
+class AttemptImmutabilityTests(unittest.TestCase):
+    """GA-003 residual: terminal attempts are immutable and _run refuses re-entry."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "input.md").write_text("synthetic input\n")
+        self.task = self.root / "TASK.md"
+        self.task.write_text("# Task\nReturn the required JSON.\n")
+        self.config = default_config()
+        self.config.agents = {"claude": AgentConfig(command=str(FAKE_AGENT), enabled=True)}
+        self.config.max_concurrency = 1
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_terminal_attempt_outcome_raises(self):
+        from arena.runner import _validate_attempt_outcome
+
+        with self.assertRaises(state_machine.StateError):
+            _validate_attempt_outcome("SUCCEEDED", "FAILED")
+        with self.assertRaises(state_machine.StateError):
+            _validate_attempt_outcome("FAILED", "SUCCEEDED")
+        with self.assertRaises(state_machine.StateError):
+            _validate_attempt_outcome("CANCELLED", "INTERRUPTED")
+
+    def test_run_existing_refuses_terminal_run_without_mutation(self):
+        from arena import runner as runner_module
+
+        run_id = runner_module.start_run(
+            self.root, self.task, self.source, config=self.config, workspace_type="Document"
+        )
+        final = runner_module.wait_run(self.root, run_id, timeout=30)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        events_path = self.root / "runs" / run_id / "events.jsonl"
+        before = events_path.read_bytes()
+        run = runner_module.load_run(self.root, run_id)
+        status_before = run.manifest["workers"]["claude"]["status"]
+        with self.assertRaises(runner_module.RunRecoveryError):
+            runner_module.run_existing(self.root, run_id)
+        self.assertEqual(events_path.read_bytes(), before)
+        run = runner_module.load_run(self.root, run_id)
+        self.assertEqual(run.manifest["workers"]["claude"]["status"], status_before)
+
+    def test_success_worker_stale_lease_does_not_interrupt_running_run(self):
+        import os
+        import time
+
+        from arena.manifest import create_run
+        from arena.process import pid_start_token
+        from arena.runner import status_run
+        from arena.runtime.lease import write_lease
+
+        run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
+        run.manifest["state"] = "RUNNING"
+        run.manifest["run_state"] = "RUNNING"
+        run.manifest["runner"] = {"pid": os.getpid(), "start_token": pid_start_token(os.getpid())}
+        run.manifest["workers"]["claude"].update(
+            {"status": "SUCCESS", "current_attempt_id": run.manifest["run_id"] + ":claude:1"}
+        )
+        run.manifest["workers"]["codex"].update(
+            {"status": "RUNNING", "current_attempt_id": run.manifest["run_id"] + ":codex:1"}
+        )
+        run.save_manifest()
+        token = pid_start_token(os.getpid())
+        # Completed worker: its heartbeat stopped long ago; must be ignored.
+        write_lease(
+            run.run_dir / "attempts" / (run.manifest["run_id"] + ":claude:1"),
+            run_id=run.manifest["run_id"], worker_id="claude",
+            attempt_id=run.manifest["run_id"] + ":claude:1",
+            pid=os.getpid(), start_token=token, now=time.time() - 100,
+        )
+        # Active worker: fresh lease.
+        write_lease(
+            run.run_dir / "attempts" / (run.manifest["run_id"] + ":codex:1"),
+            run_id=run.manifest["run_id"], worker_id="codex",
+            attempt_id=run.manifest["run_id"] + ":codex:1",
+            pid=os.getpid(), start_token=token, now=time.time(),
+        )
+        status = status_run(self.root, run.manifest["run_id"])
+        self.assertEqual(status["state"], "RUNNING")
+        self.assertEqual(run.manifest["workers"]["claude"]["status"], "SUCCESS")
+
+    def test_unknown_intent_refuses_recovery_without_respawn(self):
+        import os
+        import time
+
+        from arena import runner as runner_module
+
+        os.environ["FAKE_SLEEP_SECONDS"] = "30"
+        try:
+            run_id = runner_module.start_run(
+                self.root, self.task, self.source, config=self.config, workspace_type="Document"
+            )
+            deadline = time.time() + 20
+            pids_path = self.root / "runs" / run_id / "worker-pids.json"
+            while time.time() < deadline:
+                try:
+                    if json.loads(pids_path.read_text()):
+                        break
+                except (FileNotFoundError, json.JSONDecodeError):
+                    pass
+                time.sleep(0.1)
+            run = runner_module.load_run(self.root, run_id)
+            self.assertIn(
+                run.manifest["workers"]["claude"]["status"], {"PENDING", "STARTING", "RUNNING"}
+            )
+            with self.assertRaises(runner_module.RunRecoveryError) as ctx:
+                runner_module.run_existing(self.root, run_id)
+            self.assertIn("no auto-resend", str(ctx.exception))
+            runner_module.cancel_run(self.root, run_id)
+        finally:
+            os.environ.pop("FAKE_SLEEP_SECONDS", None)
+
+    def test_status_marks_stale_live_pid_lease_interrupted(self):
+        import os
+        import time
+
+        from arena.manifest import create_run
+        from arena.process import pid_start_token
+        from arena.runner import status_run
+        from arena.runtime.lease import write_lease
+
+        run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
+        run.manifest["state"] = "RUNNING"
+        run.manifest["run_state"] = "RUNNING"
+        run.manifest["runner"] = {"pid": os.getpid(), "start_token": pid_start_token(os.getpid())}
+        run.save_manifest()
+        attempt = run.manifest["run_id"] + ":claude:1"
+        write_lease(
+            run.run_dir / "attempts" / attempt,
+            run_id=run.manifest["run_id"],
+            worker_id="claude",
+            attempt_id=attempt,
+            pid=os.getpid(),
+            start_token=pid_start_token(os.getpid()),
+            now=time.time() - 100,
+        )
+        status = status_run(self.root, run.manifest["run_id"])
+        self.assertEqual(status["state"], "INTERRUPTED")
+        run = __import__("arena.runner", fromlist=["load_run"]).load_run(self.root, run.manifest["run_id"])
+        self.assertEqual(run.manifest["workers"]["claude"]["status"], "INTERRUPTED")
+        self.assertFalse(run.manifest["workers"]["claude"]["cleanup_verified"])
+
+
 if __name__ == "__main__":
     unittest.main()

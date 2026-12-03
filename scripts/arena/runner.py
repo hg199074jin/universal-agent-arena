@@ -348,17 +348,118 @@ class SlotError(ValueError):
     """Anonymous slot operation rejected (unknown slot, frozen run, active attempt)."""
 
 
+class RunRecoveryError(ValueError):
+    """_run recovery refused: terminal runs/attempts are immutable (GA-003/A9)."""
+
+
 def _validate_attempt_outcome(from_state: str, status: str) -> None:
-    """Canonical attempt machine is the single authority for outcome edges (GA-003)."""
+    """Canonical attempt machine is the single authority for outcome edges (GA-003).
+
+    Terminal attempts are immutable (A9): a terminal from_state must raise.
+    """
     from .runtime import state as state_machine
 
     target = _ATTEMPT_STATE_BY_STATUS.get(status)
     if target is None:
         return
-    current = _ATTEMPT_STATE_BY_STATUS.get(from_state, from_state)
-    if current not in {"PENDING", "STARTING", "RUNNING"}:
-        current = "RUNNING"
-    state_machine.validate_attempt_transition(current, target)
+    state_machine.validate_attempt_transition(from_state, target)
+
+
+def _stale_attempts(run: Run) -> list[tuple[str, dict, str]]:
+    """Current-attempt leases that are stale or identity-mismatched (GA-007/R14)."""
+    from .process import pid_start_token
+    from .runtime import lease as lease_module
+
+    attempts_dir = run.run_dir / "attempts"
+    if not attempts_dir.is_dir():
+        return []
+    now = time.time()
+    threshold = lease_module.HEARTBEAT_INTERVAL_SECONDS * lease_module.STALE_MULTIPLIER
+    workers = run.manifest.get("workers", {})
+    stale: list[tuple[str, dict, str]] = []
+    for entry in sorted(attempts_dir.iterdir()):
+        if not entry.is_dir() or entry.name.startswith("."):
+            continue
+        record = lease_module.read_lease(entry)
+        if record is None:
+            continue
+        worker_id = str(record.get("worker_id") or "")
+        worker = workers.get(worker_id)
+        if worker is None:
+            continue
+        if worker.get("status") not in {"PENDING", "STARTING", "RUNNING"}:
+            continue  # terminal attempt: a stopped lease is expected, never stale-recovered
+        current = worker.get("current_attempt_id")
+        if current and current != entry.name:
+            continue  # preserved older attempt: its stopped lease is expected
+        pid = int(record.get("pid", 0) or 0)
+        token = str(record.get("start_token", "") or "")
+        live_token = pid_start_token(pid) if pid > 0 else ""
+        alive = bool(live_token)
+        identity = bool(token) and live_token == token
+        klass = lease_module.classify_lease(
+            record,
+            now=now,
+            stale_after=threshold,
+            process_alive=alive,
+            identity_matches=identity,
+        )
+        if klass in {"stale_live_pid", "stale_dead_pid", "identity_mismatch"}:
+            stale.append((worker_id, record, klass))
+    return stale
+
+
+def _recover_stale_attempts(run: Run) -> None:
+    """Conservatively mark stale attempts INTERRUPTED; never resend intents (GA-007)."""
+    stale = _stale_attempts(run)
+    if not stale:
+        return
+    from .runtime import lifecycle
+
+    lifecycle_ok = lifecycle.has_event_stream(run)
+    for worker_id, record, klass in stale:
+        worker = run.manifest["workers"].get(worker_id, {})
+        worker["status"] = "INTERRUPTED"
+        worker["cleanup_verified"] = False
+        worker["eligible"] = False
+        if lifecycle_ok:
+            lifecycle.append_run_event(
+                run,
+                "ATTEMPT_INTERRUPTED",
+                {
+                    "attempt_id": record.get("attempt_id"),
+                    "cleanup_verified": False,
+                    "reason": f"lease_{klass}",
+                    "no_auto_resend": True,
+                },
+                key=f"attempt-interrupted:{record.get('attempt_id')}",
+                attempt_id=str(record.get("attempt_id") or ""),
+            )
+    run.manifest["state"] = "INTERRUPTED"
+    run.manifest["integrity_events"].append(
+        {
+            "type": "LOST_HEARTBEAT",
+            "detail": "stale attempt lease; conservative INTERRUPTED (cleanup_verified=false)",
+        }
+    )
+    if lifecycle_ok:
+        try:
+            lifecycle.transition_run(run, "INTERRUPTED", reason="lease_stale")
+        except Exception:
+            pass
+    run.save_manifest()
+    run.save_public_status()
+
+
+def refresh_run_state(run: Run) -> Run:
+    if run.manifest.get("state") in {"RUNNING", "STARTING"} and not _runner_alive(run):
+        run.manifest["state"] = "INTERRUPTED"
+        run.manifest["integrity_events"].append({"type": "RUNNER_INTERRUPTED", "detail": "runner process is no longer alive"})
+        run.save_manifest()
+        run.save_public_status()
+    elif run.manifest.get("state") in {"RUNNING", "STARTING"}:
+        _recover_stale_attempts(run)
+    return run
 
 
 def _reset_attempt_model_evidence(worker: dict) -> None:
@@ -747,6 +848,19 @@ def _cleanup_worker_groups(run: Run) -> None:
 
 def run_existing(root: str | Path, run_id: str) -> None:
     run = load_run(root, run_id)
+    # GA-003: _run is a recovery entry only; terminal runs/attempts are immutable.
+    terminal_worker_states = {
+        "SUCCESS", "FAILED", "BLOCKED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "PARTIAL",
+    }
+    canonical = run.manifest.get("run_state")
+    if run.manifest.get("state") in TERMINAL_STATES or canonical in {
+        "COMPLETED", "BLOCKED", "FAILED", "CANCELLED", "INTERRUPTED",
+    }:
+        raise RunRecoveryError(
+            f"_run refused: run is terminal (state={run.manifest.get('state')}, run_state={canonical})"
+        )
+    if canonical not in {None, "QUEUED", "RUNNING"} and run.manifest.get("state") not in {"RUNNING", "STARTING"}:
+        raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
     previous_handlers = {}
     for signum in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)):  # SIGHUP is POSIX-only
         if signum is None:
@@ -760,9 +874,40 @@ def run_existing(root: str | Path, run_id: str) -> None:
             pass
     runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
     config = config_from_dict(run.manifest["config"])
+    active_ids = [
+        item["worker_id"]
+        for item in runtime["workers"]
+        if run.manifest["workers"].get(item["worker_id"], {}).get("status")
+        not in terminal_worker_states
+    ]
+    if not active_ids:
+        raise RunRecoveryError("_run refused: all attempts are terminal")
+    from .runtime import lifecycle as _lifecycle
+
+    if _lifecycle.has_event_stream(run):
+        from .runtime.events import replay as _replay
+
+        intents: dict[str, int] = {}
+        results: set[str] = set()
+        for record in _replay(run.run_dir / "events.jsonl"):
+            kind = record.event["kind"]
+            if kind == "EXTERNAL_INTENT":
+                intents[str(record.payload.get("operation_id"))] = record.seq
+            elif kind == "EXTERNAL_RESULT":
+                results.add(str(record.payload.get("operation_id")))
+            elif kind == "WORKER_FINISHED":
+                results.add(f"spawn:{record.payload.get('attempt_id')}")
+        unknown = [operation for operation in intents if operation not in results]
+        if unknown:
+            raise RunRecoveryError(
+                "_run refused: intent(s) without result require explicit operator resolution "
+                f"(no auto-resend): {sorted(unknown)}"
+            )
     specs: list[WorkerSpec] = []
     workspaces: dict[str, PreparedWorkspace] = {}
     for item in runtime["workers"]:
+        if item["worker_id"] not in active_ids:
+            continue
         worker_id = item["worker_id"]
         workspace = PreparedWorkspace(
             worker_id=worker_id,
@@ -817,6 +962,8 @@ def run_existing(root: str | Path, run_id: str) -> None:
     if lifecycle_ok:
         for item in runtime["workers"]:
             worker_id = item["worker_id"]
+            if worker_id not in active_ids:
+                continue  # terminal attempt: never recreate or overwrite
             attempt_id = f"{run.manifest['run_id']}:{worker_id}:1"
             attempt_ids[worker_id] = attempt_id
             run.manifest["workers"][worker_id]["current_attempt_id"] = attempt_id
@@ -951,10 +1098,8 @@ def run_existing(root: str | Path, run_id: str) -> None:
             lifecycle.transition_if(run, "VERIFYING", "FAILED", reason="no_valid_candidate")
             update_public_status(run, state="FAILED")
             return
-        if quorum["valid_count"] == quorum["requested_count"]:
-            update_public_status(run, state="COMPLETED")
-        else:
-            update_public_status(run, state="PARTIAL")
+        # Legacy state must not report COMPLETED before verdict freeze/reveal;
+        # quorum.partial_quorum carries degradation instead (wait/poll race removed).
         build_judge_packet(run, root)
         update_public_status(run, state="AWAITING_JUDGE")
     except Exception as exc:

@@ -16,7 +16,7 @@
 | A01.3 G0 独立预审 | DONE（CLOSED） | APPROVE_WITH_FIXES，10×P1+1×P2 逐条关闭（g0-closure.md/state-machines.md/api-contract.md）；审核模型 magpie/group/reviewer ≠ 主开发 free-first |
 | P01–P04 最小 PoC + G1 | DONE | PoC 提交 `91ee0b1`；G1 独立复核先 PASS_WITH_FIXES（CR-001–012 全部整改，`d25b10c`，172 OK），复审 V01–V04 残留再整改（`1f5d8e6`，179 OK），最终 G1 PASS |
 | A02–A06 Phase A 实施 | DONE | A02 `1ebb2df`、A03 `cb0b863`、A04 `5136a33`+`ac957ee`、A05 `5e880e4`、A06 `32ec7a6`；全量 **238 tests OK, 117.1s**（Gate A 终跑，2026-12-03） |
-| Gate A 验收 | REMEDIATED（待复审） | 独立复审 FAIL：GA-001..GA-009 全 P1 已修复——状态机终态/回放/冻结/揭盲守卫、GET run 授权、回放 attempt 证据、取消意图先持久化、心跳租约+`doctor --scan-leftovers`、catalog 全载荷幂等、create_key 并发串行；T28 真实浏览器 PASS（launchctl 服务+Playwright，见 `browser-smoke/`）；T32 版本化安装/升级/回滚 fixture；全量 257 OK；T31 Windows BLOCKED、T33 deferred |
+| Gate A 验收 | REMEDIATED（待复审） | 独立复审 FAIL：GA-001..GA-009 全 P1 已修复——状态机终态/回放/冻结/揭盲守卫、GET run 授权、回放 attempt 证据、取消意图先持久化、心跳租约+`doctor --scan-leftovers`、catalog 全载荷幂等、create_key 并发串行；T28 真实浏览器 PASS（launchctl 服务+Playwright，见 `browser-smoke/`）；T32 版本化安装/升级/回滚 fixture；全量 262 OK；T31 Windows BLOCKED、T33 deferred |
 | Gate A 独立复审 | AWAITING RE-VERIFICATION | 修复包（commit/测试/截图/探针）已交付复审者 |
 | Phase B-a / B-b | PENDING | Gate A 通过后按用户全周期 Goal 自动推进（D10 裁定） |
 | Phase C / D / F | PENDING | |
