@@ -336,3 +336,61 @@ class ExpectationValidationTests(unittest.TestCase):
     def test_valid_expectation_loads(self):
         config = config_from_dict(self._data({"codex": {"model": "gpt-6.1-terra", "reasoning_effort": "medium"}}))
         self.assertEqual(config.model_expectations["codex"]["model"], "gpt-6.1-terra")
+
+
+class OpenCodeJsoncTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.path = self.dir / "opencode.jsonc"
+        self.path.write_text(
+            """{
+  // user comment must not break parsing
+  "model": "magpie/group/deepseek-pool",
+  "providers": {"magpie": {"options": {"baseURL": "x"},},},
+}
+""",
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_config_path_finds_jsonc_when_json_absent(self):
+        import os
+        from arena.preflight import opencode_config_path
+
+        with patch.dict(os.environ, {"OPENCODE_CONFIG_DIR": str(self.dir)}):
+            self.assertEqual(opencode_config_path(), self.path)
+
+    def test_check_reads_jsonc_with_comments_and_trailing_commas(self):
+        from arena.preflight import _check_opencode
+
+        with patch("arena.preflight.opencode_config_path", return_value=self.path):
+            report = _check_opencode({"model": "magpie/group/deepseek-pool", "effort": "high"})
+        self.assertEqual(report["status"], "fixed")
+        self.assertIn("variant#high", report["changed"])
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(data["providers"]["magpie"]["options"]["baseURL"], "x")
+
+
+class BackupSafetyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.path = Path(self.tmp.name) / "settings.json"
+        self.path.write_text('{"model": "x"}\n', encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_backup_is_owner_only_and_unique(self):
+        import os
+        from arena.preflight import _backup
+
+        first = _backup(self.path)
+        second = _backup(self.path)
+        self.assertNotEqual(first, second)
+        if os.name != "nt":
+            self.assertEqual(first.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(second.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(first.read_text(encoding="utf-8"), self.path.read_text(encoding="utf-8"))

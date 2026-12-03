@@ -39,14 +39,69 @@ def claude_settings_path() -> Path:
 
 
 def opencode_config_path() -> Path:
-    home = os.environ.get("OPENCODE_CONFIG_DIR") or (Path.home() / ".config" / "opencode")
-    return Path(home) / "opencode.json"
+    home = Path(os.environ.get("OPENCODE_CONFIG_DIR") or (Path.home() / ".config" / "opencode"))
+    for candidate in (home / "opencode.json", home / "opencode.jsonc"):
+        if candidate.exists():
+            return candidate
+    return home / "opencode.json"
+
+
+def _strip_jsonc(text: str) -> str:
+    """Remove // and /* */ comments and trailing commas outside of strings."""
+    output: list[str] = []
+    i = 0
+    in_string = False
+    escape = False
+    length = len(text)
+    while i < length:
+        ch = text[i]
+        if in_string:
+            output.append(ch)
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_string = False
+            i += 1
+            continue
+        if ch == '"':
+            in_string = True
+            output.append(ch)
+            i += 1
+            continue
+        if ch == "/" and i + 1 < length and text[i + 1] == "/":
+            while i < length and text[i] != "\n":
+                i += 1
+            continue
+        if ch == "/" and i + 1 < length and text[i + 1] == "*":
+            i += 2
+            while i + 1 < length and not (text[i] == "*" and text[i + 1] == "/"):
+                i += 1
+            i += 2
+            continue
+        output.append(ch)
+        i += 1
+    stripped = "".join(output)
+    return re.sub(r",(\s*[}\]])", r"\1", stripped)
+
+
+def _load_jsonc(text: str):
+    return json.loads(_strip_jsonc(text))
 
 
 def _backup(path: Path) -> Path:
     stamp = time.strftime("%Y%m%d-%H%M%S")
     backup = path.with_name(f"{path.name}.bak-preflight-{stamp}")
+    counter = 1
+    while backup.exists():
+        backup = path.with_name(f"{path.name}.bak-preflight-{stamp}-{counter}")
+        counter += 1
     backup.write_bytes(path.read_bytes())
+    try:
+        backup.chmod(0o600)
+    except OSError:
+        pass
     return backup
 
 
@@ -123,7 +178,7 @@ def _check_json_model(path: Path, label: str) -> tuple[dict, str | None, str]:
     if not path.exists():
         return {}, None, f"{label} config not found: {path}"
     try:
-        return json.loads(path.read_text(encoding="utf-8")), None, ""
+        return _load_jsonc(path.read_text(encoding="utf-8")), None, ""
     except json.JSONDecodeError as exc:
         return {}, None, f"{label} config is not valid JSON: {exc}"
 

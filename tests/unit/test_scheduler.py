@@ -63,3 +63,19 @@ class SchedulerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScriptFallbackTests(unittest.TestCase):
+    def test_python_script_gets_interpreter_prefix(self):
+        import sys
+        from arena.scheduler import _script_fallback_argv
+
+        argv = ["C:/tools/agent.py", "--flag"]
+        self.assertEqual(_script_fallback_argv(argv), [sys.executable, *argv])
+
+    def test_executable_and_bare_commands_do_not_get_fallback(self):
+        from arena.scheduler import _script_fallback_argv
+
+        self.assertIsNone(_script_fallback_argv(["C:/tools/codex.exe", "exec"]))
+        self.assertIsNone(_script_fallback_argv(["codex", "exec"]))
+        self.assertIsNone(_script_fallback_argv([]))

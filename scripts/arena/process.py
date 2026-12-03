@@ -65,10 +65,13 @@ def _windows_pid_start_token(pid: int) -> str:
         _windows_close_handle(handle)
 
 
-def _windows_terminate_tree(pid: int) -> bool:
-    # Windows has no POSIX process groups; taskkill /T terminates the whole tree.
+def _windows_taskkill(pid: int, force: bool) -> bool:
+    # Windows has no POSIX process groups; taskkill /T targets the whole tree.
+    argv = ["taskkill", "/PID", str(pid), "/T"]
+    if force:
+        argv.append("/F")
     proc = subprocess.run(
-        ["taskkill", "/PID", str(pid), "/T", "/F"],
+        argv,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -77,6 +80,31 @@ def _windows_terminate_tree(pid: int) -> bool:
     if proc.returncode == 0:
         return True
     return not _windows_process_exists(pid)  # already gone counts as terminated
+
+
+def _windows_terminate_tree(pid: int, grace_seconds: float = 5.0, reap=None) -> bool:
+    # Graceful close first (WM_CLOSE), then force-kill after the grace window.
+    if not _windows_process_exists(pid):
+        return True
+    if not _windows_taskkill(pid, force=False):
+        return False
+    deadline = time.monotonic() + grace_seconds
+    while time.monotonic() < deadline:
+        if reap is not None:
+            try:
+                reap()
+            except Exception:
+                pass
+        if not _windows_process_exists(pid):
+            return True
+        time.sleep(0.1)
+    if not _windows_taskkill(pid, force=True):
+        return False
+    for _ in range(50):
+        if not _windows_process_exists(pid):
+            return True
+        time.sleep(0.1)
+    return False
 
 
 def pid_start_token(pid: int) -> str:
@@ -109,21 +137,7 @@ def process_group_exists(pgid: int) -> bool:
 
 def terminate_process_group(pgid: int, grace_seconds: float = 5.0, reap=None) -> bool:
     if os.name == "nt":
-        if not _windows_process_exists(pgid):
-            return True
-        if not _windows_terminate_tree(pgid):
-            return False
-        deadline = time.monotonic() + grace_seconds
-        while time.monotonic() < deadline:
-            if reap is not None:
-                try:
-                    reap()
-                except Exception:
-                    pass
-            if not _windows_process_exists(pgid):
-                return True
-            time.sleep(0.1)
-        return not _windows_process_exists(pgid)
+        return _windows_terminate_tree(pgid, grace_seconds=grace_seconds, reap=reap)
     if not process_group_exists(pgid):
         return True
     try:

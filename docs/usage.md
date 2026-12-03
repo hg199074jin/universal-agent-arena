@@ -88,7 +88,7 @@ python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
 两层机制，全部只在本地配置（`config/agents.local.json`，已 gitignore）中声明，仓库不固定模型 ID：
 
 - **`agents.<name>.model` / `agents.<name>.effort`**：运行时显式传参，每场比赛的模型确定不受日常默认漂移影响。各 CLI 的传参形式：claude `--model X --effort Y`；codex `--model X -c model_reasoning_effort="Y"`；agy `--model X`（强度编码在模型 ID 后缀）；opencode `-m provider/model#Y`（变体，需在 opencode.json 的 provider models 中定义对应 `variants`，preflight 会自动补齐）。
-- **`model_expectations`**：`start` 前校验各 CLI 持久化默认值并自动修复——codex 检查 `~/.codex/config.toml` 的 `model`/`model_reasoning_effort`；agy 检查 `~/.gemini/antigravity-cli/settings.json` 的 `model`；claude 检查 `~/.claude/settings.json` 的 `model`；opencode 检查 `~/.config/opencode/opencode.json` 的 `model` 及 effort 变体定义。修复只改期望中的键并先做时间戳备份（`*.bak-preflight-*`）；无法修复时 `start` 以退出码 2 拒绝开赛。
+- **`model_expectations`**：`start` 前校验各 CLI 持久化默认值并自动修复——codex 检查 `~/.codex/config.toml` 的 `model`/`model_reasoning_effort`；agy 检查 `~/.gemini/antigravity-cli/settings.json` 的 `model`；claude 检查 `~/.claude/settings.json` 的 `model`；opencode 检查 `~/.config/opencode/opencode.json`（不存在时回退 `opencode.jsonc`，支持注释与尾逗号）的 `model` 及 effort 变体定义。修复只改期望中的键并先做时间戳备份（`*.bak-preflight-*`，权限 0600）；`.jsonc` 被修复重写时以规范 JSON 保存、不保留注释，原文件在备份中。无法修复时 `start` 以退出码 2 拒绝开赛。
 
 单独检查不跑赛：`python3 scripts/arena.py preflight --config <config>`（Windows 用 `python`）。路径支持环境变量覆盖：`CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`OPENCODE_CONFIG_DIR`。
 

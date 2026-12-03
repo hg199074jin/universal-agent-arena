@@ -50,6 +50,13 @@ class WorkerResult:
         return self.status == "SUCCESS" and self.returncode == 0 and self.cleanup_verified
 
 
+def _script_fallback_argv(argv: list[str]) -> list[str] | None:
+    """Wrap only Python script paths; never prepend an interpreter to .exe/.cmd or bare commands."""
+    if argv and argv[0].lower().endswith((".py", ".pyw")):
+        return [sys.executable, *argv]
+    return None
+
+
 class Scheduler:
     def __init__(self, max_concurrency: int):
         if not 1 <= max_concurrency <= 4:
@@ -123,9 +130,10 @@ class Scheduler:
                 try:
                     process = subprocess.Popen(spec.argv, **popen_kwargs)
                 except OSError as exc:
-                    # Windows cannot execute scripts (shebang-less) directly; rerun them under this interpreter.
-                    if os.name == "nt" and getattr(exc, "winerror", None) == 193:
-                        process = subprocess.Popen([sys.executable, *spec.argv], **popen_kwargs)
+                    # Windows cannot execute Python scripts (shebang-less) directly; rerun them under this interpreter.
+                    fallback = _script_fallback_argv(spec.argv)
+                    if os.name == "nt" and getattr(exc, "winerror", None) == 193 and fallback is not None:
+                        process = subprocess.Popen(fallback, **popen_kwargs)
                     else:
                         raise
                 start_token = pid_start_token(process.pid)
