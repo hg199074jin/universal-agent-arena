@@ -33,6 +33,10 @@
 - [ ] worker-result 1.0 schema 文件变更需 ADR + 旧结果仍通过校验的回归测试。
 - [ ] review 策略执行者选择规则；未知 strategy → CONFIG_INVALID；strategy 写入 RUN_CREATED/replay；review 身份展示投影（非匿名 public_status）。
 - [ ] gate-matrix B-a 行补 PARTIAL 规则（D18）（已补）；§12 "ledger" 指向六件持久化文件。
+- [ ] Document 证据放置补充：plan L111 的"复制或只读链接"措辞已改为仅复制；BA01 必须刷新 prepared_hashes。
+- [ ] `/verify` 版本冲突使用 VERSION_CONFLICT（与 web/_check_version 一致）；审批配置键名 `delivery.require_approval`。
+- [ ] worker-result 1.0 schema 增加可选 `anchor_id`（additionalProperties:false）并加旧结果兼容回归。
+- [ ] 公开 DECISION_RECORDED payload 在 SSE 前脱敏。
 
 ## P2（记录，不阻断 Phase A）
 

@@ -1,7 +1,7 @@
 # Phase B-a 文件级任务与验收计划（V2.0a）— rev3（审阅复核修复后）
 
 依据：`docs/implementation/full-program/02-phase-b-a.md`、spec §5.1/§7.1/§7.2、Gate A 冻结契约。
-状态：PLAN rev3（rev2 P0/P1 + 复核 B1/B2/C1–C4 修复；待确认后实施）。
+状态：PLAN rev4（rev3 已确认；blind_compromised/幂等键/BA01 prepared_hashes 修正后实施）。
 前置：Gate A PASS（54a2839）；基线 `1cf3943` 全量 **262 tests OK**。
 范围：BA01–BA06；BA-T01..BA-T13。不做 Deep/多裁判团/DOCX 复杂结构/OCR/Office 导出/Apply。
 
@@ -42,7 +42,7 @@ Claim/check 关系可回查：decision→claim→check→evidence→artifact。
 | `scripts/arena/evidence/__init__.py` | 包导出 |
 | `scripts/arena/evidence/ingest.py` | `ingest_snapshot(run, input_manifest) -> EvidenceSnapshot`：从冻结 prepared 副本读取（不重走 source_root）；写 `runs/<id>/evidence/{manifest-summary.json,anchors.json,view/}`（0600）；`manifest_summary()` 逐文件字段；证据总时长/页/文件数限额；`INGEST_FROZEN`（key `ingest-frozen:<run>`，public，counts+hashes only） |
 | `scripts/arena/evidence/anchors.py` | `build_anchor_dictionary`、`render_readable_view`、`resolve_anchor(anchor_id)->Anchor|None`、`make_evidence_ref`、`anchor_id` 派生（file_id+locator canonical hash）；V1 legacy locator 适配 |
-| `scripts/arena/evidence/workspace_evidence.py` | `place_evidence(workspace, snapshot)`：Document 复制到 `<workspace>/evidence/`（copy-only）；Build 复制到 worktree `<worktree>/evidence/` 并写 `EVIDENCE.md`；零 git 元数据写入 |
+| `scripts/arena/evidence/workspace_evidence.py` | `place_evidence(workspace, snapshot)`：Document 复制到 `<workspace>/evidence/`（copy-only）**并刷新 `PreparedWorkspace.prepared_hashes`（含 evidence/ 与 EVIDENCE.md），否则 `_verify_prepared` 会在 freeze 失败**；Build 复制到 worktree `<worktree>/evidence/` 并写 `EVIDENCE.md`；零 git 元数据写入 |
 | `runner.py`（接入） | 输入冻结后、INPUT_FROZEN 前调用 ingest+place；证据 hash 写入 INPUT_FROZEN payload（`evidence_snapshot_hash`） |
 | `tests/unit/evidence/test_ingest.py`、`test_anchors.py`、`tests/integration/test_evidence_placement.py` | BA-T01/T02；Build 证据排除/无 git 写入/`ls-files` 断言 |
 
@@ -70,7 +70,7 @@ Claim/check 关系可回查：decision→claim→check→evidence→artifact。
 | 文件 | 内容 |
 |---|---|
 | `scripts/arena/delivery/__init__.py`、`version.py` | DeliveryVersion 状态机 + `DELIVERY_VERSION_CREATED/SUPERSEDED`、`DECISION_RECORDED`（public；key `decision:<decision_id>`）；approval 旧版失效 |
-| `scripts/arena/delivery/synthesis.py` | Winner/Fusion 仅已裁定主张；拒绝项不复活；新命题复验/标 unresolved；MD/JSON 一致；盲态预览；`blind_compromised` 时拒绝合成 |
+| `scripts/arena/delivery/synthesis.py` | Winner/Fusion 仅已裁定主张；拒绝项不复活；新命题复验/标 unresolved；MD/JSON 一致；盲态预览；`blind_compromised` 仅记录 `not_strictly_blind` 事实，仍可从匿名投影交付；仅当无法产出匿名投影时拒绝合成 |
 | `scripts/arena/delivery/validation.py` | decision→claim→check→evidence→artifact 可回查；结构/hash/一致性；unresolved 报告不阻断 |
 | `schemas/decision.schema.json`、`schemas/delivery.schema.json` | §1 + Delivery 字段 |
 | `tests/unit/delivery/test_version.py`、`test_synthesis.py` | BA-T09/T10；版本冲突 409；旧审批失效 |
@@ -97,10 +97,11 @@ Claim/check 关系可回查：decision→claim→check→evidence→artifact。
 | kind | key | visibility |
 |---|---|---|
 | INGEST_FROZEN | `ingest-frozen:<run>` | public（仅 counts/hashes） |
-| CHECK_COMPLETED | `check:<check_id>` | private |
+| CHECK_COMPLETED | `check-completed:<check_id>`（check_id 由 claim+layer+rule_version+inputs_hash 派生，复查生成新 id） | private |
 | REVIEW_COMPLETED | `review-completed:<run>:<attempt>` | private |
 | DECISION_RECORDED | `decision:<decision_id>` | public |
-| DELIVERY_VERSION_CREATED / SUPERSEDED | `delivery:<delivery_id>:<version>` | public |
+| DELIVERY_VERSION_CREATED | `delivery-created:<delivery_id>:<version>` | public |
+| DELIVERY_VERSION_SUPERSEDED | `delivery-superseded:<delivery_id>:<version>` | public |
 | DELIVERY_VALIDATED | `delivery-validated:<delivery_id>:<version>` | public |
 | BUILD_POSTRUN_VERIFIED | `postrun:<attempt_id>` | private（揭盲后公开投影） |
 
@@ -108,7 +109,7 @@ Claim/check 关系可回查：decision→claim→check→evidence→artifact。
 
 ## 2. 锚点消费协议（P1-1）
 
-- Document：`runs/<run>/evidence/`（manifest-summary.json、anchors.json、view/）；只读挂载进每个 worker workspace 的 `evidence/`（复制或只读链接），**不计入候选产物**（新增 `RUNNER_OWNED_FILES`/排除规则；`freeze_workspace` 忽略）。
+- Document：`runs/<run>/evidence/`（manifest-summary.json、anchors.json、view/）；**仅复制**进每个 worker workspace 的 `evidence/`（不做只读链接），**不计入候选产物**（新增 `RUNNER_OWNED_FILES`/排除规则；`freeze_workspace` 忽略）；`prepared_hashes` 刷新以覆盖 evidence/EVIDENCE.md（否则 freeze 校验失败，集成测试显式断言）。
 - Build：worktree 根 `evidence/` **仅复制**（copy-only）；**零 git 元数据写入**（不写 `.git/info/exclude`——链接 worktree 的 info/exclude 指向用户源仓库）；由 Runner 侧 `_copy_tree(exclude={"evidence"})` + `ls-files --others` 过滤，不依赖 git 忽略；`RUNNER_OWNED_FILES` 冲突检查扩展到目录（当前仅 `is_file()`）；验证后断言 `git ls-files evidence/` 为空且 Worker 未篡改（hash 校验）；symlink 一律拒绝（不做只读链接）。
 - 指导文件：`EVIDENCE.md`（Runner 写入 workspace，独立于 `TASK.md`，不改变冻结 task hash）：说明摘要/锚点/分页读取与引用格式；Worker 引用 `anchor_id + excerpt_or_value`。
 - 引用格式：worker-result `schema_version` 仍 1.0（兼容）；`locator` 允许 `"anchor:<anchor_id>"`（legacy 字段承载），`evidence_refs` 新增可选 `anchor_id`；新 2.0 schema 在 B-b 引入。解析器 `parse_worker_result` 解析 `anchor:` 前缀 → `resolve_anchor` → 命中则 verified 候选，否则 unresolved；不模糊匹配自动通过。
