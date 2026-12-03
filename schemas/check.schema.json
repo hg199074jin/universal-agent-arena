@@ -15,14 +15,83 @@
     "reason"
   ],
   "properties": {
-    "check_id": {"type": "string"},
-    "claim_id": {"type": "string"},
-    "layer": {"type": "string", "enum": ["L1", "L2"]},
-    "rule_version": {"type": "string"},
-    "inputs_hash": {"type": "string"},
+    "check_id": {
+      "type": "string"
+    },
+    "claim_id": {
+      "type": "string"
+    },
+    "layer": {
+      "type": "string",
+      "enum": [
+        "L1",
+        "L2",
+        "L3",
+        "L4"
+      ]
+    },
+    "rule_version": {
+      "type": "string"
+    },
+    "inputs_hash": {
+      "type": "string"
+    },
     "expected": {},
     "actual": {},
-    "status": {"type": "string", "enum": ["verified", "rejected", "unresolved", "unsupported"]},
-    "reason": {"type": ["string", "null"]}
+    "status": {
+      "type": "string",
+      "enum": [
+        "verified",
+        "rejected",
+        "unresolved",
+        "unsupported"
+      ]
+    },
+    "reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "support_status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "supported",
+        "contradicted",
+        "partial",
+        "unresolved"
+      ]
+    },
+    "sufficiency_status": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "sufficient",
+        "insufficient",
+        "disputed"
+      ]
+    },
+    "claim_kind": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "required": [
+      "check_id",
+      "claim_id",
+      "layer",
+      "rule_version",
+      "inputs_hash",
+      "expected",
+      "actual",
+      "status",
+      "reason"
+    ]
   }
 }

@@ -27,7 +27,7 @@ from .anchors import (
     make_evidence_ref,
 )
 
-EXTRACTOR_VERSION = "arena.evidence/1.0"
+EXTRACTOR_VERSION = "arena.evidence/1.1"  # 1.1: DOCX parser added (D16 bump)
 
 DEFAULT_LIMITS: dict[str, Any] = {
     "max_files": 2000,
@@ -39,6 +39,7 @@ DEFAULT_LIMITS: dict[str, Any] = {
 }
 
 CSV_TYPE = "csv"
+DOCX_TYPE = "docx"
 TEXT_TYPES = {"text", "markdown"}
 
 
@@ -52,6 +53,8 @@ def _detect_type(path: Path) -> str:
         return CSV_TYPE
     if name.endswith(".md") or name.endswith(".markdown"):
         return "markdown"
+    if name.endswith(".docx"):
+        return DOCX_TYPE
     return "text"
 
 
@@ -317,6 +320,8 @@ def ingest_snapshot(
             _extract_csv_anchors(path, record, sources, limits)
         elif record["type"] in TEXT_TYPES:
             _extract_text_anchors(path, record, sources, limits)
+        elif record["type"] == DOCX_TYPE:
+            _extract_docx_anchors(path, record, sources, limits)
         else:
             record["parse_status"] = "unsupported"
             record["coverage_limitations"].append(
@@ -411,3 +416,63 @@ def ingest_snapshot(
         view_dir=view_dir,
         _sources=sources,
     )
+
+
+def _extract_docx_anchors(path: Path, record: dict, sources: list[dict], limits: dict) -> None:
+    """DOCX anchors: one per paragraph, one per table row (BB01)."""
+    from .docx import _parse_blocks, read_docx
+
+    parsed = read_docx(path)
+    record["parse_status"] = parsed.parse_status
+    record["coverage_limitations"] = parsed.coverage_limitations
+    record["rows"] = parsed.locator_payload.get("block_end", 0)
+    if not parsed.ok:
+        return
+    blocks = _parse_blocks(path.read_bytes() if False else _document_bytes(path))
+    for index, block in enumerate(blocks):
+        if block["kind"] == "paragraph":
+            locator = {
+                "path": record["relative_path"],
+                "block_index": index,
+                "section": None,
+            }
+            sources.append(
+                {
+                    "file_id": record["file_id"],
+                    "relative_path": record["relative_path"],
+                    "view_kind": "docx",
+                    "text": parsed.text,
+                    "locator_type": "docx",
+                    "locator_payload": locator,
+                    "excerpt_or_value": block["text"],
+                    "source_hash": record["sha256"],
+                }
+            )
+        elif block["kind"] == "table":
+            for row_index, row in enumerate(block["rows"]):
+                locator = {
+                "path": record["relative_path"],
+                "block_index": index,
+                "section": None,
+                "table_id": block["table_id"],
+                "row": row_index,
+                }
+                sources.append(
+                {
+                    "file_id": record["file_id"],
+                    "relative_path": record["relative_path"],
+                    "view_kind": "docx",
+                    "text": parsed.text,
+                    "locator_type": "docx",
+                    "locator_payload": locator,
+                    "excerpt_or_value": "|".join(row),
+                    "source_hash": record["sha256"],
+                }
+            )
+
+
+def _document_bytes(path: Path) -> bytes:
+    import zipfile
+
+    with zipfile.ZipFile(path) as archive:
+        return archive.read("word/document.xml")

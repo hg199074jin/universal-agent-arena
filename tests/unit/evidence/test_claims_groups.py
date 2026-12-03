@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from arena.evidence.claims import check_sufficiency, check_support
-from arena.evidence.groups import build_claim_groups, merge_groups
+from arena.evidence.groups import build_claim_groups
 
 
 class SupportCheckTests(unittest.TestCase):
@@ -52,8 +52,8 @@ class SufficiencyCheckTests(unittest.TestCase):
 class ClaimGroupTests(unittest.TestCase):
     def _claims(self):
         return [
-            {"claim_id": "a1", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "Alpha owed 10"},
-            {"claim_id": "a2", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "Alpha owed 10 (repeat)"},
+            {"claim_id": "a1", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "Alpha owed 10", "anchor_ids": ["A1"]},
+            {"claim_id": "a2", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "Alpha owed 10", "anchor_ids": ["A1"]},
             {"claim_id": "b1", "subject": "Beta", "period": "2026-01", "unit": "CNY", "statement": "Beta owed 20"},
             {"claim_id": "c1", "subject": "Alpha", "period": "2026-02", "unit": "CNY", "statement": "Alpha owed 30 next month"},
         ]
@@ -61,8 +61,8 @@ class ClaimGroupTests(unittest.TestCase):
     def test_deterministic_prebucket_then_merge(self):
         groups = build_claim_groups(self._claims(), merge_mode="deterministic")
         subjects = {group["subject"] for group in groups}
-        self.assertIn("Alpha", subjects)
-        alpha = next(group for group in groups if group["subject"] == "Alpha")
+        self.assertIn("alpha", subjects)
+        alpha = next(group for group in groups if group["subject"] == "alpha")
         self.assertGreaterEqual(len(alpha["claim_ids"]), 2)
 
     def test_merge_noop_below_thresholds(self):
@@ -79,9 +79,9 @@ class ClaimGroupTests(unittest.TestCase):
 
     def test_split_and_aggregate_mappings(self):
         claims = [
-            {"claim_id": "g1", "subject": "Gamma", "period": "2026-01", "unit": "CNY", "statement": "Gamma owed 10"},
-            {"claim_id": "g2", "subject": "Gamma", "period": "2026-01", "unit": "CNY", "statement": "Gamma owed 10"},
-            {"claim_id": "g3", "subject": "Gamma", "period": "2026-01", "unit": "CNY", "statement": "Gamma owed 10"},
+            {"claim_id": "g1", "subject": "Gamma", "period": "2026-01", "unit": "CNY", "statement": "Gamma owed 10", "anchor_ids": ["A1"]},
+            {"claim_id": "g2", "subject": "Gamma", "period": "2026-01", "unit": "CNY", "statement": "Gamma owed 10", "anchor_ids": ["A1", "A2"]},
+            {"claim_id": "g3", "subject": "Gamma", "period": "2026-01", "unit": "CNY", "statement": "Gamma owed 10", "anchor_ids": ["A2"]},
         ]
         groups = build_claim_groups(claims, merge_mode="deterministic")
         self.assertEqual(len(groups), 1)

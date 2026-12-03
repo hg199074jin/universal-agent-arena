@@ -14,15 +14,62 @@
     "file_id"
   ],
   "properties": {
-    "anchor_id": {"type": "string", "pattern": "^A[0-9a-f]{16}$"},
-    "file_id": {"type": "string", "pattern": "^F[0-9a-f]{16}$"},
-    "input_snapshot_id": {"type": "string"},
-    "source_hash": {"type": ["string", "null"]},
-    "locator_type": {"type": "string", "enum": ["text", "csv", "xlsx", "pdf", "git", "test", "legacy"]},
-    "locator_payload": {"type": "object"},
-    "content_hash": {"type": ["string", "null"]},
-    "extractor_version": {"type": "string"},
-    "verification": {"type": "string", "enum": ["unverified", "verified", "rejected", "unresolved"]},
-    "excerpt_or_value": {"type": ["string", "null"]}
+    "anchor_id": {
+      "type": "string",
+      "pattern": "^A[0-9a-f]{16}$"
+    },
+    "file_id": {
+      "type": "string",
+      "pattern": "^F[0-9a-f]{16}$"
+    },
+    "input_snapshot_id": {
+      "type": "string"
+    },
+    "source_hash": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "locator_type": {
+      "type": "string",
+      "enum": [
+        "csv",
+        "docx",
+        "git",
+        "legacy",
+        "pdf",
+        "test",
+        "text",
+        "xlsx"
+      ]
+    },
+    "locator_payload": {
+      "type": "object"
+    },
+    "content_hash": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "extractor_version": {
+      "type": "string"
+    },
+    "verification": {
+      "type": "string",
+      "enum": [
+        "unverified",
+        "verified",
+        "rejected",
+        "unresolved"
+      ]
+    },
+    "excerpt_or_value": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
   }
 }
