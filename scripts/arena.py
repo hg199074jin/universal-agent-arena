@@ -280,11 +280,19 @@ def main(argv=None) -> int:
             if anchor is None:
                 print(json.dumps({"error": f"anchor not found: {anchor_id}"}))
                 return 2
+            source_root = None
+            manifest_path = run_dir / "manifest.json"
+            if manifest_path.exists():
+                try:
+                    source_root = json.loads(manifest_path.read_text()).get("source_root")
+                except (OSError, json.JSONDecodeError):
+                    source_root = None
             results = [
                 check_existence(
                     anchor_id=str(anchor_id),
                     relative_path=anchor.get("locator_payload", {}).get("path", ""),
                     source_hash=anchor.get("source_hash"),
+                    root=source_root,
                 )
             ]
             if args.excerpt:

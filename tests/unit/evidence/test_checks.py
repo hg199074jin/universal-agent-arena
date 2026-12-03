@@ -32,9 +32,16 @@ class ExistenceCheckTests(unittest.TestCase):
         import hashlib
 
         digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
-        check = check_existence(anchor_id="A1", relative_path="ledger.csv", source_hash=digest)
+        check = check_existence(anchor_id="A1", relative_path="ledger.csv", source_hash=digest, root=self.root)
         self.assertEqual(check["status"], "verified")
         self.assertEqual(check["layer"], "L1")
+
+    def test_existence_without_root_is_unresolved(self):
+        import hashlib
+
+        digest = hashlib.sha256(self.path.read_bytes()).hexdigest()
+        check = check_existence(anchor_id="A1", relative_path="ledger.csv", source_hash=digest)
+        self.assertEqual(check["status"], "unresolved")
 
     def test_existence_rejects_changed_original(self):
         before = self.path.read_bytes()

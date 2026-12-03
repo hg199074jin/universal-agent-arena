@@ -83,7 +83,7 @@ class CsvFormatTests(unittest.TestCase):
         self.assertFalse(parsed.ok)
 
     def test_csv_column_value(self):
-        parsed = csv_reader(self.path, row_id="r2", column_name="amount")
+        parsed = csv_reader(self.path, row_id="r1", column_name="amount")
         self.assertTrue(parsed.ok)
         self.assertEqual(parsed.excerpt_or_value.strip(), "10")
 
@@ -136,6 +136,22 @@ class XlsxFormatTests(unittest.TestCase):
         self.assertTrue(parsed.ok)
         self.assertEqual(parsed.locator_payload.get("cell_kind"), "formula")
         self.assertIn("SUM(B1:B1)", parsed.text)
+
+    def test_xlsx_compression_ratio_bomb_is_unsupported(self):
+        import zipfile as zf
+
+        path = self.root / "ratio-bomb.xlsx"
+        with zf.ZipFile(path, "w", zf.ZIP_DEFLATED) as archive:
+            archive.writestr(
+                "xl/worksheets/sheet1.xml",
+                '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>'
+                + " " * (4 * 1024 * 1024)
+                + '<row r="1"><c r="A1" t="inlineStr"><is><t>x</t></is></c></row></sheetData></worksheet>',
+            )
+        parsed = read_xlsx(path, sheet=None)
+        self.assertFalse(parsed.ok)
+        self.assertEqual(parsed.parse_status, "unsupported")
+        self.assertTrue(any("compression ratio" in limitation for limitation in parsed.coverage_limitations))
 
     def test_xlsx_capped_members(self):
         import io

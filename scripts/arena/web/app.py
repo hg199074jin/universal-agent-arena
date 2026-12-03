@@ -533,6 +533,13 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 raise ApiError(409, "STREAM_CORRUPT", "evidence stream unreadable")
             from ..evidence.checks import check_existence, check_accuracy
 
+            source_root = None
+            manifest_path = run_dir / "manifest.json"
+            if manifest_path.exists():
+                try:
+                    source_root = json.loads(manifest_path.read_text()).get("source_root")
+                except (OSError, json.JSONDecodeError):
+                    source_root = None
             results = []
             anchor_id = body.get("anchor_id")
             excerpt = body.get("excerpt")
@@ -544,6 +551,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                     anchor_id=str(anchor_id),
                     relative_path=anchor.get("locator_payload", {}).get("path", ""),
                     source_hash=anchor.get("source_hash"),
+                    root=source_root,
                 )
                 results.append(check)
                 if excerpt is not None:

@@ -124,15 +124,16 @@ def check_existence(*, anchor_id: str, relative_path: str, source_hash: str | No
             actual=digest,
             reason="anchored source hash changed since ingest",
         )
-    # Hash-only mode (no filesystem access): the recorded hash stands.
+    # Without filesystem access, existence cannot be confirmed: a recorded hash
+    # alone is not proof that the source is present — stay unresolved.
     return _check(
         claim_id=anchor_id,
         layer="L1",
-        status=STATUS_VERIFIED,
+        status=STATUS_UNRESOLVED,
         inputs=inputs,
-        expected=source_hash,
-        actual=source_hash,
-        reason=None,
+        expected="file present with recorded sha256",
+        actual="filesystem root not provided",
+        reason="existence requires the frozen source root; hash alone is not proof of presence",
     )
 
 

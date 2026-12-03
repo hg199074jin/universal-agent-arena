@@ -143,6 +143,10 @@ def _walk_prepared(root: Path) -> list[tuple[str, Path]]:
             if path.name == ".git":
                 dirnames.remove(dirname)
         for filename in filenames:
+            if filename == ".git":
+                # Linked worktrees carry .git as a FILE whose content differs
+                # per worktree; git metadata is never evidence.
+                continue
             path = current / filename
             if path.is_symlink():
                 raise IngestError(f"symlink inside prepared copy is not allowed: {path}")

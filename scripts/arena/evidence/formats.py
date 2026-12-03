@@ -176,24 +176,26 @@ def csv_reader(
     index = None
     if row_id is not None:
         try:
-            index = int(str(row_id).lstrip("rR")) - 1
+            # row_id is a DATA-row ordinal: r1 is the first data row (header is
+            # never addressable), matching evidence anchor row_id semantics.
+            index = int(str(row_id).lstrip("rR"))
         except ValueError:
             return _fail(f"invalid row_id: {row_id}")
+        if index < 1 or index >= len(rows):
+            return _fail(f"row_id {row_id} out of range (data rows: {len(rows) - 1})")
+        row = rows[index]
     else:
         header = rows[0]
-        for row_number, row in enumerate(rows[1:], start=2):
+        for row_number, row in enumerate(rows[1:], start=1):
             if column_name in row:
-                index = row_number - 1
+                index = row_number
                 break
         if index is None:
             return _fail(f"column not found: {column_name}")
-    if index < 0 or index >= len(rows):
-        return _fail(f"row_id {row_id} out of range (rows: {len(rows)})")
-    row = rows[index]
     excerpt = ",".join(row)
     locator_payload = {
         "path": str(path),
-        "row_id": f"r{index + 1}",
+        "row_id": f"r{index}",
         "column_name": column_name,
         "row_hash": hashlib.sha256(excerpt.encode("utf-8")).hexdigest(),
     }
@@ -240,7 +242,7 @@ def read_xlsx(
     for name in names:
         try:
             raw = archive.read(name)
-            compressed = archive.getinfo(name).file_size
+            compressed = archive.getinfo(name).compress_size
         except (zipfile.BadZipFile, OSError) as exc:
             return _fail(f"xlsx member unreadable: {name}: {exc}")
         if len(raw) > XLSX_MAX_MEMBER_BYTES:

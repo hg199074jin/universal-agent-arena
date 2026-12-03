@@ -110,6 +110,17 @@ class BuildEvidencePlacementTests(unittest.TestCase):
             any(p == "evidence" or p.startswith("evidence/") or p == "EVIDENCE.md" for p in frozen.untracked_files)
         )
 
+    def test_multi_worker_build_ingest_ignores_linked_worktree_git_files(self):
+        workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
+        roots = [workspace.cwd for workspace in workspaces.values()]
+        self.assertEqual(len(roots), 4)
+        for root in roots:
+            self.assertTrue((root / ".git").is_file(), "linked worktrees use a .git file")
+        snapshot = ingest_snapshot(self.root / "runs" / "run-1", roots)
+        paths = [f["relative_path"] for f in snapshot.manifest["files"]]
+        self.assertIn("invoice.py", paths)
+        self.assertNotIn(".git", paths)
+
     def test_runner_owned_evidence_paths_collision_detected(self):
         (self.repo / "EVIDENCE.md").write_text("tracked\ne")
         git(self.repo, "add", "EVIDENCE.md")
