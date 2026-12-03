@@ -1,0 +1,113 @@
+"""BB02: frozen shared baseline + JudgeReview records (spec lines 20, 23).
+
+Exactly one BASELINE_FROZEN per run, frozen before any judge scores (Deep stage 3).
+JudgeReview binds rubric/baseline/candidate hashes + order seed; scores of the
+post-correction candidate version are recorded by role.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+from typing import Any
+
+
+def _append_event(run_dir: Path, kind: str, payload: dict, key: str, visibility: str = "private") -> None:
+    from ..runtime.events import append
+
+    stream = run_dir / "events.jsonl"
+    append(
+        stream,
+        kind,
+        payload,
+        idempotency_key=key,
+        stream_id=run_dir.name,
+        run_id=run_dir.name,
+        visibility=visibility,
+    )
+
+
+def _atomic(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    import os
+
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def freeze_baseline(run_dir: Path, *, candidate_hash: str) -> dict:
+    """Freeze ONE shared baseline per run (stage 3; before any judge scores)."""
+    run_dir = Path(run_dir)
+    baseline_dir = run_dir / "review" / "baseline"
+    baseline_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    baseline_path = baseline_dir / "baseline.json"
+    if baseline_path.exists():
+        existing = json.loads(baseline_path.read_text())
+        if existing.get("candidate_hash") == candidate_hash:
+            return existing
+        raise RuntimeError("baseline already frozen for a different candidate hash")
+    baseline = {
+        "baseline_hash": hashlib.sha256(candidate_hash.encode()).hexdigest()[:32],
+        "candidate_hash": candidate_hash,
+        "frozen_at": _now(),
+    }
+    _atomic(baseline_path, baseline)
+    _append_event(
+        run_dir,
+        "BASELINE_FROZEN",
+        {"baseline_hash": baseline["baseline_hash"], "candidate_hash": candidate_hash},
+        key=f"baseline-frozen:{run_dir.name}",
+    )
+    return baseline
+
+
+def judge_review(
+    run_dir: Path,
+    *,
+    role: str,
+    order_seed: int,
+    candidate_hash: str,
+    scores: dict[str, float],
+    rubric_hash: str | None = None,
+    veto: bool = False,
+    evidence_refs: list[str] | None = None,
+    rationale: str | None = None,
+) -> dict:
+    """Record one judge's review of the (post-correction) candidate version."""
+    run_dir = Path(run_dir)
+    baseline = json.loads((run_dir / "review" / "baseline" / "baseline.json").read_text())
+    review = {
+        "role": role,
+        "rubric_hash": rubric_hash,
+        "baseline_hash": baseline["baseline_hash"],
+        "candidate_hash": candidate_hash,
+        "order_seed": order_seed,
+        "scores": scores,
+        "veto": veto,
+        "evidence_refs": evidence_refs or [],
+        "rationale": rationale,
+    }
+    reviews_dir = run_dir / "review" / "judges"
+    reviews_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = reviews_dir / f"{role}-seed{order_seed}.json"
+    _atomic(path, review)
+    _append_event(
+        run_dir,
+        "JUDGE_REVIEW_RECORDED",
+        {
+            "role": role,
+            "order_seed": order_seed,
+            "candidate_hash": candidate_hash,
+            "veto": veto,
+        },
+        key=f"judge-review:{run_dir.name}:{role}:{order_seed}",
+    )
+    return review
+
+
+def _now() -> str:
+    from datetime import datetime, timezone
+
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")

@@ -28,6 +28,12 @@ def run_rule_judge(run_dir: Path, rubric: dict[str, Any], *, max_judge_requests:
 
     parsed_files = sum(1 for entry in summary.get("files", []) if entry.get("parse_status") == "parsed")
     unsupported_files = sum(1 for entry in summary.get("files", []) if entry.get("parse_status") == "unsupported")
+    # BB02: B-a scores only count L1/L2 checks; L3/L4 never alter them.
+    checks = [
+        check
+        for check in checks
+        if check.get("layer") in {"L1", "L2"} or "layer" not in check  # B-a checks carry no layer
+    ]
     verified_checks = sum(1 for check in checks if check.get("status") == "verified")
     rejected_checks = sum(1 for check in checks if check.get("status") == "rejected")
 

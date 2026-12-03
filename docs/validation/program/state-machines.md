@@ -66,3 +66,9 @@ WORKER_* / SLOT_ASSIGNED → run_state 快照事件；telemetry kind 独立流�
 | D2 | Delivery VALIDATING | READY | validation_status=passed（结构/hash/一致性）；unresolved 保留并在交付报告中列明，不阻断 | DELIVERY_INCOMPLETE |
 | D3 | Delivery READY | DELIVERED | 无审批要求时直接交付；配置要求审批时经 AWAITING_APPROVAL 且 approval_ref 有效 | APPROVAL_STALE |
 | DEC1 | Decision（独立追加） | — | 不改 Run 状态；base_version 过期 → 409 BASE_SUPERSEDED；旧审批失效 | — |
+
+### R11b（BB02）：Run `JUDGING`→`VERDICT_FROZEN` 在 Deep 模式下增加仲裁前置
+
+- `strategy=review` 且 `review_depth=Deep`：freeze 前必须有完成的 Deep 评审（REVIEW flow 记录 `manifest.review.completed`）且仲裁已记录（`ARBITRATION_RECORDED`）。
+- 缺 Deep 完成/仲裁 → 409 `REVIEW_INCOMPLETE`/`ARBITRATION_PENDING`，与 R11a 一致的 fail-closed。
+- Race 模式不受影响；Standard review 维持 R11a。

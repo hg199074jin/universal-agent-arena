@@ -161,10 +161,16 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
         raise JudgePacketError("verdict is already frozen; revision requires a new versioned record")
     # BA03 R11a: review strategy requires completed Rule+Evidence review first;
     # a deterministic veto failure cannot be overridden by any vote.
+    # BB02 R11b: Deep adds the completed-deep + arbitration precondition.
     strategy = run.manifest.get("strategy") or "race"
     review = run.manifest.get("review") or {}
     if strategy == "review" and not review.get("completed"):
         raise JudgePacketError("REVIEW_INCOMPLETE: review strategy requires completed Rule+Evidence review before freeze")
+    if review.get("deep"):
+        if not review["deep"].get("completed"):
+            raise JudgePacketError("REVIEW_INCOMPLETE: Deep review did not complete before freeze")
+        if not review["deep"].get("arbitration_recorded"):
+            raise JudgePacketError("ARBITRATION_PENDING: Deep freeze requires recorded arbitration")
     if review.get("deterministic_failure"):
         raise JudgePacketError("DETERMINISTIC_FAILURE: veto hit cannot be overridden by voting")
     state_machine.validate_run_transition(canonical, "VERDICT_FROZEN")
@@ -189,7 +195,9 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
             "packet_hash": freeze["packet_hash_sha256"],
             "blind_map_hash": freeze["blind_map_sha256"],
             "rubric_hash": _sha256(rubric_report) if rubric_report.exists() else None,
-            "baseline_hash": run.manifest.get("baseline_hash"),
+            "baseline_hash": _baseline_hash(run),
+            "arbitration_hash": _latest_arbitration_hash(run),
+            "judge_reviews_hash": _judge_reviews_hash(run),
             "checks_hash": _sha256(checks_summary) if checks_summary.exists() else None,
             "version": 1,
         },
@@ -374,3 +382,42 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
     if not checks:
         overall = "unresolved"
     return {"slot": slot, "finding_id": finding_id, "status": overall, "checks": checks}
+
+
+def _baseline_hash(run) -> str | None:
+    path = run.run_dir / "review" / "baseline" / "baseline.json"
+    if not path.exists():
+        return None
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:32]
+
+
+def _latest_arbitration_hash(run):
+    return _latest_arbitration_hash_impl(run)
+
+
+def _latest_arbitration_hash_impl(run) -> str | None:
+    import hashlib
+    from pathlib import Path
+
+    arbitration_dir = run.run_dir / "review" / "arbitration"
+    if not arbitration_dir.exists():
+        return None
+    paths = sorted(arbitration_dir.glob("*.json"))
+    if not paths:
+        return None
+    return hashlib.sha256(paths[-1].read_bytes()).hexdigest()[:32]
+
+
+def _judge_reviews_hash(run) -> str | None:
+    import hashlib
+    from pathlib import Path
+
+    judges_dir = run.run_dir / "review" / "judges"
+    if not judges_dir.exists():
+        return None
+    parts = []
+    for path in sorted(judges_dir.glob("*.json")):
+        parts.append(hashlib.sha256(path.read_bytes()).hexdigest())
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:32] if parts else None

@@ -89,6 +89,18 @@ class ArenaConfig:
     review: dict[str, Any] = field(
         default_factory=lambda: {"max_judge_requests": 16, "max_tool_rounds": 8}
     )
+    # BB02: Deep budgets (spec-provisional values; PoC-calibrated, frozen before runs).
+    deep: dict[str, Any] = field(
+        default_factory=lambda: {
+            "top_k": 5,
+            "planned_logical_calls": 11,
+            "hard_cap": 12,
+            "wall_clock_seconds": 1800,
+            "concurrency": 4,
+        }
+    )
+    export: dict[str, Any] = field(default_factory=lambda: {"max_file_ratio": 3})
+    apply: dict[str, Any] = field(default_factory=lambda: {"approval_ttl_hours": 24})
     # BA03: judge-only HTTP API adapter; endpoint/model/provider from config,
     # credentials ONLY from env (never workspace env, never logs).
     http_api: dict[str, Any] | None = None
@@ -162,8 +174,20 @@ class ArenaConfig:
             raise ConfigError("workspace_type must be Document or Build")
         if self.review_depth not in {"Standard", "Deep"}:
             raise ConfigError("review_depth must be Standard or Deep")
-        if self.review_depth == "Deep":
-            raise ConfigError("Deep review is not implemented in V1; use Standard (documented degradation)")
+        if self.review_depth == "Deep" and self.strategy != "review":
+            raise ConfigError("Deep review requires strategy=review")
+        if not isinstance(self.deep, dict):
+            raise ConfigError("deep must be an object")
+        for name in ("top_k", "planned_logical_calls", "hard_cap", "wall_clock_seconds", "concurrency"):
+            value = self.deep.get(name)
+            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                raise ConfigError(f"deep.{name} must be a positive integer")
+        if self.deep["hard_cap"] < self.deep["planned_logical_calls"]:
+            raise ConfigError("deep.hard_cap must be >= deep.planned_logical_calls")
+        if not isinstance(self.export, dict) or not isinstance(self.export.get("max_file_ratio"), (int, float)) or self.export["max_file_ratio"] <= 0:
+            raise ConfigError("export.max_file_ratio must be positive")
+        if not isinstance(self.apply, dict) or not isinstance(self.apply.get("approval_ttl_hours"), (int, float)) or self.apply["approval_ttl_hours"] <= 0:
+            raise ConfigError("apply.approval_ttl_hours must be positive")
         if self.strategy not in {"race", "review"}:
             raise ConfigError("strategy must be race or review")
         if not isinstance(self.review, dict):
@@ -265,6 +289,9 @@ class ArenaConfig:
             "review_depth": self.review_depth,
             "strategy": self.strategy,
             "review": self.review,
+            "deep": self.deep,
+            "export": self.export,
+            "apply": self.apply,
             "http_api": self.http_api,
             "model_expectations": self.model_expectations,
         }

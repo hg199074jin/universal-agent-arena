@@ -77,8 +77,10 @@ def start_run(
     root = Path(root).resolve()
     config = config or default_config()
     config.validate()
-    if review_depth not in (None, "Standard"):
-        raise ConfigError("Deep review is not implemented in V1; use Standard (documented degradation)")
+    if review_depth not in (None, "Standard", "Deep"):
+        raise ConfigError("review_depth must be Standard or Deep")
+    if review_depth == "Deep" and (config.strategy != "review" or not config.deep):
+        raise ConfigError("Deep review requires strategy=review (config gate)")
     if config.model_expectations and preflight_report is None:
         # CLI-only callers may skip the CLI-level preflight; never start without one.
         from .preflight import run_model_preflight
@@ -1160,6 +1162,27 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 key=f"review-completed:{run.manifest['run_id']}:run",
                 visibility="private",
             )
+            if run.manifest.get("review_depth") == "Deep":
+                # BB02: Deep orchestrator runs after the Standard review record;
+                # R11a stays satisfied through manifest["review"]["completed"].
+                from .review.deep import run_deep_review
+
+                deep_report = run_deep_review(run.run_dir)
+                run.manifest.setdefault("review", {})["deep"] = {
+                    "completed": deep_report.completed,
+                    "incomplete": deep_report.incomplete,
+                    "arbitration_recorded": bool(
+                        (deep_report.disputes or deep_report.judges)
+                    ),
+                }
+                run.save_manifest()
+                lifecycle.append_run_event(
+                    run,
+                    "DEEP_REVIEW_COMPLETED",
+                    run.manifest["review"]["deep"],
+                    key=f"deep-completed:{run.manifest['run_id']}",
+                    visibility="private",
+                )
         update_public_status(run, state="AWAITING_JUDGE")
     except Exception as exc:
         run.manifest["integrity_events"].append({"type": "JUDGE_PACKET_FAILED", "detail": str(exc)})

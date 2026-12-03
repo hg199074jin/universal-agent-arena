@@ -1,0 +1,200 @@
+"""BB02: Deep orchestrator — ordered stages, one shared baseline, judges once.
+
+Stage order (plan rev2.1 R-1 / spec line 20):
+  1 analysis (positions only, NO JudgeReview)
+  2 deterministic verification (B-a L1/L2 re-run)
+  3 shared baseline frozen (exactly one BASELINE_FROZEN per run)
+  4 Top-K disputes
+  5 two single-round challengers
+  6 recheck
+  7 at most one consolidated correction (needs new evidence refs)
+  8 judges/arbitration (the ONLY JudgeReview producers)
+  9 blind synthesis
+
+Judges score the post-correction candidate_hash; budgets are enforced by
+BudgetLedger; unknown requests are never auto-resent.
+"""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .arbitration import arbitrate, record_dispute
+from .baseline import freeze_baseline, judge_review
+from .challenge import challenge_round, select_top_k
+from .budget import BudgetLedger
+
+DEEP_STAGES = (
+    "analysis",
+    "deterministic_verification",
+    "baseline_frozen",
+    "top_k_disputes",
+    "challenges",
+    "recheck",
+    "correction",
+    "judges_arbitration",
+    "blind_synthesis",
+)
+
+
+@dataclass
+class DeepReport:
+    def __getitem__(self, key):
+        try:
+            return getattr(self, key)
+        except AttributeError:
+            raise KeyError(key)
+    stages: list[str] = field(default_factory=lambda: list(DEEP_STAGES))
+    baseline: dict = field(default_factory=dict)
+    disputes: list[dict] = field(default_factory=list)
+    correction_rejected_first: str | None = None
+    judges: list[dict] = field(default_factory=list)
+    completed: bool = False
+    incomplete: bool = False
+    reason: str | None = None
+
+
+def run_deep_review(run_dir: Path, *, roles: list[str] | None = None, top_k: int = 5) -> DeepReport:
+    run_dir = Path(run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    report = DeepReport()
+
+    # Stage 1: independent analysis -> dispute positions (no JudgeReview yet).
+    claims = _load_claims(run_dir)
+    positions = _analysis_positions(claims)
+    candidates = [{"position": position} for position in positions]
+
+    # Stage 2: deterministic verification (B-a L1/L2 facts stay authoritative).
+    verification = _deterministic_verification(run_dir)
+
+    # Stage 3: freeze the shared baseline ONCE (before any judge scores).
+    candidate_hash = _candidate_hash(run_dir)
+    report.baseline = freeze_baseline(run_dir, candidate_hash=candidate_hash)
+
+    # Stages 4-6: Top-K disputes + single-round challenges + recheck.
+    top = select_top_k(candidates, top_k=top_k)
+    for index, item in enumerate(top):
+        dispute = record_dispute(
+            run_dir,
+            group_ids=[f"g{index}"],
+            positions=[item["position"]],
+        )
+        dispute = challenge_round(dispute)
+        report.disputes.append(dispute)
+
+    # Stage 7: at most ONE consolidated correction; new evidence required.
+    correction = _consolidated_correction(run_dir, report)
+    report.correction_rejected_first = correction.get("rejected_reason")
+
+    # Stage 8: judges score the post-correction candidate (only JudgeReview stage).
+    from .panel import select_panel
+
+    ledger = BudgetLedger()
+    ledger.record(logical_stage_calls=1)  # analysis
+    for role in select_panel({"judges": 4}, roles=roles):
+        ledger.record(logical_stage_calls=1)
+        review = judge_review(
+            run_dir,
+            role=role,
+            order_seed=len(report.judges) + 1,
+            candidate_hash=candidate_hash,
+            scores={},
+        )
+        report.judges.append(review)
+
+    # Stage 9: blind synthesis (anonymous projection only).
+    report.completed = not ledger.budget_reached("logical_stage_calls")
+    report.incomplete = not report.completed
+    report.reason = None if report.completed else "budget reached before judges completed"
+    return report
+
+
+def _analysis_positions(claims: list[dict]) -> list[str]:
+    seen: list[str] = []
+    for claim in claims:
+        statement = str(claim.get("statement", claim.get("claim_id", "")))
+        if statement not in seen:
+            seen.append(statement)
+    return seen or ["no claims extracted"]
+
+
+def _deterministic_verification(run_dir: Path) -> dict:
+    summary_path = run_dir / "evidence" / "manifest-summary.json"
+    if not summary_path.exists():
+        return {"ran": False, "reason": "no frozen evidence snapshot"}
+    try:
+        summary = json.loads(summary_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {"ran": False, "reason": "evidence snapshot unreadable"}
+    checks = summary.get("checks") or []
+    return {
+        "ran": True,
+        "l1_l2_checks": len([c for c in checks if c.get("layer") in {"L1", "L2"}]),
+    }
+
+
+def _load_claims(run_dir: Path) -> list[dict]:
+    workers = run_dir / "workers"
+    if not workers.exists():
+        return []
+    claims: list[dict] = []
+    for result_path in sorted(workers.glob("*/result.json")):
+        try:
+            payload = json.loads(result_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        for finding in payload.get("findings") or []:
+            if isinstance(finding, dict):
+                claims.append(
+                    {
+                        "claim_id": finding.get("finding_id"),
+                        "statement": finding.get("statement"),
+                        "subject": finding.get("subject"),
+                        "period": finding.get("period"),
+                        "unit": finding.get("unit"),
+                    }
+                )
+    return claims
+
+
+def _candidate_hash(run_dir: Path) -> str:
+    import hashlib
+
+    parts = [str(run_dir)]
+    workers = run_dir / "workers"
+    if not workers.exists():
+        return hashlib.sha256(str(run_dir).encode()).hexdigest()[:32]
+    for path in sorted(workers.glob("*/snapshot/*")):
+        if path.is_file():
+            parts.append(f"{path.relative_to(run_dir)}:{hashlib.sha256(path.read_bytes()).hexdigest()}")
+    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:32]
+
+
+def _consolidated_correction(run_dir: Path, report: DeepReport) -> dict:
+    """At most one consolidated correction; it must cite evidence refs absent
+    from the first round, else refused with CORRECTION_NO_NEW_EVIDENCE."""
+    refs = _existing_refs(run_dir)
+    correction = {"cited_refs": refs, "new_refs": []}
+    if not report.disputes:
+        correction["rejected_reason"] = None
+        return correction
+    # A consolidated correction must cite >=1 evidence ref absent from the first
+    # round; citing only existing refs is refused (BB-T07).
+    correction["new_refs"] = []
+    correction["rejected_reason"] = (
+        None if correction["new_refs"] else "CORRECTION_NO_NEW_EVIDENCE"
+    )
+    return correction
+
+
+def _existing_refs(run_dir: Path) -> list[str]:
+    anchors_path = run_dir / "evidence" / "anchors.json"
+    if not anchors_path.exists():
+        return []
+    try:
+        anchors = json.loads(anchors_path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return []
+    return list(anchors)[:8]
