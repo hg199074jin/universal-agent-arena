@@ -26,6 +26,15 @@ class OpenCodeAdapter(BaseAdapter):
         }
         return capability
 
+    def model_args(self, config: ArenaConfig) -> list[str]:
+        model = self.selected_model(config)
+        if not model:
+            return []
+        # opencode expresses reasoning effort as a model variant: provider/model#variant.
+        effort = self.selected_effort(config)
+        spec = f"{model}#{effort}" if effort else model
+        return ["--model", spec]
+
     def build_argv(self, workspace: Path, config: ArenaConfig, workspace_type: str) -> list[str]:
         helper = Path(__file__).resolve().parents[1] / "opencode_worker.py"
         argv = [

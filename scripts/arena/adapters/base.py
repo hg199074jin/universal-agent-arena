@@ -78,14 +78,39 @@ class BaseAdapter:
 
     def command_for(self, config: ArenaConfig) -> str:
         agent = config.agents.get(self.name)
-        if agent and agent.command:
-            return agent.command
-        return self.command
+        command = agent.command if agent and agent.command else self.command
+        if os.name == "nt" and command and not Path(command).suffix:
+            # Windows CreateProcess only appends .exe; resolve npm .cmd shims explicitly.
+            resolved = shutil.which(command)
+            if resolved:
+                return resolved
+        return command
+
+    def selected_model(self, config: ArenaConfig) -> str | None:
+        agent = config.agents.get(self.name)
+        if agent and agent.model:
+            return agent.model
+        if config.model_policy == "override" and config.model_override:
+            return config.model_override
+        return None
+
+    def selected_effort(self, config: ArenaConfig) -> str | None:
+        agent = config.agents.get(self.name)
+        return agent.effort if agent else None
+
+    def effort_args(self, config: ArenaConfig, effort: str) -> list[str]:
+        # Most CLIs share the same session flag shape; codex overrides this.
+        return ["--effort", effort]
 
     def model_args(self, config: ArenaConfig) -> list[str]:
-        if config.model_policy == "override" and config.model_override:
-            return ["--model", config.model_override]
-        return []
+        model = self.selected_model(config)
+        if not model:
+            return []
+        argv = ["--model", model]
+        effort = self.selected_effort(config)
+        if effort:
+            argv.extend(self.effort_args(config, effort))
+        return argv
 
     def build_argv(self, workspace: Path, config: ArenaConfig, workspace_type: str) -> list[str]:
         raise NotImplementedError

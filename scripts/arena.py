@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from arena.config import default_config, load_config
+from arena.preflight import PreflightError, run_model_preflight
 from arena.runner import cancel_run, run_existing, start_run, status_run, wait_run
 
 
@@ -44,6 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
     reveal.add_argument("run_id")
     reveal.add_argument("--root", default=".")
 
+    preflight = subparsers.add_parser("preflight", help="Verify and repair CLI default model settings")
+    preflight.add_argument("--config")
+    preflight.add_argument("--root", default=".")
+
     verify = subparsers.add_parser("verify", help="Re-check one finding by anonymous slot")
     verify.add_argument("run_id")
     verify.add_argument("--slot", required=True)
@@ -66,6 +71,13 @@ def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "start":
         config = load_config(args.config) if args.config else default_config()
+        preflight_report = None
+        if config.model_expectations:
+            try:
+                preflight_report = run_model_preflight(config)
+            except PreflightError as exc:
+                print(json.dumps({"error": str(exc), "model_preflight": exc.report}, ensure_ascii=False))
+                return 2
         run_id = start_run(
             args.root,
             args.task,
@@ -76,8 +88,12 @@ def main(argv=None) -> int:
             quick=args.quick,
             rotation=args.rotation,
             allow_dirty=args.allow_dirty,
+            preflight_report=preflight_report,
         )
-        print(json.dumps({"run_id": run_id, "status": status_run(args.root, run_id)}, ensure_ascii=False))
+        result = {"run_id": run_id, "status": status_run(args.root, run_id)}
+        if preflight_report:
+            result["model_preflight"] = preflight_report
+        print(json.dumps(result, ensure_ascii=False))
         return 0
     if args.command == "status":
         print(json.dumps(status_run(args.root, args.run_id), ensure_ascii=False))
@@ -91,6 +107,17 @@ def main(argv=None) -> int:
     if args.command == "_run":
         run_existing(args.root, args.run_id)
         return 0
+    if args.command == "preflight":
+        from arena.preflight import preflight_passed
+
+        config = load_config(args.config) if args.config else default_config()
+        try:
+            report = run_model_preflight(config)
+        except PreflightError as exc:
+            print(json.dumps(exc.report, ensure_ascii=False, indent=2))
+            return 2
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0 if preflight_passed(report) else 2
     if args.command == "reveal":
         from arena.judge_packet import reveal
         print(json.dumps(reveal(args.root, args.run_id), ensure_ascii=False))

@@ -83,6 +83,15 @@ python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
 - `workspace_root` 可选：指定 Worker 工作区根目录。Antigravity 的 `accept-edits` 只允许写入其 `settings.json` 中已信任的工作区，因此四 CLI 无人值守运行须把 `workspace_root` 指向已信任目录（例如 `/Users/<user>` 下的专用目录）；未设置时使用系统临时目录；
 - 不在仓库配置中保存密钥、Token 或密码。
 
+### 模型与思考强度（可选）
+
+两层机制，全部只在本地配置（`config/agents.local.json`，已 gitignore）中声明，仓库不固定模型 ID：
+
+- **`agents.<name>.model` / `agents.<name>.effort`**：运行时显式传参，每场比赛的模型确定不受日常默认漂移影响。各 CLI 的传参形式：claude `--model X --effort Y`；codex `--model X -c model_reasoning_effort="Y"`；agy `--model X`（强度编码在模型 ID 后缀）；opencode `-m provider/model#Y`（变体，需在 opencode.json 的 provider models 中定义对应 `variants`，preflight 会自动补齐）。
+- **`model_expectations`**：`start` 前校验各 CLI 持久化默认值并自动修复——codex 检查 `~/.codex/config.toml` 的 `model`/`model_reasoning_effort`；agy 检查 `~/.gemini/antigravity-cli/settings.json` 的 `model`；claude 检查 `~/.claude/settings.json` 的 `model`；opencode 检查 `~/.config/opencode/opencode.json` 的 `model` 及 effort 变体定义。修复只改期望中的键并先做时间戳备份（`*.bak-preflight-*`）；无法修复时 `start` 以退出码 2 拒绝开赛。
+
+单独检查不跑赛：`python3 scripts/arena.py preflight --config <config>`（Windows 用 `python`）。路径支持环境变量覆盖：`CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`OPENCODE_CONFIG_DIR`。
+
 ## 输出与状态
 
 - 0 个有效候选：`FAILED_NO_VALID_CANDIDATE`，不进入正式评审；

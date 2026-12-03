@@ -60,12 +60,18 @@ def start_run(
     quick: bool = False,
     rotation: int = 0,
     allow_dirty: bool = False,
+    preflight_report: dict | None = None,
 ) -> str:
     root = Path(root).resolve()
     config = config or default_config()
     config.validate()
     if review_depth not in (None, "Standard"):
         raise ConfigError("Deep review is not implemented in V1; use Standard (documented degradation)")
+    if config.model_expectations and preflight_report is None:
+        # CLI-only callers may skip the CLI-level preflight; never start without one.
+        from .preflight import run_model_preflight
+
+        preflight_report = run_model_preflight(config)
     task_text = Path(task_path).read_text()
     workspace_type = workspace_type or config.workspace_type
     selected = select_workers(config, quick=quick, rotation=rotation)
@@ -81,6 +87,8 @@ def start_run(
     )
     (run.run_dir / "task.md").write_text(task_text)
     (run.run_dir / "task.md").chmod(0o444)
+    if preflight_report:
+        run.manifest["model_preflight"] = preflight_report
     try:
         if workspace_type == "Document":
             workspaces = prepare_document_workspaces(run.run_dir, input_path, run_config, task_text)
@@ -242,7 +250,9 @@ def _cleanup_worker_groups(run: Run) -> None:
 def run_existing(root: str | Path, run_id: str) -> None:
     run = load_run(root, run_id)
     previous_handlers = {}
-    for signum in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+    for signum in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)):  # SIGHUP is POSIX-only
+        if signum is None:
+            continue
         def handler(signum, frame, _run=run):
             _cleanup_worker_groups(_run)
             raise SystemExit(128 + signum)

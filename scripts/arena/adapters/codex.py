@@ -27,6 +27,9 @@ class CodexAdapter(BaseAdapter):
         }
         return capability
 
+    def effort_args(self, config: ArenaConfig, effort: str) -> list[str]:
+        return ["-c", f'model_reasoning_effort="{effort}"']
+
     def build_argv(self, workspace: Path, config: ArenaConfig, workspace_type: str) -> list[str]:
         argv = [
             self.command_for(config),

@@ -15,6 +15,8 @@ class ConfigError(ValueError):
 class AgentConfig:
     command: str | None = None
     enabled: bool = True
+    model: str | None = None
+    effort: str | None = None
 
 
 @dataclass
@@ -63,6 +65,7 @@ class ArenaConfig:
     race_type: str = "Mission"
     workspace_type: str = "Document"
     review_depth: str = "Standard"
+    model_expectations: dict[str, dict[str, str]] | None = None
 
     def validate(self) -> None:
         if not self.agents:
@@ -111,6 +114,24 @@ class ArenaConfig:
             raise ConfigError("review_depth must be Standard or Deep")
         if self.review_depth == "Deep":
             raise ConfigError("Deep review is not implemented in V1; use Standard (documented degradation)")
+        if self.model_expectations is not None:
+            from .preflight import EXPECTED_KEYS
+
+            if not isinstance(self.model_expectations, dict):
+                raise ConfigError("model_expectations must be an object")
+            for agent_id, expectation in self.model_expectations.items():
+                if agent_id not in self.agents:
+                    raise ConfigError(f"model_expectations references unknown agent: {agent_id}")
+                if agent_id not in EXPECTED_KEYS:
+                    raise ConfigError(f"model_expectations has no preflight handler for agent: {agent_id}")
+                if not isinstance(expectation, dict) or not expectation:
+                    raise ConfigError(f"model_expectations for {agent_id} must be a non-empty object")
+                unknown = set(expectation) - EXPECTED_KEYS[agent_id]
+                if unknown:
+                    raise ConfigError(f"unknown model_expectations keys for {agent_id}: {sorted(unknown)}")
+                for key, value in expectation.items():
+                    if not isinstance(value, str) or not value.strip():
+                        raise ConfigError(f"model_expectations.{agent_id}.{key} must be a non-empty string")
         if self.quick_workers is not None:
             if len(self.quick_workers) != 2 or len(set(self.quick_workers)) != 2:
                 raise ConfigError("quick_workers must contain exactly two distinct ids")
@@ -120,7 +141,15 @@ class ArenaConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "agents": {name: {"command": agent.command, "enabled": agent.enabled} for name, agent in self.agents.items()},
+            "agents": {
+                name: {
+                    "command": agent.command,
+                    "enabled": agent.enabled,
+                    "model": agent.model,
+                    "effort": agent.effort,
+                }
+                for name, agent in self.agents.items()
+            },
             "max_concurrency": self.max_concurrency,
             "quick_workers": self.quick_workers,
             "model_policy": self.model_policy,
@@ -144,6 +173,7 @@ class ArenaConfig:
             "race_type": self.race_type,
             "workspace_type": self.workspace_type,
             "review_depth": self.review_depth,
+            "model_expectations": self.model_expectations,
         }
 
 
@@ -190,11 +220,17 @@ def config_from_dict(data: dict[str, Any]) -> ArenaConfig:
             for name, agent_data in value.items():
                 if not isinstance(agent_data, dict):
                     raise ConfigError(f"agent {name} must be an object")
-                if set(agent_data) - {"command", "enabled"}:
+                if set(agent_data) - {"command", "enabled", "model", "effort"}:
                     raise ConfigError(f"unknown fields for agent {name}")
+                for key in ("model", "effort"):
+                    value = agent_data.get(key)
+                    if value is not None and (not isinstance(value, str) or not value.strip()):
+                        raise ConfigError(f"agent {name}.{key} must be a non-empty string or null")
                 agents[name] = AgentConfig(
                     command=agent_data.get("command"),
                     enabled=agent_data.get("enabled", True),
+                    model=agent_data.get("model"),
+                    effort=agent_data.get("effort"),
                 )
             config.agents = agents
         elif key == "timeouts":
