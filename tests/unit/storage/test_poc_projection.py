@@ -1,0 +1,82 @@
+"""P02 PoC: SQLite derived index rebuild equivalence (R14)."""
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from arena.runtime.events import append, replay
+from arena.storage import catalog, projection
+
+
+class ProjectionTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.db = self.root / "index.db"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def seed_registered_run(self, run_id: str, state: str, workspace: str):
+        stream = self.root / "runs" / run_id / "events.jsonl"
+        stream.parent.mkdir(parents=True)
+        append(stream, "RUN_CREATED", {"task_hash": "e" * 64}, stream_id=run_id, run_id=run_id)
+        append(
+            stream,
+            "INPUT_FROZEN",
+            {"workspace_type": workspace},
+            stream_id=run_id,
+            run_id=run_id,
+        )
+        append(
+            stream,
+            "RUN_STATE_CHANGED",
+            {"from": "INPUT_FROZEN", "to": state},
+            stream_id=run_id,
+            run_id=run_id,
+        )
+        initial_hash = replay(stream)[0].event["sha256"]
+        catalog.register_run(
+            self.root,
+            run_id,
+            create_key=f"key-{run_id}",
+            initial_event_hash=initial_hash,
+            controlled_path=f"runs/{run_id}",
+        )
+
+    def test_rebuild_equivalent_after_db_deletion(self):
+        self.seed_registered_run("run-1", "VERDICT_FROZEN", "Document")
+        self.seed_registered_run("run-2", "RUNNING", "Build")
+        catalog.tombstone_run(self.root, "run-2", "operator delete")
+        first = projection.rebuild_index(self.root, self.db)
+        snapshot = projection.indexed_runs(self.db)
+        self.assertEqual(
+            [(row["run_id"], row["run_state"], row["workspace_type"], row["last_seq"]) for row in snapshot],
+            [("run-1", "VERDICT_FROZEN", "Document", 3)],
+        )
+        # Simulate catastrophic index loss + tampering: delete DB entirely.
+        self.db.unlink()
+        self.assertEqual(projection.index_state(self.db), "MISSING")
+        rebuilt = projection.rebuild_index(self.root, self.db)
+        self.assertEqual(rebuilt["registered_runs"], ["run-1"])
+        self.assertEqual(projection.indexed_runs(self.db), snapshot)
+
+    def test_stale_schema_rebuilds(self):
+        self.seed_registered_run("run-1", "COMPLETED", "Document")
+        projection.rebuild_index(self.root, self.db)
+        connection = sqlite3.connect(self.db)
+        connection.execute("UPDATE index_meta SET value='999' WHERE key='index_schema_version'")
+        connection.commit()
+        connection.close()
+        self.assertEqual(projection.index_state(self.db), "STALE")
+        projection.rebuild_index(self.root, self.db)
+        self.assertEqual(projection.index_state(self.db), "OK")
+
+    def test_missing_index_is_not_empty_history(self):
+        self.seed_registered_run("run-1", "COMPLETED", "Document")
+        with self.assertRaises(projection.IndexRebuildError):
+            projection.indexed_runs(self.db)
+
+
+if __name__ == "__main__":
+    unittest.main()
