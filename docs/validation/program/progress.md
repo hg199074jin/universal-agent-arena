@@ -50,3 +50,17 @@
 
 - 复审（magpie-reviewer，独立模型，冻结树）：首轮 5 P1 全部关闭并验证；(a)–(e) 回归测试实质存在；360 OK（协调者运行）。BA01–BA06 判定 PASS，P0/P1 无未关闭。
 - 按 §10/§12.3：**Gate B-a = PARTIAL**（BA-T06 HTTP 真实 API BLOCKED/BA-T12 待人工核对/Windows BLOCKED），进入 B-b，残余 P2/P3 入 backlog。
+
+
+## Gate B-b round-2 re-review FAIL → round-3 remediation (be45215, 433 OK)
+
+- Re-review on frozen 9312f82 returned FAIL (4 P0 + 6 P1) — all verified against the tree before fixing.
+- P0-1 web `_apply_impl`: bare staticmethod calls (NameError/HTTP 500) → `self.`; unknown plan_hash now refused 409; web runs pass review_depth/strategy through; pending refs now read persisted `evidence_refs`.
+- P0-2 CLI/build_apply: `patches` kwarg restored; plan+approval persist on disk (no auto-approve); BUILD_APPLY_APPLIED/VERIFIED kinds; approval binds repo+git-common-dir+target_head and apply validates it; schema fixed.
+- P0-3 freeze_verdict: Deep hash-binding guard moved BEFORE any write; truncated test restored (positive + no-write negative).
+- P0-4: Phase A EnvelopeSchemaTests/ConfigSchemaTests restored.
+- P1-1 budget: tokens/turns uncapped facts; budget_reached logical-only; wall-clock + REVIEW_BUDGET_REACHED.
+- P1-2 export: render_status unmeasured_poc; full claim columns shared across formats; dead loop removed.
+- P1-4 groups: anchor_overlap now Jaccard; check.schema null enum; exact sufficiency tests; distinct ids/amount-conflict/inference tests.
+- P1-3/P1-5: web Build apply happy path + 409s, web Deep run, BB-T10 verify→deliver, CLI five-way, bindings/expiry, BB-T13, OOXML round-trips, traversal/ratio refusal.
+- Full suite 433 OK; Gate B-b round-3 re-review requested.

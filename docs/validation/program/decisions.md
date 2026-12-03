@@ -31,3 +31,9 @@
 | D25 | 2026-12-03 | B-b 计划 rev2.1（确认审阅 R-1..R-6 全部落实为文本修订）：Deep 阶段①改为非裁判独立分析（裁判唯一产出 JudgeReview 在阶段⑧，基线先冻结）；apply 契约 mode 五选一 + api-contract DEEP_UNSUPPORTED 表述修正；事件键碰撞安全化（apply-rejected/export-refused/budget 加区分段）；check.schema 混合方案定稿（L3/L4 status 语义）；M-13 承接（worker-result 2.0、blind 事实记录）入 budget.py 行；RED 先于 GREEN 表述；预算优先预留；R11b 实际写入要求；telemetry 断言挂 test_poc_events.py | B-b 确认审阅 |
 | D26 | 2026-12-03 | BB01–BB05 实施完成（892bb1c/193c627/418de6c，393 OK）；BB06 可选项按计划标 not_supported（Tier2/代码 Fusion 无授权不实施）；BB-T15 真实 Deep 无预算授权记录 BLOCKED；BB03/04/05 无独立 RED commit（同 D20/D21 偏差记录）；Gate B-b 待独立审阅（冻结 418de6c），预期 PARTIAL | phase-b-b/README.md + 全量测试 |
 | D27 | 2026-12-03 | Gate B-b 首轮审阅 FAIL（4 P0+7 P1，冻结 74c2ad0）全部整改于 `d3ff96c`：apply 持久化审批+Build/揭盲门禁+路径穿越拒绝、apply 真实内容+预镜像+verify 哈希+生命周期事件、deep 真实仲裁+R11b 磁盘门禁+Deep 三哈希、/exports 递归路径+web Deep 放行、check.schema 合法化+ClaimGroup id/重叠/金额冲突、7 实体 schema+事件键+配置三处同步、预算按指标+仲裁 dispute 键+config.deep 接线、评审页 pending 取自真实 L3/L4+导出守卫、导出路径/原子写/合法 OOXML/全内容、BB-T13 覆盖；402 OK；待复审冻结 SHA → PARTIAL 判定（D18 同前） | B-b 审阅报告 + d3ff96c |
+## D28 — Gate B-b 复审 FAIL → 二次整改（2026-12-03）
+
+- 复审（冻结 9312f82）判 FAIL：4 P0（web `_apply_impl` staticmethod 裸调用 NameError/500、CLI apply 缺 patches kwarg 且自批、freeze_verdict 在哈希绑定守卫前写 freeze.json、删除 Phase A EnvelopeSchemaTests/ConfigSchemaTests）+ 6 P1（budget tokens 误设 12 上限、export render_status premature measured + 跨格式不一致、pending 读不存在的字段、groups anchor_overlap 反了、check.schema null enum、BB-T13/web Build/Deep 测试缺失、README 旧 SHA）。
+- 全部修复并验证：目标验证命令 1–3 全绿 + 全量 433 OK（>402）；commit `be45215`。
+- 按同缺陷两次失败停修规则：本次为该轮复审后的集中修复，逐条对照复审Finding逐条修复并以定向测试验证。
+- BB-T15 真实 Deep 双模式、Mac Office 渲染实测、Windows 子项继续 BLOCKED（不自证，D18/D06）。

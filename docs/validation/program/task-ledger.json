@@ -229,6 +229,25 @@
       "red_commit": null,
       "green_commit": null,
       "evidence": "not_supported without authorization; BB-T15 BLOCKED (D18)"
+    },
+    {
+      "id": "BB-REM-ROUND3",
+      "phase": "B-b",
+      "title": "Gate B-b re-review FAIL remediation (round 3)",
+      "status": "implemented",
+      "verdict": "pending re-review on be45215",
+      "evidence": "full suite 433 OK; targeted verification commands 1-3 green; commit be45215",
+      "findings_closed": [
+        "P0-1 web _apply_impl self./plan_hash refusal/review_depth passthrough/evidence_refs",
+        "P0-2 CLI patches+persist, no auto-approve, BUILD_APPLY_APPLIED/VERIFIED, approval bindings+schema",
+        "P0-3 freeze_verdict hash guard before writes + restored tests",
+        "P0-4 Phase A EnvelopeSchemaTests/ConfigSchemaTests restored",
+        "P1-1 budget tokens facts + budget_reached semantics + wall clock",
+        "P1-2 export render_status unmeasured_poc + cross-format columns + dead loop",
+        "P1-3/P1-5 web Build/Deep/BB-T10/CLI/binding/BB-T13/round-trip tests",
+        "P1-4 groups Jaccard anchor_overlap + check.schema null + exact tests",
+        "P1-6 README stale SHA corrected"
+      ]
     }
   ]
 }
