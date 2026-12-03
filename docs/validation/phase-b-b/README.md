@@ -1,7 +1,7 @@
 # Phase B-b 验收与门禁记录（V2.0b，2026-12-03）
 
 分支 `feat/arena-v3-program`。计划：`docs/validation/program/phase-b-b-plan.md`（rev2.1）。
-基线：`dbf849d` 360 OK → BB01 后 372 → BB02 后 382 → BB03/04/05 后 **393 OK**（协调者运行）。
+基线：`dbf849d` 360 OK → BB01 后 372 → BB02 后 382 → BB03/04/05 后 **393 OK** → Gate B-b 审阅 FAIL（4 P0+7 P1）→ 整改后 **`d3ff96c` 402 OK**（协调者运行）。
 
 ## BB01–BB05 实施
 
