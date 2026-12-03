@@ -1,9 +1,10 @@
 # Universal Agent Arena V2.0—V3.0 产品架构设计规范与分阶段实施方案
 
-- 文档版本：1.1（审阅修订版）
+- 文档版本：1.1（技术基线冻结，附二审实施护栏）
+- 二审补充：[Phase A 预审补充说明 R13–R16](../../reviews/2026-12-03-phase-a-preflight-addendum.md)（实施时须同时遵循）
 - 审阅裁定：[架构审阅裁定记录](../../reviews/2026-12-03-v2-v3-architecture-review-resolution.md)
 - 日期：2026-12-03（项目文档采用北京时间日期）
-- 状态：产品方向已获用户确认；本规范为拟实施的技术基线，具体技术选型与阈值须经独立审阅及验证
+- 状态：产品方向已获用户确认，二审同意冻结 V1.1 并放行 Phase A 预审及 PoC；具体技术选型、阈值及实现仍须验证，不代表 Gate A 已通过
 - 基准：main @ c21fa6d8aebb46ae879a934607cb14a7e0b292e4
 - 范围：V1.5 三页工作台 → V2.0a 核心闭环 → V2.0b 深度质量与交付 → V2.5 智能工作流 → V3.0 评测实验室
 - 原始设计：[V1 设计规范](2026-12-01-universal-agent-arena-design.md)、[V1 实施计划](../plans/2026-12-01-universal-agent-arena.md)
@@ -105,13 +106,13 @@ flowchart TD
 - web/：UI、组件、构建与端到端测试
 - task-packs/、schemas/、tests/fixtures/、tests/security/、tests/e2e/
 
-目录只是建议，不要求无收益地搬迁旧代码。新增协议采用 schema_version，保留 worker-result 1.0 解析和旧 run 导入；V2 通过兼容映射，不修改历史冻结内容。DB migration 有版本、备份、前进迁移、失败回滚和重建测试。
+目录只是建议，不要求无收益地搬迁旧代码。新增协议采用 schema_version，保留 worker-result 1.0 解析和旧 run 导入；V2 通过兼容映射，不修改历史冻结内容。SQLite 仅维护 index_schema_version；不匹配/损坏时协调关闭连接后丢弃重建，无复杂 migration/回滚。权威 Event/Artifact schema_version 才需要兼容解码、升级测试及备份；原始字节/hash 不改。详见 R14。
 
 ### 4.1 ADR-001：单一真相源（已裁定）
 
 - 新 run 私有目录包含 append-only events.jsonl、不可变 artifacts/ 与可丢弃的 state snapshot。事件覆盖创建、输入、任务配置、排队、执行、人工决策、审批、交付和揭盲；大 payload 以 artifact hash 引用。manifest/public-status 仅作派生兼容输出，不独立写入。
-- 跨 run 的持久业务配置、Quick 轮换、Task Pack/Track/GoldenCase、删除记录采用全局 catalog/events.jsonl + artifacts；队列从权威日志状态推导，catalog 不复制 run 状态。外部本机配置为显式输入，运行时冻结快照，凭据只引用本机安全存储，不进日志。重建覆盖全部新协议业务数据，不承诺恢复丢失的外部凭据或旧版未记录事实。
-- 每个流单一逻辑写者：跨进程排他锁或受控 append service；CLI-only 与 Web 使用同一写入协议。跨 run 创建、调度、轮换及全局预算用短时全局锁，固定锁顺序，不持锁等待模型。SQLite 不作为锁源；租约与进程身份验证。
+- 跨 run 的持久业务配置、Quick 轮换、Task Pack/Track/GoldenCase、删除记录采用全局 catalog/events.jsonl + artifacts；队列从权威日志状态推导，catalog 不复制 run 状态；RUN_REGISTERED 记录 run_id、受控相对路径、创建幂等键及初始事件引用/hash，RUN_TOMBSTONED 记录删除事实。先持久化初始事件，再持久化注册，只有双方一致才可调度。常规发现/恢复按注册表，不全盘扫描；未注册残留不自动调度，显式 doctor/recovery 处理；已注册目录丢失标 CORRUPT/BLOCKED。详见 R15。外部本机配置为显式输入，运行时冻结快照，凭据只引用本机安全存储，不进日志。重建覆盖全部新协议业务数据，不承诺恢复丢失的外部凭据或旧版未记录事实。
+- 每个流单一逻辑写者：使用独立伴生 .write.lock 的跨平台 OS 锁或遵循该锁的受控 append service，禁止直接锁 events.jsonl 数据文件；CLI-only 与 Web 使用同一写入协议。跨 run 创建、调度、轮换及全局预算用短时全局锁，固定锁顺序，不持锁等待模型。SQLite 不作为锁源；锁文件存在不等于锁被持有，不随释放删除；租约与进程身份验证。权威读端短时获取伴生锁确定已提交完整换行边界再解析，不发布未提交数据；详见 R15。
 - 事件字段：schema_version、stream_id/run_id、seq（从1递增）、event_id、idempotency_key（必要时）、prev_hash、sha256、timestamp、kind、payload/ref、visibility。canonical UTF-8 JSON（排除 sha256 自身）计算 hash；校验链与序号。哈希链用于发现损坏和意外篡改，不宣称能抵御拥有完整写权限者重写整链。
 - 提交顺序：锁内校验 expected_version/seq、幂等键和合法状态→artifact 临时写入/flush/fsync/原子落位（目录持久化按平台实测）→完整事件行 append+flush/fsync→确认成功→异步投影 SQLite。多项逻辑变更用单事件或 intent/result，不伪造跨文件原子事务。未引用 artifact 可审慎回收。
 - 崩溃恢复：已提交完整事件为权威；仅末尾不完整行可在独占锁下备份损坏字节、截断并追加 recovery 事件。完整行校验失败、断链、缺失引用或 artifact hash 不符标 CORRUPT/BLOCKED，不跳过或伪造成功。snapshot 绑定 last_seq/hash，失效即重放。
@@ -163,15 +164,17 @@ Attempt：PENDING→STARTING→RUNNING→SUCCEEDED/FAILED/BLOCKED/TIMEOUT/CANCEL
 
 DeliveryVersion：DRAFT → SYNTHESIZING（Winner 可跳过）→ VALIDATING → READY → AWAITING_APPROVAL（需授权时）→ DELIVERED；旁路 BLOCKED/FAILED/CANCELLED。每版绑定冻结候选、decision_version 与 artifact hash。人工改判、驳回或要求复验可在 Run COMPLETED 后追加 decision/recheck 事件，创建新 DeliveryVersion，旧版追加 SUPERSEDED/STALE 标记，保留原文件、原裁决及验证；重新合成、验证、审批，不能回退 Run 或复用旧审批。新增选手/改变原任务创建子 run。
 
-BlindState：SEALED → REVEALED 或 COMPROMISED（身份泄漏时）。仅 VERDICT_FROZEN 且哈希一致才允许正式 reveal。默认先匿名合成、验证及用户预览，再由用户明确揭盲；揭盲不是合成或交付前置，盲态也可导出。用户可在裁决冻结后主动提前揭盲，但合成仍只收匿名投影；人工已知身份时标 post_reveal，不声称人类盲选。意外泄漏记录事件，独立新上下文可降低后续裁判污染，但不恢复历史盲态。原评分不因人工改判或揭盲改变。V1 freeze/reveal 接口兼容，统一 Core 校验门禁。
+BlindState：SEALED → REVEALED 或 COMPROMISED（身份泄漏时）。仅 VERDICT_FROZEN 且哈希一致才允许正式 reveal。默认先匿名合成、验证及用户预览，再由用户明确揭盲；揭盲不是合成或交付前置，盲态也可导出。用户可在裁决冻结后主动提前揭盲，但合成仍只收匿名投影；人工已知身份时标 post_reveal，不声称人类盲选。意外泄漏记录事件，独立新上下文可降低后续裁判污染，但不恢复历史盲态。原评分不因人工改判或揭盲改变。V1 freeze/reveal 接口兼容，统一 Core 校验门禁。上述用户侧强制揭盲适用于同题多候选比较；Review/Direct/Team 非比较策略不强制操作员手动揭盲才显示唯一执行者，裁判及合成仍只获匿名投影，分别记录操作员可见性与裁判身份封存状态，不声称严格人类盲选（R16，B-a 起实施）。
 
 UI 分别展示 run_state、delivery_state/version、blind_state；写操作校验 expected_version，冲突拒绝。
 
 ### 5.3 事件、恢复、单路重跑（M09）
 
-事件类型：RUN_CREATED、PREFLIGHT_RESULT、INPUT_FROZEN、WORKER_QUEUED、WORKER_STARTED、TOOL_CALLED、FILE_CHANGED、WORKER_HEARTBEAT、USAGE_UPDATED、WORKER_FINISHED、WORKER_TIMEOUT、ATTEMPT_CANCELLED、REPLAY_REQUESTED、RESULT_FROZEN、CHECK_COMPLETED、DISPUTE_OPENED、JUDGE_COMPLETED、VERDICT_FROZEN、REVEALED、DELIVERY_VALIDATED、EXPORT_COMPLETED、HUMAN_DECISION、DELIVERY_VERSION_CREATED、DELIVERY_SUPERSEDED、APPROVAL_GRANTED、BLIND_COMPROMISED、RECOVERY_RECORDED、BUDGET_EXHAUSTED。
+权威业务事件（示例，按阶段实现）：RUN_CREATED、RUN_REGISTERED、RUN_TOMBSTONED、PREFLIGHT_RESULT、INPUT_FROZEN、WORKER_QUEUED、WORKER_STARTED、WORKER_FINISHED、WORKER_TIMEOUT、ATTEMPT_CANCELLED、REPLAY_REQUESTED、RESULT_FROZEN、CHECK_COMPLETED、DISPUTE_OPENED、JUDGE_COMPLETED、VERDICT_FROZEN、REVEALED、DELIVERY_VALIDATED、EXPORT_COMPLETED、HUMAN_DECISION、DELIVERY_VERSION_CREATED、DELIVERY_SUPERSEDED、APPROVAL_GRANTED、BLIND_COMPROMISED、RECOVERY_RECORDED、BUDGET_EXHAUSTED；外部副作用 intent/result、预算预留及最终结算也属权威轨。
 
-SSE 基于已提交事件的单调 seq 和 Last-Event-ID 断线补传，公共投影允许序号间隔、不暴露私有事件内容，客户端去重；事件保留策略、分页、日志截断需显式可见。只展示实际事件，无法推断百分比时显示阶段、已耗时、状态和超时倒计时，不伪造 73% 进度。工具调用/文件变更只能从已授权 CLI 事件或快照差异获得。
+高频遥测事件：WORKER_HEARTBEAT、TOOL_CALLED、FILE_CHANGED、流式片段、实时 USAGE_UPDATED 走独立轻量 lease/heartbeat 文件、内存 SSE 与有界普通日志，不逐条写入主哈希链/fsync；关键边界按需固化摘要、最终用量和快照。心跳不证明进程退出，预算控制不依赖可丢失遥测；调度前的调用预留及结算必须是权威事实。详见 R13。
+
+SSE 基于已提交事件的单调 seq 和 Last-Event-ID 断线补传，公共投影允许序号间隔、不暴露私有事件内容，客户端去重；遥测采用独立通道/游标或无持久游标，不推进 durable seq，断线后只保证权威事件重放和当前快照，遥测缺口/日志截断显式可见。只展示实际事件，无法推断百分比时显示阶段、已耗时、状态和超时倒计时，不伪造 73% 进度。工具调用/文件变更只能从已授权 CLI 事件或快照差异获得。
 
 单路控制：
 - 取消只作用于指定 attempt 的进程树，核验 PID 启动标识；清理不确定标 INTERRUPTED/cleanup_uncertain。
@@ -223,7 +226,7 @@ A 仅实现 runs 创建/读取、events、取消/重跑、候选及已有结果�
 
 ### 6.3 本地安全
 
-Loopback 不等于安全：Host/Origin 校验、同源、CSRF 防护、拒绝 DNS rebinding 和跨源调用。CLI 生成至少128-bit随机、默认 TTL 60秒、单次消费且绑定服务实例及目标 run 的一次性交换码，通过 URL #fragment 唤起本地登录页；前端先 history.replaceState 清除 fragment，再同源 POST /api/v1/session/exchange，原子消费 code 并设置 HttpOnly; SameSite=Strict; Path=/ 会话 Cookie（HTTPS 时 Secure；本机 HTTP 不虚称 Secure）。交换页不加载第三方资源，no-referrer、no-store、CSP；code/Cookie/CSRF token 不写 URL query 或日志，不存 localStorage。错误 Origin、过期、重复交换拒绝；普通分享链接不带 code；退出、过期和服务重启撤销会话，重新通过本地 CLI 授权。目录白名单、realpath/Windows reparse point 校验、防路径穿越、文件类型/大小限制、原件只读、禁止任意命令。Markdown/HTML/文件预览均视为不可信，禁脚本及任意外链加载，CSP、安全 iframe；PDF/文档解析受进程和资源隔离。公网绑定、远程访问不在当前范围。无收费账户不等于无本地访问保护。
+Loopback 不等于安全：Host/Origin 校验、同源、CSRF 防护、拒绝 DNS rebinding 和跨源调用。CLI 生成至少128-bit随机、默认 TTL 60秒、单次消费且绑定服务实例及目标 run（或任务中心）的一个一次性交换码，通过 URL #fragment 唤起本地登录页；前端先 history.replaceState 清除 fragment，再同源 POST /api/v1/session/exchange，原子消费 code 并设置 HttpOnly; SameSite=Strict; Path=/ 会话 Cookie（HTTPS 时 Secure；本机 HTTP 不虚称 Secure）。交换页不加载第三方资源，no-referrer、no-store、CSP；code/Cookie/CSRF token 不写 URL query 或日志，不存 localStorage。目标 run 仅用于交换校验和内部落地跳转，Cookie 作用域为当前本地服务实例的操作员会话，可访问授权三页、其他授权 run 及创建任务；不缩窄到单 run。Cookie 名称/服务端校验区分实例（Cookie 不按端口隔离）；禁止任意 URL 跳转，其他实例 token、错误 Origin、过期、重复交换拒绝；普通分享链接不带 code；退出、过期和服务重启撤销会话，重新通过本地 CLI 授权。目录白名单、realpath/Windows reparse point 校验、防路径穿越、文件类型/大小限制、原件只读、禁止任意命令。Markdown/HTML/文件预览均视为不可信，禁脚本及任意外链加载，CSP、安全 iframe；PDF/文档解析受进程和资源隔离。公网绑定、远程访问不在当前范围。无收费账户不等于无本地访问保护。
 
 ## 7. M03 通用证据核验引擎
 
@@ -383,11 +386,11 @@ Tier 2 Worker 仅挂载授权输入（只读）与独立可写输出，非 root/
 
 - A01 基线：锁 commit，复跑现有测试/fake-cli；核查 B01–B09，按阶段分派，B07/B08 后续内容不阻断 A。
 - A02 统一资格、独立状态机骨架、模型配置来源及预检 opt-in、PID/cleanup、日志约束、稳定匿名槽。
-- A03 ADR-001 单一事件真相源、catalog、锁/幂等/崩溃恢复、SQLite 派生投影；旧 V1 只读适配，不做历史事件迁移。
+- A03 ADR-001 单一事件真相源、业务/遥测分轨、catalog 注册/墓碑、伴生锁/幂等/崩溃恢复、SQLite 版本不符即重建的派生投影；旧 V1 只读适配，不做历史事件迁移。
 - A04 单路 cancel/replay、SSE、最小 API、一次性 code 握手及安全投影。
 - A05 Web 仅三页：任务与进度、匿名并排评审（文本/Diff）、极简历史。其余页面、解析器、全量配置编辑器、复杂统计暂缓。
 - A06 Mac/Windows Document/Build 分开验收；无 Web CLI、浏览器关闭后任务继续、重开可恢复、不自动重发。
-- Gate A：既有测试无退化；fake-cli 0/1/2/4 quorum、单路重跑、断线重连、路径/跨源/盲审负例；append 中断、尾损坏/断链、artifact 丢失、intent 未决、并发写/幂等、删除 SQLite 重建语义等价；legacy 只读；三页真实端到端、一次性 code 重放拒绝；每个宣称支持平台有实机证据。无当前阶段 P0/P1；其他阶段功能不得作为 A 验收阻断。
+- Gate A：既有测试无退化；fake-cli 0/1/2/4 quorum、单路重跑、断线重连、路径/跨源/盲审负例；append 中断、尾损坏/断链、artifact 丢失、intent 未决、并发写/幂等、删除 SQLite 重建语义等价；legacy 只读；三页真实端到端、一次性 code 重放拒绝、服务实例会话跨授权页面及实例隔离；同时通过 R13–R15 的遥测压测、缓存重建、注册故障与跨平台伴生锁实测；每个宣称支持平台有实机证据。无当前阶段 P0/P1；其他阶段功能不得作为 A 验收阻断。
 
 ### Phase B-a / V2.0a：核心可用闭环
 
@@ -395,7 +398,7 @@ Tier 2 Worker 仅挂载授权输入（只读）与独立可写输出，非 root/
 - BA02 轻量 MD/CSV/XLSX/文本 PDF、Git/Test 的 L1–L2，数值复算及反例；不引入 Docling/OCR 重型依赖。
 - BA03 通用 HTTP API Adapter、受控只读 Evidence/Domain Judge + Rule Judge，Review 1+1；真实模型及 usage provenance、无 Shell/无静默 fallback。
 - BA04 Document Winner/简单 Fusion（MD/JSON），盲态合成/验证/预览；Build Winner、Tier 1 post-run 独立验收及 Diff，未验收不称赢家；人工裁定采用最小结构化/CLI 操作，独立 DeliveryVersion。
-- Gate B-a：错锚点/错页/错格/错金额、假引用、输入缺失、只读工具越权、API 错误及未知用量、Review 缺复核、盲态合成、交付版本冲突、Build post-run 时序与清理负例通过；真实 Document Review 与 Build Winner 各至少一场，历史 Race 不退化；关键结论人工核对，不声称完整 L3–L4 或严格 held-out。无当前阶段 P0/P1。
+- Gate B-a：错锚点/错页/错格/错金额、假引用、输入缺失、只读工具越权、API 错误及未知用量、Review 缺复核、操作员可见唯一执行者但裁判身份封存、多候选揭盲不回归、盲态合成、交付版本冲突、Build post-run 时序与清理负例通过；真实 Document Review 与 Build Winner 各至少一场，历史 Race 不退化；关键结论人工核对，不声称完整 L3–L4 或严格 held-out。无当前阶段 P0/P1。
 
 ### Phase B-b / V2.0b：深度质量与多格式交付
 
@@ -463,7 +466,7 @@ Tier 2 Worker 仅挂载授权输入（只读）与独立可写输出，非 root/
 
 ## 18. 开发授权与交接
 
-本规范为已通过产品方向的实施蓝图，不自动授权修改主工作区、安装软件、扩大权限、云端传输真实资料、采购模型、推送或部署开发结果。下一步仅由 ZCode 在新分支启动 Phase A，先复跑基线、完成 ADR-001/002 的最小 PoC 及三页范围预审，提交 A01–A06 任务清单与验收矩阵；不得提前建设 B-a/B-b。可使用 Arena 自身进行只读方案赛马，但不能以 Agent 一致意见替代实测。
+本规范为已通过产品方向的实施蓝图，不自动授权修改主工作区、安装软件、扩大权限、云端传输真实资料、采购模型、推送或部署开发结果。下一步仅由 ZCode 在新分支启动 Phase A，先复跑基线，依据二审补充 R13–R16 提交 A01–A06 详细 PR/依赖清单、PoC 设计、验收矩阵及三页范围预审，关闭阻断项后完成 ADR-001/002 最小 PoC；不得提前建设 B-a/B-b。可使用 Arena 自身进行只读方案赛马，但不能以 Agent 一致意见替代实测。
 
 阶段退出必须生成：
 - 变更及架构决策记录（ADR）；与本规范偏差及批准理由。
