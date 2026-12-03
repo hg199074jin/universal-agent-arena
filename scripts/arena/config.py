@@ -77,6 +77,8 @@ class ArenaConfig:
     exchange_ttl_seconds: int = 60
     bootstrap_argv: list[str] | None = None
     acceptance_argv: list[str] | None = None
+    # BA05: acceptance fixtures injected ONLY into isolated verification copies.
+    acceptance_fixture_dir: str | None = None
     workspace_root: str | None = None
     race_type: str = "Mission"
     workspace_type: str = "Document"
@@ -144,6 +146,11 @@ class ArenaConfig:
             value = getattr(self, name)
             if value is not None and (not isinstance(value, list) or not all(isinstance(item, str) for item in value)):
                 raise ConfigError(f"{name} must be an array of strings or null")
+        if self.acceptance_fixture_dir is not None:
+            if not isinstance(self.acceptance_fixture_dir, str) or not self.acceptance_fixture_dir.strip():
+                raise ConfigError("acceptance_fixture_dir must be a non-empty path string")
+            if not Path(self.acceptance_fixture_dir).is_absolute():
+                raise ConfigError("acceptance_fixture_dir must be an absolute path")
         if self.workspace_root is not None:
             if not isinstance(self.workspace_root, str) or not self.workspace_root.strip():
                 raise ConfigError("workspace_root must be a non-empty path string")
@@ -251,6 +258,7 @@ class ArenaConfig:
             "exchange_ttl_seconds": self.exchange_ttl_seconds,
             "bootstrap_argv": self.bootstrap_argv,
             "acceptance_argv": self.acceptance_argv,
+            "acceptance_fixture_dir": self.acceptance_fixture_dir,
             "workspace_root": self.workspace_root,
             "race_type": self.race_type,
             "workspace_type": self.workspace_type,

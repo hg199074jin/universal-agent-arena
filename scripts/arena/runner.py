@@ -1107,6 +1107,22 @@ def run_existing(root: str | Path, run_id: str) -> None:
             attempts=len(results),
             duration_seconds=sum(item.elapsed_seconds for item in results),
         )
+    if run.manifest.get("workspace_type") == "Build":
+        # BA05: per-candidate post-run verification before results finalize;
+        # blocked cleanup fails the run (cleanup_uncertain), acceptance failure
+        # marks the candidate ineligible (acceptance_failed). No auto-Apply.
+        from .verification import verify_build_postrun
+
+        postrun = verify_build_postrun(run, root, config)
+        if postrun.get("blocked"):
+            lifecycle.transition_if(run, "RUNNING", "FAILED", reason="cleanup_uncertain")
+            update_public_status(run, state="FAILED")
+            return
+        for worker_id, verification in (postrun.get("results") or {}).items():
+            if verification.get("status") == "FAILED":
+                run.manifest["workers"][worker_id]["eligible"] = False
+                run.manifest["workers"][worker_id]["postrun_reason"] = "acceptance_failed"
+        run.save_manifest()
     try:
         from .results import finalize_results
         from .judge_packet import build_judge_packet

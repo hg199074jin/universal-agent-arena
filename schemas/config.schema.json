@@ -202,6 +202,12 @@
         "api_key_env"
       ],
       "additionalProperties": false
+    },
+    "acceptance_fixture_dir": {
+      "type": [
+        "string",
+        "null"
+      ]
     }
   }
 }

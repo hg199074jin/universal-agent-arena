@@ -60,5 +60,6 @@
     "max_judge_requests": 16,
     "max_tool_rounds": 8
   },
-  "http_api": null
+  "http_api": null,
+  "acceptance_fixture_dir": null
 }
