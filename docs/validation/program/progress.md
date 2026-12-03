@@ -29,3 +29,13 @@
 - Windows 真机项（T31）在无 Windows 环境时标 BLOCKED，不降低标准；Mac 项可独立推进。
 - 每阶段先产出文件级任务/方案/依赖/RED-GREEN/验收矩阵，再独立审阅，之后才实施。
 - 持久化：progress.md（本文件）、task-ledger.json、gate-matrix.md、decisions.md、backlog.md、evidence-index.md。
+
+## Phase B-a 实施完成（2026-12-03）
+
+- BA01 证据导入+锚点+placement（55a3873）：从 prepared 副本导入，写 runs/<id>/evidence/{manifest-summary,anchors,view}；锚点 id 由 file+locator 派生；copy-only 放置（Document 刷新 prepared_hashes，Build 零 git 写入）；INGEST_FROZEN public（仅 counts/hashes）；INPUT_FROZEN 携带 evidence_snapshot_hash。
+- BA02 格式读取+检查（1f458d3）：text/markdown/csv（行/列解析，64KiB/500 行上限）、xlsx（zip 成员/总量/压缩比上限，raw 与 cached formula 区分）、pdf_text（最小 Flate字面量，加密/扫描/无字面量 → unsupported 不伪造）、git_blob、test_ref；L1 存在/L2 精度/Decimal 合计/重复支付检查（身份键控）；5 份 schema。
+- BA03 HTTP Adapter+Review 1+1+R11a（b92b9fc）：judge-only、env 凭据、loopback 默认、外部出口需授权、无重试、usage 三分类；Rule+Evidence/Domain Judge 只读、预算 16/8 → REVIEW_INCOMPLETE；freeze_verdict R11a 前置（REVIEW_INCOMPLETE/DETERMINISTIC_FAILURE）；VERDICT_FROZEN 绑定 rubric/baseline/checks hash。
+- BA04 DeliveryVersion/Decision（e845879）：决策追加记录（VERSION_CONFLICT/BASE_SUPERSEDED）、Delivery 版本不可变、仅已裁定主张合成、拒绝不复活、新主张 unresolved、MD/JSON 一致、盲态预览（blind_compromised 只记录事实）。
+- BA05 Build 后置验证（71a77c7）：清理谓词（PID+cleanup_verified）门禁、夹具仅注入验证副本、逐候选 BUILD_POSTRUN_VERIFIED（private，isolated_post_run=true、fixture/argv/exit/stdout hash）、禁止自动 Apply。
+- BA06 Web/CLI（1f3de97）：GET evidence（legacy→legacy_unverified）、POST verify（UNKNOWN_REF 404）、preview（unsupported 200）、deliver（plan/preview 200、execute 202）、decisions（201/409）；CLI verify --anchor/--claim、deliver、decision。
+- 偏差记录（decisions D20）：BA03 RED commit 未单独提交；BA-T12 人工核对待操作员。下一步：Gate B-a 独立审阅 → 记录 PARTIAL（HTTP 真实 API 子项 BLOCKED，Windows 按 D06 BLOCKED）→ 按 D10 进入 B-b。

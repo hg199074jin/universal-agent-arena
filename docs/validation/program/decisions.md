@@ -21,3 +21,5 @@
 | D17 | 2026-12-03 | B-a 契约增量冻结：strategy=race/review；R11a JUDGING→VERDICT_FROZEN 单一 review 前置（REVIEW_INCOMPLETE / DETERMINISTIC_FAILURE）；Delivery/Decision 追加规则；B-a 端点表写入 api-contract.md；rubric 默认权重 Document/Build 30/25/20/15/10；阈值见 phase-b-a-plan.md §7 | 独立计划审阅 P1-2/P1-3/P1-4 修复 |
 | D18 | 2026-12-03 | HTTP API 真实授权当前无记录 → BA-T06 真实授权子项 BLOCKED；真实 Review 走 rule+human/legacy 并标 active_judge_unverified；BA-T12 需用户独立人工核对，完成前不自证 PASS；若实施期仍无授权，Gate B-a 记录 PARTIAL | spec §6.2/§15 + 用户不购买/不授权外部资源的约束 |
 | D19 | 2026-12-03 | B-a 计划 rev3：恢复 BA01–BA06 文件级任务表；Build 证据改为 copy-only（零 git 元数据写入、Runner 侧排除、目录冲突检查、ls-files 断言）；R11a 单行 review freeze 前置；Delivery D2/D3 与端点/预算修正（max_judge_requests=16/max_tool_rounds=8） | 计划复核 B1/B2/C1–C4 |
+
+| D20 | 2026-12-03 | BA01–BA06 全部实施完成（55a3873/1f458d3/b92b9fc/e845879/71a77c7/1f3de97，全量 340 tests OK）。已知偏差：BA03 未单独提交 RED commit（测试与实现同批，负例直接覆盖）；BA-T12 人工核对仍属操作员（完成前不自证 PASS，D18 不变）；真实授权 HTTP API 子项 BLOCKED。Gate B-a 待独立审阅，按 S10 记 PARTIAL/PASS | 全量测试 + BA 验收矩阵 |

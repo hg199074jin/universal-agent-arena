@@ -175,6 +175,54 @@
       "status": "pending",
       "stage": "B-a",
       "tests": "BA-T12/T13"
+    },
+    {
+      "task": "BA01",
+      "title": "Evidence ingest + anchors + copy-only placement",
+      "status": "done",
+      "red_commit": "1edae75",
+      "green_commit": "55a3873",
+      "evidence": "BA-T01/T02: 12 tests; V1 bytes unchanged; deterministic snapshot hash; legacy unverified"
+    },
+    {
+      "task": "BA02",
+      "title": "Format readers + deterministic checks + 5 schemas",
+      "status": "done",
+      "red_commit": "0c276f2",
+      "green_commit": "1f458d3",
+      "evidence": "BA-T03/T04/T05: 35 evidence unit tests incl. negative fixtures (encrypted/scan PDF, merged xlsx)"
+    },
+    {
+      "task": "BA03",
+      "title": "HTTP adapter + Review 1+1 + R11a",
+      "status": "done",
+      "red_commit": null,
+      "green_commit": "b92b9fc",
+      "evidence": "BA-T06/T07/T08: review units + canary security + review flow; deviation: RED commit skipped, tests exercise negatives directly"
+    },
+    {
+      "task": "BA04",
+      "title": "DeliveryVersion + Decisions",
+      "status": "done",
+      "red_commit": null,
+      "green_commit": "e845879",
+      "evidence": "BA-T09/T10: 11 delivery unit tests; version conflict + supersede semantics"
+    },
+    {
+      "task": "BA05",
+      "title": "Build post-run verification",
+      "status": "done",
+      "red_commit": null,
+      "green_commit": "71a77c7",
+      "evidence": "BA-T11: cleanup gate + fixture isolation + injection timing negatives"
+    },
+    {
+      "task": "BA06",
+      "title": "Web/CLI integration",
+      "status": "done",
+      "red_commit": null,
+      "green_commit": "1f3de97",
+      "evidence": "BA-T12 automated portion (CLI e2e) + evidence API security; manual check pending per D18"
     }
   ]
 }

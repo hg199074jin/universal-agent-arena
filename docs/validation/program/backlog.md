@@ -56,3 +56,10 @@
 - 不安装全局软件/调度软件（MCO、AI Council 等）；不改 Magpie。
 - 不自动合并 main / force push / 部署；不自动开 PR。
 - 不上传真实企业资料、私有运行数据、API Key、用户配置到远端。
+
+## Phase B-a residuals（2026-12-03）
+
+- BA-T06 真实授权 HTTP API 子项：BLOCKED（无授权记录，D18）；rule+human/legacy 已覆盖。
+- BA-T12：真实 Document Review + Build Winner 各一场自动化部分已完成（CLI/Web E2E）；关键结论/model/usage 证据的操作员独立人工核对仍未完成——完成前不自证 PASS。
+- BA03 RED commit 缺失（测试随 GREEN 提交，负例直接覆盖）——Gate B-a 审阅时请独立复核。
+- DOCX/OCR、L3–L4、ClaimGroup、Deep、multi-panel、arbitration、预算、导出、Build Apply：按计划属 B-b/B-c，未在 B-a 声称。

@@ -33,3 +33,14 @@
 
 - 真实私有运行数据（runs/）不入 Git、不上传；本索引只记录脱敏结论与文件指针。
 - 不读取/输出凭据、Cookie、Token、Authorization 头；模型核验只记录 CLI 暴露的配置/信封元数据。
+
+## Phase B-a 证据（2026-12-03，340 tests OK）
+
+| 项 | 证据 |
+|---|---|
+| BA01 | tests/unit/evidence/(8) + tests/integration/test_evidence_placement.py(4)；commit 1edae75(RED)/55a3873 |
+| BA02 | tests/unit/evidence/(35 含 fixtures) + schemas/{evidence-ref,anchor,manifest-summary,claim,check}.schema.json；commit 0c276f2(RED)/1f458d3 |
+| BA03 | tests/unit/review/(12) + tests/security/test_http_adapter.py(canary) + tests/integration/test_review_flow.py；commit b92b9fc |
+| BA04 | tests/unit/delivery/(11)；commit e845879 |
+| BA05 | tests/integration/test_build_postrun.py；commit 71a77c7 |
+| BA06 | tests/security/test_web_evidence_api.py + tests/e2e/test_ba_acceptance.py；commit 1f3de97 |
