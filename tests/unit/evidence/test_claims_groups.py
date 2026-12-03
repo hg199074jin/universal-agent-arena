@@ -41,12 +41,29 @@ class SupportCheckTests(unittest.TestCase):
 
 
 class SufficiencyCheckTests(unittest.TestCase):
-    def test_sufficiency_levels(self):
-        result = check_sufficiency(
+    def test_sufficiency_levels_are_exact(self):
+        sufficient = check_sufficiency(
             {"claim_id": "c4", "kind": "fact", "statement": "s", "evidence": ["A1", "A2"]},
             anchors={"A1": {"anchor_id": "A1"}, "A2": {"anchor_id": "A2"}},
         )
-        self.assertIn(result["sufficiency_status"], {"sufficient", "insufficient", "disputed"})
+        self.assertEqual(sufficient["sufficiency_status"], "sufficient")
+        no_evidence = check_sufficiency(
+            {"claim_id": "c5", "kind": "fact", "statement": "s", "evidence": []},
+            anchors={},
+        )
+        self.assertEqual(no_evidence["sufficiency_status"], "insufficient")
+        counter = check_sufficiency(
+            {"claim_id": "c6", "kind": "fact", "statement": "s", "evidence": ["A1"], "counter": ["A2"]},
+            anchors={"A1": {"anchor_id": "A1"}, "A2": {"anchor_id": "A2"}},
+        )
+        self.assertEqual(counter["sufficiency_status"], "disputed")
+
+    def test_inference_without_corroboration_is_insufficient(self):
+        result = check_sufficiency(
+            {"claim_id": "c7", "kind": "inference", "statement": "s", "evidence": ["A1"]},
+            anchors={"A1": {"anchor_id": "A1"}},
+        )
+        self.assertEqual(result["sufficiency_status"], "insufficient")
 
 
 class ClaimGroupTests(unittest.TestCase):
@@ -76,6 +93,59 @@ class ClaimGroupTests(unittest.TestCase):
             overlap_threshold=0.5,
         )
         self.assertEqual(len(low), 2)  # below similarity threshold -> no forced merge
+
+    def test_anchor_overlap_is_jaccard_not_inverted(self):
+        shared = build_claim_groups(
+            [
+                {"claim_id": "a1", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "Alpha owed 10", "anchor_ids": ["A1"]},
+                {"claim_id": "a2", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "Alpha owed 10", "anchor_ids": ["A1"]},
+            ],
+        )
+        self.assertEqual(len(shared), 1)
+        self.assertEqual(shared[0]["anchor_overlap"], 1.0)  # identical anchors
+        disjoint = build_claim_groups(
+            [
+                {"claim_id": "a1", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "Alpha owed 10", "anchor_ids": ["A1"]},
+                {"claim_id": "a2", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "Alpha owed 10", "anchor_ids": ["A2"]},
+            ],
+        )
+        self.assertEqual(len(disjoint), 2)  # disjoint anchors -> no forced merge
+        for group in disjoint:
+            self.assertEqual(group["anchor_overlap"], 1.0)  # singleton Jaccard = 1.0
+
+    def test_amount_conflicting_claims_are_separate_groups(self):
+        groups = build_claim_groups(
+            [
+                {"claim_id": "a1", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "Alpha owed 10", "amount": 10, "anchor_ids": ["A1"]},
+                {"claim_id": "a2", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "Alpha owed 20", "amount": 20, "anchor_ids": ["A1"]},
+            ],
+        )
+        self.assertEqual(len(groups), 2)
+        self.assertEqual({group["claim_ids"][0] for group in groups}, {"a1", "a2"})
+
+    def test_below_threshold_splits_have_distinct_group_ids(self):
+        groups = build_claim_groups(
+            [
+                {"claim_id": "a1", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "totally different wording here", "anchor_ids": ["A1"]},
+                {"claim_id": "a2", "subject": "Alpha", "period": "2026-01", "unit": "CNY", "statement": "nothing alike at all", "anchor_ids": ["A1"]},
+            ],
+        )
+        ids = {group["group_id"] for group in groups}
+        self.assertEqual(len(ids), 2)  # no collisions between split groups
+
+    def test_inference_reading_guard_rejects_fake_facts(self):
+        fake_fact = check_support(
+            {"claim_id": "c9", "kind": "fact", "statement": "losses likely doubled", "evidence": ["A1"]},
+            anchors={"A1": {"anchor_id": "A1"}},
+            evidence_ok=True,
+        )
+        self.assertEqual(fake_fact["support_status"], "contradicted")
+        honest = check_support(
+            {"claim_id": "c10", "kind": "fact", "statement": "losses doubled", "evidence": ["A1"]},
+            anchors={"A1": {"anchor_id": "A1"}},
+            evidence_ok=True,
+        )
+        self.assertEqual(honest["support_status"], "supported")
 
     def test_split_and_aggregate_mappings(self):
         claims = [

@@ -67,9 +67,11 @@ def _checks(repo: Path, expected_head: str, expected_plan_hash: str) -> str | No
     return None
 
 
-def plan_apply(repo: Path, *, files: list[str], patches: dict[str, str], expected_head: str) -> dict:
+def plan_apply(
+    repo: Path, *, files: list[str], patches: dict[str, str], expected_head: str | None = None
+) -> dict:
     binding = _repo_binding(repo)
-    problem = _checks(repo, expected_head, "")
+    problem = _checks(repo, expected_head or binding["target_head"], "")
     if problem:
         _emit_rejected(repo, "", problem, run_dir=None)
         raise ApplyError(f"plan refused: {problem}")
@@ -98,22 +100,51 @@ def plan_apply(repo: Path, *, files: list[str], patches: dict[str, str], expecte
 
 def approve_apply(plan: dict, *, reason: str, approval_ttl_hours: float = 24) -> dict:
     expires = _utc_now() + timedelta(hours=approval_ttl_hours)
+    binding = {
+        "repo": plan.get("repo"),
+        "git_common_dir": _git_common_dir_of(plan.get("repo")),
+        "target_head": plan.get("target_head"),
+    }
     return {
         "step": "approve",
         "plan_hash": plan["plan_hash"],
-        "repo": plan.get("repo"),
-        "target_head": plan.get("target_head"),
+        "repo": binding["repo"],
+        "git_common_dir": binding["git_common_dir"],
+        "target_head": binding["target_head"],
         "approved": True,
         "reason": reason,
         "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
 
 
-def apply_plan(repo: Path, plan: dict, approval: dict, *, run_dir: Path) -> dict:
+def _git_common_dir_of(repo) -> str | None:
+    if not repo:
+        return None
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--git-common-dir"],
+        capture_output=True, text=True, check=False,
+    )
+    return proc.stdout.strip() if proc.returncode == 0 else None
+
+
+def _validate_approval_binding(repo: Path, plan: dict, approval: dict) -> None:
+    """Approval must bind the same repo (absolute + git-common-dir), target
+    HEAD, and plan hash as the plan it approves (BB05 bindings)."""
     if approval.get("plan_hash") != plan.get("plan_hash"):
         raise ApplyError("approval does not match this plan")
     if not approval.get("approved"):
         raise ApplyError("unapproved: apply requires an approval record")
+    if approval.get("repo") and str(Path(repo).resolve()) != str(approval["repo"]):
+        raise ApplyError("approval binds a different repo")
+    live_common = _git_common_dir_of(repo)
+    if approval.get("git_common_dir") and live_common and approval["git_common_dir"] != live_common:
+        raise ApplyError("approval binds a different git-common-dir")
+    if approval.get("target_head") and plan.get("target_head") and approval["target_head"] != plan["target_head"]:
+        raise ApplyError("approval binds a different target HEAD")
+
+
+def apply_plan(repo: Path, plan: dict, approval: dict, *, run_dir: Path) -> dict:
+    _validate_approval_binding(repo, plan, approval)
     expires_at = datetime.strptime(approval["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     if _utc_now() > expires_at:
         raise ApplyError("approval expired")
@@ -170,7 +201,7 @@ def apply_plan(repo: Path, plan: dict, approval: dict, *, run_dir: Path) -> dict
         with applied_log.open("a", encoding="utf-8") as handle:
             handle.write(json.dumps({"file": relative, "sha256": hashlib.sha256(content.encode()).hexdigest()}) + "\n")
         applied.append(relative)
-    _emit_step(run_dir, "apply", plan["plan_hash"])
+    _emit_step(run_dir, "applied", plan["plan_hash"])
     return {"step": "apply", "plan_hash": plan["plan_hash"], "applied": applied}
 
 
@@ -193,7 +224,7 @@ def verify_apply(repo: Path, plan: dict, *, run_dir: Path | None = None) -> dict
         if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
             mismatches.append(relative)
     verified = not mismatches
-    _emit_step(run_dir, "verify", plan["plan_hash"] if verified else None, ok=verified)
+    _emit_step(run_dir, "verified", plan["plan_hash"] if verified else None, ok=verified)
     return {
         "step": "verify",
         "plan_hash": plan["plan_hash"],

@@ -132,3 +132,72 @@ class ApplySemanticsTests(unittest.TestCase):
         with self.assertRaises(ApplyError) as ctx:
             apply_plan(self.repo, plan, {**approve_apply(plan, reason="ok"), "plan_hash": plan["plan_hash"]}, run_dir=self.run_dir)
         self.assertIn("unsafe path", str(ctx.exception))
+
+
+class BudgetSemanticsTests(unittest.TestCase):
+    """BB-T04/05: per-metric caps; tokens/turns are observed facts (uncapped);
+    unknown requests are never auto-resent; continuation needs an authorization."""
+
+    def test_tokens_are_observed_facts_not_capped(self):
+        from arena.review.budget import BudgetError, BudgetLedger
+
+        ledger = BudgetLedger()
+        ledger.record(tokens=5000, turns=900)
+        self.assertEqual(ledger.metrics["tokens"], 5000)
+        self.assertFalse(ledger.budget_reached("tokens"))
+
+    def test_logical_calls_capped_at_hard_cap(self):
+        from arena.review.budget import BudgetError, BudgetLedger
+
+        ledger = BudgetLedger(planned_logical_calls=11, hard_cap=12)
+        for _ in range(12):
+            ledger.record(logical_stage_calls=1)
+        with self.assertRaises(BudgetError):
+            ledger.record(logical_stage_calls=1)
+
+    def test_unknown_request_never_resent(self):
+        from arena.review.budget import BudgetLedger
+
+        ledger = BudgetLedger()
+        self.assertFalse(ledger.resend_allowed(reason="unknown_request"))
+
+    def test_continuation_requires_authorization(self):
+        from arena.review.budget import BudgetError, BudgetLedger
+
+        ledger = BudgetLedger()
+        with self.assertRaises(BudgetError):
+            ledger.authorize_continuation(authorization_ref="")
+        ledger.authorize_continuation(authorization_ref="auth-1", cap_delta=4)
+        self.assertEqual(ledger.hard_cap, 16)
+        self.assertTrue(any(entry["authorized"] for entry in ledger._continuations))
+
+
+class DeepOrderingTests(unittest.TestCase):
+    """BB-T05/T06: one shared baseline before ANY judge; judges are the only
+    JudgeReview producers; >1 correction refused; correction needs new refs."""
+
+    def test_baseline_frozen_once_before_judges(self):
+        import tempfile
+
+        from arena.review.baseline import freeze_baseline
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            first = freeze_baseline(run_dir, candidate_hash="c1" * 16)
+            second = freeze_baseline(run_dir, candidate_hash="c1" * 16)
+            self.assertEqual(first["baseline_hash"], second["baseline_hash"])
+            events = [json.loads(line)["kind"] for line in (run_dir / "events.jsonl").read_text().splitlines()]
+            self.assertEqual(events.count("BASELINE_FROZEN"), 1)
+            with self.assertRaises(RuntimeError):
+                freeze_baseline(run_dir, candidate_hash="d2" * 16)
+
+    def test_consolidated_correction_needs_new_evidence_refs(self):
+        from arena.review.deep import _consolidated_correction
+
+        class _FakeReport:
+            disputes = [{"dispute_id": "d1"}]
+
+        correction = _consolidated_correction(Path("/nonexistent"), _FakeReport(), None)
+        # Citing only refs already present in the round is refused (BB-T07);
+        # only refs ABSENT from the first round may consolidate a correction.
+        self.assertEqual(correction["rejected_reason"], "CORRECTION_NO_NEW_EVIDENCE")

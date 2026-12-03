@@ -94,6 +94,7 @@ def check_support(
     check["support_status"] = support
     check["claim_kind"] = kind
     check["support_status_rank"] = SUPPORT_RANK.get(support, 0)
+    check["evidence_refs"] = resolved_evidence
     return check
 
 

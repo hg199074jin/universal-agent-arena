@@ -121,6 +121,16 @@ def run_deep_review(
         )
         report.judges.append(review)
         if ledger.budget_reached("logical_stage_calls"):
+            from ..runtime.events import append as append_event
+
+            append_event(
+                run_dir / "events.jsonl",
+                "REVIEW_BUDGET_REACHED",
+                {"metric": "logical_stage_calls", "observed": ledger.metrics["logical_stage_calls"], "cap": ledger.hard_cap},
+                idempotency_key=f"review-budget-reached:{run_dir.name}",
+                stream_id=run_dir.name,
+                run_id=run_dir.name,
+            )
             report.incomplete = True
             report.reason = "budget reached before all judges scored"
             break

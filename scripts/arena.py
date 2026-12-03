@@ -73,6 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     apply_parser.add_argument("--repo", required=True)
     apply_parser.add_argument("--mode", choices=["plan", "preview", "approve", "apply", "verify"], required=True)
     apply_parser.add_argument("--files", nargs="*", default=[])
+    apply_parser.add_argument("--patch", nargs="*", default=[], help="path=content patch pairs for --mode plan")
     apply_parser.add_argument("--reason", default="operator approval")
     apply_parser.add_argument("--root", default=".")
 
@@ -390,21 +391,52 @@ def main(argv=None) -> int:
         )
 
         repo = Path(args.repo)
+        run_dir = Path(args.root) / "runs" / args.run_id
+        patches = {}
+        for pair in args.patch:
+            path, _, content = pair.partition("=")
+            if not path:
+                print(json.dumps({"error": f"invalid --patch pair: {pair!r}"}, ensure_ascii=False))
+                return 2
+            patches[path] = content
+        plans_dir = run_dir / "apply"
+        plans_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        plan_path = plans_dir / "plan.json"
         try:
             if args.mode == "plan":
-                result = plan_apply(repo, files=args.files, expected_head="")
+                result = plan_apply(repo, files=args.files, patches=patches)
+                plan_path.write_text(json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
             elif args.mode == "preview":
                 result = {"mode": "preview", "note": "preview records no writes"}
             elif args.mode == "approve":
-                plan = plan_apply(repo, files=args.files, patches={}, expected_head="")
+                if not plan_path.exists():
+                    print(json.dumps({"error": "no persisted plan: run --mode plan first"}, ensure_ascii=False))
+                    return 2
+                plan = json.loads(plan_path.read_text())
                 result = approve_apply(plan, reason=args.reason)
+                approvals_dir = plans_dir / "approvals"
+                approvals_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+                (approvals_dir / f"{plan['plan_hash']}.json").write_text(
+                    json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+                )
             elif args.mode == "apply":
-                plan = plan_apply(repo, files=args.files, patches={}, expected_head="")
-                approval = approve_apply(plan, reason=args.reason)
-                result = apply_plan(repo, plan, approval, run_dir=Path(args.root) / "runs" / args.run_id)
+                # Never auto-approve: apply requires a persisted approval record.
+                if not plan_path.exists():
+                    print(json.dumps({"error": "no persisted plan: run --mode plan first"}, ensure_ascii=False))
+                    return 2
+                plan = json.loads(plan_path.read_text())
+                approval_path = plans_dir / "approvals" / f"{plan['plan_hash']}.json"
+                if not approval_path.exists():
+                    print(json.dumps({"error": "unapproved: no persisted approval for this plan"}, ensure_ascii=False))
+                    return 2
+                approval = json.loads(approval_path.read_text())
+                result = apply_plan(repo, plan, approval, run_dir=run_dir)
             else:
-                plan = plan_apply(repo, files=args.files, patches={}, expected_head="")
-                result = verify_apply(repo, plan)
+                if not plan_path.exists():
+                    print(json.dumps({"error": "no persisted plan: run --mode plan first"}, ensure_ascii=False))
+                    return 2
+                plan = json.loads(plan_path.read_text())
+                result = verify_apply(repo, plan, run_dir=run_dir)
         except ApplyError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2

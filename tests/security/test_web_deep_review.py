@@ -1,6 +1,7 @@
 """BB03/BB-T09/T10: review projection API + exports + apply web contract."""
 import http.client
 import json
+import subprocess
 import unittest
 import tempfile
 import threading
@@ -117,3 +118,343 @@ class DeepReviewApiTests(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(body["error_code"], "STATE_CONFLICT")
 
+
+
+class BuildApplyWebTests(unittest.TestCase):
+    """BB03/BB-T11-T13 web contract: Build apply plan->approve->apply->verify is
+    real (no NameError), unknown plan_hash refuses, unapproved apply refuses."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        subprocess.run(["git", "-C", str(self.source), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(self.source), "config", "user.name", "Arena"], check=True)
+        subprocess.run(["git", "-C", str(self.source), "config", "user.email", "arena@example.com"], check=True)
+        (self.source / "module.py").write_text("VALUE = 1\n")
+        subprocess.run(["git", "-C", str(self.source), "add", "module.py"], check=True)
+        subprocess.run(["git", "-C", str(self.source), "commit", "-qm", "init"], check=True)
+        config = default_config()
+        config.agents = {"claude": AgentConfig(command=str(FAKE_AGENT), enabled=True)}
+        config_path = self.root / "web-config.json"
+        config_path.write_text(json.dumps(config.to_dict()))
+        self.input_handle = handles.register_handle(self.root, self.source, kind="input")["handle"]
+        self.config_handle = handles.register_handle(self.root, config_path, kind="config")["handle"]
+        self.server = create_server(self.root)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self.cookie = None
+        self.csrf = None
+        self.last_headers = {}
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        payload = json.dumps(body) if body is not None else None
+        headers = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.port}"}
+        if self.cookie:
+            headers["Cookie"] = self.cookie
+        if self.csrf:
+            headers["X-CSRF-Token"] = self.csrf
+        connection.request(method, path, body=payload, headers=headers)
+        response = connection.getresponse()
+        raw = response.read()
+        self.last_headers = dict(response.getheaders())
+        connection.close()
+        try:
+            return response.status, json.loads(raw.decode()) if raw else {}
+        except json.JSONDecodeError:
+            return response.status, {"raw": raw.decode(errors="replace")}
+
+    def _exchange(self):
+        status, body = self.request("POST", "/api/v1/session/exchange", {"code": self.server.app.sessions.issue_code(), "landing_path": "/"})
+        self.cookie = self.last_headers.get("Set-Cookie", "").split(";")[0]
+        _, session = self.request("GET", "/api/v1/session")
+        self.csrf = session["csrf_token"]
+
+    def _version(self, run_id):
+        return len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines())
+
+    def _create_build_run(self, key="build-1"):
+        self._exchange()
+        status, body = self.request(
+            "POST",
+            "/api/v1/runs",
+            {
+                "task_text": "# Task\nTighten module.py.\n",
+                "input_handle": self.input_handle,
+                "config_ref": self.config_handle,
+                "workspace_type": "Build",
+                "create_key": key,
+            },
+        )
+        self.assertEqual(status, 201, body)
+        run_id = body["run_id"]
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            _, status_body = self.request("GET", f"/api/v1/runs/{run_id}")
+            if status_body.get("state") in {"AWAITING_JUDGE", "FAILED", "COMPLETED"}:
+                break
+            time.sleep(0.5)
+        # Test-only terminal+revealed seeding for the apply contract.
+        manifest_path = self.root / "runs" / run_id / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["run_state"] = "DELIVERED"
+        manifest["blind_state"] = "REVEALED"
+        manifest_path.write_text(json.dumps(manifest))
+        return run_id
+
+    def test_build_apply_plan_approve_apply_verify(self):
+        run_id = self._create_build_run()
+        version = len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines())
+        plan = self.request(
+            "POST", f"/api/v1/runs/{run_id}/apply",
+            {"expected_version": self._version(run_id), "key": "k1", "mode": "plan"},
+        )
+        self.assertEqual(plan[0], 200, plan[1])
+        plan_hash = plan[1]["plan_hash"]
+        approved = self.request(
+            "POST", f"/api/v1/runs/{run_id}/apply",
+            {"expected_version": self._version(run_id), "key": "k2", "mode": "approve", "plan_hash": plan_hash, "approve": {"reason": "operator"}},
+        )
+        self.assertEqual(approved[0], 202, approved[1])
+        applied = self.request(
+            "POST", f"/api/v1/runs/{run_id}/apply",
+            {"expected_version": self._version(run_id), "key": "k3", "mode": "apply", "plan_hash": plan_hash},
+        )
+        self.assertEqual(applied[0], 202, applied[1])
+        verified = self.request(
+            "POST", f"/api/v1/runs/{run_id}/apply",
+            {"expected_version": self._version(run_id), "key": "k4", "mode": "verify", "plan_hash": plan_hash},
+        )
+        self.assertEqual(verified[0], 200, verified[1])
+        self.assertTrue(verified[1]["verified"])
+
+    def test_build_apply_unapproved_is_refused(self):
+        run_id = self._create_build_run("build-2")
+        plan = self.request(
+            "POST", f"/api/v1/runs/{run_id}/apply",
+            {"expected_version": self._version(run_id), "key": "k1", "mode": "plan"},
+        )
+        status, body = self.request(
+            "POST", f"/api/v1/runs/{run_id}/apply",
+            {"expected_version": self._version(run_id), "key": "k2", "mode": "apply", "plan_hash": plan[1]["plan_hash"]},
+        )
+        self.assertEqual(status, 409)
+        self.assertIn(body["error_code"], {"APPLY_REJECTED", "STATE_CONFLICT"})
+
+    def test_build_apply_unknown_plan_hash_is_refused(self):
+        run_id = self._create_build_run("build-3")
+        status, body = self.request(
+            "POST", f"/api/v1/runs/{run_id}/apply",
+            {"expected_version": self._version(run_id), "key": "k1", "mode": "approve", "plan_hash": "n" * 32},
+        )
+        self.assertEqual(status, 409)
+        self.assertEqual(body["error_code"], "STATE_CONFLICT")
+
+
+class WebDeepRunTests(unittest.TestCase):
+    """BB02 web: review_depth=Deep actually dispatches Deep (no Standard downgrade)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "notes.md").write_text("# Notes\nPayment due within 30 days.\n")
+        config = default_config()
+        config.agents = {"claude": AgentConfig(command=str(FAKE_AGENT), enabled=True)}
+        config_path = self.root / "web-config.json"
+        config_path.write_text(json.dumps(config.to_dict()))
+        self.input_handle = handles.register_handle(self.root, self.source, kind="input")["handle"]
+        self.config_handle = handles.register_handle(self.root, config_path, kind="config")["handle"]
+        self.server = create_server(self.root)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self.cookie = None
+        self.csrf = None
+        self.last_headers = {}
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        payload = json.dumps(body) if body is not None else None
+        headers = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.port}"}
+        if self.cookie:
+            headers["Cookie"] = self.cookie
+        if self.csrf:
+            headers["X-CSRF-Token"] = self.csrf
+        connection.request(method, path, body=payload, headers=headers)
+        response = connection.getresponse()
+        raw = response.read()
+        self.last_headers = dict(response.getheaders())
+        connection.close()
+        try:
+            return response.status, json.loads(raw.decode()) if raw else {}
+        except json.JSONDecodeError:
+            return response.status, {"raw": raw.decode(errors="replace")}
+
+    def test_web_deep_run_records_deep_events(self):
+        self._exchange()
+        status, body = self.request(
+            "POST",
+            "/api/v1/runs",
+            {
+                "task_text": "# Task\nReturn the required JSON.\n",
+                "input_handle": self.input_handle,
+                "config_ref": self.config_handle,
+                "workspace_type": "Document",
+                "review_depth": "Deep",
+                "strategy": "review",
+                "create_key": "deep-web-1",
+            },
+        )
+        self.assertEqual(status, 201, body)
+        run_id = body["run_id"]
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            _, status_body = self.request("GET", f"/api/v1/runs/{run_id}")
+            if status_body.get("state") in {"AWAITING_JUDGE", "FAILED", "COMPLETED"}:
+                break
+            time.sleep(0.5)
+        events = [
+            json.loads(line)
+            for line in (self.root / "runs" / run_id / "events.jsonl").read_text().splitlines()
+        ]
+        kinds = [event["kind"] for event in events]
+        self.assertIn("DEEP_REVIEW_COMPLETED", kinds)
+        self.assertEqual(kinds.count("BASELINE_FROZEN"), 1)
+
+    def _exchange(self):
+        status, body = self.request("POST", "/api/v1/session/exchange", {"code": self.server.app.sessions.issue_code(), "landing_path": "/"})
+        self.cookie = self.last_headers.get("Set-Cookie", "").split(";")[0]
+        _, session = self.request("GET", "/api/v1/session")
+        self.csrf = session["csrf_token"]
+
+
+class VerifyThenDeliverWebTests(unittest.TestCase):
+    """BB-T10 web: POST /verify resolves anchors, then POST /deliver execute
+    creates the delivery version from decided claims."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "notes.md").write_text("# Notes\nPayment due within 30 days.\n")
+        config = default_config()
+        config.agents = {"claude": AgentConfig(command=str(FAKE_AGENT), enabled=True)}
+        config_path = self.root / "web-config.json"
+        config_path.write_text(json.dumps(config.to_dict()))
+        self.input_handle = handles.register_handle(self.root, self.source, kind="input")["handle"]
+        self.config_handle = handles.register_handle(self.root, config_path, kind="config")["handle"]
+        self.server = create_server(self.root)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self.cookie = None
+        self.csrf = None
+        self.last_headers = {}
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        payload = json.dumps(body) if body is not None else None
+        headers = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.port}"}
+        if self.cookie:
+            headers["Cookie"] = self.cookie
+        if self.csrf:
+            headers["X-CSRF-Token"] = self.csrf
+        connection.request(method, path, body=payload, headers=headers)
+        response = connection.getresponse()
+        raw = response.read()
+        self.last_headers = dict(response.getheaders())
+        connection.close()
+        try:
+            return response.status, json.loads(raw.decode()) if raw else {}
+        except json.JSONDecodeError:
+            return response.status, {"raw": raw.decode(errors="replace")}
+
+    def _exchange(self):
+        status, body = self.request("POST", "/api/v1/session/exchange", {"code": self.server.app.sessions.issue_code(), "landing_path": "/"})
+        self.cookie = self.last_headers.get("Set-Cookie", "").split(";")[0]
+        _, session = self.request("GET", "/api/v1/session")
+        self.csrf = session["csrf_token"]
+
+    def test_verify_then_deliver_execute(self):
+        self._exchange()
+        status, body = self.request(
+            "POST",
+            "/api/v1/runs",
+            {
+                "task_text": "# Task\nReturn the required JSON.\n",
+                "input_handle": self.input_handle,
+                "config_ref": self.config_handle,
+                "workspace_type": "Document",
+                "create_key": "verify-deliver-1",
+            },
+        )
+        self.assertEqual(status, 201, body)
+        run_id = body["run_id"]
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline:
+            _, status_body = self.request("GET", f"/api/v1/runs/{run_id}")
+            if status_body.get("state") in {"AWAITING_JUDGE", "FAILED", "COMPLETED"}:
+                break
+            time.sleep(0.5)
+        run_dir = self.root / "runs" / run_id
+        (run_dir / "evidence" / "anchors.json").write_text(json.dumps({
+            "A1": {
+                "anchor_id": "A1",
+                "content_hash": "0" * 64,
+                "source_hash": "0" * 64,
+                "excerpt_or_value": "Payment due within 30 days.",
+                "locator_payload": {"path": "notes.md", "kind": "md"},
+            }
+        }))
+        from arena.delivery.version import RunContext, create_decision
+
+        decision = create_decision(
+            RunContext(run_dir),
+            claim_id="c1",
+            decision_type="accept",
+            reason="operator accepted",
+            base_version=0,
+        )
+        # Frozen-verdict artifacts for the anonymous projection (BB-T10 happy path).
+        judge = run_dir / "judge"
+        judge.mkdir(parents=True, exist_ok=True)
+        (judge / "verdict.md").write_text("# Verdict\naccepted\n")
+        (judge / "scorecard.json").write_text(json.dumps({"slots": 1, "winner": "A"}))
+        version = len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines())
+        status, verified = self.request(
+            "POST", f"/api/v1/runs/{run_id}/verify",
+            {"anchor_id": "A1", "excerpt": "Payment due within 30 days.", "expected_version": version, "key": "vk"},
+        )
+        self.assertEqual(status, 200, verified)
+        self.assertTrue(verified["results"])
+        status, delivered = self.request(
+            "POST", f"/api/v1/runs/{run_id}/deliver",
+            {"mode": "execute", "expected_version": len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines()), "key": "dk"},
+        )
+        self.assertEqual(status, 202, delivered)
+        self.assertEqual(delivered["state"], "DRAFT")
+        self.assertTrue((run_dir / "deliveries" / run_id / f"v{delivered['version']}.json").exists())

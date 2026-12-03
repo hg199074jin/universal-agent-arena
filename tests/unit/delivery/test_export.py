@@ -62,3 +62,86 @@ class ExportTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExportRoundTripTests(unittest.TestCase):
+    """BB04: exports round-trip through the same readers, carry the full claim
+    columns in every format, refuse traversal/ratio overruns, and never claim
+    a measured render status (D18: measurement BLOCKED)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.out = Path(self.tmp.name) / "out"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_word_excel_pdf_share_full_claim_columns(self):
+        doc = {
+            "delivery_id": "d3",
+            "version": 1,
+            "claims": [
+                {
+                    "claim_id": "c9",
+                    "status": "included",
+                    "statement": "Alpha owed 10",
+                    "amount": "10",
+                    "unit": "CNY",
+                }
+            ],
+        }
+        for fmt in ("word", "excel", "pdf"):
+            record = export_delivery(doc, output_dir=self.out, fmt=fmt)
+            self.assertNotEqual(record["render_status"], "measured")
+            if fmt == "pdf":
+                text = (self.out / record["path"]).read_text()
+            else:
+                with zipfile.ZipFile(self.out / record["path"]) as archive:
+                    names = [name for name in archive.namelist() if name.endswith(".xml") and "rels" not in name]
+                    text = "".join(archive.read(name).decode() for name in sorted(names))
+            for column in ("c9", "included", "Alpha owed 10", "10CNY"):
+                self.assertIn(column, text, f"{fmt} missing {column!r}")
+
+    def test_word_round_trips_through_the_docx_reader(self):
+        doc = {
+            "delivery_id": "d4",
+            "version": 1,
+            "claims": [{"claim_id": "r1", "status": "included", "statement": "s1", "amount": "1", "unit": "CNY"}],
+        }
+        record = export_delivery(doc, output_dir=self.out, fmt="word")
+        from arena.evidence.docx import read_docx
+
+        parsed = read_docx(self.out / record["path"])
+        self.assertTrue(parsed.ok)
+        self.assertIn("r1", parsed.text)
+        self.assertIn("included", parsed.text)
+
+    def test_excel_round_trips_through_the_xlsx_reader(self):
+        doc = {
+            "delivery_id": "d5",
+            "version": 1,
+            "claims": [{"claim_id": "r2", "status": "included", "statement": "s2", "amount": "2", "unit": "CNY"}],
+        }
+        record = export_delivery(doc, output_dir=self.out, fmt="excel")
+        from arena.evidence.formats import read_xlsx
+
+        parsed = read_xlsx(self.out / record["path"])
+        self.assertTrue(parsed.ok)
+        self.assertIn("r2", parsed.text)
+
+    def test_delivery_id_traversal_is_refused(self):
+        doc = {"delivery_id": "../evil", "version": 1, "claims": []}
+        with self.assertRaises(ExportError) as ctx:
+            export_delivery(doc, output_dir=self.out, fmt="pdf")
+        self.assertIn("delivery_id", str(ctx.exception))
+
+    def test_ratio_overrun_is_refused_before_write(self):
+        doc = {
+            "delivery_id": "d6",
+            "version": 1,
+            "claims": [{"claim_id": "c1", "status": "x" * 4000}],
+        }
+        with self.assertRaises(ExportError) as ctx:
+            export_delivery(doc, output_dir=self.out, fmt="pdf", source_bytes=10)
+        self.assertIn("ratio", str(ctx.exception))
+        self.assertFalse((self.out / "d6-v1.pdf").exists())

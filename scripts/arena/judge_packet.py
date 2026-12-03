@@ -174,17 +174,8 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
             raise JudgePacketError("ARBITRATION_PENDING: Deep freeze requires recorded arbitration")
     if review.get("deterministic_failure"):
         raise JudgePacketError("DETERMINISTIC_FAILURE: veto hit cannot be overridden by voting")
-    state_machine.validate_run_transition(canonical, "VERDICT_FROZEN")
-    _atomic_write(judge / "verdict.md", verdict_text)
-    _atomic_write(judge / "scorecard.json", json.dumps(scorecard, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
-    freeze = {
-        "verdict_sha256": _sha256(judge / "verdict.md"),
-        "scorecard_sha256": _sha256(judge / "scorecard.json"),
-        "packet_hash_sha256": _sha256(judge / "packet-hash.json"),
-        "blind_map_sha256": _sha256(run.run_dir / "blind-map.json"),
-    }
-    _atomic_write(freeze_path, json.dumps(freeze, indent=2, sort_keys=True) + "\n")
-
+    # BB02: Deep verdicts must bind baseline/arbitration/judge hashes BEFORE any
+    # artifact is written (a failed binding must not leave a frozen freeze.json).
     rubric_report = run.run_dir / "review" / "report.json"
     checks_summary = run.run_dir / "evidence" / "manifest-summary.json"
     baseline_hash = _baseline_hash(run)
@@ -193,6 +184,19 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
     if run.manifest.get("review_depth") == "Deep":
         if not (baseline_hash and arbitration_hash and judge_reviews_hash):
             raise JudgePacketError("HASH_BINDING_INCOMPLETE: Deep verdict must bind baseline/arbitration/judge_review hashes")
+    state_machine.validate_run_transition(canonical, "VERDICT_FROZEN")
+    _atomic_write(judge / "verdict.md", verdict_text)
+    _atomic_write(judge / "scorecard.json", json.dumps(scorecard, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    freeze = {
+        "verdict_sha256": _sha256(judge / "verdict.md"),
+        "scorecard_sha256": _sha256(judge / "scorecard.json"),
+        "packet_hash_sha256": _sha256(judge / "packet-hash.json"),
+        "blind_map_sha256": _sha256(run.run_dir / "blind-map.json"),
+        "baseline_hash": baseline_hash,
+        "arbitration_hash": arbitration_hash,
+        "judge_reviews_hash": judge_reviews_hash,
+    }
+    _atomic_write(freeze_path, json.dumps(freeze, indent=2, sort_keys=True) + "\n")
     lifecycle.append_run_event(
         run,
         "VERDICT_FROZEN",

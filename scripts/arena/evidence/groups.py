@@ -126,12 +126,18 @@ def _mapping(
 
 def _finalize_group(key: tuple[str, str, str], merged: list[dict]) -> dict:
     lead = merged[0]
+    anchor_sets = [set(c.get("anchor_ids") or []) for c in merged]
     anchor_union: set = set()
-    for claim in merged:
-        anchor_union.update(claim.get("anchor_ids") or [])
-    overlap = (
-        len(anchor_union) / max(1, sum(len(c.get("anchor_ids") or []) for c in merged)) if anchor_union else 0.0
-    )
+    for anchors in anchor_sets:
+        anchor_union.update(anchors)
+    if anchor_union:
+        # Jaccard overlap of the member anchor sets: shared anchors / union.
+        intersection = set(anchor_sets[0])
+        for anchors in anchor_sets[1:]:
+            intersection &= anchors
+        overlap = len(intersection) / len(anchor_union)
+    else:
+        overlap = 0.0
     if len(merged) == 1:
         # A split: one source statement decomposed into this claim.
         mapping = _mapping(lead["claim_id"], "split_of", "singleton split", 1.0)

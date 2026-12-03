@@ -43,7 +43,7 @@ class DeepFlowTests(unittest.TestCase):
         self.assertIn("DEEP_REVIEW_COMPLETED", kinds)
         self.assertEqual(kinds.count("BASELINE_FROZEN"), 1)
 
-    def _judging_run(self, review_record):
+    def _judging_run(self, review_record, artifacts=False):
         run = create_run(
             self.root,
             task_sha256="x" * 64,
@@ -61,6 +61,20 @@ class DeepFlowTests(unittest.TestCase):
         (judge / "packet").mkdir(parents=True)
         (judge / "packet-hash.json").write_text('{"sha256": "f" * 64}')
         (run.run_dir / "blind-map.json").write_text('{"sealed": true}')
+        if artifacts:
+            review_dir = run.run_dir / "review"
+            (review_dir / "baseline").mkdir(parents=True)
+            (review_dir / "baseline" / "baseline.json").write_text(
+                json.dumps({"baseline_hash": "b" * 32, "candidate_hash": "c" * 32})
+            )
+            (review_dir / "arbitration").mkdir(parents=True)
+            (review_dir / "arbitration" / "arbitration-1.json").write_text(
+                json.dumps({"dispute_id": "d1", "decision": "upheld"})
+            )
+            (review_dir / "judges").mkdir(parents=True)
+            (review_dir / "judges" / "judge-seed1.json").write_text(
+                json.dumps({"role": "auditor", "candidate_hash": "c" * 32})
+            )
         return run
 
     def test_freeze_refuses_without_completed_deep(self):
@@ -76,4 +90,25 @@ class DeepFlowTests(unittest.TestCase):
         self.assertIn("ARBITRATION_PENDING", str(ctx.exception))
 
     def test_freeze_succeeds_with_completed_deep(self):
+        run = self._judging_run({"completed": True, "deep": {"completed": True, "arbitration_recorded": True}}, artifacts=True)
+        freeze_verdict(run, "verdict", {})
+        freeze = json.loads((run.run_dir / "judge" / "freeze.json").read_text())
+        self.assertTrue(freeze["baseline_hash"])
+        self.assertTrue(freeze["arbitration_hash"])
+        self.assertTrue(freeze["judge_reviews_hash"])
+
+    def test_freeze_hash_binding_incomplete_writes_nothing(self):
+        # Arbitration recorded but NO baseline/judge artifacts: freeze must
+        # raise HASH_BINDING_INCOMPLETE BEFORE writing verdict.md/freeze.json
+        # (a wedged freeze.json blocks retries).
         run = self._judging_run({"completed": True, "deep": {"completed": True, "arbitration_recorded": True}})
+        arbitration = run.run_dir / "review" / "arbitration"
+        arbitration.mkdir(parents=True, exist_ok=True)
+        (arbitration / "arbitration-1.json").write_text(json.dumps({"decision": "upheld"}))
+        before = sorted(p.relative_to(run.run_dir) for p in run.run_dir.rglob("*") if p.is_file())
+        with self.assertRaises(JudgePacketError) as ctx:
+            freeze_verdict(run, "verdict", {})
+        self.assertIn("HASH_BINDING_INCOMPLETE", str(ctx.exception))
+        after = sorted(p.relative_to(run.run_dir) for p in run.run_dir.rglob("*") if p.is_file())
+        self.assertEqual(before, after)
+        self.assertFalse((run.run_dir / "judge" / "freeze.json").exists())

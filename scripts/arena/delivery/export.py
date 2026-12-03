@@ -37,7 +37,7 @@ def _sanitize(text: str) -> str:
 def _check_ratio(source_bytes: int, exported_bytes: int) -> None:
     if source_bytes > 0 and exported_bytes > MAX_EXPORT_RATIO * source_bytes:
         raise ExportError(
-            f"exported file exceeds {MAX_EXPORT_RATIO}x the source size (runaway export refused)"
+            f"ratio exceeded: exported file exceeds {MAX_EXPORT_RATIO}x the source size (runaway export refused)"
         )
 
 
@@ -77,9 +77,20 @@ def export_delivery(delivery_doc: dict, *, output_dir: Path, fmt: str, source_by
         "format": fmt,
         "path": target_name,
         "sha256": hashlib.sha256(payload).hexdigest(),
-        "render_status": "measured" if fmt != "pdf" else "not_supported (html print PoC)",
+        # Office rendering measurement is BLOCKED (D18/D06): until Mac
+        # measurement runs, word/excel stay honestly "unmeasured_poc".
+        "render_status": "unmeasured_poc" if fmt != "pdf" else "not_supported (html print PoC)",
     }
     return record
+
+
+def _claim_cells(claim: dict) -> tuple[str, str, str, str]:
+    """The single source of truth for claim columns (same across formats)."""
+    claim_id = _sanitize(str(claim.get("claim_id", "")))
+    status = _sanitize(str(claim.get("status", "")))
+    statement = _sanitize(str(claim.get("statement", "")))
+    amount = _sanitize(str(claim.get("amount", ""))) + (_sanitize(str(claim.get("unit") or "")) if claim.get("unit") else "")
+    return claim_id, status, statement, amount
 
 
 def _render_docx(doc: dict) -> bytes:
@@ -93,9 +104,10 @@ def _render_docx(doc: dict) -> bytes:
         _w_t(ET, _sanitize(str(doc.get("delivery_id", ""))) + f" (v{doc.get('version', 1)})")
     )
     for claim in doc.get("claims", []):
+        claim_id, status, statement, amount = _claim_cells(claim)
         para = ET.SubElement(body, f"{{{W_NS}}}p")
         ET.SubElement(ET.SubElement(para, f"{{{W_NS}}}r"), f"{{{W_NS}}}t").text = _sanitize(
-            f"{claim.get('claim_id')}: {claim.get('status')}"
+            f"{claim_id} | {status} | {statement} | {amount}"
         )
     data = ET.tostring(root, encoding="utf-8")
     content_types = (
@@ -131,12 +143,12 @@ def _render_xlsx(doc: dict) -> bytes:
     NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     worksheet = ET.Element(f"{{{NS}}}worksheet")
     sheet_data = ET.SubElement(worksheet, f"{{{NS}}}sheetData")
-    rows = [("claim_id", "status")]
+    rows = [("claim_id", "status", "statement", "amount")]
     for claim in doc.get("claims", []):
-        rows.append((str(claim.get("claim_id", "")), str(claim.get("status", ""))))
-    for index, (a, b) in enumerate(rows, start=1):
+        rows.append(_claim_cells(claim))
+    for index, row_values in enumerate(rows, start=1):
         row = ET.SubElement(sheet_data, f"{{{NS}}}row", {"r": str(index)})
-        for column, value in (( "A", a), ("B", b)):
+        for column, value in zip(("A", "B", "C", "D"), row_values):
             cell = ET.SubElement(row, f"{{{NS}}}c", {"r": f"{column}{index}", "t": "inlineStr"})
             is_node = ET.SubElement(cell, f"{{{NS}}}is")
             ET.SubElement(is_node, f"{{{NS}}}t").text = _sanitize(value)
@@ -173,31 +185,31 @@ def _render_xlsx(doc: dict) -> bytes:
 
 
 def _render_pdf(doc: dict) -> bytes:
-    """HTML print PoC (browser-print path; not_supported until measured)."""
-    rows = []
-    for claim in doc.get("claims", []):
-        rows.append(
-            f"<tr><td>{_sanitize(str(claim.get('claim_id', '')))}</td>"
-            f"<td>{_sanitize(str(claim.get('status', '')))}</td></tr>"
-        )
-    def esc(value) -> str:
-        import html as html_mod
+    """HTML print PoC (browser-print path; not_supported until measured).
 
-        return html_mod.escape(str(value))
+    Shares the same claim columns as Word/Excel (single source of truth);
+    values are formula-injection refused by _claim_cells and HTML-escaped.
+    """
+    import html as html_mod
 
+    def esc(value: str) -> str:
+        return html_mod.escape(value)
+
+    delivery_title = esc(_sanitize(str(doc.get("delivery_id", ""))) + f" (v{doc.get('version', 1)})")
     cells = []
     for claim in doc.get("claims", []):
+        claim_id, status, statement, amount = _claim_cells(claim)
         cells.append(
             "<tr>"
-            f"<td>{esc(claim.get('claim_id', ''))}</td>"
-            f"<td>{esc(claim.get('status', ''))}</td>"
-            f"<td>{esc(claim.get('statement', ''))}</td>"
-            f"<td>{esc(claim.get('amount', ''))}{esc(claim.get('unit') or '')}</td>"
+            f"<td>{esc(claim_id)}</td>"
+            f"<td>{esc(status)}</td>"
+            f"<td>{esc(statement)}</td>"
+            f"<td>{esc(amount)}</td>"
             "</tr>"
         )
     html = (
         "<html><head><meta charset='utf-8'><title>Delivery</title></head><body>"
-        f"<h1>{esc(doc.get('delivery_id', ''))} (v{doc.get('version', 1)})</h1>"
+        f"<h1>{delivery_title}</h1>"
         "<table border='1'><tr><th>claim_id</th><th>status</th>"
         "<th>statement</th><th>amount</th></tr>"
         + "".join(cells)

@@ -141,6 +141,9 @@ class ArenaApp:
                 raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
         resolved = resolve_config(config_path, root=self.root)
         config = resolved.config
+        if body.get("strategy") in {"race", "review"} and config.strategy != body["strategy"]:
+            # A web run request may choose the run strategy; Deep requires review.
+            config.strategy = body["strategy"]
         preflight_report = None
         if config.model_expectations:
             try:
@@ -158,7 +161,7 @@ class ArenaApp:
                 input_path,
                 config=config,
                 workspace_type=workspace_type,
-                review_depth="Standard",
+                review_depth=body.get("review_depth", "Standard"),
                 quick=bool(body.get("quick", False)),
                 rotation=int(body.get("rotation", 0) or 0),
                 preflight_report=preflight_report,
@@ -594,9 +597,9 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 except json.JSONDecodeError:
                     continue
                 if item.get("layer") == "L3" and item.get("support_status") in {"unresolved", "contradicted"}:
-                    pending.append({"claim_id": item.get("claim_id"), "kind": "L3", "refs": item.get("evidence_ids") or []})
+                    pending.append({"claim_id": item.get("claim_id"), "kind": "L3", "refs": item.get("evidence_refs") or []})
                 elif item.get("layer") == "L4" and item.get("sufficiency_status") in {"insufficient", "disputed"}:
-                    pending.append({"claim_id": item.get("claim_id"), "kind": "L4", "refs": item.get("evidence_ids") or []})
+                    pending.append({"claim_id": item.get("claim_id"), "kind": "L4", "refs": item.get("evidence_refs") or []})
         return pending
 
     def _export_impl(self, root, run_id: str, body: dict):
@@ -691,27 +694,23 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 stored_plan = json.loads(plans_dir.read_text())
             except (OSError, json.JSONDecodeError):
                 stored_plan = {}
-        plan = stored_plan if stored_plan.get("plan_hash") == plan_hash else {
-            "plan_hash": plan_hash,
-            "repo": repo,
-            "target_head": _git_head(repo),
-            "files": [],
-            "patches": {},
-        }
+        if mode in {"approve", "apply", "verify"} and stored_plan.get("plan_hash") != plan_hash:
+            raise ApiError(409, "STATE_CONFLICT", "unknown plan_hash: no persisted plan matches")
+        plan = stored_plan
         try:
             if mode == "plan":
-                payload = plan_apply(repo, files=[], patches={}, expected_head=plan["target_head"])
-                _persist_json(plans_dir, payload)
-                _emit_apply_event(run_dir, payload, "PLANNED")
+                payload = plan_apply(repo, files=[], patches={})
+                self._persist_json(plans_dir, payload)
+                self._emit_apply_event(run_dir, payload, "PLANNED")
                 return 200, {k: v for k, v in payload.items() if k != "repo"}
             if mode == "preview":
                 return 200, {"mode": "preview", "plan_hash": plan_hash, "note": "preview records no writes"}
             approvals_dir = run_dir / "apply" / "approvals"
-            approval_path = approvals_dir / f"{plan_hash}.json"
+            approval_path = approvals_dir / f"{plan['plan_hash']}.json"
             if mode == "approve":
                 payload = approve_apply(plan, reason=str(body.get("approve", {}).get("reason", "operator")))
-                _persist_json(approval_path, payload)
-                _emit_apply_event(run_dir, payload, "APPROVED")
+                self._persist_json(approval_path, payload)
+                self._emit_apply_event(run_dir, payload, "APPROVED")
                 return 202, payload
             if not approval_path.exists():
                 raise ApplyError("unapproved: no persisted approval for this plan")
@@ -722,7 +721,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             payload = verify_apply(repo, plan, run_dir=run_dir)
             return 200, payload
         except ApplyError as exc:
-            _emit_apply_rejected(run_dir, plan_hash, str(exc))
+            self._emit_apply_rejected(run_dir, plan_hash, str(exc))
             raise ApiError(
                 409,
                 "APPLY_REJECTED" if any(token in str(exc) for token in ("unapproved", "dirty", "head_drift", "expired", "refused")) else "STATE_CONFLICT",

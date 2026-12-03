@@ -1,7 +1,9 @@
-"""BB05/BB-T12/T13: apply refuses dirty/head drift/expired; verified apply
-records preimage + applied list; failure emits BUILD_APPLY_FAILED without rollback."""
+"""BB05/BB-T12/T13: apply refuses dirty/head drift/expired/mismatched bindings;
+verified apply records preimage + applied list; failure emits BUILD_APPLY_FAILED
+without rollback (Winner + isolated worktree + recovery evidence preserved)."""
 import json
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -98,3 +100,130 @@ class BuildApplyTests(unittest.TestCase):
         self.assertEqual(payload["applied"], ["module.py"])
         events = [json.loads(line) for line in (self.run_dir / "events.jsonl").read_text().splitlines()]
         self.assertEqual(events[-1]["kind"], "BUILD_APPLY_FAILED")
+
+
+class ApprovalBindingTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        git(self.repo, "config", "user.name", "Arena")
+        git(self.repo, "config", "user.email", "arena@example.com")
+        (self.repo / "module.py").write_text("VALUE = 1\n")
+        git(self.repo, "add", "module.py")
+        git(self.repo, "commit", "-qm", "init")
+        self.run_dir = self.root / "runs" / "run-1"
+        head = git(self.repo, "rev-parse", "HEAD")
+        self.plan = plan_apply(
+            self.repo, files=["module.py"], patches={"module.py": "VALUE = 2\n"}, expected_head=head
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_approval_from_a_different_repo_is_refused(self):
+        other = self.root / "other-repo"
+        other.mkdir()
+        git(other, "init", "-q")
+        approval = {**approve_apply(self.plan, reason="ok"), "repo": str(other)}
+        with self.assertRaises(ApplyError) as ctx:
+            apply_plan(self.repo, self.plan, approval, run_dir=self.run_dir)
+        self.assertIn("different repo", str(ctx.exception))
+
+    def test_approval_target_head_mismatch_is_refused(self):
+        approval = {**approve_apply(self.plan, reason="ok"), "target_head": "0" * 40}
+        with self.assertRaises(ApplyError) as ctx:
+            apply_plan(self.repo, self.plan, approval, run_dir=self.run_dir)
+        self.assertIn("different target HEAD", str(ctx.exception))
+
+    def test_expired_approval_is_refused(self):
+        from datetime import datetime, timedelta, timezone
+
+        approval = approve_apply(self.plan, reason="ok", approval_ttl_hours=-1)
+        with self.assertRaises(ApplyError) as ctx:
+            apply_plan(self.repo, self.plan, approval, run_dir=self.run_dir)
+        self.assertIn("expired", str(ctx.exception))
+
+    def test_events_use_applied_and_verified_kinds(self):
+        approval = approve_apply(self.plan, reason="operator")
+        apply_plan(self.repo, self.plan, approval, run_dir=self.run_dir)
+        verify_apply(self.repo, self.plan, run_dir=self.run_dir)
+        events = [json.loads(line)["kind"] for line in (self.run_dir / "events.jsonl").read_text().splitlines()]
+        self.assertIn("BUILD_APPLY_APPLIED", events)
+        self.assertIn("BUILD_APPLY_VERIFIED", events)
+        self.assertNotIn("BUILD_APPLY_APPLY", events)
+        self.assertNotIn("BUILD_APPLY_VERIFY", events)
+
+    def test_failure_preserves_winner_content_and_recovery_evidence(self):
+        # BB-T13: a mid-apply failure leaves applied files intact (winner
+        # content), an isolated run_dir, and recovery evidence.
+        plan = {
+            **self.plan,
+            "files": ["module.py", "missing.py"],
+            "patches": {**self.plan["patches"], "missing.py": "x = 1\n"},
+        }
+        with self.assertRaises(ApplyError):
+            apply_plan(self.repo, plan, approve_apply(plan, reason="ok"), run_dir=self.run_dir)
+        failed = self.run_dir / "apply" / plan["plan_hash"] / "BUILD_APPLY_FAILED.json"
+        self.assertTrue(failed.exists())
+        # The applied file keeps the new content; the repo is untouched otherwise.
+        self.assertEqual((self.repo / "module.py").read_text(), "VALUE = 2\n")
+        events = [json.loads(line) for line in (self.run_dir / "events.jsonl").read_text().splitlines()]
+        self.assertEqual(events[-1]["kind"], "BUILD_APPLY_FAILED")
+
+
+class CliApplyTests(unittest.TestCase):
+    """The CLI is the honest five-way path: plan persists, apply never
+    auto-approves, verify compares hashes (P0-2 closure)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        git(self.repo, "config", "user.name", "Arena")
+        git(self.repo, "config", "user.email", "arena@example.com")
+        (self.repo / "module.py").write_text("VALUE = 1\n")
+        git(self.repo, "add", "module.py")
+        git(self.repo, "commit", "-qm", "init")
+        (self.root / "runs" / "run-1").mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def cli(self, *args):
+        env = {"PYTHONPATH": str(Path(__file__).resolve().parents[2] / "scripts"), "PATH": "/usr/bin:/bin"}
+        return subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parents[2] / "scripts" / "arena.py"), *args],
+            capture_output=True, text=True, env=env, timeout=60,
+        )
+
+    def test_plan_then_apply_requires_persisted_approval(self):
+        plan = self.cli(
+            "apply", "run-1", "--repo", str(self.repo), "--mode", "plan",
+            "--files", "module.py", "--patch", "module.py=VALUE = 2\n", "--root", str(self.root),
+        )
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        self.assertTrue((self.root / "runs" / "run-1" / "apply" / "plan.json").exists())
+        # --mode apply without an approval record is refused (no auto-approve).
+        refused = self.cli(
+            "apply", "run-1", "--repo", str(self.repo), "--mode", "apply", "--root", str(self.root),
+        )
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("unapproved", refused.stdout)
+        self.assertEqual((self.repo / "module.py").read_text(), "VALUE = 1\n")
+
+    def test_approve_apply_verify_roundtrip(self):
+        base = ["apply", "run-1", "--repo", str(self.repo), "--root", str(self.root)]
+        self.assertEqual(self.cli(*base, "--mode", "plan", "--files", "module.py", "--patch", "module.py=VALUE = 2\n").returncode, 0)
+        self.assertEqual(self.cli(*base, "--mode", "approve", "--reason", "operator").returncode, 0)
+        applied = self.cli(*base, "--mode", "apply")
+        self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)
+        self.assertEqual((self.repo / "module.py").read_text(), "VALUE = 2\n")
+        verified = self.cli(*base, "--mode", "verify")
+        self.assertEqual(verified.returncode, 0, verified.stdout)
+        payload = json.loads(verified.stdout)
+        self.assertTrue(payload["verified"])

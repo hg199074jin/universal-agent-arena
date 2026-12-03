@@ -62,7 +62,8 @@
         "supported",
         "contradicted",
         "partial",
-        "unresolved"
+        "unresolved",
+        null
       ]
     },
     "sufficiency_status": {
@@ -73,7 +74,8 @@
       "enum": [
         "sufficient",
         "insufficient",
-        "disputed"
+        "disputed",
+        null
       ]
     },
     "claim_kind": {
@@ -81,6 +83,12 @@
         "string",
         "null"
       ]
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     },
     "support_status_rank": {
       "type": "integer"

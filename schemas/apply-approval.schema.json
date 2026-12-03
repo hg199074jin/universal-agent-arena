@@ -6,6 +6,9 @@
   "required": [
     "step",
     "plan_hash",
+    "repo",
+    "git_common_dir",
+    "target_head",
     "approved",
     "reason",
     "expires_at"
@@ -15,6 +18,15 @@
       "type": "string"
     },
     "plan_hash": {
+      "type": "string"
+    },
+    "repo": {
+      "type": "string"
+    },
+    "git_common_dir": {
+      "type": "string"
+    },
+    "target_head": {
       "type": "string"
     },
     "approved": {
