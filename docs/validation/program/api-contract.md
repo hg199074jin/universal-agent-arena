@@ -86,3 +86,13 @@ web 仅 loopback（--host 默认 127.0.0.1，非 loopback 拒绝；port=0 自动
 - 未支持格式在 evidence/manifest 明确 `parse_status=unsupported`，不伪造 404。
 - `/deliver` 的 plan/preview 只产出预览计划，不创建 DeliveryVersion；execute 才创建。请求字段为 `delivery_strategy`（避免与 run `strategy` 混淆）。`decision_type` 枚举：accept / reject / amend / override。
 - Artifact 预览：evidence 条目的 `artifact_id` 指向源文件冻结 artifact（B-a 内 `artifact_id` 与 anchor 所在源 artifact 一致），使 `/artifacts/{id}/preview` 可达。
+
+## B-b 端点（2026-12-03 冻结）
+
+| 端点 | 请求 | 成功 | 错误 |
+|---|---|---|---|
+| GET `/api/v1/runs/{id}/review` | — | 200 `{disputes[{group_ids,positions,materiality,resolution,unresolved_reason}],arbitration_versions,judge_reviews[{role,order_seed,veto,rationale}](脱敏),pending[{claim_id,kind(L3/L4),refs}]}` | 401/403/404 |
+| POST `/api/v1/runs/{id}/exports` | `{expected_version,key,delivery_id,version,format:word\|excel\|pdf}` | 202 `{export_id,format,path}` | 409 STATE_CONFLICT；422 UNSUPPORTED_FORMAT；EXPORT_REFUSED(overwrite/formula) private |
+| POST `/api/v1/runs/{id}/apply` | `{expected_version,key,plan_hash,approve?:{reason}}` | plan 200；approve 202（审批绑定 repo+HEAD+plan_hash+result_hash+expires_at）；apply 202；verify 200 | 409 STATE_CONFLICT(dirty/head/unapproved/apply-failed)；幂等键 `apply:<run>:<step>:<plan_hash>` |
+- apply 仅允许揭盲终态；公开投影仅 plan_hash/HEAD/counts；approve/apply private→揭盲后投影。
+- 复验触发：POST /verify 后 POST /deliver {mode:execute} → 新 DeliveryVersion，旧审批失效，Run 不回退。
