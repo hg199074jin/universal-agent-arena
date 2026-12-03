@@ -315,6 +315,267 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
     return run.public_status()
 
 
+class SlotError(ValueError):
+    """Anonymous slot operation rejected (unknown slot, frozen run, active attempt)."""
+
+
+def _slot_worker(run: Run, slot: str) -> str:
+    if slot not in run.slot_to_worker:
+        raise SlotError(f"unknown anonymous slot: {slot}")
+    return run.slot_to_worker[slot]
+
+
+def _verdict_frozen(run: Run) -> bool:
+    return (run.run_dir / "judge" / "freeze.json").exists()
+
+
+def _slot_view(run: Run, slot: str) -> dict[str, Any]:
+    worker_id = _slot_worker(run, slot)
+    worker = run.manifest["workers"].get(worker_id, {})
+    return {
+        "run_id": run.manifest["run_id"],
+        "slot": slot,
+        "state": worker.get("status", "PENDING"),
+        "cleanup_verified": worker.get("cleanup_verified"),
+        "run_state": run.manifest.get("run_state"),
+    }
+
+
+def cancel_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
+    """Cancel exactly one slot; other slots keep running (T18). Idempotent."""
+    run = refresh_run_state(load_run(root, run_id))
+    worker_id = _slot_worker(run, slot)
+    if _verdict_frozen(run):
+        raise SlotError("run verdict is frozen; slot cancel refused")
+    worker = run.manifest["workers"][worker_id]
+    if worker.get("status") in TERMINAL_STATES:
+        return _slot_view(run, slot)  # already terminal: idempotent no-op
+    if run.manifest.get("state") in TERMINAL_STATES:
+        raise SlotError("run is already terminal")
+    try:
+        entries = json.loads((run.run_dir / "worker-pids.json").read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        entries = {}
+    entry = entries.get(worker_id)
+    cleaned = (
+        cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", "")))
+        if entry
+        else False  # unknown cleanup is never eligible
+    )
+    worker.update({"status": "CANCELLED" if cleaned else "INTERRUPTED", "cleanup_verified": cleaned, "eligible": False})
+    from .runtime import lifecycle
+
+    if lifecycle.has_event_stream(run):
+        attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}:{worker_id}:1"
+        lifecycle.append_run_event(
+            run,
+            "ATTEMPT_CANCELLED",
+            {"attempt_id": attempt_id, "cleanup_verified": cleaned, "reason": "slot_cancel"},
+            key=f"slot-cancel:{attempt_id}",
+            slot=slot,
+            attempt_id=attempt_id,
+        )
+    run.save_manifest()
+    run.save_public_status()
+    return _slot_view(run, slot)
+
+
+def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
+    """Re-run one slot as a NEW attempt on the same baseline (T17).
+
+    Original attempt artifacts are preserved under attempts/<attempt_id>; the
+    current candidate view is replaced only for this slot. Refused after
+    verdict freeze or when the input/source baseline changed.
+    """
+    root = Path(root).resolve()
+    run = load_run(root, run_id)
+    worker_id = _slot_worker(run, slot)
+    if _verdict_frozen(run):
+        raise SlotError("run verdict is frozen; replay refused")
+    canonical = run.manifest.get("run_state")
+    if canonical not in {"RUNNING", "CANDIDATES_FROZEN", "VERIFYING", "JUDGING"}:
+        raise SlotError(f"run state {canonical} is not replayable")
+    worker = run.manifest["workers"][worker_id]
+    if worker.get("status") in {"PENDING", "STARTING", "RUNNING"}:
+        raise SlotError("slot has an active attempt; cancel it before replay")
+    from .runtime import lifecycle
+    from .runtime.events import replay as replay_events
+
+    events = replay_events(run.run_dir / "events.jsonl") if lifecycle.has_event_stream(run) else []
+    previous_attempts = [
+        record.payload.get("attempt_no", 1)
+        for record in events
+        if record.event["kind"] == "ATTEMPT_CREATED" and record.payload.get("slot") == slot
+    ]
+    attempt_no = (max(previous_attempts) if previous_attempts else 0) + 1
+    attempt_id = f"{run.manifest['run_id']}:{worker_id}:{attempt_no}"
+    retry_of = worker.get("current_attempt_id")
+    config = config_from_dict(run.manifest["config"])
+    runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
+    item = next((entry for entry in runtime["workers"] if entry["worker_id"] == worker_id), None)
+    if item is None:
+        raise SlotError("worker runtime record missing")
+    task_text = (run.run_dir / "task.md").read_text()
+    attempt_root = run.run_dir / "attempts" / attempt_id
+    if run.manifest["workspace_type"] == "Document":
+        workspaces = prepare_document_workspaces(attempt_root, Path(run.manifest["source_root"]), config, task_text)
+        baseline_ok = workspaces[worker_id].source_snapshot == run.manifest.get("input_manifest")
+    else:
+        workspaces = prepare_build_workspaces(attempt_root, Path(run.manifest["source_root"]), config, task_text)
+        baseline_ok = workspaces[worker_id].source_head == item.get("source_head")
+    if not baseline_ok:
+        raise SlotError("task/input baseline changed; replay refused")
+    workspace = workspaces[worker_id]
+    adapter = _adapter(worker_id)
+    spec = WorkerSpec(
+        worker_id=worker_id,
+        cwd=workspace.cwd,
+        argv=adapter.build_argv(workspace.cwd, config, run.manifest["workspace_type"]),
+        env=adapter.build_env(workspace.cwd, config),
+        timeout=config.timeouts.agent,
+        adapter=adapter,
+        log_dir=workspace.archive_dir,
+        pid_file=run.run_dir / f"replay-{attempt_no}-pids.json",
+        log_limit_bytes=config.log_limit_bytes,
+        log_tail_bytes=config.log_tail_bytes,
+    )
+    config_hash = hashlib.sha256(
+        json.dumps(config.to_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    if lifecycle.has_event_stream(run):
+        lifecycle.append_run_event(
+            run,
+            "REPLAY_REQUESTED",
+            {
+                "attempt_id": attempt_id,
+                "slot": slot,
+                "attempt_no": attempt_no,
+                "retry_of": retry_of,
+                "task_hash": run.manifest["task_sha256"],
+                "config_hash": config_hash,
+            },
+            key=f"replay:{attempt_id}",
+            slot=slot,
+            attempt_id=attempt_id,
+        )
+        lifecycle.append_run_event(
+            run,
+            "ATTEMPT_CREATED",
+            {
+                "attempt_id": attempt_id,
+                "slot": slot,
+                "attempt_no": attempt_no,
+                "retry_of": retry_of,
+                "config_hash": config_hash,
+            },
+            key=f"attempt-created:{attempt_id}",
+            slot=slot,
+            attempt_id=attempt_id,
+        )
+        lifecycle.append_run_event(
+            run,
+            "EXTERNAL_INTENT",
+            {
+                "operation_id": f"spawn:{attempt_id}",
+                "kind": "cli_spawn",
+                "target": worker_id,
+                "attempt": attempt_id,
+                "request_hash": run.manifest["task_sha256"],
+            },
+            key=f"spawn-intent:{attempt_id}",
+            attempt_id=attempt_id,
+        )
+    result = Scheduler(1).run([spec], on_update=None)[0]
+    if lifecycle.has_event_stream(run):
+        lifecycle.append_run_event(
+            run,
+            "WORKER_FINISHED",
+            {
+                "attempt_id": attempt_id,
+                "status": result.status,
+                "reason": result.reason,
+                "exit_code": result.returncode,
+                "cleanup_verified": result.cleanup_verified,
+            },
+            key=f"worker-finished:{attempt_id}",
+            attempt_id=attempt_id,
+        )
+        lifecycle.append_run_event(
+            run,
+            "EXTERNAL_RESULT",
+            {
+                "operation_id": f"spawn:{attempt_id}",
+                "status": result.status,
+                "observed": {"returncode": result.returncode},
+            },
+            key=f"spawn-result:{attempt_id}",
+            attempt_id=attempt_id,
+        )
+    worker.update(
+        {
+            "status": result.status,
+            "returncode": result.returncode,
+            "reason": result.reason,
+            "elapsed_seconds": result.elapsed_seconds,
+            "cleanup_verified": result.cleanup_verified,
+            "current_attempt_id": attempt_id,
+            "eligible": None,
+            "verification_status": None,
+        }
+    )
+    if result.envelope is not None:
+        worker["model"] = getattr(result.envelope, "model", None)
+        worker["provider"] = getattr(result.envelope, "provider", None)
+        worker["final_message"] = getattr(result.envelope, "final_message", "")
+        evidence = worker.setdefault("model_evidence", {})
+        evidence["observed"] = {
+            "model": worker["model"],
+            "provider": worker["provider"],
+            **({"source": "cli_envelope"} if worker["model"] else {"reason": "cli_envelope_not_exposed"}),
+        }
+    try:
+        frozen = freeze_workspace(workspace)
+        verification = verify_candidate(frozen, config)
+        worker["verification_status"] = verification["status"]
+        worker["verification"] = verification
+        _atomic_json(frozen.archive_dir / "verification" / "verification.json", verification)
+        current = run.run_dir / "workers" / worker_id
+        import shutil
+
+        if current.exists() and retry_of:
+            preserved = run.run_dir / "attempts" / retry_of / "previous-view"
+            if not preserved.exists():
+                preserved.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+                shutil.copytree(current, preserved)
+        if current.exists():
+            shutil.rmtree(current)
+        current.mkdir(parents=True, exist_ok=True, mode=0o700)
+        shutil.copytree(frozen.snapshot_dir, current / "snapshot")
+    except Exception as exc:
+        worker["verification_status"] = "INTEGRITY_FAILED"
+        worker["verification"] = {"status": "INTEGRITY_FAILED", "reason": str(exc)}
+        run.manifest["integrity_events"].append({"worker": worker_id, "type": "REPLAY_FREEZE_FAILED", "detail": str(exc)})
+    run.save_manifest()
+    from .results import finalize_results
+
+    quorum = finalize_results(run, root)
+    if quorum["valid_count"] == 0:
+        update_public_status(run, state="FAILED")
+    else:
+        from .judge_packet import build_judge_packet
+
+        build_judge_packet(run, root)
+        update_public_status(run, state="AWAITING_JUDGE")
+    return {
+        "run_id": run.manifest["run_id"],
+        "slot": slot,
+        "attempt_id": attempt_id,
+        "attempt_no": attempt_no,
+        "quorum": quorum,
+        "worker_state": worker.get("status"),
+    }
+
+
 def _cleanup_worker_groups(run: Run) -> None:
     try:
         entries = json.loads((run.run_dir / "worker-pids.json").read_text())
@@ -398,6 +659,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             worker_id = item["worker_id"]
             attempt_id = f"{run.manifest['run_id']}:{worker_id}:1"
             attempt_ids[worker_id] = attempt_id
+            run.manifest["workers"][worker_id]["current_attempt_id"] = attempt_id
             lifecycle.append_run_event(
                 run,
                 "ATTEMPT_CREATED",

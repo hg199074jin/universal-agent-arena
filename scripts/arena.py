@@ -37,8 +37,9 @@ def build_parser() -> argparse.ArgumentParser:
     wait.add_argument("--timeout", type=int, default=900)
     wait.add_argument("--root", default=".")
 
-    cancel = subparsers.add_parser("cancel", help="Cancel this run and its process tree")
+    cancel = subparsers.add_parser("cancel", help="Cancel this run (or one anonymous slot with --slot)")
     cancel.add_argument("run_id")
+    cancel.add_argument("--slot")
     cancel.add_argument("--root", default=".")
 
     reveal = subparsers.add_parser("reveal", help="Reveal identities after verdict freeze")
@@ -70,6 +71,11 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--root", default=".")
     doctor.add_argument("--rebuild-index", action="store_true")
     doctor.add_argument("--recover-run")
+
+    replay = subparsers.add_parser("replay", help="Re-run one anonymous slot as a new attempt")
+    replay.add_argument("run_id")
+    replay.add_argument("--slot", required=True)
+    replay.add_argument("--root", default=".")
     return parser
 
 
@@ -110,7 +116,25 @@ def main(argv=None) -> int:
         print(json.dumps(wait_run(args.root, args.run_id, args.timeout), ensure_ascii=False))
         return 0
     if args.command == "cancel":
-        print(json.dumps(cancel_run(args.root, args.run_id), ensure_ascii=False))
+        from arena.runner import SlotError, cancel_slot
+
+        try:
+            if args.slot:
+                print(json.dumps(cancel_slot(args.root, args.run_id, args.slot), ensure_ascii=False))
+            else:
+                print(json.dumps(cancel_run(args.root, args.run_id), ensure_ascii=False))
+        except SlotError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        return 0
+    if args.command == "replay":
+        from arena.runner import SlotError, replay_slot
+
+        try:
+            print(json.dumps(replay_slot(args.root, args.run_id, args.slot), ensure_ascii=False))
+        except SlotError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         return 0
     if args.command == "doctor":
         from arena.runtime import recovery

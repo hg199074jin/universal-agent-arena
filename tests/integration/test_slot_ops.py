@@ -1,0 +1,123 @@
+"""A04: single-slot cancel/replay semantics (T17/T18)."""
+import json
+import os
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+from arena.config import AgentConfig, default_config
+from arena.runner import cancel_run, cancel_slot, load_run, replay_slot, start_run, wait_run
+
+
+ROOT = Path(__file__).resolve().parents[2]
+FAKE_AGENT = ROOT / "tests" / "fixtures" / "fake-cli" / "fake_agent.py"
+TOGGLE_AGENT = ROOT / "tests" / "fixtures" / "fake-cli" / "fake_agent_toggle.py"
+
+
+class SlotOperationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "input.md").write_text("synthetic input\n")
+        self.task = self.root / "TASK.md"
+        self.task.write_text("# Task\nReturn the required JSON.\n")
+        self.config = default_config()
+        self.config.agents = {
+            "claude": AgentConfig(command=str(FAKE_AGENT), enabled=True),
+            "codex": AgentConfig(command=str(TOGGLE_AGENT), enabled=True),
+        }
+        self.config.max_concurrency = 2
+        os.environ.pop("FAKE_TOGGLE", None)
+        os.environ.pop("FAKE_MODE", None)
+
+    def tearDown(self):
+        os.environ.pop("FAKE_TOGGLE", None)
+        os.environ.pop("FAKE_MODE", None)
+        self.tmp.cleanup()
+
+    def start(self):
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        return run_id, wait_run(self.root, run_id, timeout=20)
+
+    def slot_of(self, run_id, worker_id):
+        run = load_run(self.root, run_id)
+        return next(slot for slot, worker in run.slot_to_worker.items() if worker == worker_id)
+
+    def test_replay_one_slot_creates_new_attempt_and_preserves_old(self):
+        os.environ["FAKE_TOGGLE"] = "fail"
+        run_id, final = self.start()
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        slot = self.slot_of(run_id, "codex")
+        run = load_run(self.root, run_id)
+        old_snapshot_hash = json.dumps(run.manifest["workers"]["codex"].get("verification"))
+        old_attempt = run.manifest["workers"]["codex"].get("current_attempt_id")
+        self.assertEqual(run.manifest["workers"]["codex"]["eligible"], False)
+
+        os.environ.pop("FAKE_TOGGLE", None)
+        result = replay_slot(self.root, run_id, slot)
+        self.assertEqual(result["attempt_no"], 2)
+        self.assertEqual(result["worker_state"], "SUCCESS")
+        self.assertEqual(result["quorum"]["valid_count"], 2)
+        run = load_run(self.root, run_id)
+        self.assertTrue(run.manifest["workers"]["codex"]["eligible"])
+        self.assertEqual(run.manifest["workers"]["codex"]["current_attempt_id"], result["attempt_id"])
+        self.assertNotEqual(result["attempt_id"], old_attempt)
+        # Old attempt is preserved (previous view copy or original attempt dir).
+        preserved = run.run_dir / "attempts" / old_attempt / "previous-view"
+        self.assertTrue(preserved.exists())
+        # Events record the replay without rewriting history.
+        from arena.runtime.events import replay as replay_events
+
+        kinds = [record.event["kind"] for record in replay_events(run.run_dir / "events.jsonl")]
+        self.assertIn("REPLAY_REQUESTED", kinds)
+        self.assertEqual(kinds.count("RESULT_FROZEN"), 3)  # initial claude+codex, then new attempt
+
+    def test_replay_after_verdict_freeze_is_refused(self):
+        from arena.judge_packet import freeze_verdict
+
+        run_id, final = self.start()
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        slot = self.slot_of(run_id, "claude")
+        run = load_run(self.root, run_id)
+        freeze_verdict(run, "# Verdict\nok\n", {"verdict": "PASS"})
+        with self.assertRaises(Exception):
+            replay_slot(self.root, run_id, slot)
+
+    def test_cancel_one_slot_leaves_other_running(self):
+        os.environ["FAKE_MODE"] = "sleep"
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        pids_path = self.root / "runs" / run_id / "worker-pids.json"
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                if len(json.loads(pids_path.read_text())) >= 2:
+                    break
+            except (FileNotFoundError, json.JSONDecodeError):
+                pass
+            time.sleep(0.1)
+        slot = self.slot_of(run_id, "claude")
+        result = cancel_slot(self.root, run_id, slot)
+        self.assertEqual(result["state"], "CANCELLED")
+        self.assertTrue(result["cleanup_verified"])
+        run = load_run(self.root, run_id)
+        self.assertEqual(run.manifest["workers"]["claude"]["status"], "CANCELLED")
+        self.assertIn(run.manifest["workers"]["codex"]["status"], {"PENDING", "RUNNING"})
+        self.assertNotIn(run.manifest["state"], {"CANCELLED", "FAILED", "INTERRUPTED"})
+        # Idempotent repeat.
+        again = cancel_slot(self.root, run_id, slot)
+        self.assertEqual(again["state"], "CANCELLED")
+        cancel_run(self.root, run_id)
+
+    def test_unknown_slot_is_rejected(self):
+        run_id, _ = self.start()
+        with self.assertRaises(Exception):
+            cancel_slot(self.root, run_id, "Z")
+        with self.assertRaises(Exception):
+            replay_slot(self.root, run_id, "Z")
+
+
+if __name__ == "__main__":
+    unittest.main()

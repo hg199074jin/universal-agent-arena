@@ -190,7 +190,7 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
         worker["eligible"] = eligibility["eligible"]
         worker["eligibility"] = eligibility
         if lifecycle_ok:
-            attempt_id = f"{run.manifest['run_id']}:{worker_id}:1"
+            attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}:{worker_id}:1"
             lifecycle.append_run_event(
                 run,
                 "RESULT_FROZEN",
@@ -201,7 +201,7 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
                     "verification": eligibility["verification"],
                     "parse_status": parsed.parse_status,
                 },
-                key=f"result-frozen:{run.manifest['run_id']}:{worker_id}",
+                key=f"result-frozen:{run.manifest['run_id']}:{attempt_id}",
                 attempt_id=attempt_id,
             )
         if parsed.result is not None:
