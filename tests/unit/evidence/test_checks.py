@@ -12,6 +12,12 @@ from arena.evidence.checks import (
 )
 
 
+def _sha(data: bytes) -> str:
+    import hashlib
+
+    return hashlib.sha256(data).hexdigest()
+
+
 class ExistenceCheckTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -31,8 +37,13 @@ class ExistenceCheckTests(unittest.TestCase):
         self.assertEqual(check["layer"], "L1")
 
     def test_existence_rejects_changed_original(self):
-        check = check_existence(anchor_id="A1", relative_path="ledger.csv", source_hash="0" * 64)
-        self.assertEqual(check["status"], "rejected")
+        before = self.path.read_bytes()
+        try:
+            self.path.write_text("date,amount\n2026-01,999\n")
+            check = check_existence(anchor_id="A1", relative_path="ledger.csv", source_hash=_sha(before), root=self.root)
+            self.assertEqual(check["status"], "rejected")
+        finally:
+            self.path.write_bytes(before)
 
     def test_existence_unsupported_when_hash_missing(self):
         check = check_existence(anchor_id="A1", relative_path="missing.csv", source_hash=None)
@@ -80,10 +91,11 @@ class DecimalCheckTests(unittest.TestCase):
         check = check_decimal_total(
             claim_id="c1",
             values=[Decimal("10.105"), Decimal("20.205")],
-            claimed=Decimal("30.31"),
+            claimed=Decimal("30.30"),
             unit="CNY",
         )
         self.assertEqual(check["status"], "rejected")
+        self.assertEqual(Decimal(check["expected"]), Decimal("30.31"))
 
     def test_decimal_unit_mismatch_is_rejected(self):
         check = check_decimal_total(

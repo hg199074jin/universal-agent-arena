@@ -83,7 +83,7 @@ class CsvFormatTests(unittest.TestCase):
         self.assertFalse(parsed.ok)
 
     def test_csv_column_value(self):
-        parsed = csv_reader(self.path, row_id="r1", column_name="amount")
+        parsed = csv_reader(self.path, row_id="r2", column_name="amount")
         self.assertTrue(parsed.ok)
         self.assertEqual(parsed.excerpt_or_value.strip(), "10")
 
