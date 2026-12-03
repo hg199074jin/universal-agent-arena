@@ -70,3 +70,18 @@
 ## 静态边界
 
 web 仅 loopback（--host 默认 127.0.0.1，非 loopback 拒绝；port=0 自动分配输出授权打开方式）；CSP no-store/no-referrer、无第三方资源、无任意读取/命令接口；盲审 UI 不读私有 metadata/原始路径。
+
+## Phase B-a 端点（D17 冻结）
+
+| 端点 | 请求 | 成功 | 错误 |
+|---|---|---|---|
+| GET `/api/v1/runs/{run_id}/evidence?cursor=&limit=` | — | 200 `{items[{anchor_id,file_id,locator_type,parse_status,coverage_limitations}],next_cursor,extractor_version}` | 401 NO_SESSION / 403 RUN_UNAUTHORIZED / 404 / 409 STREAM_CORRUPT |
+| POST `/api/v1/runs/{run_id}/verify` | `{expected_version,key,claim_id?,ref_id?,anchor_id?,excerpt?}` | 200 `{results[{check_id,status,reason}]}` | 409 STATE_CONFLICT/REVIEW_INCOMPLETE；422 INVALID_SCHEMA；403 |
+| GET `/api/v1/artifacts/{artifact_id}/preview?range=&format=text\|diff\|json` | — | 200 有界内容；unsupported → 200 `{unsupported:true}` | 404 / 413 SIZE_LIMIT |
+| POST `/api/v1/runs/{run_id}/deliver` | `{expected_version,key,mode:plan\|preview\|execute,strategy:winner\|fusion}` | 200/202 `{delivery_id,version,state,preview_ref}`（plan 不写版本） | 409 STATE_CONFLICT（非 VERDICT_FROZEN/COMPLETED）/ BLIND_COMPROMISED；422 UNSUPPORTED_FORMAT |
+| POST `/api/v1/runs/{run_id}/decisions` | `{expected_version,key,claim_id,decision_type,reason,base_version}` | 201 `{decision_id,version}`（不改 Run 状态） | 409 VERSION_CONFLICT/BASE_SUPERSEDED；422 |
+
+- 认证/授权/CSRF/Origin/Host 与 Gate A 完全一致；`expected_version` = run stream last_seq。
+- `/decisions` 可在 Run 终态后追加（R17 约束 Run 状态，Decision 为独立追加记录）；旧审批随新版本失效，旧物保留。
+- 未支持格式在 evidence/manifest 明确 `parse_status=unsupported`，不伪造 404。
+- `/deliver` 的 plan 模式只产出预览计划，不创建 DeliveryVersion。

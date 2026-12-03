@@ -4,21 +4,177 @@
   "branch": "feat/arena-v3-program",
   "updated": "2026-12-03",
   "entries": [
-    {"id": "GATE-A", "title": "Gate A 独立验收审阅", "status": "done", "stage": "GateA", "result": "PASS at commit 54a2839 (reviewer magpie/group/reviewer; no unresolved P0/P1; GA-001..009 closed; 262 tests OK in 124.9s; 3 P2 doc fixes applied)", "evidence": "docs/validation/program/phase-a-evidence.md"},
-    {"id": "READ-ALL", "title": "完整阅读全周期/Phase A/架构/评审文档、源码、测试、Schema、配置、Skill、历史报告", "status": "done", "stage": "A01", "evidence": "progress.md 前置阅读记录"},
-    {"id": "T00", "title": "基线复跑全部测试并记录实际结果", "status": "done", "stage": "A01", "result": "126 tests OK in 36.159s", "evidence": "本机执行输出，2026-12-03"},
-    {"id": "A01.2-B-RED", "title": "B01–B09 RED 核查（先复现再修复）", "status": "done", "stage": "A01", "result": "8/8 RED reproduced (probe SHA a70f8f82…)", "outputs": ["docs/validation/program/traceability.md", "docs/validation/program/preflight.md", "docs/validation/program/plan-task-details.md"]},
-    {"id": "G0", "title": "独立 Architect/Security/QA 预审，逐条裁定并关闭 P0/P1", "status": "done", "stage": "A01", "result": "APPROVE_WITH_FIXES; 10xP1+1xP2 closed via g0-closure.md/plan-task-details.md/state-machines.md/api-contract.md", "reviewer_model": "magpie/group/reviewer", "dev_model": "magpie/group/free-first"},
-    {"id": "P01", "title": "PoC 锁/hash/读边界（事件日志地基）", "status": "done", "stage": "A01", "result": "runtime/events.py+locks.py; 7 tests incl two real processes (50 events, chain valid)", "commit": "91ee0b1"},
-    {"id": "P02", "title": "PoC 注册/tombstone/intent/索引重建", "status": "done", "stage": "A01", "result": "storage/catalog.py+projection.py+runtime/attempts.py; 11 tests; rebuild equivalence after DB deletion", "commit": "91ee0b1"},
-    {"id": "P03", "title": "PoC 遥测/状态 reducer 分流", "status": "done", "stage": "A01", "result": "runtime/telemetry.py; 3 tests; 10k writes no fsync/no seq, loss never authorizes", "commit": "91ee0b1"},
-    {"id": "P04", "title": "PoC 一次性交换码 HTTP 握手", "status": "done", "stage": "A01", "result": "web/auth.py; 7 tests; replay 409/expired 401/origin 403/instance binding/csrf", "commit": "91ee0b1"},
-    {"id": "G1", "title": "PoC 独立复核门", "status": "done", "stage": "A01", "result": "PASS after remediation (d25b10c 172 OK; 1f5d8e6 179 OK; final independent review PASS)"},
-    {"id": "A02", "title": "资格统一/配置优先级/模型三层/进程清理/稳定槽/限界", "status": "done", "stage": "A02", "result": "T01–T08 green; commit 1ebb2df", "tests": "T01–T08"},
-    {"id": "A03", "title": "事件日志/不可变 artifact/catalog/锁/SQLite/遥测/恢复", "status": "done", "stage": "A03", "result": "T09–T16 green; commit cb0b863", "tests": "T09–T16"},
-    {"id": "A04", "title": "单槽取消/重跑/API/SSE/认证", "status": "done", "stage": "A04", "result": "T17–T24 green; commits 5136a33 + ac957ee", "tests": "T17–T24"},
-    {"id": "A05", "title": "三个 Web 页面", "status": "done", "stage": "A05", "result": "T25–T28; commit 5e880e4; no-build frontend; Playwright PARTIAL (structural+boot path only; full session boot blocked by sandbox process control + 60s code window)", "tests": "T25–T28"},
-    {"id": "A06", "title": "自动化/安全/Mac/Windows/安装回滚/Gate A", "status": "done", "stage": "A06", "result": "T29/T32 green; T30 Mac real four-CLI E2E x2 (document PASS_WITH_NOTES 3/4; build PASS 2/4; honest degradations recorded); T31 Windows BLOCKED (no environment); commit 32ec7a6; full suite 238 OK pre-remediation (historical), 262 OK in 124.9s after GA remediation", "tests": "T29–T32"},
-    {"id": "T33", "title": "Review/Deep/隔离/多格式/融合范围检查", "status": "deferred", "stage": "A06", "note": "明确 deferred/NOT_APPLICABLE，不声称通过未来功能"}
+    {
+      "id": "GATE-A",
+      "title": "Gate A 独立验收审阅",
+      "status": "done",
+      "stage": "GateA",
+      "result": "PASS at commit 54a2839 (reviewer magpie/group/reviewer; no unresolved P0/P1; GA-001..009 closed; 262 tests OK in 124.9s; 3 P2 doc fixes applied)",
+      "evidence": "docs/validation/program/phase-a-evidence.md"
+    },
+    {
+      "id": "READ-ALL",
+      "title": "完整阅读全周期/Phase A/架构/评审文档、源码、测试、Schema、配置、Skill、历史报告",
+      "status": "done",
+      "stage": "A01",
+      "evidence": "progress.md 前置阅读记录"
+    },
+    {
+      "id": "T00",
+      "title": "基线复跑全部测试并记录实际结果",
+      "status": "done",
+      "stage": "A01",
+      "result": "126 tests OK in 36.159s",
+      "evidence": "本机执行输出，2026-12-03"
+    },
+    {
+      "id": "A01.2-B-RED",
+      "title": "B01–B09 RED 核查（先复现再修复）",
+      "status": "done",
+      "stage": "A01",
+      "result": "8/8 RED reproduced (probe SHA a70f8f82…)",
+      "outputs": [
+        "docs/validation/program/traceability.md",
+        "docs/validation/program/preflight.md",
+        "docs/validation/program/plan-task-details.md"
+      ]
+    },
+    {
+      "id": "G0",
+      "title": "独立 Architect/Security/QA 预审，逐条裁定并关闭 P0/P1",
+      "status": "done",
+      "stage": "A01",
+      "result": "APPROVE_WITH_FIXES; 10xP1+1xP2 closed via g0-closure.md/plan-task-details.md/state-machines.md/api-contract.md",
+      "reviewer_model": "magpie/group/reviewer",
+      "dev_model": "magpie/group/free-first"
+    },
+    {
+      "id": "P01",
+      "title": "PoC 锁/hash/读边界（事件日志地基）",
+      "status": "done",
+      "stage": "A01",
+      "result": "runtime/events.py+locks.py; 7 tests incl two real processes (50 events, chain valid)",
+      "commit": "91ee0b1"
+    },
+    {
+      "id": "P02",
+      "title": "PoC 注册/tombstone/intent/索引重建",
+      "status": "done",
+      "stage": "A01",
+      "result": "storage/catalog.py+projection.py+runtime/attempts.py; 11 tests; rebuild equivalence after DB deletion",
+      "commit": "91ee0b1"
+    },
+    {
+      "id": "P03",
+      "title": "PoC 遥测/状态 reducer 分流",
+      "status": "done",
+      "stage": "A01",
+      "result": "runtime/telemetry.py; 3 tests; 10k writes no fsync/no seq, loss never authorizes",
+      "commit": "91ee0b1"
+    },
+    {
+      "id": "P04",
+      "title": "PoC 一次性交换码 HTTP 握手",
+      "status": "done",
+      "stage": "A01",
+      "result": "web/auth.py; 7 tests; replay 409/expired 401/origin 403/instance binding/csrf",
+      "commit": "91ee0b1"
+    },
+    {
+      "id": "G1",
+      "title": "PoC 独立复核门",
+      "status": "done",
+      "stage": "A01",
+      "result": "PASS after remediation (d25b10c 172 OK; 1f5d8e6 179 OK; final independent review PASS)"
+    },
+    {
+      "id": "A02",
+      "title": "资格统一/配置优先级/模型三层/进程清理/稳定槽/限界",
+      "status": "done",
+      "stage": "A02",
+      "result": "T01–T08 green; commit 1ebb2df",
+      "tests": "T01–T08"
+    },
+    {
+      "id": "A03",
+      "title": "事件日志/不可变 artifact/catalog/锁/SQLite/遥测/恢复",
+      "status": "done",
+      "stage": "A03",
+      "result": "T09–T16 green; commit cb0b863",
+      "tests": "T09–T16"
+    },
+    {
+      "id": "A04",
+      "title": "单槽取消/重跑/API/SSE/认证",
+      "status": "done",
+      "stage": "A04",
+      "result": "T17–T24 green; commits 5136a33 + ac957ee",
+      "tests": "T17–T24"
+    },
+    {
+      "id": "A05",
+      "title": "三个 Web 页面",
+      "status": "done",
+      "stage": "A05",
+      "result": "T25–T28; commit 5e880e4; no-build frontend; Playwright PARTIAL (structural+boot path only; full session boot blocked by sandbox process control + 60s code window)",
+      "tests": "T25–T28"
+    },
+    {
+      "id": "A06",
+      "title": "自动化/安全/Mac/Windows/安装回滚/Gate A",
+      "status": "done",
+      "stage": "A06",
+      "result": "T29/T32 green; T30 Mac real four-CLI E2E x2 (document PASS_WITH_NOTES 3/4; build PASS 2/4; honest degradations recorded); T31 Windows BLOCKED (no environment); commit 32ec7a6; full suite 238 OK pre-remediation (historical), 262 OK in 124.9s after GA remediation",
+      "tests": "T29–T32"
+    },
+    {
+      "id": "T33",
+      "title": "Review/Deep/隔离/多格式/融合范围检查",
+      "status": "deferred",
+      "stage": "A06",
+      "note": "明确 deferred/NOT_APPLICABLE，不声称通过未来功能"
+    },
+    {
+      "id": "BA01",
+      "title": "证据导入/锚点/manifest summary",
+      "status": "pending",
+      "stage": "B-a",
+      "tests": "BA-T01/T02"
+    },
+    {
+      "id": "BA02",
+      "title": "格式解析与 L1–L2 检查/Decimal 复算",
+      "status": "pending",
+      "stage": "B-a",
+      "tests": "BA-T03/T04/T05"
+    },
+    {
+      "id": "BA03",
+      "title": "HTTP Adapter + Review 1+1（只读工具/匿名）",
+      "status": "pending",
+      "stage": "B-a",
+      "tests": "BA-T06/T07/T08"
+    },
+    {
+      "id": "BA04",
+      "title": "DeliveryVersion/Decision/Winner+Fusion",
+      "status": "pending",
+      "stage": "B-a",
+      "tests": "BA-T09/T10"
+    },
+    {
+      "id": "BA05",
+      "title": "Build 后置独立验证（复用 verify_candidate）",
+      "status": "pending",
+      "stage": "B-a",
+      "tests": "BA-T11"
+    },
+    {
+      "id": "BA06",
+      "title": "Web/CLI 集成 + 真实验收（人工核对项单列）",
+      "status": "pending",
+      "stage": "B-a",
+      "tests": "BA-T12/T13"
+    }
   ]
 }

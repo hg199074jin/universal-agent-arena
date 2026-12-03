@@ -56,3 +56,14 @@ DRAFT → SYNTHESIZING（可跳过直连 VALIDATING）→ VALIDATING → READY �
 ## 事件 → 状态映射（公开投影去重键）
 
 WORKER_* / SLOT_ASSIGNED → run_state 快照事件；telemetry kind 独立流无 seq。
+
+## Phase B-a 守卫增量（D17，冻结）
+
+| # | from | to | guard | reason_code |
+|---|---|---|---|---|
+| R11 | VERIFYING/JUDGING（strategy=review） | VERDICT_FROZEN | Rule Judge + Evidence/Domain Judge 复核完成且 rubric/baseline/checks hash 绑定；缺复核拒绝 | REVIEW_INCOMPLETE |
+| R12 | 任意（strategy=review） | — | 确定性 veto 命中 → 冻结拒绝，不可投票覆盖 | DETERMINISTIC_FAILURE |
+| D1 | Delivery DRAFT | SYNTHESIZING/VALIDATING | 仅已裁定主张；盲态合成默认 | — |
+| D2 | Delivery VALIDATING | READY | validation_status=passed；unsupported/未决保留 | DELIVERY_INCOMPLETE |
+| D3 | Delivery READY/AWAITING_APPROVAL | DELIVERED | approval_ref 有效且未因新 Decision 失效 | APPROVAL_STALE |
+| DEC1 | Decision（独立追加） | — | 不改 Run 状态；base_version 过期 → 409 BASE_SUPERSEDED；旧审批失效 | — |
