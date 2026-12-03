@@ -77,3 +77,10 @@
   4. build_apply.verify_apply repo 未转 Path(repo)（web 传 str，files 非空即 TypeError 500）。
   5. README 引 ba06879（amend 前 SHA）且红 commit 记录与 task-ledger 不一致。
 - P2 观察（可随后处理）：approval 绑定字段 fail-open、apply-plan schema 缺 patches、deep.py 未用 wall_reached、review_depth Deep+bconfig-ref 拒绝、source_bytes 目录计入。
+
+
+## Round-4 (user-authorized, D30) — all round-3 P1s closed RED->GREEN — 580dfbf, 450 OK — 2026-12-04
+
+- RED: 9 new tests failed before the fix (exports version ×4, L4 refs ×2 incl. web projection, verify_apply str ×2, Deep+config_ref); 5 auth/CSRF/Origin negative tests passed immediately (behaviour correct, coverage was the gap).
+- GREEN: `_export_impl` validates delivery_id / loads explicit version or 404 / picks highest integer / emits EXPORT_REFUSED; `check_sufficiency` persists evidence_refs; `verify_apply` converts repo; web Deep gated on effective strategy; ledger RED commits synced; plus P2 fail-closed binding + absolute git-common-dir, apply-plan schema patches, budget/wall stop-before-record.
+- Full suite 450 OK. README cites 580dfbf (no amend). Next: independent diff/test verification, then Gate B-b round-4 review.

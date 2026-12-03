@@ -44,3 +44,11 @@
 - 按 Magpie 规则（同一问题连续两次修复失败即停 + 门禁两轮 FAIL 后交用户决策）：不再自动发起 round-4 整改；代码冻结在 be45215（433 OK），状态已推送。
 - 待用户决策：授权 round-4 小范围整改（5 项均为小改动，见 progress.md 清单）或调整验收口径。
 - Gate B-b 保持 FAIL/PARTIAL 未决；Phase C 不启动。
+
+## D30 — 用户授权 Round-4 + 整改机制调整（2026-12-04）
+
+- 用户授权突破“同一问题连续两次修复失败即停”（仅限本项目，不改全局 AGENTS.md/Magpie）：两次失败后须换独立 Agent 做根因分析，最多五轮有实质进展的整改；P0/P1 不得降级为 P2。
+- Round-4 要求：每项先写复现 RED 测试 → 修复 → GREEN → 独立 Agent 核对实际 diff 与测试证据（不以实施者声称为准）。
+- 外部阻塞处理：Windows 保持 BLOCKED 集中到 Phase F；授权在预算护栏内用本机既有 Agent/订阅/Magpie 路由做真实 HTTP API/Review/Race/Deep 测试；Tier2/Fusion 为可选非阻断；Mac Office 渲染尽量本机实测；人工验收项集中 Phase F 且不以 AI 自评冒充。
+- 代码层 P0/P1 关闭且剩余阻塞仅为外部条件时，自动继续 Phase C → D → F。
+- 执行：五项 P1 + 四项 P2 以 RED→GREEN 关闭于 `580dfbf`（450 OK）；README 引用修复 SHA（不 amend），ledger RED commit 同步。
