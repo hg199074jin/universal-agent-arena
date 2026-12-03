@@ -4,7 +4,10 @@
   "description": "Documentation schema; scripts/arena/config.py validation is authoritative. Frozen Phase A thresholds must not be lowered to pass negative tests.",
   "type": "object",
   "additionalProperties": true,
-  "required": ["agents", "max_concurrency"],
+  "required": [
+    "agents",
+    "max_concurrency"
+  ],
   "properties": {
     "agents": {
       "type": "object",
@@ -12,32 +15,193 @@
         "type": "object",
         "additionalProperties": false,
         "properties": {
-          "command": {"type": ["string", "null"]},
-          "enabled": {"type": "boolean"},
-          "model": {"type": ["string", "null"]},
-          "effort": {"type": ["string", "null"]}
+          "command": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "effort": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         }
       }
     },
-    "max_concurrency": {"type": "integer", "minimum": 1, "maximum": 4},
-    "quick_workers": {"type": ["array", "null"], "items": {"type": "string"}},
-    "model_policy": {"type": "string", "enum": ["inherit", "override"]},
-    "model_override": {"type": ["string", "null"]},
-    "permission_profile": {"type": "string", "enum": ["restricted-unattended"]},
-    "max_turns": {"type": ["integer", "null"]},
-    "max_budget_usd": {"type": ["number", "null"]},
-    "input_max_bytes": {"type": "integer", "minimum": 1},
-    "input_max_files": {"type": "integer", "minimum": 1},
-    "event_schema_version": {"type": "integer", "const": 1},
-    "index_schema_version": {"type": "integer", "const": 1},
-    "log_limit_bytes": {"type": "integer", "minimum": 1},
-    "result_limit_bytes": {"type": "integer", "minimum": 1},
-    "log_tail_bytes": {"type": "integer", "minimum": 1},
-    "heartbeat_interval_seconds": {"type": "integer", "minimum": 1},
-    "lock_timeout_seconds": {"type": "integer", "minimum": 1},
-    "telemetry_retention_hours": {"type": "integer", "minimum": 1},
-    "telemetry_max_bytes": {"type": "integer", "minimum": 1},
-    "session_ttl_seconds": {"type": "integer", "minimum": 1},
-    "exchange_ttl_seconds": {"type": "integer", "minimum": 1}
+    "max_concurrency": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4
+    },
+    "quick_workers": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "string"
+      }
+    },
+    "model_policy": {
+      "type": "string",
+      "enum": [
+        "inherit",
+        "override"
+      ]
+    },
+    "model_override": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "permission_profile": {
+      "type": "string",
+      "enum": [
+        "restricted-unattended"
+      ]
+    },
+    "max_turns": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "max_budget_usd": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "input_max_bytes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "input_max_files": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "event_schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "index_schema_version": {
+      "type": "integer",
+      "const": 1
+    },
+    "log_limit_bytes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "result_limit_bytes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "log_tail_bytes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "heartbeat_interval_seconds": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "lock_timeout_seconds": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "telemetry_retention_hours": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "telemetry_max_bytes": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "session_ttl_seconds": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "exchange_ttl_seconds": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "strategy": {
+      "type": "string",
+      "enum": [
+        "race",
+        "review"
+      ]
+    },
+    "review": {
+      "type": "object",
+      "properties": {
+        "max_judge_requests": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_tool_rounds": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "max_judge_requests",
+        "max_tool_rounds"
+      ],
+      "additionalProperties": false
+    },
+    "http_api": {
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "endpoint_env": {
+          "type": "string"
+        },
+        "api_key_env": {
+          "type": "string"
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeout_seconds": {
+          "type": "number",
+          "minimum": 0
+        },
+        "max_output_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "allow_external_egress": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "endpoint_env",
+        "api_key_env"
+      ],
+      "additionalProperties": false
+    }
   }
 }

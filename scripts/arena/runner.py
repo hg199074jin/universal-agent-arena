@@ -144,6 +144,8 @@ def start_run(
     run.manifest["model_evidence"] = model_evidence
     for worker_id, evidence in model_evidence.items():
         run.manifest["workers"][worker_id]["model_evidence"] = copy.deepcopy(evidence)
+    # BA03: review strategy is frozen with the run (race keeps Gate A semantics).
+    run.manifest["strategy"] = run_config.strategy
     from .runtime import lifecycle
 
     lifecycle.transition_run(run, "PREFLIGHT", reason="config_validated")
@@ -1117,6 +1119,29 @@ def run_existing(root: str | Path, run_id: str) -> None:
         # Legacy state must not report COMPLETED before verdict freeze/reveal;
         # quorum.partial_quorum carries degradation instead (wait/poll race removed).
         build_judge_packet(run, root)
+        strategy = run.manifest.get("strategy") or "race"
+        if strategy == "review":
+            from .review import run_review
+
+            report = run_review(run.run_dir, root, strategy=strategy)
+            run.manifest["review"] = {
+                "completed": report["completed"],
+                "deterministic_failure": report["deterministic_failure"],
+            }
+            run.save_manifest()
+            lifecycle.append_run_event(
+                run,
+                "REVIEW_COMPLETED",
+                {
+                    "completed": report["completed"],
+                    "incomplete": report["incomplete"],
+                    "deterministic_failure": report["deterministic_failure"],
+                    "rubric_id": report["rubric_id"],
+                    "rubric_version": report["rubric_version"],
+                },
+                key=f"review-completed:{run.manifest['run_id']}:run",
+                visibility="private",
+            )
         update_public_status(run, state="AWAITING_JUDGE")
     except Exception as exc:
         run.manifest["integrity_events"].append({"type": "JUDGE_PACKET_FAILED", "detail": str(exc)})

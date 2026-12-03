@@ -54,5 +54,11 @@
   "telemetry_retention_hours": 24,
   "telemetry_max_bytes": 8388608,
   "session_ttl_seconds": 3600,
-  "exchange_ttl_seconds": 60
+  "exchange_ttl_seconds": 60,
+  "strategy": "race",
+  "review": {
+    "max_judge_requests": 16,
+    "max_tool_rounds": 8
+  },
+  "http_api": null
 }

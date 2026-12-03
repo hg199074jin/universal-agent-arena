@@ -17,6 +17,12 @@ def build_workspace_env(config: ArenaConfig, workspace: Path) -> dict[str, str]:
     env = os.environ.copy()
     for name in config.environment_denylist:
         env.pop(name, None)
+    # P0-1: http_api credential/endpoint env vars are stripped unconditionally,
+    # regardless of environment_policy or the denylist contents.
+    http_api = getattr(config, "http_api", None) or {}
+    for name in (http_api.get("api_key_env"), http_api.get("endpoint_env")):
+        if name:
+            env.pop(name, None)
     if config.environment_policy == "strict_allowlist":
         allowed = set(config.environment_allowlist or []) | {"PWD", "PATH"}
         env = {key: value for key, value in env.items() if key in allowed}
@@ -35,6 +41,7 @@ class Capability:
     max_turns: bool = False
     budget: bool = False
     timeout: bool = False
+    http_api: bool = False
     flags: dict[str, bool] = field(default_factory=dict)
 
 

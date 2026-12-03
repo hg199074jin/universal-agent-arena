@@ -159,6 +159,14 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
         raise JudgePacketError("freeze refused: judge packet artifacts are incomplete")
     if freeze_path.exists():
         raise JudgePacketError("verdict is already frozen; revision requires a new versioned record")
+    # BA03 R11a: review strategy requires completed Rule+Evidence review first;
+    # a deterministic veto failure cannot be overridden by any vote.
+    strategy = run.manifest.get("strategy") or "race"
+    review = run.manifest.get("review") or {}
+    if strategy == "review" and not review.get("completed"):
+        raise JudgePacketError("REVIEW_INCOMPLETE: review strategy requires completed Rule+Evidence review before freeze")
+    if review.get("deterministic_failure"):
+        raise JudgePacketError("DETERMINISTIC_FAILURE: veto hit cannot be overridden by voting")
     state_machine.validate_run_transition(canonical, "VERDICT_FROZEN")
     _atomic_write(judge / "verdict.md", verdict_text)
     _atomic_write(judge / "scorecard.json", json.dumps(scorecard, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
@@ -170,6 +178,8 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
     }
     _atomic_write(freeze_path, json.dumps(freeze, indent=2, sort_keys=True) + "\n")
 
+    rubric_report = run.run_dir / "review" / "report.json"
+    checks_summary = run.run_dir / "evidence" / "manifest-summary.json"
     lifecycle.append_run_event(
         run,
         "VERDICT_FROZEN",
@@ -178,6 +188,9 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
             "scorecard_hash": freeze["scorecard_sha256"],
             "packet_hash": freeze["packet_hash_sha256"],
             "blind_map_hash": freeze["blind_map_sha256"],
+            "rubric_hash": _sha256(rubric_report) if rubric_report.exists() else None,
+            "baseline_hash": run.manifest.get("baseline_hash"),
+            "checks_hash": _sha256(checks_summary) if checks_summary.exists() else None,
             "version": 1,
         },
         key=f"verdict-frozen:{run.manifest['run_id']}",

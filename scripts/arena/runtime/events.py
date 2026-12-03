@@ -42,6 +42,7 @@ class IdempotencyConflict(EventStreamError):
 # Creation/mutation/external-intent events must carry an idempotency key.
 REQUIRES_IDEMPOTENCY = {
     "INGEST_FROZEN",
+    "REVIEW_COMPLETED",
     "RUN_CREATED",
     "RUN_REGISTERED",
     "RUN_TOMBSTONED",

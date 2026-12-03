@@ -57,6 +57,8 @@ class ArenaConfig:
             "NPM_TOKEN",
             "PYPI_TOKEN",
             "DOCKER_PASSWORD",
+            "OPENAI_API_KEY",
+            "ANTHROPIC_API_KEY",
         ]
     )
     environment_allowlist: list[str] | None = None
@@ -79,6 +81,15 @@ class ArenaConfig:
     race_type: str = "Mission"
     workspace_type: str = "Document"
     review_depth: str = "Standard"
+    # BA03: review strategy (race keeps Gate A semantics; review adds the
+    # Rule + Evidence/Domainjudge precondition before verdict freeze, R11a).
+    strategy: str = "race"
+    review: dict[str, Any] = field(
+        default_factory=lambda: {"max_judge_requests": 16, "max_tool_rounds": 8}
+    )
+    # BA03: judge-only HTTP API adapter; endpoint/model/provider from config,
+    # credentials ONLY from env (never workspace env, never logs).
+    http_api: dict[str, Any] | None = None
     model_expectations: dict[str, dict[str, str]] | None = None
 
     def validate(self) -> None:
@@ -146,6 +157,34 @@ class ArenaConfig:
             raise ConfigError("review_depth must be Standard or Deep")
         if self.review_depth == "Deep":
             raise ConfigError("Deep review is not implemented in V1; use Standard (documented degradation)")
+        if self.strategy not in {"race", "review"}:
+            raise ConfigError("strategy must be race or review")
+        if not isinstance(self.review, dict):
+            raise ConfigError("review must be an object")
+        for name in ("max_judge_requests", "max_tool_rounds"):
+            value = self.review.get(name)
+            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                raise ConfigError(f"review.{name} must be a positive integer")
+        if self.http_api is not None:
+            if not isinstance(self.http_api, dict):
+                raise ConfigError("http_api must be an object")
+            for name in ("endpoint_env", "api_key_env"):
+                value = self.http_api.get(name)
+                if not isinstance(value, str) or not value.strip():
+                    raise ConfigError(f"http_api.{name} must be a non-empty env var name")
+            for name in ("model", "provider"):
+                value = self.http_api.get(name)
+                if value is not None and (not isinstance(value, str) or not value.strip()):
+                    raise ConfigError(f"http_api.{name} must be a non-empty string or null")
+            timeout = self.http_api.get("timeout_seconds", 120)
+            if not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or timeout <= 0:
+                raise ConfigError("http_api.timeout_seconds must be positive")
+            output_bytes = self.http_api.get("max_output_bytes", 1024 * 1024)
+            if not isinstance(output_bytes, int) or isinstance(output_bytes, bool) or output_bytes <= 0:
+                raise ConfigError("http_api.max_output_bytes must be a positive integer")
+            egress = self.http_api.get("allow_external_egress", False)
+            if not isinstance(egress, bool):
+                raise ConfigError("http_api.allow_external_egress must be a boolean")
         if self.model_expectations is not None:
             from .preflight import EXPECTED_KEYS
 
@@ -216,6 +255,9 @@ class ArenaConfig:
             "race_type": self.race_type,
             "workspace_type": self.workspace_type,
             "review_depth": self.review_depth,
+            "strategy": self.strategy,
+            "review": self.review,
+            "http_api": self.http_api,
             "model_expectations": self.model_expectations,
         }
 
