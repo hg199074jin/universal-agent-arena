@@ -13,6 +13,7 @@
 | P01–P04 PoC | commit `91ee0b1`：`runtime/events.py`（7 测试含两真实进程 50 事件无缺口链完整）、`runtime/locks.py`、`storage/catalog.py`+`projection.py`（注册幂等/冲突/tombstone/未注册不调度/删库重建等价/STALE 重建）、`runtime/attempts.py`（intent 无 result=INTERRUPTED_UNKNOWN 不重发）、`runtime/telemetry.py`（1 万条写入无 fsync 无 seq，遥测丢失不影响发现）、`web/auth.py`（码 128bit/60s/单次/回放 409/过期 401/Origin 403/实例绑定/CSRF）；全量 `154 tests OK, 36.3s` | 本轮实测 |
 | G1 独立复核 | `magpie/group/reviewer`（≠ 主开发 free-first）：G1 PASS_WITH_FIXES；CR-001–011 必修、CR-012 可后置；PoC 架构边界确认为可复用种子 | 独立审核 |
 | G1 整改 | commit `d25b10c`：OS 级伴生锁（单一持久锁/flock+msvcrt/无 mtime 夺锁/append 无锁内部重放防自死锁）、Envelope v1 完整校验+golden hash、全 mutation 幂等、torn-tail 先恢复（fsync 备份+RECOVERY_RECORDED）、catalog 根约束/run_id/初始 hash、墓碑终态+registration_hash、Quick payload allocation_key、索引原子重建+INDEX_REBUILDING、遥测 max_bytes 截断、交换码并发恰一成功、landing_path 同源校验、Cookie Secure 可选；全量 `172 tests OK, 37.7s` | 本轮实测 |
+| G1 复审残留整改 | commit `1f5d8e6`：Envelope 严格（nullable 必填/occurred_at UTC 必填/no bool schema/event_id 唯一/必需幂等 key 双侧强制）、注册校验全在全局锁内+symlink 逃逸测试、索引互斥+checkpoint sidecar+损坏 DB→STALE+并发重建串行、LF-only 字节解析+U+2028/2029 round-trip；全量 `179 tests OK, 38.4s` | 本轮实测 |
 
 ## 历史证据（历史报告，非本轮独立验收）
 
