@@ -23,3 +23,5 @@
 | D19 | 2026-12-03 | B-a 计划 rev3：恢复 BA01–BA06 文件级任务表；Build 证据改为 copy-only（零 git 元数据写入、Runner 侧排除、目录冲突检查、ls-files 断言）；R11a 单行 review freeze 前置；Delivery D2/D3 与端点/预算修正（max_judge_requests=16/max_tool_rounds=8） | 计划复核 B1/B2/C1–C4 |
 
 | D20 | 2026-12-03 | BA01–BA06 全部实施完成（55a3873/1f458d3/b92b9fc/e845879/71a77c7/1f3de97，全量 340 tests OK）。已知偏差：BA03 未单独提交 RED commit（测试与实现同批，负例直接覆盖）；BA-T12 人工核对仍属操作员（完成前不自证 PASS，D18 不变）；真实授权 HTTP API 子项 BLOCKED。Gate B-a 待独立审阅，按 S10 记 PARTIAL/PASS | 全量测试 + BA 验收矩阵 |
+
+| D21 | 2026-12-03 | Gate B-a 首次独立审阅 FAIL（P1×5 + gating P2，审阅者 magpie-reviewer）。P1-1（Build `.git` 文件多根分歧）已随 6eab2dd 修复；P1-2..P1-5（review 预算/重复误判、后置验证 eligibility 覆盖、supersede/validate 未接线、worker-result anchor_id schema）与 gating P2 全部整改：请求计数=3+checks、duplicate 需 rejected check、worker_eligible(postrun)、交付版本自增+不可变 v<N> 文件+DELIVERY_VALIDATED、schema 1.0 兼容 anchor_id、REQUIRES_IDEMPOTENCY 补 kind、view 0600/2MiB、PDF 页上限/文档级诚实标注/CID 跳过、cached cell_kind、csv row_id 对齐、fixture hash 绑定内容、plan/preview 不伪造 ref、Build L1 冻结快照根、review 页结构化操作 UI、补齐 (a)–(e) 回归测试与 phase-b-a 报告；360+ tests。重新审阅待冻结 SHA | 审阅报告 + 修复 commit |

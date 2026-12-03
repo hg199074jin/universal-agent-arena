@@ -199,7 +199,11 @@ class PdfFormatTests(unittest.TestCase):
         self.assertEqual(parsed.parse_status, "unsupported")
 
     def test_pdf_page_cap(self):
-        self.assertEqual(MAX_PDF_PAGES, 200)
+        path = self.root / "many.pdf"
+        path.write_bytes(b"%PDF-1.4\n" + b"/Type/Page " * (MAX_PDF_PAGES + 1) + b"\n%%EOF")
+        parsed = pdf_text(path, page=1)
+        self.assertFalse(parsed.ok)
+        self.assertEqual(parsed.parse_status, "unsupported")
 
 
 class GitFormatTests(unittest.TestCase):

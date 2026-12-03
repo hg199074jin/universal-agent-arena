@@ -157,14 +157,29 @@ def create_delivery_version(
 ) -> dict:
     if strategy not in {"winner", "fusion"}:
         raise DeliveryError(f"invalid delivery_strategy: {strategy}")
-    deliveries = context.deliveries_dir / delivery_id
-    if deliveries.exists():
-        raise DeliveryError(f"delivery {delivery_id} already exists")
-    version = 1
     previous_versions_path = context.deliveries_dir / ".versions"
+    known: list[dict] = []
     if previous_versions_path.exists():
         known = json.loads(previous_versions_path.read_text())
-        version = max(int(item.get("version", 0)) for item in known) + 1 if known else 1
+    for delivery in {item.get("delivery_id") for item in known}:
+        if delivery != delivery_id:
+            continue
+    version = 1
+    if known:
+        version = max(int(item.get("version", 0)) for item in known if item.get("delivery_id") == delivery_id) + 1
+        # A new version invalidates prior approvals: supersede every earlier
+        # version of this delivery (old artifacts are kept, never mutated).
+        for item in known:
+            if item.get("delivery_id") != delivery_id or int(item.get("version", 0)) >= version:
+                continue
+            already = context.deliveries_dir / f"{delivery_id}-v{int(item['version'])}-superseded.json"
+            if not already.exists():
+                supersede_delivery_version(
+                    context,
+                    delivery_id=delivery_id,
+                    version=int(item["version"]),
+                    reason=f"superseded by version {version}",
+                )
     record = {
         "delivery_id": delivery_id,
         "version": version,
@@ -172,10 +187,7 @@ def create_delivery_version(
         "delivery_strategy": strategy,
         "created_at": _utc_now(),
     }
-    _atomic(deliveries_path := context.deliveries_dir / f"{delivery_id}-v{version}.json", record)
-    known = []
-    if previous_versions_path.exists():
-        known = json.loads(previous_versions_path.read_text())
+    _atomic(context.deliveries_dir / f"{delivery_id}-v{version}.json", record)
     known.append({"delivery_id": delivery_id, "version": version})
     _atomic(previous_versions_path, known)
     context.append_event(

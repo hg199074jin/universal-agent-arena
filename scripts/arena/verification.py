@@ -61,7 +61,11 @@ def inject_acceptance_fixture(snapshot_dir: Path, fixture_dir: Path | None) -> d
     fixture_dir = Path(fixture_dir)
     if not fixture_dir.is_dir():
         raise PostrunError(f"acceptance fixture dir is not a directory: {fixture_dir}")
-    fixture_hash = _sha256_bytes(json.dumps(sorted(p.name for p in fixture_dir.rglob("*") if p.is_file())).encode())
+    fixture_entries = []
+    for path in sorted(fixture_dir.rglob("*")):
+        if path.is_file():
+            fixture_entries.append((path.relative_to(fixture_dir).as_posix(), _sha256_bytes(path.read_bytes())))
+    fixture_hash = _sha256_bytes(json.dumps(fixture_entries, sort_keys=True).encode())
     injected = 0
     for path in sorted(fixture_dir.rglob("*")):
         if not path.is_file():
@@ -132,7 +136,8 @@ def verify_candidate_isolated(
             "argv_id": "argv:" + _sha256_bytes(json.dumps(config.acceptance_argv).encode()),
             "isolated_post_run": True,
             "fixture": fixture,
-            "tests_modified": False,
+            "tests_modified": None,  # not evaluated in the isolated copy
+            "tests_modified_note": "tests diff evaluation requires the worker snapshot diff; recorded there",
             "cleanup": None,
         }
     finally:

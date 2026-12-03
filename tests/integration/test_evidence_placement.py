@@ -67,6 +67,17 @@ class DocumentEvidencePlacementTests(unittest.TestCase):
         self.assertEqual((workspace.cwd / "input/contract.md").read_bytes(), input_before)
 
 
+def _git_metadata_hash(repo: Path) -> str:
+    import hashlib
+    import json
+
+    entries = []
+    for path in sorted((repo / ".git").rglob("*")):
+        if path.is_file():
+            entries.append((path.relative_to(repo / ".git").as_posix(), hashlib.sha256(path.read_bytes()).hexdigest()))
+    return hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()
+
+
 def _sha(path: Path) -> str:
     import hashlib
 
@@ -95,13 +106,16 @@ class BuildEvidencePlacementTests(unittest.TestCase):
         workspace = next(iter(workspaces.values()))
         run_dir = self.root / "runs" / "run-1"
         snapshot = ingest_snapshot(run_dir, [workspace.cwd])
-        git_exclude_before = (workspace.cwd / ".git" / "info" / "exclude").read_text() if (workspace.cwd / ".git" / "info" / "exclude").exists() else None
+        repo_git_before = _git_metadata_hash(self.repo)
         place_evidence(workspace, snapshot)
         placed = workspace.cwd / "evidence"
         self.assertTrue((placed / "manifest-summary.json").is_file())
         self.assertTrue((workspace.cwd / "EVIDENCE.md").is_file())
-        git_exclude_after = (workspace.cwd / ".git" / "info" / "exclude").read_text() if (workspace.cwd / ".git" / "info" / "exclude").exists() else None
-        self.assertEqual(git_exclude_before, git_exclude_after, "placement must not touch git metadata")
+        self.assertEqual(
+            repo_git_before,
+            _git_metadata_hash(self.repo),
+            "placement must not touch any git metadata (worktrees live under .git/worktrees)",
+        )
         self.assertEqual(git(workspace.cwd, "ls-files", "evidence/"), "", "evidence must stay untracked")
         frozen = freeze_workspace(workspace)
         self.assertFalse(any(p == "evidence" or p.startswith("evidence/") for p in frozen.frozen_hashes))

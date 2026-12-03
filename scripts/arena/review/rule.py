@@ -31,7 +31,10 @@ def run_rule_judge(run_dir: Path, rubric: dict[str, Any], *, max_judge_requests:
     verified_checks = sum(1 for check in checks if check.get("status") == "verified")
     rejected_checks = sum(1 for check in checks if check.get("status") == "rejected")
 
-    requests = max(parsed_files + len(anchors_doc) + len(checks), 1)
+    # Requests are judge tool calls: 3 fixed reads (manifest, anchors, checks)
+    # plus one deterministic re-check per check record. Anchor/file counts are
+    # NOT requests — a large document must not exhaust the budget.
+    requests = 3 + len(checks)
     incomplete = requests > max_judge_requests
 
     scores: dict[str, float] = {}

@@ -13,14 +13,18 @@ def main():
     if os.environ.get("FAKE_CLAUDE_SLEEP_SECONDS"):
         time.sleep(float(os.environ["FAKE_CLAUDE_SLEEP_SECONDS"]))
     Path("output").mkdir(exist_ok=True)
-    Path("output/result.json").write_text(json.dumps({
+    result = {
         "schema_version": "1.0",
         "summary": "fake complete",
         "findings": [],
         "assumptions": [],
         "unresolved_questions": [],
         "recommendations": [],
-    }) if os.environ.get("FAKE_INVALID") != "1" else {})
+    }
+    if os.environ.get("FAKE_BUILD") == "1":
+        result["changed_files"] = []
+        result["tests"] = {"summary": "fake tests", "commands": ["python3 -m unittest"], "self_reported": True}
+    Path("output/result.json").write_text(json.dumps(result) if os.environ.get("FAKE_INVALID") != "1" else {})
     Path("output/report.md").write_text("fake complete\n")
     payload = {"is_error": False, "subtype": "success", "result": "fake complete"}
     model = os.environ.get("FAKE_MODEL")

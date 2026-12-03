@@ -54,9 +54,19 @@ def run_evidence_judge(run_dir: Path, *, max_tool_rounds: int = 8) -> dict[str, 
             break
 
     incomplete = rounds >= max_tool_rounds and (len(referenced) > rounds or unresolved)
+    # Duplicate-payment veto requires a deterministic check result saying so;
+    # the mere presence of CSV evidence is not a duplicate finding.
+    summary_path = run_dir / "evidence" / "manifest-summary.json"
+    checks: list[dict] = []
+    if summary_path.exists():
+        try:
+            checks = [check for check in (json.loads(summary_path.read_text()).get("checks") or []) if isinstance(check, dict)]
+        except (OSError, json.JSONDecodeError):
+            checks = []
     duplicate_evidence = any(
-        anchor.get("locator_type") == "csv" for anchor in anchors_doc.values()
-    ) and len(resolved) > 0 and len(unresolved) == 0
+        check.get("status") == "rejected" and "duplicate" in str(check.get("reason", "")).lower()
+        for check in checks
+    )
 
     return {
         "judge": "evidence_domain",

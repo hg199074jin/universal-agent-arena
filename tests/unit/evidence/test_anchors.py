@@ -29,7 +29,8 @@ class AnchorTests(unittest.TestCase):
         for anchor_id, anchor in anchors.items():
             self.assertRegex(anchor_id, r"^A[0-9a-f]{16}$")
             self.assertEqual(anchor["input_snapshot_id"], self.snapshot["input_snapshot_id"])
-            self.assertEqual(anchor["source_hash"], None if anchor["locator_type"] == "legacy" else anchor["source_hash"])
+            if anchor["locator_type"] != "legacy":
+                self.assertRegex(anchor["source_hash"], r"^[0-9a-f]{64}$")
             self.assertIn(anchor["locator_type"], {"text", "file", "csv", "legacy"})
             self.assertIn("content_hash", anchor)
             self.assertIn("extractor_version", anchor)

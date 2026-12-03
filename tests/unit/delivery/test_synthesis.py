@@ -40,8 +40,8 @@ class SynthesisTests(unittest.TestCase):
     def test_md_and_json_are_consistent(self):
         delivery = build_delivery(self.context, delivery_id="d2", delivery_strategy="fusion")
         delivery_dir = self.run_dir / "deliveries" / "d2"
-        md = (delivery_dir / "delivery.md").read_text()
-        doc = json.loads((delivery_dir / "delivery.json").read_text())
+        md = (delivery_dir / "v1.md").read_text()
+        doc = json.loads((delivery_dir / "v1.json").read_text())
         self.assertIn("c1", md)
         self.assertNotIn("**c2**: included", md)  # rejected claim is not delivered as content
         self.assertEqual(doc["delivery_md_sha256"], __import__("hashlib").sha256(md.encode()).hexdigest())

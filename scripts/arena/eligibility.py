@@ -20,6 +20,7 @@ def worker_eligible(
     cleanup_verified: bool | None,
     integrity_ok: bool,
     workspace_type: str | None,
+    postrun_verification: dict | None = None,
 ) -> dict:
     """Return {eligible, reasons, verification}; conservative on missing facts."""
     reasons: list[str] = []
@@ -36,4 +37,12 @@ def worker_eligible(
         reasons.append("VERIFICATION_FAILED")
     if workspace_type == "Build" and verification != "PASSED":
         reasons.append("BUILD_ACCEPTANCE_NOT_PASSED")
+    # BA05: the isolated post-run acceptance result is authoritative too; it is
+    # never masked by an earlier regular-acceptance pass.
+    if postrun_verification is not None:
+        postrun_status = postrun_verification.get("status")
+        if postrun_status == "TIMEOUT":
+            reasons.append("POSTRUN_TIMEOUT")
+        elif postrun_status != "PASSED":
+            reasons.append("POSTRUN_ACCEPTANCE_FAILED")
     return {"eligible": not reasons, "reasons": reasons, "verification": verification}

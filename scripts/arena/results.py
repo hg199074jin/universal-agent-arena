@@ -193,6 +193,7 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
             cleanup_verified=worker.get("cleanup_verified"),
             integrity_ok=not integrity_failed and verification_status != "INTEGRITY_FAILED",
             workspace_type=run.manifest.get("workspace_type"),
+            postrun_verification=worker.get("postrun_verification"),
         )
         worker["eligible"] = eligibility["eligible"]
         worker["eligibility"] = eligibility

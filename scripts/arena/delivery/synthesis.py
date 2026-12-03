@@ -15,7 +15,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .version import RunContext, create_delivery_version, current_decision_version
+from .version import RunContext, create_delivery_version
 
 
 def _sha256(data: str) -> str:
@@ -107,13 +107,32 @@ def build_delivery(
         strategy=delivery_strategy,
         expected_version=expected_version,
     )
+    version = record["version"]
     delivery_dir = context.deliveries_dir / delivery_id
     delivery_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    (delivery_dir / "delivery.md").write_text(md_text)
-    (delivery_dir / "delivery.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
-    doc["version"] = record["version"]
+    md_path = delivery_dir / f"v{version}.md"
+    json_path = delivery_dir / f"v{version}.json"
+    md_path.write_text(md_text)
+    doc["version"] = version
     doc["delivery_md_sha256"] = _sha256(md_text)
-    (delivery_dir / "delivery.json").write_text(json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    json_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    from .validation import validate_delivery
+
+    validation = validate_delivery(context, doc)
+    doc["validation"] = validation
+    json_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    if not validation["valid"]:
+        raise RuntimeError(f"delivery validation failed: {validation['problems']}")
+    context.append_event(
+        "DELIVERY_VALIDATED",
+        {
+            "delivery_id": delivery_id,
+            "version": version,
+            "valid": validation["valid"],
+            "unresolved": validation["unresolved"],
+        },
+        key=f"delivery-validated:{delivery_id}:{version}",
+    )
     return doc
 
 

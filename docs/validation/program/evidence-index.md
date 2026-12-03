@@ -44,3 +44,14 @@
 | BA04 | tests/unit/delivery/(11)；commit e845879 |
 | BA05 | tests/integration/test_build_postrun.py；commit 71a77c7 |
 | BA06 | tests/security/test_web_evidence_api.py + tests/e2e/test_ba_acceptance.py；commit 1f3de97 |
+
+## Gate B-a 整改（2026-12-03）
+
+| 项 | 证据 |
+|---|---|
+| P1-1 | ingest.py:146-149 .git 文件跳过；tests/unit/test_ba_remediation + tests/integration/test_build_run |
+| P1-2 | review/rule.py:34-38 请求=3+checks；review/evidence.py duplicate 需 rejected check；tests/unit/test_ba_remediation |
+| P1-3 | eligibility.py worker_eligible(postrun_verification)；results.py 传入；tests/unit/test_ba_remediation |
+| P1-4 | delivery/version.py 自动 supersede；synthesis.py v<N> 文件+validate+DELIVERY_VALIDATED；tests/unit/delivery + test_ba_remediation |
+| P1-5 | schemas/worker-result.schema.json 1.0 兼容 anchor_id；test_ba_remediation |
+| (a)-(e) | tests/integration/test_build_run.py + tests/unit/test_ba_remediation.py；全部通过 |

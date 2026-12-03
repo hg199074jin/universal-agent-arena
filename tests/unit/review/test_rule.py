@@ -35,7 +35,11 @@ class RuleJudgeTests(unittest.TestCase):
     def test_scores_are_deterministic_and_weighted(self):
         report = run_rule_judge(self.run_dir, build_rubric("Document"), max_judge_requests=16)
         self.assertEqual(report["judge"], "rule")
-        self.assertAlmostEqual(report["weighted_total"], report["weighted_total"])
+        expected = sum(
+            report["scores"][dimension["id"]] * float(dimension["weight"])
+            for dimension in build_rubric("Document")["dimensions"]
+        ) / 100.0
+        self.assertAlmostEqual(report["weighted_total"], expected, places=2)
         self.assertEqual(set(report["scores"]), {"accuracy", "completeness", "evidence", "safety", "clarity"})
         self.assertEqual(report["incomplete"], False)
         self.assertEqual(report["deterministic_failure"], True)  # rejected integrity check -> veto

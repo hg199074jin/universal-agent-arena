@@ -74,24 +74,34 @@ def build_anchor_dictionary(
     return anchors
 
 
+MAX_VIEW_BYTES = 2 * 1024 * 1024
+
+
 def render_readable_view(view_dir: Path, sources: Iterable[dict]) -> dict[str, Path]:
     """Copy readable renderings of each anchored file into ``<view_dir>/<file_id>``.
 
     Text/markdown render verbatim; csv rows render with line numbers. The view
     is a convenience rendering only; the authoritative copy is the frozen input.
+    Views are run-side evidence artifacts: 0600 and capped at 2 MiB (§7).
     """
     view_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     written: dict[str, Path] = {}
     for source in sources:
-        relative = source["relative_path"]
         kind = source.get("view_kind") or "text"
         suffix = ".md" if kind in {"text", "markdown"} else ".csv"
         destination = view_dir / f"{source['file_id']}{suffix}"
         if destination.exists():
             continue
+        text = source["text"]
+        encoded = text.encode("utf-8")
+        if len(encoded) > MAX_VIEW_BYTES:
+            text = encoded[:MAX_VIEW_BYTES].decode("utf-8", errors="replace")
+            source.setdefault("coverage_limitations", []).append(
+                f"readable view truncated at {MAX_VIEW_BYTES} bytes"
+            )
         destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        destination.write_text(source["text"], encoding="utf-8")
-        os.chmod(destination, 0o444)
+        destination.write_text(text, encoding="utf-8")
+        os.chmod(destination, 0o600)
         written[f"{source['file_id']}{suffix}"] = destination
     return written
 

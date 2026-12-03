@@ -283,3 +283,74 @@ def check_duplicates(*, claim_id: str, records: Iterable[dict], amount_key: str 
         actual=f"{len(keys)} distinct identities",
         reason=None,
     )
+
+
+def record_check(run_dir, check: dict) -> dict:
+    """Persist one Check entity and emit CHECK_COMPLETED (private).
+
+    Checks are written to ``evidence/checks.jsonl`` and mirrored into
+    ``evidence/manifest-summary.json`` ``checks`` so the Rule Judge scores real
+    deterministic facts. Key: ``check-completed:<check_id>`` (plan §1A).
+    """
+    from pathlib import Path as _Path
+    import json as _json
+
+    run_dir = _Path(run_dir)
+    evidence_dir = run_dir / "evidence"
+    evidence_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    line = _json.dumps(check, sort_keys=True, ensure_ascii=False)
+    with (evidence_dir / "checks.jsonl").open("a", encoding="utf-8") as handle:
+        handle.write(line + "\n")
+    summary_path = evidence_dir / "manifest-summary.json"
+    if summary_path.exists():
+        try:
+            summary = _json.loads(summary_path.read_text())
+        except (_json.JSONDecodeError, OSError):
+            summary = {}
+        checks = summary.setdefault("checks", [])
+        if check["check_id"] not in {item.get("check_id") for item in checks}:
+            checks.append(check)
+            summary_path.write_text(_json.dumps(summary, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    from ..runtime.events import append
+
+    stream = run_dir / "events.jsonl"
+    if stream.exists():
+        append(
+            stream,
+            "CHECK_COMPLETED",
+            {
+                "check_id": check["check_id"],
+                "claim_id": check["claim_id"],
+                "layer": check["layer"],
+                "status": check["status"],
+                "rule_version": check["rule_version"],
+            },
+            idempotency_key=f"check-completed:{check['check_id']}",
+            stream_id=run_dir.name,
+            run_id=run_dir.name,
+            visibility="private",
+        )
+    return check
+
+
+def resolve_evidence_root(run_dir, relative_path: str):
+    """Pick the L1 verification root for a run: live source (Document) or the
+    frozen candidate snapshot (Build, where anchors are worktree-relative)."""
+    from pathlib import Path as _Path
+    import json as _json
+
+    run_dir = _Path(run_dir)
+    manifest_path = run_dir / "manifest.json"
+    manifest = {}
+    if manifest_path.exists():
+        try:
+            manifest = _json.loads(manifest_path.read_text())
+        except (OSError, _json.JSONDecodeError):
+            manifest = {}
+    if manifest.get("workspace_type") == "Build":
+        workers = run_dir / "workers"
+        if workers.exists():
+            for snapshot in sorted(workers.glob("*/snapshot")):
+                if (snapshot / relative_path).exists():
+                    return snapshot
+    return manifest.get("source_root")

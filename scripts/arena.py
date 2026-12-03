@@ -249,7 +249,7 @@ def main(argv=None) -> int:
         return 0
     if args.command == "verify":
         if args.anchor or args.claim:
-            from arena.evidence.checks import check_accuracy, check_existence
+            from arena.evidence.checks import check_accuracy, check_existence, record_check, resolve_evidence_root
 
             run_dir = Path(args.root) / "runs" / args.run_id
             anchors_path = run_dir / "evidence" / "anchors.json"
@@ -280,17 +280,12 @@ def main(argv=None) -> int:
             if anchor is None:
                 print(json.dumps({"error": f"anchor not found: {anchor_id}"}))
                 return 2
-            source_root = None
-            manifest_path = run_dir / "manifest.json"
-            if manifest_path.exists():
-                try:
-                    source_root = json.loads(manifest_path.read_text()).get("source_root")
-                except (OSError, json.JSONDecodeError):
-                    source_root = None
+            relative_path = anchor.get("locator_payload", {}).get("path", "")
+            source_root = resolve_evidence_root(run_dir, relative_path)
             results = [
                 check_existence(
                     anchor_id=str(anchor_id),
-                    relative_path=anchor.get("locator_payload", {}).get("path", ""),
+                    relative_path=relative_path,
                     source_hash=anchor.get("source_hash"),
                     root=source_root,
                 )
@@ -305,6 +300,8 @@ def main(argv=None) -> int:
                         locator_payload=anchor.get("locator_payload", {}),
                     )
                 )
+            for check in results:
+                record_check(run_dir, check)
             print(json.dumps({"results": results}, ensure_ascii=False))
             return 0
         if not args.slot or not args.finding:
@@ -320,11 +317,21 @@ def main(argv=None) -> int:
         run_dir = Path(args.root) / "runs" / args.run_id
         context = RunContext(run_dir)
         if args.mode in {"plan", "preview"}:
+            decisions_path = run_dir / "decisions.jsonl"
+            claims_preview = []
+            if decisions_path.exists():
+                for line in decisions_path.read_text().splitlines():
+                    if line.strip():
+                        item = json.loads(line)
+                        claims_preview.append(
+                            {"claim_id": item.get("claim_id"), "decision_type": item.get("decision_type"), "version": item.get("version")}
+                        )
             print(
                 json.dumps(
                     {
                         "mode": args.mode,
-                        "preview_ref": f"runs/{args.run_id}/deliveries/{args.delivery_id or args.run_id}/preview.json",
+                        "delivery_strategy": args.delivery_strategy,
+                        "claims_preview": claims_preview,
                         "note": "plan/preview does not create a delivery version",
                     },
                     ensure_ascii=False,

@@ -180,6 +180,84 @@ async function renderReview(app, runId) {
       verdictSection.hidden = false;
       document.getElementById("verdict-text").textContent = verdict.verdict_markdown || "";
     }
+    // BA06: evidence anchors + deterministic verify from the review page
+    // (operator identity stays operator-only; nothing here leaks paths).
+    try {
+      const status = await api(`/api/v1/runs/${target}`);
+      const version = status.version;
+      const evidence = await api(`/api/v1/runs/${target}/evidence`);
+      const panel = el("section", undefined, { class: "card" });
+      panel.appendChild(el("h3", "证据锚点（匿名，可复核）"));
+      if (evidence.legacy_unverified) {
+        panel.appendChild(el("p", "该运行无证据快照（旧 V1）：所有证据保持 unverified。"));
+      } else {
+        for (const item of evidence.items || []) {
+          const note = item.parse_status === "unsupported"
+            ? `（${item.parse_status}${item.coverage_limitations ? "：" + item.coverage_limitations.join("；") : ""}）`
+            : "";
+          const row = el("div", `${item.anchor_id} · ${item.locator_type}${note}`);
+          const verify = el("button", "复核此锚点");
+          verify.type = "button";
+          verify.onclick = async () => {
+            try {
+              const result = await api(`/api/v1/runs/${target}/verify`, {
+                method: "POST",
+                body: JSON.stringify({ expected_version: version, anchor_id: item.anchor_id }),
+              });
+              row.textContent = `${item.anchor_id}：${(result.results || []).map((check) => `L${check.layer} ${check.status}`).join("，") || "无检查结果"}`;
+            } catch (err) {
+              row.textContent = `${item.anchor_id}：复核失败：${err.message}`;
+            }
+          };
+          row.appendChild(verify);
+          panel.appendChild(row);
+        }
+      }
+      const deliver = el("button", "预览交付计划");
+      deliver.type = "button";
+      deliver.onclick = async () => {
+        try {
+          const plan = await api(`/api/v1/runs/${target}/deliver`, {
+            method: "POST",
+            body: JSON.stringify({ expected_version: version, mode: "plan", delivery_strategy: "winner" }),
+          });
+          alert(`交付策略：${plan.delivery_strategy}；主张数：${(plan.claims_preview || []).length}`);
+        } catch (err) { alert(err.message); }
+      };
+      panel.appendChild(el("p", "交付："));
+      panel.appendChild(deliver);
+      const decisionForm = el("form");
+      decisionForm.onclick = (event) => event.stopPropagation();
+      const claimInput = el("input", undefined, { placeholder: "主张 ID", type: "text" });
+      const claimRow = el("div");
+      claimRow.appendChild(el("label", "对主张做裁定"));
+      claimRow.appendChild(claimInput);
+      decisionForm.appendChild(claimRow);
+      const reasonInput = el("input", undefined, { placeholder: "裁定理由", type: "text" });
+      const reasonRow = el("div");
+      reasonRow.appendChild(el("label", "理由"));
+      reasonRow.appendChild(reasonInput);
+      decisionForm.appendChild(reasonRow);
+      const submit = el("button", "记录裁定");
+      submit.type = "submit";
+      submit.onclick = async (event) => {
+          event.preventDefault();
+          const claim = claimInput.value.trim();
+          if (!claim) { alert("请填写主张 ID"); return; }
+          try {
+            const decision = await api(`/api/v1/runs/${target}/decisions`, {
+              method: "POST",
+              body: JSON.stringify({ expected_version: version, claim_id: claim, decision_type: "accept", reason: reasonInput.value || "operator decision" }),
+            });
+            alert(`已记录裁定 ${decision.decision_id}（版本 ${decision.version}）`);
+          } catch (err) { alert(err.message); }
+        };
+      decisionForm.appendChild(submit);
+      panel.appendChild(decisionForm);
+      cards.appendChild(panel);
+    } catch (err) {
+      pending.textContent = `最小结构化操作读取失败：${err.message}`;
+    }
   } catch (err) {
     pending.textContent = `读取失败：${err.message}`;
   }

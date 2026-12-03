@@ -493,6 +493,8 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
     def _evidence_payload(self, root, run_id: str) -> dict:
         run_dir = Path(root) / "runs" / run_id
+        if not run_dir.is_dir():
+            raise ApiError(404, "NOT_FOUND", "run not found")
         summary_path = run_dir / "evidence" / "manifest-summary.json"
         anchors_path = run_dir / "evidence" / "anchors.json"
         if not summary_path.exists():
@@ -520,8 +522,6 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         }
 
     def _verify_action(self, run_id: str):
-        from ..delivery.version import DecisionError
-
         def action(body: dict) -> dict:
             run_dir = Path(self.app.root) / "runs" / run_id
             anchors_path = run_dir / "evidence" / "anchors.json"
@@ -531,29 +531,42 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 anchors = json.loads(anchors_path.read_text())
             except (OSError, json.JSONDecodeError):
                 raise ApiError(409, "STREAM_CORRUPT", "evidence stream unreadable")
-            from ..evidence.checks import check_existence, check_accuracy
+            from ..evidence.checks import check_accuracy, check_existence, record_check, resolve_evidence_root
 
-            source_root = None
-            manifest_path = run_dir / "manifest.json"
-            if manifest_path.exists():
-                try:
-                    source_root = json.loads(manifest_path.read_text()).get("source_root")
-                except (OSError, json.JSONDecodeError):
-                    source_root = None
-            results = []
             anchor_id = body.get("anchor_id")
             excerpt = body.get("excerpt")
+            if anchor_id is None and body.get("claim_id"):
+                decisions_path = run_dir / "decisions.jsonl"
+                if decisions_path.exists():
+                    for line in decisions_path.read_text().splitlines():
+                        if not line.strip():
+                            continue
+                        item = json.loads(line)
+                        if item.get("claim_id") != body.get("claim_id"):
+                            continue
+                        anchor_id = next(
+                            (candidate for candidate in (item.get("source_hashes") or []) if candidate in anchors),
+                            None,
+                        )
+                if anchor_id is None:
+                    raise ApiError(404, "UNKNOWN_REF", "claim carries no resolvable anchor")
+            results = []
+            anchor_match = False
             if anchor_id is not None:
                 anchor = anchors.get(str(anchor_id))
                 if anchor is None:
                     raise ApiError(404, "UNKNOWN_REF", f"anchor not found: {anchor_id}")
-                check = check_existence(
-                    anchor_id=str(anchor_id),
-                    relative_path=anchor.get("locator_payload", {}).get("path", ""),
-                    source_hash=anchor.get("source_hash"),
-                    root=source_root,
+                anchor_match = True
+                relative_path = anchor.get("locator_payload", {}).get("path", "")
+                source_root = resolve_evidence_root(run_dir, relative_path)
+                results.append(
+                    check_existence(
+                        anchor_id=str(anchor_id),
+                        relative_path=relative_path,
+                        source_hash=anchor.get("source_hash"),
+                        root=source_root,
+                    )
                 )
-                results.append(check)
                 if excerpt is not None:
                     results.append(
                         check_accuracy(
@@ -564,7 +577,9 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                             locator_payload=anchor.get("locator_payload", {}),
                         )
                     )
-            return {"results": results, "anchor_match": anchor_id in anchors}
+            for check in results:
+                record_check(run_dir, check)
+            return {"results": results, "anchor_match": anchor_match}
 
         return action
 
@@ -582,7 +597,8 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                     from ..evidence.formats import read_text
 
                     run_dir = summary_path.parent.parent
-                    parsed = read_text(run_dir / "evidence" / "view" / f"{artifact_id}.md" if entry.get("type") in {"text", "markdown"} else run_dir / entry.get("relative_path", ""), line_end=500)
+                    suffix = ".md" if entry.get("type") in {"text", "markdown"} else ".csv"
+                    parsed = read_text(run_dir / "evidence" / "view" / f"{artifact_id}{suffix}", line_end=500)
                     if not parsed.ok:
                         return {"unsupported": True, "reason": parsed.coverage_limitations}
                     return {"content": parsed.text, "truncated": parsed.truncated, "parse_status": "parsed"}
@@ -602,7 +618,11 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         context = RunContext(run_dir)
         preview_ref = f"runs/{run_id}/deliveries/{body.get('delivery_id') or run_id}/preview.json"
         if mode in {"plan", "preview"}:
-            preview = {"delivery_strategy": strategy, "preview_ref": preview_ref, "note": "plan/preview does not create a delivery version"}
+            preview = {
+                "delivery_strategy": strategy,
+                "claims_preview": self._decided_claim_preview(run_dir),
+                "note": "plan/preview does not create a delivery version",
+            }
             return 200, preview
         delivery_id = body.get("delivery_id") or run_id
         try:
@@ -615,6 +635,19 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "state": "DRAFT",
             "preview_ref": preview_ref,
         }
+
+    @staticmethod
+    def _decided_claim_preview(run_dir: Path) -> list[dict]:
+        preview: list[dict] = []
+        decisions_path = run_dir / "decisions.jsonl"
+        if decisions_path.exists():
+            for line in decisions_path.read_text().splitlines():
+                if line.strip():
+                    item = json.loads(line)
+                    preview.append(
+                        {"claim_id": item.get("claim_id"), "decision_type": item.get("decision_type"), "version": item.get("version")}
+                    )
+        return preview
 
     def _decisions_impl(self, root, run_id: str, body: dict) -> dict:
         claim_id = body.get("claim_id")

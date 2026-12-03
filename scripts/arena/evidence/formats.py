@@ -269,13 +269,24 @@ def read_xlsx(
     for cell in cells:
         if a1_range and not _cell_in_range(cell["ref"], a1_range):
             continue
-        if cell_kind == "formula" and cell["kind"] != "formula":
+        kind = cell["kind"]
+        if cell_kind == "formula":
+            if kind != "formula":
+                continue
+        elif cell_kind == "cached":
+            # cached values are the formula cells' stored <v> results
+            if kind != "formula":
+                continue
+        elif cell_kind == "raw":
+            if kind == "formula":
+                continue
+        elif cell_kind is not None and kind != cell_kind:
             continue
-        if cell_kind == "raw" and cell["kind"] == "formula":
-            continue
-        if cell_kind is None or cell["kind"] == cell_kind:
-            marker = f"[formula:={cell['formula']}]" if cell["kind"] == "formula" else ""
-            selected.append(f"{cell['ref']}={cell['value']}{marker}")
+        if kind == "formula" and cell_kind != "cached":
+            marker = f"[formula:={cell['formula']}]"
+        else:
+            marker = ""
+        selected.append(f"{cell['ref']}={cell['value']}{marker}")
     if not selected:
         return _fail(f"no cells resolved for sheet {sheet} range {a1_range} kind {cell_kind}")
     excerpt = "\n".join(selected)
@@ -379,19 +390,27 @@ def _a1_to_indices(a1: str) -> tuple[int, int]:
 
 
 def pdf_text(path: Path | str, *, page: int = 1) -> ParsedRange:
-    """Minimal text-PDF reader: Flate streams + literal Tj/TJ strings only."""
+    """Minimal text-PDF reader: Flate streams + literal Tj/TJ strings only.
+
+    The minimal parser has no page tree association, so extracted text is
+    DOCUMENT-WIDE and the page argument is a requested scope, not a verified
+    one — this is recorded as a coverage limitation, never presented as
+    page-precise. Non-UTF-8 literal strings (CID fonts without ToUnicode) are
+    skipped rather than decoded as mojibake.
+    """
     path = Path(path)
     if not path.is_file():
         return _fail(f"file does not exist: {path}")
     data = path.read_bytes()
     if b"/Encrypt" in data:
         return _fail("encrypted PDF: text extraction unsupported")
-    if data.count(b"/Type/Page") + data.count(b"/Type /Page") > MAX_PDF_PAGES:
-        pass
-    page_count = data.count(b"/Type/Page") + data.count(b"/Type /Page")
+    page_count = len(re.findall(rb"/Type\s*/Page(?![s])", data))
+    if page_count > MAX_PDF_PAGES:
+        return _fail(f"pdf page count exceeds cap {MAX_PDF_PAGES}")
     if page < 1 or page > max(page_count, 1):
         return _fail(f"page {page} outside document (pages: {page_count})")
     texts: list[str] = []
+    skipped_literals = 0
     total = 0
     for match in re.finditer(rb"stream\r?\n", data):
         start = match.end()
@@ -408,37 +427,51 @@ def pdf_text(path: Path | str, *, page: int = 1) -> ParsedRange:
             decompressed = zlib.decompress(raw)
         except zlib.error:
             continue
-        texts.extend(_extract_literal_strings(decompressed))
+        extracted, skipped = _extract_literal_strings(decompressed)
+        texts.extend(extracted)
+        skipped_literals += skipped
     if not texts:
+        reason = "no ToUnicode mapping or literal text operators found — text extraction unsupported for this PDF"
+        if skipped_literals:
+            reason = (
+                "literal strings found but none decode as UTF-8 (CID font without ToUnicode) — "
+                "text extraction unsupported; no mojibake is emitted"
+            )
         return ParsedRange(
             ok=False,
             parse_status="unsupported",
             locator_payload={"path": str(path), "page": page},
-            coverage_limitations=[
-                "no ToUnicode mapping or literal text operators found — text extraction unsupported for this PDF"
-            ],
+            coverage_limitations=[reason],
         )
     excerpt = "\n".join(texts)
+    limitations = [
+        "minimal parser extracts document-wide text; page-scoped mapping is unavailable, "
+        f"so page={page} is the requested scope only"
+    ]
+    if skipped_literals:
+        limitations.append(f"{skipped_literals} non-UTF-8 literal(s) skipped (CID font without ToUnicode)")
     return ParsedRange(
         ok=True,
         text=excerpt,
         excerpt_or_value=excerpt,
         locator_payload={"path": str(path), "page": page, "text_span": None, "char_start": 0, "char_end": len(excerpt)},
+        coverage_limitations=limitations,
     )
 
 
-def _extract_literal_strings(data: bytes) -> list[str]:
+def _extract_literal_strings(data: bytes) -> tuple[list[str], int]:
     import re as _re
 
     found: list[str] = []
+    skipped = 0
     for match in _re.finditer(rb"\((?:[^()\\]|\\.)*\)", data):
         raw = match.group(0)[1:-1]
         raw = raw.replace(b"\\(", b"(").replace(b"\\)", b")").replace(b"\\\\", b"\\")
         try:
-            found.append(raw.decode("latin-1"))
+            found.append(raw.decode("utf-8"))
         except UnicodeDecodeError:
-            continue
-    return found
+            skipped += 1
+    return found, skipped
 
 
 def git_blob(
