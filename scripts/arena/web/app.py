@@ -436,6 +436,39 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             if method == "POST" and match:
                 self._session()
                 raise ApiError(409, "FREEZE_CLI_ONLY", "freeze is CLI-only in Phase A")
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/evidence", path)
+            if method == "GET" and match:
+                session = self._session()
+                self._require_authorized(session, match.group(1))
+                self._send_json(200, self._evidence_payload(self.app.root, match.group(1)))
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/verify", path)
+            if method == "POST" and match:
+                self._mutate_run(match.group(1), self._verify_action(match.group(1)), status=200)
+                return
+            match = re.fullmatch(r"/api/v1/artifacts/([A-Za-z0-9._-]+)/preview", path)
+            if method == "GET" and match:
+                self._session()
+                self._send_json(200, self._preview_payload(match.group(1)))
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/deliver", path)
+            if method == "POST" and match:
+                session = self._require_mutation()
+                self._require_authorized(session, match.group(1))
+                body = self._read_json()
+                _check_version(self.app.root, match.group(1), body)
+                status, payload = self._deliver_impl(self.app.root, match.group(1), body)
+                self._send_json(status, payload)
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/decisions", path)
+            if method == "POST" and match:
+                session = self._require_mutation()
+                self._require_authorized(session, match.group(1))
+                body = self._read_json()
+                _check_version(self.app.root, match.group(1), body)
+                payload = self._decisions_impl(self.app.root, match.group(1), body)
+                self._send_json(201, payload)
+                return
             if path.startswith("/api/v1/artifacts/"):
                 self._session()
                 raise ApiError(404, "ARTIFACT_NOT_FOUND", "artifact is not available")
@@ -457,6 +490,144 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         except (ConfigError, JudgePacketError) as exc:
             raise ApiError(409, "STATE_CONFLICT", str(exc))
         self._send_json(status, payload)
+
+    def _evidence_payload(self, root, run_id: str) -> dict:
+        run_dir = Path(root) / "runs" / run_id
+        summary_path = run_dir / "evidence" / "manifest-summary.json"
+        anchors_path = run_dir / "evidence" / "anchors.json"
+        if not summary_path.exists():
+            return {"items": [], "legacy_unverified": True, "extractor_version": None, "next_cursor": None}
+        summary = json.loads(summary_path.read_text())
+        anchors = json.loads(anchors_path.read_text()) if anchors_path.exists() else {}
+        files = {entry.get("file_id"): entry for entry in summary.get("files", [])}
+        items = []
+        for anchor_id, anchor in sorted(anchors.items()):
+            entry = files.get(anchor.get("file_id"), {})
+            items.append(
+                {
+                    "anchor_id": anchor_id,
+                    "artifact_id": anchor.get("file_id"),
+                    "file_id": anchor.get("file_id"),
+                    "locator_type": anchor.get("locator_type"),
+                    "parse_status": entry.get("parse_status"),
+                    "coverage_limitations": entry.get("coverage_limitations", []),
+                }
+            )
+        return {
+            "items": items,
+            "next_cursor": None,
+            "extractor_version": summary.get("extractor_version"),
+        }
+
+    def _verify_action(self, run_id: str):
+        from ..delivery.version import DecisionError
+
+        def action(body: dict) -> dict:
+            run_dir = Path(self.app.root) / "runs" / run_id
+            anchors_path = run_dir / "evidence" / "anchors.json"
+            if not anchors_path.exists():
+                return {"results": [], "legacy_unverified": True}
+            try:
+                anchors = json.loads(anchors_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                raise ApiError(409, "STREAM_CORRUPT", "evidence stream unreadable")
+            from ..evidence.checks import check_existence, check_accuracy
+
+            results = []
+            anchor_id = body.get("anchor_id")
+            excerpt = body.get("excerpt")
+            if anchor_id is not None:
+                anchor = anchors.get(str(anchor_id))
+                if anchor is None:
+                    raise ApiError(404, "UNKNOWN_REF", f"anchor not found: {anchor_id}")
+                check = check_existence(
+                    anchor_id=str(anchor_id),
+                    relative_path=anchor.get("locator_payload", {}).get("path", ""),
+                    source_hash=anchor.get("source_hash"),
+                )
+                results.append(check)
+                if excerpt is not None:
+                    results.append(
+                        check_accuracy(
+                            claim_id=str(anchor_id),
+                            excerpt=str(excerpt),
+                            content_hash=anchor.get("content_hash"),
+                            text=str(anchor.get("excerpt_or_value") or ""),
+                            locator_payload=anchor.get("locator_payload", {}),
+                        )
+                    )
+            return {"results": results, "anchor_match": anchor_id in anchors}
+
+        return action
+
+    def _preview_payload(self, artifact_id: str) -> dict:
+        root = Path(self.app.root)
+        for summary_path in sorted((root / "runs").glob("*/evidence/manifest-summary.json")):
+            try:
+                summary = json.loads(summary_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            for entry in summary.get("files", []):
+                if entry.get("file_id") == artifact_id:
+                    if entry.get("parse_status") != "parsed":
+                        return {"unsupported": True, "parse_status": entry.get("parse_status")}
+                    from ..evidence.formats import read_text
+
+                    run_dir = summary_path.parent.parent
+                    parsed = read_text(run_dir / "evidence" / "view" / f"{artifact_id}.md" if entry.get("type") in {"text", "markdown"} else run_dir / entry.get("relative_path", ""), line_end=500)
+                    if not parsed.ok:
+                        return {"unsupported": True, "reason": parsed.coverage_limitations}
+                    return {"content": parsed.text, "truncated": parsed.truncated, "parse_status": "parsed"}
+        raise ApiError(404, "ARTIFACT_NOT_FOUND", "artifact is not available")
+
+    def _deliver_impl(self, root, run_id: str, body: dict):
+        mode = body.get("mode")
+        strategy = body.get("delivery_strategy", "winner")
+        if mode not in {"plan", "preview", "execute"}:
+            raise ApiError(422, "UNSUPPORTED_FORMAT", "mode must be plan, preview or execute")
+        if strategy not in {"winner", "fusion"}:
+            raise ApiError(422, "UNSUPPORTED_FORMAT", "delivery_strategy must be winner or fusion")
+        from ..delivery.synthesis import build_delivery
+        from ..delivery.version import RunContext
+
+        run_dir = Path(root) / "runs" / run_id
+        context = RunContext(run_dir)
+        preview_ref = f"runs/{run_id}/deliveries/{body.get('delivery_id') or run_id}/preview.json"
+        if mode in {"plan", "preview"}:
+            preview = {"delivery_strategy": strategy, "preview_ref": preview_ref, "note": "plan/preview does not create a delivery version"}
+            return 200, preview
+        delivery_id = body.get("delivery_id") or run_id
+        try:
+            doc = build_delivery(context, delivery_id=delivery_id, delivery_strategy=strategy)
+        except RuntimeError as exc:
+            raise ApiError(409, "BLIND_COMPROMISED", str(exc))
+        return 202, {
+            "delivery_id": delivery_id,
+            "version": doc["version"],
+            "state": "DRAFT",
+            "preview_ref": preview_ref,
+        }
+
+    def _decisions_impl(self, root, run_id: str, body: dict) -> dict:
+        claim_id = body.get("claim_id")
+        decision_type = body.get("decision_type")
+        reason = body.get("reason")
+        if not claim_id or not decision_type or not reason:
+            raise ApiError(422, "INVALID_SCHEMA", "claim_id, decision_type and reason are required")
+        from ..delivery.version import RunContext, DecisionError, create_decision
+
+        context = RunContext(Path(root) / "runs" / run_id)
+        try:
+            decision = create_decision(
+                context,
+                claim_id=str(claim_id),
+                decision_type=str(decision_type),
+                reason=str(reason),
+                base_version=body.get("base_version"),
+            )
+        except DecisionError as exc:
+            raise ApiError(409, "VERSION_CONFLICT" if "VERSION_CONFLICT" in str(exc) else "BASE_SUPERSEDED", str(exc))
+        return {"decision_id": decision["decision_id"], "version": decision["version"]}
 
     def _exchange(self) -> None:
         body = self._read_json()

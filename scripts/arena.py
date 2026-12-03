@@ -53,10 +53,13 @@ def build_parser() -> argparse.ArgumentParser:
     preflight.add_argument("--repair", action="store_true", help="Authorize persistent repair of matching keys")
     preflight.add_argument("--root", default=".")
 
-    verify = subparsers.add_parser("verify", help="Re-check one finding by anonymous slot")
+    verify = subparsers.add_parser("verify", help="Re-check evidence (legacy slot/finding or BA anchor/claim)")
     verify.add_argument("run_id")
-    verify.add_argument("--slot", required=True)
-    verify.add_argument("--finding", required=True)
+    verify.add_argument("--slot")
+    verify.add_argument("--finding")
+    verify.add_argument("--anchor")
+    verify.add_argument("--claim")
+    verify.add_argument("--excerpt")
     verify.add_argument("--root", default=".")
 
     freeze = subparsers.add_parser("freeze", help="Freeze verdict and scorecard before reveal")
@@ -64,6 +67,21 @@ def build_parser() -> argparse.ArgumentParser:
     freeze.add_argument("--verdict", required=True)
     freeze.add_argument("--scorecard", required=True)
     freeze.add_argument("--root", default=".")
+
+    deliver = subparsers.add_parser("deliver", help="Plan/preview or execute a delivery version")
+    deliver.add_argument("run_id")
+    deliver.add_argument("--mode", choices=["plan", "preview", "execute"], required=True)
+    deliver.add_argument("--delivery-strategy", choices=["winner", "fusion"], default="winner")
+    deliver.add_argument("--delivery-id", default=None)
+    deliver.add_argument("--root", default=".")
+
+    decision = subparsers.add_parser("decision", help="Record one operator decision (append-only)")
+    decision.add_argument("run_id")
+    decision.add_argument("--claim", required=True)
+    decision.add_argument("--decision-type", required=True, choices=["accept", "reject", "amend", "override"])
+    decision.add_argument("--reason", required=True)
+    decision.add_argument("--base-version", type=int, default=None)
+    decision.add_argument("--root", default=".")
 
     internal = subparsers.add_parser("_run", help=argparse.SUPPRESS)
     internal.add_argument("run_id")
@@ -230,8 +248,114 @@ def main(argv=None) -> int:
         print(json.dumps(reveal(args.root, args.run_id), ensure_ascii=False))
         return 0
     if args.command == "verify":
+        if args.anchor or args.claim:
+            from arena.evidence.checks import check_accuracy, check_existence
+
+            run_dir = Path(args.root) / "runs" / args.run_id
+            anchors_path = run_dir / "evidence" / "anchors.json"
+            if not anchors_path.exists():
+                print(json.dumps({"error": "no frozen evidence snapshot for this run"}))
+                return 2
+            anchors = json.loads(anchors_path.read_text())
+            anchor_id = args.anchor
+            if args.claim:
+                from arena.delivery.version import RunContext
+
+                context = RunContext(run_dir)
+                decision = None
+                for item in context.load_decisions():
+                    if item.get("claim_id") == args.claim:
+                        decision = item
+                if decision is None:
+                    print(json.dumps({"error": f"no decision recorded for claim {args.claim}"}))
+                    return 2
+                anchor_id = next(
+                    (candidate for candidate in (decision.get("source_hashes") or []) if candidate in anchors),
+                    None,
+                )
+                if anchor_id is None:
+                    print(json.dumps({"error": "decision carries no anchor to re-check"}))
+                    return 2
+            anchor = anchors.get(str(anchor_id))
+            if anchor is None:
+                print(json.dumps({"error": f"anchor not found: {anchor_id}"}))
+                return 2
+            results = [
+                check_existence(
+                    anchor_id=str(anchor_id),
+                    relative_path=anchor.get("locator_payload", {}).get("path", ""),
+                    source_hash=anchor.get("source_hash"),
+                )
+            ]
+            if args.excerpt:
+                results.append(
+                    check_accuracy(
+                        claim_id=args.claim or str(anchor_id),
+                        excerpt=args.excerpt,
+                        content_hash=anchor.get("content_hash"),
+                        text=str(anchor.get("excerpt_or_value") or ""),
+                        locator_payload=anchor.get("locator_payload", {}),
+                    )
+                )
+            print(json.dumps({"results": results}, ensure_ascii=False))
+            return 0
+        if not args.slot or not args.finding:
+            print(json.dumps({"error": "verify requires --slot/--finding or --anchor/--claim"}))
+            return 2
         from arena.judge_packet import verify_evidence
         print(json.dumps(verify_evidence(args.root, args.run_id, args.slot, args.finding), ensure_ascii=False))
+        return 0
+    if args.command == "deliver":
+        from arena.delivery.synthesis import build_delivery
+        from arena.delivery.version import RunContext
+
+        run_dir = Path(args.root) / "runs" / args.run_id
+        context = RunContext(run_dir)
+        if args.mode in {"plan", "preview"}:
+            print(
+                json.dumps(
+                    {
+                        "mode": args.mode,
+                        "preview_ref": f"runs/{args.run_id}/deliveries/{args.delivery_id or args.run_id}/preview.json",
+                        "note": "plan/preview does not create a delivery version",
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 0
+        doc = build_delivery(
+            context,
+            delivery_id=args.delivery_id or args.run_id,
+            delivery_strategy=args.delivery_strategy,
+        )
+        print(
+            json.dumps(
+                {
+                    "delivery_id": doc["delivery_id"],
+                    "version": doc["version"],
+                    "state": "DRAFT",
+                    "preview_ref": f"runs/{args.run_id}/deliveries/{doc['delivery_id']}/preview.json",
+                },
+                ensure_ascii=False,
+            )
+        )
+        return 0
+    if args.command == "decision":
+        from arena.delivery.version import DecisionError, RunContext, create_decision
+
+        context = RunContext(Path(args.root) / "runs" / args.run_id)
+        try:
+            decision = create_decision(
+                context,
+                claim_id=args.claim,
+                decision_type=args.decision_type,
+                reason=args.reason,
+                base_version=args.base_version,
+            )
+        except DecisionError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        print(json.dumps({"decision_id": decision["decision_id"], "version": decision["version"]}, ensure_ascii=False))
         return 0
     if args.command == "freeze":
         from arena.judge_packet import freeze_verdict
