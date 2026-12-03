@@ -52,3 +52,11 @@
 - 外部阻塞处理：Windows 保持 BLOCKED 集中到 Phase F；授权在预算护栏内用本机既有 Agent/订阅/Magpie 路由做真实 HTTP API/Review/Race/Deep 测试；Tier2/Fusion 为可选非阻断；Mac Office 渲染尽量本机实测；人工验收项集中 Phase F 且不以 AI 自评冒充。
 - 代码层 P0/P1 关闭且剩余阻塞仅为外部条件时，自动继续 Phase C → D → F。
 - 执行：五项 P1 + 四项 P2 以 RED→GREEN 关闭于 `580dfbf`（450 OK）；README 引用修复 SHA（不 amend），ledger RED commit 同步。
+
+## D31 — Round-5 关闭 D1 + D2（2026-12-04）
+
+- Round-4 门禁 FAIL（唯一 P1 = D1：/deliver delivery_id 未校验遍历写出，实测逃出 run deliveries 目录；同 P1-1 类别另一半）。
+- D1 根因修复：`validate_delivery_id` 共享校验器（version.py）强制于所有写入路径（synthesis/create/supersede/web/CLI），不再端点级补丁；9 项行为测试 RED→GREEN（遍历/.versions/绝对/非字符串 422 + 无写出）。
+- D2（artifact preview 跨会话读，P2）同修：run-scoped 授权 + 负向测试。
+- D3/D4/D6/D7/D8 一并关闭（事件 payload 口径、expires_at fail-closed、键名对齐冻结计划、/decisions 入矩阵、corrupt json 409）。
+- 代码 `5ee6ac7` 455 OK；待第五轮门禁审阅 → 预期 PARTIAL。

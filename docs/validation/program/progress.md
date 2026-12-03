@@ -84,3 +84,10 @@
 - RED: 9 new tests failed before the fix (exports version ×4, L4 refs ×2 incl. web projection, verify_apply str ×2, Deep+config_ref); 5 auth/CSRF/Origin negative tests passed immediately (behaviour correct, coverage was the gap).
 - GREEN: `_export_impl` validates delivery_id / loads explicit version or 404 / picks highest integer / emits EXPORT_REFUSED; `check_sufficiency` persists evidence_refs; `verify_apply` converts repo; web Deep gated on effective strategy; ledger RED commits synced; plus P2 fail-closed binding + absolute git-common-dir, apply-plan schema patches, budget/wall stop-before-record.
 - Full suite 450 OK. README cites 580dfbf (no amend). Next: independent diff/test verification, then Gate B-b round-4 review.
+
+
+## Round-5 (user-authorized, D31) — D1 closed at root cause — 5ee6ac7, 455 OK
+
+- Round-4 门禁 FAIL 唯一 P1 = D1（/deliver 遍历）；Round-5：共享 validate_delivery_id 置于 version.py，强制于 build_delivery/create/supersede/_deliver_impl(422)/CLI；RED 9 项（遍历、.versions、绝对、非字符串、corrupt json、artifact 跨会话、/decisions 矩阵）。
+- D2 artifact preview run-scoped；D3 墙钟 payload 口径；D4 expires_at fail-closed；D6 键名对齐冻结计划；D7 /decisions 入矩阵；D8 corrupt→409。
+- Full suite 455 OK。README 措辞修正（D5）。Next: Gate B-b round-5 review → PARTIAL → Phase C。

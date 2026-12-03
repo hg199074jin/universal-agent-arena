@@ -1,7 +1,7 @@
 # Phase B-b 验收与门禁记录（V2.0b，2026-12-03）
 
 分支 `feat/arena-v3-program`。计划：`docs/validation/program/phase-b-b-plan.md`（rev2.1）。
-基线：`dbf849d` 360 OK → BB01 后 372 → BB02 后 382 → BB03/04/05 后 **393 OK** → Gate B-b 审阅 FAIL（4 P0+7 P1）→ 整改 `d3ff96c` 402 OK → 复审 FAIL（4 P0+6 P1）→ 二次整改 `be45215` 433 OK → 第三轮审阅 FAIL（0 P0+5 P1）→ 用户授权 Round-4 整改 **`580dfbf` 450 OK**（协调者运行），待第四轮独立审阅。
+基线：`dbf849d` 360 OK → BB01 后 372 → BB02 后 382 → BB03/04/05 后 **393 OK** → Gate B-b 审阅 FAIL（4 P0+7 P1）→ 整改 `d3ff96c` 402 OK → 复审 FAIL（4 P0+6 P1）→ 二次整改 `be45215` 433 OK → 第三轮审阅 FAIL（0 P0+5 P1）→ 用户授权 Round-4 整改 `580dfbf` 450 OK → 第四轮审阅 FAIL（1 P1：/deliver delivery_id 遍历，D1）→ 用户授权 Round-5 整改 **`5ee6ac7` 455 OK**（协调者运行），待第五轮独立审阅。
 
 ## BB01–BB05 实施
 
@@ -29,4 +29,4 @@
 
 ## 门禁
 
-Gate B-b：round-3 FAIL 后用户授权 Round-4（D30），五项 P1 全部以 RED→GREEN 关闭于 `580dfbf`（450 OK），待第四轮独立审阅；预期 PARTIAL（BB-T15 真实 Deep、渲染实测、Windows 子项 BLOCKED，D18/D06）。
+Gate B-b：Round-4 五项 P1 RED→GREEN 于 `580dfbf`；Round-4 审阅新发现 D1（/deliver 遍历，P1）→ Round-5 于 `5ee6ac7` 关闭（共享校验器根因修复 + D2/D3/D4/D6/D7/D8），9 项行为测试 RED→GREEN、auth 矩阵新增 /decisions；待第五轮独立审阅；预期 PARTIAL（BB-T15 真实 Deep、渲染实测、Windows 子项 BLOCKED，D18/D06）。
