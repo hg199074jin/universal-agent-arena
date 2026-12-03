@@ -1,0 +1,57 @@
+:root {
+  color-scheme: light dark;
+  --fg: #1d1f23;
+  --bg: #fafafa;
+  --accent: #2f5d9a;
+  --danger: #a4262c;
+  --muted: #6b7280;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --fg: #eceff3; --bg: #14161a; --accent: #8ab4f8; --danger: #f28b82; --muted: #9aa0a6; }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto;
+  max-width: 72rem;
+  padding: 1rem;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--fg);
+  background: var(--bg);
+  line-height: 1.55;
+}
+header { display: flex; flex-wrap: wrap; gap: 1rem; align-items: baseline; justify-content: space-between; }
+nav a { margin-right: 1rem; color: var(--accent); }
+nav a:focus-visible, button:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+label { display: block; margin: 0.75rem 0; }
+textarea, select, button, input { font: inherit; }
+textarea { width: 100%; }
+button { padding: 0.5rem 1rem; }
+.error { color: var(--danger); }
+.note { color: var(--muted); }
+.badge {
+  display: inline-block;
+  border: 1px solid currentColor;
+  border-radius: 0.5rem;
+  padding: 0 0.5rem;
+  margin-left: 0.5rem;
+}
+.badge::before { content: "● "; }
+.cards { display: flex; flex-wrap: wrap; gap: 1rem; }
+.card {
+  flex: 1 1 20rem;
+  min-width: 16rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  overflow-wrap: anywhere;
+}
+table { width: 100%; border-collapse: collapse; }
+th, td { border-bottom: 1px solid var(--muted); padding: 0.4rem; text-align: left; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 40rem) {
+  header { flex-direction: column; }
+  .cards { flex-direction: column; }
+}

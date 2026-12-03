@@ -24,7 +24,7 @@ from ..runner import TERMINAL_STATES, SlotError, cancel_run, cancel_slot, load_r
 from ..runtime.events import replay as replay_events
 from ..storage import projection
 from .auth import ExchangeError, SessionRegistry, cookie_name, cookie_header, validate_landing_path
-from .handles import HandleError, resolve_handle
+from .handles import HandleError, list_handles, resolve_handle
 
 MAX_BODY_BYTES = 1024 * 1024
 SSE_POLL_SECONDS = 0.5
@@ -306,12 +306,52 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             {"error_code": exc.code, "message": exc.message, "retryable": exc.retryable, "request_id": uuid.uuid4().hex},
         )
 
+    def _send_html(self, body: bytes, content_type: str = "text/html; charset=utf-8") -> None:
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'self'",
+        )
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _static_file(self, name: str) -> Path:
+        allowed = {"app.js": "application/javascript; charset=utf-8", "style.css": "text/css; charset=utf-8"}
+        if name not in allowed:
+            raise ApiError(404, "NOT_FOUND", "static asset not found")
+        path = Path(__file__).resolve().parent / "static" / name
+        self._send_html(path.read_bytes(), allowed[name])
+        return path
+
     def _route(self, method: str) -> None:
         try:
             self._check_host()
             path = urlsplit(self.path).path
+            if method == "GET" and path == "/":
+                self._send_html((Path(__file__).resolve().parent / "static" / "index.html").read_bytes())
+                return
+            if method == "GET" and path.startswith("/static/"):
+                self._static_file(path[len("/static/"):])
+                return
             if method == "GET" and path == "/api/v1/health":
                 self._send_json(200, {"status": "ok"})
+                return
+            if method == "GET" and path == "/api/v1/session":
+                session = self._session()
+                self._send_json(200, {"csrf_token": session.csrf_token})
+                return
+            if method == "GET" and path == "/api/v1/handles":
+                self._session()
+                public = [
+                    {"handle": item["handle"], "kind": item["kind"], "label": item.get("label")}
+                    for item in list_handles(self.app.root)
+                ]
+                self._send_json(200, {"handles": public})
                 return
             if method == "POST" and path == "/api/v1/session/exchange":
                 self._exchange()

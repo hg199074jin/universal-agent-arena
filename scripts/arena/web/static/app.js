@@ -1,0 +1,223 @@
+"use strict";
+
+const state = { csrf: null, session: false };
+
+async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json" };
+  if (state.csrf) headers["X-CSRF-Token"] = state.csrf;
+  const response = await fetch(path, { credentials: "same-origin", ...options, headers });
+  const text = await response.text();
+  let body = {};
+  try { body = text ? JSON.parse(text) : {}; } catch { body = {}; }
+  if (!response.ok) {
+    const error = new Error(body.message || `HTTP ${response.status}`);
+    error.code = body.error_code || "ERROR";
+    error.status = response.status;
+    throw error;
+  }
+  return body;
+}
+
+async function boot() {
+  const fragment = new URLSearchParams(location.hash.replace(/^#/, ""));
+  const code = fragment.get("code");
+  if (code) {
+    const body = await api("/api/v1/session/exchange", {
+      method: "POST",
+      body: JSON.stringify({ code, landing_path: "/" }),
+    });
+    state.csrf = body.csrf_token;
+    state.session = true;
+    history.replaceState(null, "", location.pathname + location.search + "#/task");
+  } else {
+    // Existing cookie session: recover the CSRF token from the live session.
+    try {
+      const session = await api("/api/v1/session");
+      state.csrf = session.csrf_token;
+      state.session = true;
+    } catch {
+      state.session = false;
+      document.getElementById("app").replaceChildren(
+        el("p", "会话已失效。请从命令行重新打开 Web 地址（一次性交换码）。", { class: "error" })
+      );
+      return;
+    }
+  }
+  window.addEventListener("hashchange", route);
+  await route();
+}
+
+function el(tag, text, attrs = {}) {
+  const node = document.createElement(tag);
+  if (text !== undefined && text !== null) node.textContent = String(text);
+  for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+  return node;
+}
+
+async function route() {
+  const app = document.getElementById("app");
+  app.replaceChildren();
+  const hash = location.hash || "#/task";
+  if (hash.startsWith("#/task")) return renderTask(app);
+  if (hash.startsWith("#/review")) return renderReview(app, hash.split("/")[2] || "");
+  if (hash.startsWith("#/history")) return renderHistory(app);
+  return renderTask(app);
+}
+
+function clone(templateId) {
+  return document.getElementById(templateId).content.cloneNode(true);
+}
+
+async function renderTask(app) {
+  app.appendChild(clone("task-template"));
+  const form = document.getElementById("create-form");
+  const error = document.getElementById("create-error");
+  try {
+    const handles = await api("/api/v1/handles");
+    const inputSelect = document.getElementById("input-handles");
+    const configSelect = document.getElementById("config-handles");
+    for (const handle of handles.handles || []) {
+      const option = el("option", `${handle.label || handle.handle} (${handle.kind})`);
+      option.value = handle.handle;
+      if (handle.kind === "input") inputSelect.appendChild(option);
+      else configSelect.appendChild(option);
+    }
+    if (!inputSelect.options.length) {
+      error.textContent = "没有已授权输入目录。请先在命令行运行 doctor --register-input <路径>。";
+    }
+  } catch (err) {
+    error.textContent = err.message;
+  }
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    error.textContent = "";
+    const data = new FormData(form);
+    const payload = {
+      task_text: String(data.get("task_text") || ""),
+      input_handle: String(data.get("input_handle") || ""),
+      config_ref: String(data.get("config_ref") || "") || undefined,
+      workspace_type: String(data.get("workspace_type") || "Document"),
+      quick: data.get("quick") === "on",
+      create_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+    };
+    try {
+      const result = await api("/api/v1/runs", { method: "POST", body: JSON.stringify(payload) });
+      showRun(result.run_id);
+    } catch (err) {
+      error.textContent = `${err.code}: ${err.message}`;
+    }
+  });
+  const existing = sessionStorage.getItem("arena.last_run");
+  if (existing) showRun(existing);
+}
+
+async function showRun(runId) {
+  sessionStorage.setItem("arena.last_run", runId);
+  const section = document.getElementById("run-status");
+  section.hidden = false;
+  document.getElementById("run-id").textContent = runId;
+  const list = document.getElementById("slot-list");
+  const cancel = document.getElementById("cancel-run");
+  cancel.onclick = async () => {
+    try { await api(`/api/v1/runs/${runId}/cancel`, { method: "POST", body: "{}" }); } catch (err) { alert(err.message); }
+  };
+  const poll = async () => {
+    try {
+      const status = await api(`/api/v1/runs/${runId}`);
+      document.getElementById("run-state").textContent = status.state;
+      list.replaceChildren();
+      for (const [slot, info] of Object.entries(status.workers || {})) {
+        const item = el("li", `${slot}: ${info.status}`);
+        const slotCancel = el("button", "取消此槽");
+        slotCancel.type = "button";
+        slotCancel.onclick = async () => {
+          try { await api(`/api/v1/runs/${runId}/slots/${slot}/cancel`, { method: "POST", body: "{}" }); } catch (err) { alert(err.message); }
+        };
+        const replay = el("button", "重跑此槽");
+        replay.type = "button";
+        replay.onclick = async () => {
+          try { await api(`/api/v1/runs/${runId}/slots/${slot}/replay`, { method: "POST", body: "{}" }); } catch (err) { alert(err.message); }
+        };
+        item.appendChild(slotCancel);
+        item.appendChild(replay);
+        list.appendChild(item);
+      }
+      if (!["COMPLETED", "FAILED", "CANCELLED", "INTERRUPTED"].includes(status.state)) {
+        setTimeout(poll, 1000);
+      }
+    } catch (err) {
+      list.replaceChildren(el("li", `状态读取失败：${err.message}`));
+    }
+  };
+  await poll();
+}
+
+async function renderReview(app, runId) {
+  app.appendChild(clone("review-template"));
+  const pending = document.getElementById("review-pending");
+  const cards = document.getElementById("candidates");
+  const verdictSection = document.getElementById("verdict");
+  const target = runId || sessionStorage.getItem("arena.last_run") || "";
+  if (!target) { pending.textContent = "尚未选择运行。请先在任务页启动或从历史进入。"; return; }
+  try {
+    const body = await api(`/api/v1/runs/${target}/candidates`);
+    if (body.pending) { pending.textContent = "候选尚未冻结，等待运行完成…"; return; }
+    pending.textContent = "只看匿名槽位与证据，不显示身份。";
+    for (const candidate of body.candidates || []) {
+      const card = el("article", undefined, { class: "card" });
+      card.appendChild(el("h3", `匿名槽 ${candidate.slot}`));
+      card.appendChild(el("p", `评分：${candidate.score === null || candidate.score === undefined ? "待 ZCode 裁决" : candidate.score}`));
+      const summary = candidate.result && candidate.result.summary ? candidate.result.summary : "（无摘要）";
+      card.appendChild(el("p", summary));
+      const details = el("details");
+      details.appendChild(el("summary", "查看完整结果"));
+      details.appendChild(el("pre", JSON.stringify(candidate.result || {}, null, 2)));
+      card.appendChild(details);
+      cards.appendChild(card);
+    }
+    const verdict = await api(`/api/v1/runs/${target}/verdict`);
+    if (!verdict.pending) {
+      verdictSection.hidden = false;
+      document.getElementById("verdict-text").textContent = verdict.verdict_markdown || "";
+    }
+  } catch (err) {
+    pending.textContent = `读取失败：${err.message}`;
+  }
+}
+
+async function renderHistory(app) {
+  app.appendChild(clone("history-template"));
+  const body = document.getElementById("history-body");
+  const note = document.getElementById("index-state");
+  try {
+    const runs = await api("/api/v1/runs");
+    note.textContent = runs.index_state === "OK"
+      ? "索引正常"
+      : `索引状态：${runs.index_state}。请运行 doctor --rebuild-index 后再查看历史。`;
+    for (const run of runs.items || []) {
+      const row = el("tr");
+      const link = el("a", run.run_id);
+      link.href = `#/review/${run.run_id}`;
+      const cell = el("td"); cell.appendChild(link);
+      row.appendChild(cell);
+      row.appendChild(el("td", run.run_state));
+      row.appendChild(el("td", run.workspace_type || "unknown"));
+      row.appendChild(el("td", run.last_seq));
+      body.appendChild(row);
+    }
+    if (!(runs.items || []).length) {
+      const row = el("tr");
+      const cell = el("td", "暂无已索引运行。旧 V1 运行只读展示，缺字段为 unknown。");
+      cell.colSpan = 4;
+      row.appendChild(cell);
+      body.appendChild(row);
+    }
+  } catch (err) {
+    note.textContent = `历史读取失败：${err.message}`;
+  }
+}
+
+boot().catch((err) => {
+  const app = document.getElementById("app");
+  app.replaceChildren(el("p", `初始化失败：${err.message}`, { class: "error" }));
+});

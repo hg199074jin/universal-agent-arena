@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Universal Agent Arena</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>通用 Agent 赛马场</h1>
+    <nav aria-label="主导航">
+      <a href="#/task">任务</a>
+      <a href="#/review">评审</a>
+      <a href="#/history">历史</a>
+    </nav>
+  </header>
+  <main id="app" aria-live="polite">
+    <p class="loading">加载中…</p>
+  </main>
+  <template id="task-template">
+    <section aria-labelledby="task-heading">
+      <h2 id="task-heading">创建任务</h2>
+      <form id="create-form">
+        <label>任务文本<textarea name="task_text" rows="6" required></textarea></label>
+        <label>输入目录（CLI 已授权 handle）<select name="input_handle" id="input-handles" required></select></label>
+        <label>配置（可选）<select name="config_ref" id="config-handles"><option value="">默认配置</option></select></label>
+        <label>工作区类型
+          <select name="workspace_type"><option>Document</option><option>Build</option></select>
+        </label>
+        <label><input type="checkbox" name="quick"> Quick（两名选手）</label>
+        <button type="submit">启动赛马</button>
+        <p id="create-error" role="alert" class="error"></p>
+      </form>
+      <section id="run-status" hidden>
+        <h3>运行状态 <span id="run-state" class="badge"></span></h3>
+        <p>运行 ID：<code id="run-id"></code></p>
+        <ul id="slot-list"></ul>
+        <button id="cancel-run" type="button">取消整场</button>
+      </section>
+    </section>
+  </template>
+  <template id="review-template">
+    <section aria-labelledby="review-heading">
+      <h2 id="review-heading">匿名评审</h2>
+      <p id="review-pending">等待裁决…</p>
+      <div id="candidates" class="cards"></div>
+      <section id="verdict" hidden>
+        <h3>裁决</h3>
+        <pre id="verdict-text"></pre>
+      </section>
+    </section>
+  </template>
+  <template id="history-template">
+    <section aria-labelledby="history-heading">
+      <h2 id="history-heading">历史运行</h2>
+      <p id="index-state" class="note"></p>
+      <table>
+        <thead><tr><th>Run</th><th>状态</th><th>类型</th><th>最后序号</th></tr></thead>
+        <tbody id="history-body"></tbody>
+      </table>
+    </section>
+  </template>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
