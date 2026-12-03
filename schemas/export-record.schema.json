@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena export record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "export_id",
+    "delivery_id",
+    "version",
+    "format",
+    "path",
+    "sha256"
+  ],
+  "properties": {
+    "export_id": {
+      "type": "string"
+    },
+    "delivery_id": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer"
+    },
+    "format": {
+      "type": "string",
+      "enum": [
+        "word",
+        "excel",
+        "pdf"
+      ]
+    },
+    "path": {
+      "type": "string"
+    },
+    "sha256": {
+      "type": "string"
+    },
+    "render_status": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

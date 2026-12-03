@@ -62,7 +62,7 @@ class ClaimGroupTests(unittest.TestCase):
         groups = build_claim_groups(self._claims(), merge_mode="deterministic")
         subjects = {group["subject"] for group in groups}
         self.assertIn("alpha", subjects)
-        alpha = next(group for group in groups if group["subject"] == "alpha")
+        alpha = next(group for group in groups if "a1" in group["claim_ids"])
         self.assertGreaterEqual(len(alpha["claim_ids"]), 2)
 
     def test_merge_noop_below_thresholds(self):

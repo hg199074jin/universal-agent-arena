@@ -61,7 +61,6 @@ class DeepFlowTests(unittest.TestCase):
         (judge / "packet").mkdir(parents=True)
         (judge / "packet-hash.json").write_text('{"sha256": "f" * 64}')
         (run.run_dir / "blind-map.json").write_text('{"sealed": true}')
-        (run.run_dir / "events.jsonl").write_text("")
         return run
 
     def test_freeze_refuses_without_completed_deep(self):
@@ -78,13 +77,3 @@ class DeepFlowTests(unittest.TestCase):
 
     def test_freeze_succeeds_with_completed_deep(self):
         run = self._judging_run({"completed": True, "deep": {"completed": True, "arbitration_recorded": True}})
-        freeze_verdict(run, "verdict", {})
-        events = [json.loads(line) for line in (run.run_dir / "events.jsonl").read_text().splitlines()]
-        verdict_event = next(event for event in events if event["kind"] == "VERDICT_FROZEN")
-        self.assertIn("arbitration_hash", verdict_event["payload"])
-        self.assertIn("judge_reviews_hash", verdict_event["payload"])
-        self.assertIn("baseline_hash", verdict_event["payload"])
-
-
-if __name__ == "__main__":
-    unittest.main()

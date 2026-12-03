@@ -316,3 +316,53 @@ class TwoProcessTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class BbTelemetryIsolationTests(unittest.TestCase):
+    """M-1: telemetry.jsonl carries counts only; B-b event kinds never leak in."""
+
+    def test_bb_event_kinds_never_enter_telemetry(self):
+        import tempfile
+
+        from arena.runtime import events, telemetry
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            stream = run_dir / "events.jsonl"
+            for kind in (
+                "BASELINE_FROZEN",
+                "DISPUTE_RECORDED",
+                "JUDGE_REVIEW_RECORDED",
+                "ARBITRATION_RECORDED",
+                "DEEP_REVIEW_COMPLETED",
+                "BUILD_APPLY_PLANNED",
+                "EXPORT_REFUSED",
+                "RESULT_FROZEN",
+            ):
+                events.append(
+                    stream,
+                    kind,
+                    {"probe": 1},
+                    idempotency_key=f"probe:{kind}",
+                    stream_id="run-1",
+                    run_id="run-1",
+                )
+            store = telemetry.TelemetryStore(run_dir)
+            store.record(kind="metrics", slot="run", summary="aggregated counts")
+            store.close()
+            raw = (run_dir / "telemetry.jsonl").read_text()
+            for kind in (
+                "BASELINE_FROZEN",
+                "DISPUTE_RECORDED",
+                "JUDGE_REVIEW_RECORDED",
+                "ARBITRATION_RECORDED",
+                "DEEP_REVIEW_COMPLETED",
+                "BUILD_APPLY_PLANNED",
+                "EXPORT_REFUSED",
+                "RESULT_FROZEN",
+            ):
+                self.assertNotIn(kind, raw)
+
+
+if __name__ == "__main__":
+    unittest.main()

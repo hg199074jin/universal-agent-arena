@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -66,11 +67,24 @@ def _checks(repo: Path, expected_head: str, expected_plan_hash: str) -> str | No
     return None
 
 
-def plan_apply(repo: Path, *, files: list[str], expected_head: str) -> dict:
+def plan_apply(repo: Path, *, files: list[str], patches: dict[str, str], expected_head: str) -> dict:
     binding = _repo_binding(repo)
     problem = _checks(repo, expected_head, "")
+    if problem:
+        _emit_rejected(repo, "", problem, run_dir=None)
+        raise ApplyError(f"plan refused: {problem}")
     plan_hash = hashlib.sha256(
-        json.dumps({"repo": binding["repo"], "head": binding["target_head"], "files": sorted(files)}, sort_keys=True).encode()
+        json.dumps(
+            {
+                "repo": binding["repo"],
+                "head": binding["target_head"],
+                "files": sorted(files),
+                "result_hash": hashlib.sha256(
+                    json.dumps({k: patches[k] for k in sorted(patches)}, sort_keys=True).encode()
+                ).hexdigest(),
+            },
+            sort_keys=True,
+        ).encode()
     ).hexdigest()[:32]
     return {
         "step": "plan",
@@ -78,6 +92,7 @@ def plan_apply(repo: Path, *, files: list[str], expected_head: str) -> dict:
         "repo": binding["repo"],
         "target_head": binding["target_head"],
         "files": sorted(files),
+        "patches": {k: patches[k] for k in sorted(patches)},
     }
 
 
@@ -86,6 +101,8 @@ def approve_apply(plan: dict, *, reason: str, approval_ttl_hours: float = 24) ->
     return {
         "step": "approve",
         "plan_hash": plan["plan_hash"],
+        "repo": plan.get("repo"),
+        "target_head": plan.get("target_head"),
         "approved": True,
         "reason": reason,
         "expires_at": expires.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -93,6 +110,8 @@ def approve_apply(plan: dict, *, reason: str, approval_ttl_hours: float = 24) ->
 
 
 def apply_plan(repo: Path, plan: dict, approval: dict, *, run_dir: Path) -> dict:
+    if approval.get("plan_hash") != plan.get("plan_hash"):
+        raise ApplyError("approval does not match this plan")
     if not approval.get("approved"):
         raise ApplyError("unapproved: apply requires an approval record")
     expires_at = datetime.strptime(approval["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
@@ -100,39 +119,119 @@ def apply_plan(repo: Path, plan: dict, approval: dict, *, run_dir: Path) -> dict
         raise ApplyError("approval expired")
     problem = _checks(repo, plan["target_head"], plan["plan_hash"])
     if problem:
+        _emit_rejected(repo, plan["plan_hash"], problem, run_dir=run_dir)
         raise ApplyError(f"apply refused: {problem}")
+    for relative in plan["files"]:
+        if ".." in Path(relative).parts or Path(relative).is_absolute():
+            raise ApplyError(f"unsafe path in plan: {relative}")
     repo = Path(repo)
-    preimage_dir = Path(run_dir) / "apply" / plan["plan_hash"] / "preimage"
+    run_dir = Path(run_dir)
+    preimage_dir = run_dir / "apply" / plan["plan_hash"] / "preimage"
     preimage_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    applied_log = Path(run_dir) / "apply" / plan["plan_hash"] / "applied.jsonl"
+    # Preflight: capture EVERY target file + git status + HEAD before any write.
+    preimage_index = preimage_dir / "preimage-index.json"
+    preimage_index.write_text(
+        json.dumps(
+            {
+                "git_status": subprocess.run(
+                    ["git", "-C", str(repo), "status", "--porcelain"], capture_output=True, text=True
+                ).stdout,
+                "HEAD": plan["target_head"],
+                "files": {
+                    relative: hashlib.sha256(plan["patches"][relative].encode()).hexdigest()
+                    for relative in plan["files"]
+                },
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n"
+    )
+    for relative in plan["files"]:
+        source = repo / relative
+        target = preimage_dir / relative
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if source.is_file() and not target.exists():
+            target.write_bytes(source.read_bytes())
+    applied_log = run_dir / "apply" / plan["plan_hash"] / "applied.jsonl"
     applied: list[str] = []
     for relative in plan["files"]:
         source = repo / relative
         if not source.is_file():
             _emit_failed(run_dir, plan["plan_hash"], applied)
             raise ApplyError(f"file vanished mid-apply: {relative}")
-        preimage = preimage_dir / relative
-        preimage.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        if not preimage.exists():
-            preimage.write_bytes(source.read_bytes())
+        content = plan.get("patches", {}).get(relative)
+        if content is None:
+            raise ApplyError(f"plan carries no patch content for {relative}")
         tmp = source.with_suffix(source.suffix + ".arena-tmp")
-        tmp.write_text(source.read_text(errors="replace") + f"\n# applied by plan {plan['plan_hash'][:8]}\n")
-        tmp.replace(source)
+        tmp.write_text(content)
+        tmp.chmod(0o644)
+        os.replace(tmp, source)
         with applied_log.open("a", encoding="utf-8") as handle:
-            handle.write(json.dumps({"file": relative, "at": _utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")}) + "\n")
+            handle.write(json.dumps({"file": relative, "sha256": hashlib.sha256(content.encode()).hexdigest()}) + "\n")
         applied.append(relative)
+    _emit_step(run_dir, "apply", plan["plan_hash"])
     return {"step": "apply", "plan_hash": plan["plan_hash"], "applied": applied}
 
 
-def verify_apply(repo: Path, plan: dict) -> dict:
+def verify_apply(repo: Path, plan: dict, *, run_dir: Path | None = None) -> dict:
+    """Verify applied files match the plan's recorded hashes (fail-closed)."""
     binding = _repo_binding(repo)
+    run_dir = run_dir or (Path(repo).parent / "runs" / "apply-verify")
+    index = {}
+    index_path = run_dir / "apply" / plan["plan_hash"] / "preimage" / "preimage-index.json"
+    if not index_path.exists():
+        raise ApplyError("verify refused: no preimage index (apply never ran or was cleaned)")
+    index = json.loads(index_path.read_text())
+    mismatches: list[str] = []
+    for relative in plan["files"]:
+        source = repo / relative
+        expected = index["files"].get(relative)
+        if expected is None:
+            mismatches.append(relative)
+            continue
+        if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != expected:
+            mismatches.append(relative)
+    verified = not mismatches
+    _emit_step(run_dir, "verify", plan["plan_hash"] if verified else None, ok=verified)
     return {
         "step": "verify",
         "plan_hash": plan["plan_hash"],
         "repo": binding["repo"],
         "target_head": binding["target_head"],
-        "applied_files": plan["files"],
+        "verified": verified,
+        "mismatches": mismatches,
     }
+
+
+def _emit_step(run_dir: Path, step: str, plan_hash: str | None, *, ok: bool = True) -> None:
+    if not plan_hash:
+        return
+    from ..runtime.events import append
+
+    append(
+        Path(run_dir) / "events.jsonl",
+        f"BUILD_APPLY_{step.upper()}",
+        {"step": step, "plan_hash": plan_hash, "ok": ok},
+        idempotency_key=f"apply:{Path(run_dir).name}:{step}:{plan_hash}",
+        stream_id=Path(run_dir).name,
+        run_id=Path(run_dir).name,
+    )
+
+
+def _emit_rejected(repo: Path, plan_hash: str, reason: str, *, run_dir: Path | None) -> None:
+    if run_dir is None:
+        return
+    from ..runtime.events import append
+
+    append(
+        Path(run_dir) / "events.jsonl",
+        "APPLY_REJECTED",
+        {"reason": reason, "plan_hash": plan_hash},
+        idempotency_key=f"apply-rejected:{Path(run_dir).name}:{plan_hash}:{reason}",
+        stream_id=Path(run_dir).name,
+        run_id=Path(run_dir).name,
+    )
 
 
 def _emit_failed(run_dir: Path, plan_hash: str, applied: list[str]) -> None:

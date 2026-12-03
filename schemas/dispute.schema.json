@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena dispute",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "dispute_id",
+    "group_ids",
+    "positions",
+    "materiality",
+    "challenges",
+    "resolution",
+    "unresolved_reason"
+  ],
+  "properties": {
+    "dispute_id": {
+      "type": "string"
+    },
+    "group_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "positions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "materiality": {
+      "type": "string"
+    },
+    "challenges": {
+      "type": "array",
+      "items": {
+        "type": "object"
+      }
+    },
+    "resolution": {
+      "type": "string"
+    },
+    "unresolved_reason": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

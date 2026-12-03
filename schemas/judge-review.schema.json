@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena judge review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "role",
+    "rubric_hash",
+    "baseline_hash",
+    "candidate_hash",
+    "order_seed",
+    "scores",
+    "veto",
+    "evidence_refs",
+    "rationale"
+  ],
+  "properties": {
+    "role": {
+      "type": "string"
+    },
+    "rubric_hash": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "baseline_hash": {
+      "type": "string"
+    },
+    "candidate_hash": {
+      "type": "string"
+    },
+    "order_seed": {
+      "type": "integer"
+    },
+    "scores": {
+      "type": "object"
+    },
+    "veto": {
+      "type": "boolean"
+    },
+    "evidence_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "rationale": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}

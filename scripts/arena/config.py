@@ -184,9 +184,9 @@ class ArenaConfig:
                 raise ConfigError(f"deep.{name} must be a positive integer")
         if self.deep["hard_cap"] < self.deep["planned_logical_calls"]:
             raise ConfigError("deep.hard_cap must be >= deep.planned_logical_calls")
-        if not isinstance(self.export, dict) or not isinstance(self.export.get("max_file_ratio"), (int, float)) or self.export["max_file_ratio"] <= 0:
+        if not isinstance(self.export, dict) or not isinstance(self.export.get("max_file_ratio"), (int, float)) or isinstance(self.export["max_file_ratio"], bool) or self.export["max_file_ratio"] <= 0:
             raise ConfigError("export.max_file_ratio must be positive")
-        if not isinstance(self.apply, dict) or not isinstance(self.apply.get("approval_ttl_hours"), (int, float)) or self.apply["approval_ttl_hours"] <= 0:
+        if not isinstance(self.apply, dict) or not isinstance(self.apply.get("approval_ttl_hours"), (int, float)) or isinstance(self.apply["approval_ttl_hours"], bool) or self.apply["approval_ttl_hours"] <= 0:
             raise ConfigError("apply.approval_ttl_hours must be positive")
         if self.strategy not in {"race", "review"}:
             raise ConfigError("strategy must be race or review")

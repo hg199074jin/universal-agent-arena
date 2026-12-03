@@ -396,14 +396,14 @@ def main(argv=None) -> int:
             elif args.mode == "preview":
                 result = {"mode": "preview", "note": "preview records no writes"}
             elif args.mode == "approve":
-                plan = plan_apply(repo, files=args.files, expected_head="")
+                plan = plan_apply(repo, files=args.files, patches={}, expected_head="")
                 result = approve_apply(plan, reason=args.reason)
             elif args.mode == "apply":
-                plan = plan_apply(repo, files=args.files, expected_head="")
+                plan = plan_apply(repo, files=args.files, patches={}, expected_head="")
                 approval = approve_apply(plan, reason=args.reason)
                 result = apply_plan(repo, plan, approval, run_dir=Path(args.root) / "runs" / args.run_id)
             else:
-                plan = plan_apply(repo, files=args.files, expected_head="")
+                plan = plan_apply(repo, files=args.files, patches={}, expected_head="")
                 result = verify_apply(repo, plan)
         except ApplyError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))

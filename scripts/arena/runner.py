@@ -1139,6 +1139,12 @@ def run_existing(root: str | Path, run_id: str) -> None:
         # Legacy state must not report COMPLETED before verdict freeze/reveal;
         # quorum.partial_quorum carries degradation instead (wait/poll race removed).
         build_judge_packet(run, root)
+        try:
+            from .config import config_from_dict as _config_from_dict
+
+            deep_config = _config_from_dict(run.manifest["config"]).deep or {}
+        except Exception:
+            deep_config = {}
         strategy = run.manifest.get("strategy") or "race"
         if strategy == "review":
             from .review import run_review
@@ -1167,13 +1173,26 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 # R11a stays satisfied through manifest["review"]["completed"].
                 from .review.deep import run_deep_review
 
-                deep_report = run_deep_review(run.run_dir)
+                try:
+                    from .config import config_from_dict as _config_from_dict
+
+                    deep_config = _config_from_dict(run.manifest["config"]).deep or {}
+                except Exception:
+                    deep_config = {}
+                deep_report = run_deep_review(
+                    run.run_dir,
+                    top_k=int(deep_config.get("top_k", 5)),
+                    planned_logical_calls=int(deep_config.get("planned_logical_calls", 11)),
+                    hard_cap=int(deep_config.get("hard_cap", 12)),
+                    wall_clock_seconds=int(deep_config.get("wall_clock_seconds", 1800)),
+                    concurrency=int(deep_config.get("concurrency", 4)),
+                )
+                arbitration_dir = run.run_dir / "review" / "arbitration"
                 run.manifest.setdefault("review", {})["deep"] = {
                     "completed": deep_report.completed,
                     "incomplete": deep_report.incomplete,
-                    "arbitration_recorded": bool(
-                        (deep_report.disputes or deep_report.judges)
-                    ),
+                    "arbitration_recorded": arbitration_dir.exists()
+                    and bool(list(arbitration_dir.glob("*.json"))),
                 }
                 run.save_manifest()
                 lifecycle.append_run_event(

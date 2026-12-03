@@ -29,30 +29,30 @@ def read_docx(path: Path | str, *, section: str | None = None, table_id: str | N
     if not path.is_file():
         return _fail(f"file does not exist: {path}")
     try:
-        archive = zipfile.ZipFile(path)
+        with zipfile.ZipFile(path) as archive:
+            names = archive.namelist()
+            if len(names) > XLSX_MAX_MEMBERS:
+                return _fail(f"docx member count {len(names)} exceeds cap {XLSX_MAX_MEMBERS}")
+            members: dict[str, bytes] = {}
+            total = 0
+            for name in names:
+                try:
+                    info = archive.getinfo(name)
+                    raw = archive.read(name)
+                except (zipfile.BadZipFile, OSError) as exc:
+                    return _fail(f"docx member unreadable: {name}: {exc}")
+                if info.file_size > XLSX_MAX_MEMBER_BYTES:
+                    return _fail(f"docx member {name} exceeds {XLSX_MAX_MEMBER_BYTES} bytes (unsupported, not truncated)")
+                if info.compress_size > 0 and info.file_size > XLSX_MAX_RATIO * info.compress_size:
+                    return _fail(f"docx member {name} compression ratio exceeds {XLSX_MAX_RATIO}:1")
+                if len(raw) == 0:
+                    continue
+                total += len(raw)
+                if total > XLSX_MAX_TOTAL_BYTES:
+                    return _fail(f"docx total decompressed size exceeds {XLSX_MAX_TOTAL_BYTES}")
+                members[name] = raw
     except (zipfile.BadZipFile, OSError) as exc:
         return _fail(f"docx is not a readable zip archive: {exc}")
-    names = archive.namelist()
-    if len(names) > XLSX_MAX_MEMBERS:
-        return _fail(f"docx member count {len(names)} exceeds cap {XLSX_MAX_MEMBERS}")
-    members: dict[str, bytes] = {}
-    total = 0
-    for name in names:
-        try:
-            raw = archive.read(name)
-            compressed = archive.getinfo(name).compress_size
-        except (zipfile.BadZipFile, OSError) as exc:
-            return _fail(f"docx member unreadable: {name}: {exc}")
-        if len(raw) > XLSX_MAX_MEMBER_BYTES:
-            return _fail(f"docx member {name} exceeds {XLSX_MAX_MEMBER_BYTES} bytes (unsupported, not truncated)")
-        if compressed > 0 and len(raw) > XLSX_MAX_RATIO * compressed:
-            return _fail(f"docx member {name} compression ratio exceeds {XLSX_MAX_RATIO}:1")
-        if len(raw) == 0:
-            continue
-        total += len(raw)
-        if total > XLSX_MAX_TOTAL_BYTES:
-            return _fail(f"docx total decompressed size exceeds {XLSX_MAX_TOTAL_BYTES}")
-        members[name] = raw
     document = members.get("word/document.xml")
     if document is None:
         return _fail("docx has no word/document.xml part")
@@ -143,11 +143,13 @@ def _parse_blocks(document: bytes) -> list[dict]:
         if tag == W_NS + "p":
             text = "".join(node.text or "" for node in child.iter(W_NS + "t"))
             style = child.find(f"{W_NS}pPr/{W_NS}pStyle")
+            style_val = (style.get(W_NS + "val") or "") if style is not None else ""
+            is_heading = bool(style_val) and "heading" in style_val.lower() or style_val.lower() in {"1", "2", "3"}
             blocks.append(
                 {
                     "kind": "paragraph",
                     "text": text,
-                    "is_heading": style is not None and bool(style.get(W_NS + "val")),
+                    "is_heading": is_heading,
                 }
             )
         elif tag == W_NS + "tbl":

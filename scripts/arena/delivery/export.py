@@ -45,11 +45,16 @@ def export_delivery(delivery_doc: dict, *, output_dir: Path, fmt: str, source_by
     """Render one delivery document in the requested format (new file only)."""
     if fmt not in FORMAT_EXTENSIONS:
         raise ExportError(f"unsupported format: {fmt}")
-    output_dir = Path(output_dir)
+    delivery_id = str(delivery_doc.get("delivery_id", "delivery"))
+    if "/" in delivery_id or "\\" in delivery_id or delivery_id.startswith("."):
+        raise ExportError("export refused: delivery_id must be a simple name")
+    output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    delivery_id = delivery_doc.get("delivery_id", "delivery")
-    version = delivery_doc.get("version", 1)
-    target = output_dir / f"{delivery_id}-v{version}{FORMAT_EXTENSIONS[fmt]}"
+    version = int(delivery_doc.get("version", 1))
+    target_name = f"{delivery_id}-v{version}{FORMAT_EXTENSIONS[fmt]}"
+    target = output_dir / target_name
+    if not target.resolve().is_relative_to(output_dir):
+        raise ExportError("export refused: target escapes the export directory")
     if target.exists():
         raise ExportError("export refused: file exists (overwrite needs explicit confirmation)")
     if fmt == "word":
@@ -58,15 +63,21 @@ def export_delivery(delivery_doc: dict, *, output_dir: Path, fmt: str, source_by
         payload = _render_xlsx(delivery_doc)
     else:
         payload = _render_pdf(delivery_doc)
-    target.write_bytes(payload)
-    _check_ratio(source_bytes, len(payload))
+    _check_ratio(source_bytes, len(payload))  # refuse BEFORE writing
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    tmp.write_bytes(payload)
+    import os
+
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, target)
     record = {
         "export_id": "X" + hashlib.sha256(f"{delivery_id}:{version}:{fmt}".encode()).hexdigest()[:16],
         "delivery_id": delivery_id,
         "version": version,
         "format": fmt,
-        "path": target.name,
+        "path": target_name,
         "sha256": hashlib.sha256(payload).hexdigest(),
+        "render_status": "measured" if fmt != "pdf" else "not_supported (html print PoC)",
     }
     return record
 
@@ -126,8 +137,9 @@ def _render_xlsx(doc: dict) -> bytes:
     for index, (a, b) in enumerate(rows, start=1):
         row = ET.SubElement(sheet_data, f"{{{NS}}}row", {"r": str(index)})
         for column, value in (( "A", a), ("B", b)):
-            cell = ET.SubElement(row, f"{{{NS}}}c", {"r": f"{column}{index}"})
-            cell.text = _sanitize(value)
+            cell = ET.SubElement(row, f"{{{NS}}}c", {"r": f"{column}{index}", "t": "inlineStr"})
+            is_node = ET.SubElement(cell, f"{{{NS}}}is")
+            ET.SubElement(is_node, f"{{{NS}}}t").text = _sanitize(value)
     data = ET.tostring(worksheet, encoding="utf-8")
     content_types = (
         '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -168,11 +180,27 @@ def _render_pdf(doc: dict) -> bytes:
             f"<tr><td>{_sanitize(str(claim.get('claim_id', '')))}</td>"
             f"<td>{_sanitize(str(claim.get('status', '')))}</td></tr>"
         )
+    def esc(value) -> str:
+        import html as html_mod
+
+        return html_mod.escape(str(value))
+
+    cells = []
+    for claim in doc.get("claims", []):
+        cells.append(
+            "<tr>"
+            f"<td>{esc(claim.get('claim_id', ''))}</td>"
+            f"<td>{esc(claim.get('status', ''))}</td>"
+            f"<td>{esc(claim.get('statement', ''))}</td>"
+            f"<td>{esc(claim.get('amount', ''))}{esc(claim.get('unit') or '')}</td>"
+            "</tr>"
+        )
     html = (
         "<html><head><meta charset='utf-8'><title>Delivery</title></head><body>"
-        f"<h1>{_sanitize(str(doc.get('delivery_id', '')))} (v{doc.get('version', 1)})</h1>"
-        "<table border='1'><tr><th>claim_id</th><th>status</th></tr>"
-        + "".join(rows)
+        f"<h1>{esc(doc.get('delivery_id', ''))} (v{doc.get('version', 1)})</h1>"
+        "<table border='1'><tr><th>claim_id</th><th>status</th>"
+        "<th>statement</th><th>amount</th></tr>"
+        + "".join(cells)
         + "</table></body></html>"
     )
     return html.encode("utf-8")

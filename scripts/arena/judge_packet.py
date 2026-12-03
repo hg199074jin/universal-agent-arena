@@ -166,10 +166,11 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
     review = run.manifest.get("review") or {}
     if strategy == "review" and not review.get("completed"):
         raise JudgePacketError("REVIEW_INCOMPLETE: review strategy requires completed Rule+Evidence review before freeze")
-    if review.get("deep"):
-        if not review["deep"].get("completed"):
+    if run.manifest.get("review_depth") == "Deep" and strategy == "review":
+        if not review.get("deep", {}).get("completed"):
             raise JudgePacketError("REVIEW_INCOMPLETE: Deep review did not complete before freeze")
-        if not review["deep"].get("arbitration_recorded"):
+        deep_dir = run.run_dir / "review" / "arbitration"
+        if not deep_dir.exists() or not any(deep_dir.glob("*.json")):
             raise JudgePacketError("ARBITRATION_PENDING: Deep freeze requires recorded arbitration")
     if review.get("deterministic_failure"):
         raise JudgePacketError("DETERMINISTIC_FAILURE: veto hit cannot be overridden by voting")
@@ -186,6 +187,12 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
 
     rubric_report = run.run_dir / "review" / "report.json"
     checks_summary = run.run_dir / "evidence" / "manifest-summary.json"
+    baseline_hash = _baseline_hash(run)
+    arbitration_hash = _latest_arbitration_hash(run)
+    judge_reviews_hash = _judge_reviews_hash(run)
+    if run.manifest.get("review_depth") == "Deep":
+        if not (baseline_hash and arbitration_hash and judge_reviews_hash):
+            raise JudgePacketError("HASH_BINDING_INCOMPLETE: Deep verdict must bind baseline/arbitration/judge_review hashes")
     lifecycle.append_run_event(
         run,
         "VERDICT_FROZEN",
@@ -195,9 +202,9 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
             "packet_hash": freeze["packet_hash_sha256"],
             "blind_map_hash": freeze["blind_map_sha256"],
             "rubric_hash": _sha256(rubric_report) if rubric_report.exists() else None,
-            "baseline_hash": _baseline_hash(run),
-            "arbitration_hash": _latest_arbitration_hash(run),
-            "judge_reviews_hash": _judge_reviews_hash(run),
+            "baseline_hash": baseline_hash,
+            "arbitration_hash": arbitration_hash,
+            "judge_reviews_hash": judge_reviews_hash,
             "checks_hash": _sha256(checks_summary) if checks_summary.exists() else None,
             "version": 1,
         },

@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena apply plan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "step",
+    "plan_hash",
+    "repo",
+    "target_head",
+    "files"
+  ],
+  "properties": {
+    "step": {
+      "type": "string"
+    },
+    "plan_hash": {
+      "type": "string"
+    },
+    "repo": {
+      "type": "string"
+    },
+    "target_head": {
+      "type": "string"
+    },
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

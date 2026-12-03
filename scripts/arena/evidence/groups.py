@@ -81,7 +81,7 @@ def build_claim_groups(
                 open_group = [member]
                 continue
             lead = open_group[0]
-            group_anchors = set()
+            group_anchors: set = set()
             for claim in open_group:
                 group_anchors.update(claim.get("anchor_ids") or [])
             member_anchors = set(member.get("anchor_ids") or [])
@@ -90,7 +90,12 @@ def build_claim_groups(
                 overlap = len(group_anchors & member_anchors) / len(group_anchors | member_anchors)
             else:
                 overlap = 0.0
-            if sim >= similarity_threshold and overlap >= overlap_threshold:
+            amount_conflict = (
+                lead.get("amount") is not None
+                and member.get("amount") is not None
+                and lead.get("amount") != member.get("amount")
+            )
+            if sim >= similarity_threshold and overlap >= overlap_threshold and not amount_conflict:
                 open_group.append(member)
             else:
                 groups.append(_finalize_group(key, open_group))
@@ -120,27 +125,57 @@ def _mapping(
 
 
 def _finalize_group(key: tuple[str, str, str], merged: list[dict]) -> dict:
-    group_id = hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()[:16]
     lead = merged[0]
-    mappings = []
+    anchor_union: set = set()
+    for claim in merged:
+        anchor_union.update(claim.get("anchor_ids") or [])
+    overlap = (
+        len(anchor_union) / max(1, sum(len(c.get("anchor_ids") or []) for c in merged)) if anchor_union else 0.0
+    )
+    if len(merged) == 1:
+        # A split: one source statement decomposed into this claim.
+        mapping = _mapping(lead["claim_id"], "split_of", "singleton split", 1.0)
+        return {
+            "group_id": group_id_for(key, merged),
+            "claim_ids": [lead["claim_id"]],
+            "anchor_overlap": overlap,
+            "subject": key[0],
+            "period": key[1],
+            "amount": lead.get("amount"),
+            "unit": lead.get("unit"),
+            "mappings": [mapping],
+        }
+    # Multi-way: leader aggregates the rest; each leftover claim that stayed
+    # separate supports or contradicts the group instead of being silently merged.
+    mappings = [_mapping(lead["claim_id"], "aggregate_of", "lead claim of the group", 1.0)]
+    group_anchors = set(lead.get("anchor_ids") or [])
     for claim in merged[1:]:
+        member_anchors = set(claim.get("anchor_ids") or [])
         sim = similarity(lead.get("statement", ""), claim.get("statement", ""))
-        overlap = _anchor_overlap(lead, claim)
+        ov = (
+            len(group_anchors & member_anchors) / len(group_anchors | member_anchors)
+            if group_anchors and member_anchors
+            else 0.0
+        )
         mappings.append(
-            _mapping(
-                claim["claim_id"],
-                "aggregate_of",
-                f"aggregated: similarity={sim:.3f}, anchor_overlap={overlap:.3f}",
-                _confidence(sim, overlap),
-            )
+            _mapping(claim["claim_id"], "aggregate_of", f"aggregated: sim={sim:.3f}, overlap={ov:.3f}", _confidence(sim, ov))
         )
     return {
-        "group_id": group_id,
+        "group_id": group_id_for(key, merged),
         "claim_ids": [claim["claim_id"] for claim in merged],
-        "anchor_overlap": 1.0 if len(merged) > 1 else 0.0,
+        "anchor_overlap": overlap,
         "subject": key[0],
         "period": key[1],
         "amount": lead.get("amount"),
         "unit": lead.get("unit"),
         "mappings": mappings,
     }
+
+
+def group_id_for(key: tuple[str, str, str], merged: list[dict]) -> str:
+    """Stable per-bucket-and-members id (below-threshold splits never collide)."""
+    payload = {
+        "key": list(key),
+        "claim_ids": sorted(str(claim.get("claim_id", "")) for claim in merged),
+    }
+    return "G" + hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]

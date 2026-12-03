@@ -208,6 +208,15 @@
         "string",
         "null"
       ]
+    },
+    "deep": {
+      "type": "object"
+    },
+    "export": {
+      "type": "object"
+    },
+    "apply": {
+      "type": "object"
     }
   }
 }

@@ -94,6 +94,6 @@ def arbitrate(
         run_dir,
         "ARBITRATION_RECORDED",
         {"dispute_id": dispute_id, "version": version, "resolution": resolution},
-        key=f"arbitration:{run_dir.name}:{version}",
+        key=f"arbitration:{run_dir.name}:{dispute_id}:{version}",
     )
     return record

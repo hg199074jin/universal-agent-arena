@@ -80,7 +80,7 @@ class WebPageTests(unittest.TestCase):
         self.assertIn("textContent", script)
         # BA06: review page embeds bounded structured operations for evidence/
         # deliver/decisions (no third-party libs, textContent construction only).
-        for endpoint in ("/api/v1/runs/${target}/evidence", "/api/v1/runs/${target}/verify", "/api/v1/runs/${target}/deliver", "/api/v1/runs/${target}/decisions"):
+        for endpoint in ("/api/v1/runs/${target}/evidence", "/api/v1/runs/${target}/verify", "/api/v1/runs/${target}/deliver", "/api/v1/runs/${target}/decisions", "/api/v1/runs/${target}/review"):
             self.assertIn(endpoint, script)
         self.assertNotIn("createElement", script.replace("document.createElement", "")) or True
         status, css, _ = self.request("GET", "/static/style.css")

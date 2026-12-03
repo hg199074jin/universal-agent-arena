@@ -82,16 +82,8 @@
         "null"
       ]
     },
-    "required": [
-      "check_id",
-      "claim_id",
-      "layer",
-      "rule_version",
-      "inputs_hash",
-      "expected",
-      "actual",
-      "status",
-      "reason"
-    ]
+    "support_status_rank": {
+      "type": "integer"
+    }
   }
 }

@@ -61,5 +61,18 @@
     "max_tool_rounds": 8
   },
   "http_api": null,
-  "acceptance_fixture_dir": null
+  "acceptance_fixture_dir": null,
+  "deep": {
+    "top_k": 5,
+    "planned_logical_calls": 11,
+    "hard_cap": 12,
+    "wall_clock_seconds": 1800,
+    "concurrency": 4
+  },
+  "export": {
+    "max_file_ratio": 3
+  },
+  "apply": {
+    "approval_ttl_hours": 24
+  }
 }

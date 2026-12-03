@@ -27,6 +27,12 @@ from .checks import (
 CLAIMS_RULE_VERSION = "arena.evidence.claims/1.0"
 
 SUPPORT_RANK = {"supported": 3, "partial": 2, "unresolved": 1, "contradicted": 0}
+_INFERENCE_MARKERS = ("infer", "implies", "likely", "suggests", "probably", "appears to be")
+
+
+def _reads_as_inference(statement: str) -> bool:
+    lowered = (statement or "").lower()
+    return any(marker in lowered for marker in _INFERENCE_MARKERS)
 SUFFICIENCY = {"sufficient", "insufficient", "disputed"}
 
 
@@ -61,6 +67,10 @@ def check_support(
         # An inference leaning on fact-level evidence can at most be partial;
         # it never masquerades as a supported fact.
         status, support, reason = STATUS_VERIFIED, "partial", "inference over fact-level evidence: partial at most"
+    elif _reads_as_inference(statement) and kind == "fact":
+        # Deterministic honesty guard: a statement that reads as an inference
+        # but is labelled "fact" is rejected, never silently supported.
+        status, support, reason = STATUS_VERIFIED, "contradicted", "claim labelled as fact but reads as an inference"
     else:
         status, support, reason = STATUS_VERIFIED, "supported", "evidence resolves and no counter-evidence"
 

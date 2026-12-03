@@ -113,8 +113,8 @@ class ArenaApp:
         workspace_type = body.get("workspace_type", "Document")
         if workspace_type not in {"Document", "Build"}:
             raise ApiError(422, "INVALID_WORKSPACE", "workspace_type must be Document or Build")
-        if body.get("review_depth") == "Deep":
-            raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review is not implemented; use Standard")
+        if body.get("review_depth") == "Deep" and body.get("strategy") != "review":
+            raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review requires strategy=review")
         input_handle = body.get("input_handle")
         if not input_handle:
             raise ApiError(422, "MISSING_INPUT", "input_handle is required")
@@ -578,21 +578,25 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         return {"disputes": disputes, "arbitration_versions": arbitrations, "judge_reviews": judge_reviews, "pending": pending}
 
     def _pending_review_items(self, run_id: str) -> list[dict]:
+        """Pending items come from REAL L3/L4 check records (never fabricated)."""
         run_dir = Path(self.app.root) / "runs" / run_id
-        pending: list[dict] = []
         evidence_dir = run_dir / "evidence"
         if not evidence_dir.exists():
-            return pending
-        anchors_path = evidence_dir / "anchors.json"
-        if not anchors_path.exists():
-            return pending
-        try:
-            anchors = json.loads(anchors_path.read_text())
-        except (OSError, json.JSONDecodeError):
-            return pending
-        for anchor_id, anchor in sorted(anchors.items()):
-            if anchor.get("locator_type") in {"csv"}:
-                pending.append({"claim_id": anchor_id, "kind": "L4", "refs": [anchor_id]})
+            return []
+        checks_path = evidence_dir / "checks.jsonl"
+        pending: list[dict] = []
+        if checks_path.exists():
+            for line in checks_path.read_text().splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if item.get("layer") == "L3" and item.get("support_status") in {"unresolved", "contradicted"}:
+                    pending.append({"claim_id": item.get("claim_id"), "kind": "L3", "refs": item.get("evidence_ids") or []})
+                elif item.get("layer") == "L4" and item.get("sufficiency_status") in {"insufficient", "disputed"}:
+                    pending.append({"claim_id": item.get("claim_id"), "kind": "L4", "refs": item.get("evidence_ids") or []})
         return pending
 
     def _export_impl(self, root, run_id: str, body: dict):
@@ -602,21 +606,29 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         if fmt not in {"word", "excel", "pdf"}:
             raise ApiError(422, "UNSUPPORTED_FORMAT", "format must be word, excel or pdf")
         run_dir = Path(root) / "runs" / run_id
+        delivery_id = body.get("delivery_id") or run_id
+        requested_version = body.get("version")
         delivery_dir = run_dir / "deliveries"
-        candidates = sorted(delivery_dir.glob("v*.json")) if delivery_dir.exists() else []
+        candidates = []
+        delivery_root = delivery_dir
+        if delivery_root.exists():
+            for version_path in sorted(delivery_root.glob(f"{delivery_id}/v*.json")):
+                candidates.append(version_path)
         if not candidates:
             raise ApiError(409, "STATE_CONFLICT", "no delivery version to export")
         doc = json.loads(candidates[-1].read_text())
-        delivery_id = body.get("delivery_id") or doc.get("delivery_id") or run_id
-        version = int(body.get("version") or doc.get("version") or 1)
+        version = int(requested_version or doc.get("version") or 1)
+        source_bytes = sum(path.stat().st_size for path in (run_dir / "evidence").rglob("*")) if (run_dir / "evidence").exists() else 0
         try:
             record = export_delivery(
-                doc, output_dir=delivery_dir, fmt=fmt, source_bytes=0
+                doc, output_dir=delivery_dir, fmt=fmt, source_bytes=source_bytes
             )
         except ExportError as exc:
-            if "exists" in str(exc):
-                raise ApiError(409, "EXPORT_REFUSED", str(exc))
-            raise ApiError(422, "EXPORT_REFUSED", str(exc))
+            raise ApiError(
+                409 if "exists" in str(exc) or "ratio" in str(exc) else 422,
+                "EXPORT_REFUSED",
+                str(exc),
+            )
         from ..runtime.events import append as append_event
 
         append_event(
@@ -626,7 +638,11 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             idempotency_key=f"export:{record['delivery_id']}:{record['version']}:{fmt}",
             stream_id=run_id,
             run_id=run_id,
+            visibility="public",
         )
+        record.pop("repo", None)
+        record.pop("git_common_dir", None)
+        record.pop("target_head", None)
         return 202, record
 
     def _apply_impl(self, root, run_id: str, body: dict):
@@ -655,27 +671,117 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         plan_hash = body.get("plan_hash")
         if mode in {"approve", "apply", "verify"} and not plan_hash:
             raise ApiError(422, "INVALID_SCHEMA", "plan_hash is required")
+        manifest_path = run_dir / "manifest.json"
+        manifest = {}
+        if manifest_path.exists():
+            try:
+                manifest = json.loads(manifest_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                manifest = {}
+        if manifest.get("workspace_type") != "Build":
+            raise ApiError(409, "STATE_CONFLICT", "apply is only available for Build runs")
+        run_state = manifest.get("run_state") or "CREATED"
+        revealed = run_state in {"COMPLETED", "DELIVERED"} and manifest.get("blind_state") == "REVEALED"
+        if mode in {"approve", "apply", "verify"} and not revealed:
+            raise ApiError(409, "STATE_CONFLICT", "apply requires a revealed terminal run")
+        plans_dir = run_dir / "apply" / "plan.json"
+        stored_plan = {}
+        if plans_dir.exists():
+            try:
+                stored_plan = json.loads(plans_dir.read_text())
+            except (OSError, json.JSONDecodeError):
+                stored_plan = {}
+        plan = stored_plan if stored_plan.get("plan_hash") == plan_hash else {
+            "plan_hash": plan_hash,
+            "repo": repo,
+            "target_head": _git_head(repo),
+            "files": [],
+            "patches": {},
+        }
         try:
             if mode == "plan":
-                payload = plan_apply(repo, files=[], expected_head="")
-                payload["note"] = "plan recorded"
-                return 200, payload
+                payload = plan_apply(repo, files=[], patches={}, expected_head=plan["target_head"])
+                _persist_json(plans_dir, payload)
+                _emit_apply_event(run_dir, payload, "PLANNED")
+                return 200, {k: v for k, v in payload.items() if k != "repo"}
             if mode == "preview":
-                return 200, {"mode": "preview", "note": "preview records no writes"}
+                return 200, {"mode": "preview", "plan_hash": plan_hash, "note": "preview records no writes"}
+            approvals_dir = run_dir / "apply" / "approvals"
+            approval_path = approvals_dir / f"{plan_hash}.json"
             if mode == "approve":
-                payload = approve_apply({"plan_hash": plan_hash}, reason=str(body.get("approve", {}).get("reason", "operator")))
+                payload = approve_apply(plan, reason=str(body.get("approve", {}).get("reason", "operator")))
+                _persist_json(approval_path, payload)
+                _emit_apply_event(run_dir, payload, "APPROVED")
                 return 202, payload
+            if not approval_path.exists():
+                raise ApplyError("unapproved: no persisted approval for this plan")
+            approval = json.loads(approval_path.read_text())
             if mode == "apply":
-                payload = apply_plan(repo, {"plan_hash": plan_hash, "files": [], "target_head": ""}, {"approved": True, "expires_at": "2099-01-01T00:00:00Z"}, run_dir=run_dir)
+                payload = apply_plan(repo, plan, approval, run_dir=run_dir)
                 return 202, payload
-            payload = verify_apply(repo, {"plan_hash": plan_hash, "files": []})
+            payload = verify_apply(repo, plan, run_dir=run_dir)
             return 200, payload
         except ApplyError as exc:
+            _emit_apply_rejected(run_dir, plan_hash, str(exc))
             raise ApiError(
                 409,
-                "APPLY_REJECTED" if any(token in str(exc) for token in ("unapproved", "dirty", "head_drift", "expired")) else "STATE_CONFLICT",
+                "APPLY_REJECTED" if any(token in str(exc) for token in ("unapproved", "dirty", "head_drift", "expired", "refused")) else "STATE_CONFLICT",
                 str(exc),
             )
+
+    @staticmethod
+    def _git_head(repo: str) -> str:
+        import subprocess
+
+        if not repo:
+            return ""
+        proc = subprocess.run(
+            ["git", "-C", repo, "rev-parse", "HEAD"], capture_output=True, text=True
+        )
+        return proc.stdout.strip() if proc.returncode == 0 else ""
+
+
+    @staticmethod
+    def _persist_json(path: Path, payload: dict) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+        import os
+
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+
+
+    @staticmethod
+    def _emit_apply_event(run_dir: Path, payload: dict, step: str) -> None:
+        import hashlib
+
+        from ..runtime.events import append as append_event
+
+        key = f"apply:{run_dir.name}:{step.lower()}:{payload.get('plan_hash', '')}"
+        append_event(
+            run_dir / "events.jsonl",
+            f"BUILD_APPLY_{step}",
+            {"step": step.lower(), "plan_hash": payload.get("plan_hash"), "ok": True},
+            idempotency_key=key if step != "PLANNED" else key,
+            stream_id=run_dir.name,
+            run_id=run_dir.name,
+        )
+
+
+    @staticmethod
+    def _emit_apply_rejected(run_dir: Path, plan_hash: str, reason: str) -> None:
+        from ..runtime.events import append as append_event
+
+        append_event(
+            run_dir / "events.jsonl",
+            "APPLY_REJECTED",
+            {"reason": reason[:200], "plan_hash": plan_hash},
+            idempotency_key=f"apply-rejected:{run_dir.name}:{plan_hash}:{reason[:40]}",
+            stream_id=run_dir.name,
+            run_id=run_dir.name,
+        )
+
 
     def _verify_action(self, run_id: str):
         def action(body: dict) -> dict:

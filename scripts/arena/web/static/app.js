@@ -258,6 +258,21 @@ async function renderReview(app, runId) {
     } catch (err) {
       pending.textContent = `最小结构化操作读取失败：${err.message}`;
     }
+    // BB03: disputes + arbitration + pending from the review projection
+    try {
+      const review = await api(`/api/v1/runs/${target}/review`);
+      const reviewPanel = el("section", undefined, { class: "card" });
+      reviewPanel.appendChild(el("h3", "争议与待核实（Deep）"));
+      for (const dispute of review.disputes || []) {
+        reviewPanel.appendChild(el("p", `${dispute.dispute_id}：${dispute.resolution || "未决"}${dispute.unresolved_reason ? "（" + dispute.unresolved_reason + "）" : ""}`));
+      }
+      for (const item of review.pending || []) {
+        reviewPanel.appendChild(el("p", `待核实 ${item.claim_id}（${item.kind}）`));
+      }
+      cards.appendChild(reviewPanel);
+    } catch (err) {
+      pending.textContent = `争议读取失败：${err.message}`;
+    }
   } catch (err) {
     pending.textContent = `读取失败：${err.message}`;
   }

@@ -95,10 +95,22 @@ class DeepReviewApiTests(unittest.TestCase):
         for key in ("disputes", "arbitration_versions", "judge_reviews", "pending"):
             self.assertIn(key, review)
 
-    def test_apply_plan_preview_approve(self):
+    def test_exports_returns_202_for_existing_delivery(self):
         self._exchange()
         run_id = self._create_run()
-        # Document runs carry no git repo: apply refuses honestly.
+        run_dir = self.root / "runs" / run_id
+        delivery_dir = run_dir / "deliveries" / run_id
+        delivery_dir.mkdir(parents=True)
+        (delivery_dir / "v1.json").write_text(json.dumps({"delivery_id": run_id, "version": 1, "claims": [{"claim_id": "c1", "status": "included"}]}))
+        _, status_body = self.request("GET", f"/api/v1/runs/{run_id}")
+        status, exported = self.request("POST", f"/api/v1/runs/{run_id}/exports", {"expected_version": status_body.get("version"), "key": "k", "format": "pdf"})
+        self.assertEqual(status, 202)
+        self.assertIn("sha256", exported)
+
+    def test_apply_refuses_document_run(self):
+        self._exchange()
+        run_id = self._create_run()
+        # Document runs: apply is Build-only and refuses honestly (P0-1).
         _, status_body = self.request("GET", f"/api/v1/runs/{run_id}")
         version = status_body.get("version")
         status, body = self.request("POST", f"/api/v1/runs/{run_id}/apply", {"expected_version": version, "key": "k", "mode": "plan"})

@@ -31,6 +31,16 @@ class BudgetLedger:
         self.wall_clock_seconds = wall_clock_seconds
         self.concurrency = concurrency
         self.metrics = {metric: 0 for metric in METRICS}
+        # Per-metric caps: logical calls are capped by the hard cap; other
+        # metrics are capped by their observed plan (11 default for call-like
+        # metrics; tokens/turns tracked as facts).
+        self.metric_caps = {
+            "logical_stage_calls": hard_cap,
+            "api_requests": hard_cap,
+            "cli_invocations": hard_cap,
+            "turns": hard_cap,
+            "tokens": hard_cap,
+        }
         self._reached: set[str] = set()
         self._continuations: list[dict] = []
 
@@ -40,15 +50,12 @@ class BudgetLedger:
                 raise BudgetError(f"unknown metric: {metric}")
             if amount < 0:
                 raise BudgetError(f"negative amount for {metric}")
-            if metric == "logical_stage_calls" and (
-                self.metrics[metric] + amount > self.hard_cap
-            ):
+            cap = self.metric_caps[metric]
+            if self.metrics[metric] + amount > cap:
                 self._reached.add(metric)
-                raise BudgetError(
-                    f"logical_stage_calls would exceed the hard cap {self.hard_cap}"
-                )
+                raise BudgetError(f"{metric} would exceed the cap {cap}")
             self.metrics[metric] += amount
-        if any(self.metrics[m] >= self.planned_logical_calls for m in ("logical_stage_calls",)):
+        if self.metrics["logical_stage_calls"] >= self.planned_logical_calls:
             self._reached.add("logical_stage_calls")
 
     def budget_reached(self, metric: str) -> bool:
@@ -66,9 +73,14 @@ class BudgetLedger:
             return False
         return True
 
-    def authorize_continuation(self, *, authorization_ref: str) -> None:
+    def authorize_continuation(self, *, authorization_ref: str, cap_delta: int = 0) -> None:
+        """A new authorization record may raise a cap; it never silently continues."""
         if not authorization_ref:
             raise BudgetError("continuation requires an authorization record")
+        if cap_delta > 0:
+            self.hard_cap += cap_delta
+            self.metric_caps = {k: v + (cap_delta if v == self.metric_caps.get(k) else 0) for k, v in self.metric_caps.items()}
+            self._reached.discard("logical_stage_calls")
         self._continuations.append({"reason": "continuation", "authorized": True, "ref": authorization_ref})
 
 

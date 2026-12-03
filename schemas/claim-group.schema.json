@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena claim group",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "group_id",
+    "claim_ids",
+    "anchor_overlap",
+    "subject",
+    "period",
+    "amount",
+    "unit",
+    "mappings"
+  ],
+  "properties": {
+    "group_id": {
+      "type": "string"
+    },
+    "claim_ids": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "anchor_overlap": {
+      "type": "number"
+    },
+    "subject": {
+      "type": "string"
+    },
+    "period": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "amount": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "unit": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "claim_id",
+          "relation",
+          "reason",
+          "confidence",
+          "review_status"
+        ],
+        "properties": {
+          "claim_id": {
+            "type": "string"
+          },
+          "relation": {
+            "type": "string",
+            "enum": [
+              "split_of",
+              "aggregate_of",
+              "supports",
+              "contradicts"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "confidence": {
+            "type": "number"
+          },
+          "review_status": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

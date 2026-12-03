@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena frozen baseline",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "baseline_hash",
+    "candidate_hash",
+    "frozen_at"
+  ],
+  "properties": {
+    "baseline_hash": {
+      "type": "string"
+    },
+    "candidate_hash": {
+      "type": "string"
+    },
+    "frozen_at": {
+      "type": "string"
+    }
+  }
+}

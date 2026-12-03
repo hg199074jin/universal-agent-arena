@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena apply approval",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "step",
+    "plan_hash",
+    "approved",
+    "reason",
+    "expires_at"
+  ],
+  "properties": {
+    "step": {
+      "type": "string"
+    },
+    "plan_hash": {
+      "type": "string"
+    },
+    "approved": {
+      "type": "boolean"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "expires_at": {
+      "type": "string"
+    }
+  }
+}

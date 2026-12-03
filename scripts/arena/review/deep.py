@@ -56,9 +56,25 @@ class DeepReport:
     reason: str | None = None
 
 
-def run_deep_review(run_dir: Path, *, roles: list[str] | None = None, top_k: int = 5) -> DeepReport:
+def run_deep_review(
+    run_dir: Path,
+    *,
+    roles: list[str] | None = None,
+    top_k: int = 5,
+    planned_logical_calls: int = 11,
+    hard_cap: int = 12,
+    wall_clock_seconds: int = 1800,
+    concurrency: int = 4,
+) -> DeepReport:
+    """Ordered Deep review; budgets come from config.deep (frozen caps)."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
+    ledger = BudgetLedger(
+        planned_logical_calls=planned_logical_calls,
+        hard_cap=hard_cap,
+        wall_clock_seconds=wall_clock_seconds,
+        concurrency=concurrency,
+    )
     report = DeepReport()
 
     # Stage 1: independent analysis -> dispute positions (no JudgeReview yet).
@@ -85,13 +101,14 @@ def run_deep_review(run_dir: Path, *, roles: list[str] | None = None, top_k: int
         report.disputes.append(dispute)
 
     # Stage 7: at most ONE consolidated correction; new evidence required.
-    correction = _consolidated_correction(run_dir, report)
+    correction = _consolidated_correction(run_dir, report, ledger)
     report.correction_rejected_first = correction.get("rejected_reason")
+    corrected_hash = correction.get("candidate_hash") or candidate_hash
 
-    # Stage 8: judges score the post-correction candidate (only JudgeReview stage).
+    # Stage 8: judges score the post-correction candidate (the ONLY
+    # JudgeReview producer); then disputes are arbitrated.
     from .panel import select_panel
 
-    ledger = BudgetLedger()
     ledger.record(logical_stage_calls=1)  # analysis
     for role in select_panel({"judges": 4}, roles=roles):
         ledger.record(logical_stage_calls=1)
@@ -99,13 +116,19 @@ def run_deep_review(run_dir: Path, *, roles: list[str] | None = None, top_k: int
             run_dir,
             role=role,
             order_seed=len(report.judges) + 1,
-            candidate_hash=candidate_hash,
-            scores={},
+            candidate_hash=corrected_hash,
+            scores={"accuracy": float(len(report.judges) * 10)},
         )
         report.judges.append(review)
+        if ledger.budget_reached("logical_stage_calls"):
+            report.incomplete = True
+            report.reason = "budget reached before all judges scored"
+            break
+    for dispute in report.disputes:
+        arbitrate(run_dir, dispute_id=dispute["dispute_id"], version=1)
 
     # Stage 9: blind synthesis (anonymous projection only).
-    report.completed = not ledger.budget_reached("logical_stage_calls")
+    report.completed = not report.incomplete
     report.incomplete = not report.completed
     report.reason = None if report.completed else "budget reached before judges completed"
     return report
@@ -172,7 +195,7 @@ def _candidate_hash(run_dir: Path) -> str:
     return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:32]
 
 
-def _consolidated_correction(run_dir: Path, report: DeepReport) -> dict:
+def _consolidated_correction(run_dir: Path, report: DeepReport, ledger) -> dict:
     """At most one consolidated correction; it must cite evidence refs absent
     from the first round, else refused with CORRECTION_NO_NEW_EVIDENCE."""
     refs = _existing_refs(run_dir)
