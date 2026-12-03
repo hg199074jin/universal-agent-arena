@@ -131,7 +131,7 @@ def _validate_approval_binding(repo: Path, plan: dict, approval: dict) -> None:
         raise ApplyError("approval does not match this plan")
     if not approval.get("approved"):
         raise ApplyError("unapproved: apply requires an approval record")
-    missing = [field for field in ("repo", "git_common_dir", "target_head") if not approval.get(field)]
+    missing = [field for field in ("repo", "git_common_dir", "target_head", "expires_at") if not approval.get(field)]
     if missing:
         raise ApplyError(f"approval lacks binding fields: {', '.join(missing)}")
     if str(Path(repo).resolve()) != str(approval["repo"]):

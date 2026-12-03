@@ -157,6 +157,16 @@ class DeepReviewApiTests(unittest.TestCase):
         self.assertIn(status, {404, 409})
         self.assertIn(body["error_code"], {"NOT_FOUND", "STATE_CONFLICT"})
 
+    def test_exports_refuse_corrupt_version_json(self):
+        run_id = self._run_with_deliveries("corrupt-ver", [1])
+        (self.root / "runs" / run_id / "deliveries" / run_id / "v1.json").write_text("{not json")
+        status, body = self.request(
+            "POST", f"/api/v1/runs/{run_id}/exports",
+            {"expected_version": self._version(run_id), "key": "k", "format": "pdf"},
+        )
+        self.assertEqual(status, 409, body)
+        self.assertEqual(body["error_code"], "STREAM_CORRUPT")
+
     def test_exports_refuse_glob_and_traversal_delivery_id(self):
         run_id = self._run_with_deliveries("exp-ver-4", [1])
         for bad in ("*", "../" + run_id):
@@ -344,6 +354,85 @@ class BuildApplyWebTests(unittest.TestCase):
         self.assertEqual(status, 200, verified)
         self.assertTrue(verified["verified"])
         self.assertEqual(verified["mismatches"], [])
+
+    # ---- Round-5 D1: /deliver delivery_id must be a simple name ----
+
+    def _deliveries_outside_run(self, run_id, needle):
+        found = []
+        for path in (self.root / "runs").glob(f"*/{needle}*"):
+            if path.relative_to(self.root / "runs" / run_id).parts[0] != run_id:
+                found.append(str(path))
+        return found
+
+    def test_deliver_refuses_traversal_delivery_id(self):
+        self._exchange()
+        status, body = self.request(
+            "POST",
+            "/api/v1/runs",
+            {
+                "task_text": "# Task\nReturn the required JSON.\n",
+                "input_handle": self.input_handle,
+                "config_ref": self.config_handle,
+                "workspace_type": "Document",
+                "create_key": "traversal-1",
+            },
+        )
+        self.assertEqual(status, 201, body)
+        run_id = body["run_id"]
+        version = len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines())
+        status, payload = self.request(
+            "POST", f"/api/v1/runs/{run_id}/deliver",
+            {"mode": "execute", "expected_version": version, "key": "dk", "delivery_id": "../escaped-deliver"},
+        )
+        self.assertEqual(status, 422, payload)
+        self.assertEqual(payload["error_code"], "INVALID_DELIVERY_ID")
+        self.assertEqual(self._deliveries_outside_run(run_id, "escaped-deliver"), [])
+
+    def test_deliver_refuses_versions_registry_collision(self):
+        # delivery_id ".versions" would mkdir over the versions registry file.
+        self._exchange()
+        status, body = self.request(
+            "POST",
+            "/api/v1/runs",
+            {
+                "task_text": "# Task\nReturn the required JSON.\n",
+                "input_handle": self.input_handle,
+                "config_ref": self.config_handle,
+                "workspace_type": "Document",
+                "create_key": "traversal-2",
+            },
+        )
+        self.assertEqual(status, 201, body)
+        run_id = body["run_id"]
+        version = len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines())
+        status, payload = self.request(
+            "POST", f"/api/v1/runs/{run_id}/deliver",
+            {"mode": "execute", "expected_version": version, "key": "dk", "delivery_id": ".versions"},
+        )
+        self.assertEqual(status, 422, payload)
+
+    def test_deliver_refuses_absolute_and_nonstring_delivery_id(self):
+        self._exchange()
+        status, body = self.request(
+            "POST",
+            "/api/v1/runs",
+            {
+                "task_text": "# Task\nReturn the required JSON.\n",
+                "input_handle": self.input_handle,
+                "config_ref": self.config_handle,
+                "workspace_type": "Document",
+                "create_key": "traversal-3",
+            },
+        )
+        self.assertEqual(status, 201, body)
+        run_id = body["run_id"]
+        version = len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines())
+        for bad in ("/abs-deliver", 12345):
+            status, payload = self.request(
+                "POST", f"/api/v1/runs/{run_id}/deliver",
+                {"mode": "execute", "expected_version": version, "key": "dk", "delivery_id": bad},
+            )
+            self.assertEqual(status, 422, (bad, payload))
 
     def test_build_apply_unapproved_is_refused(self):
         run_id = self._create_build_run("build-2")

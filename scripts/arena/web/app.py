@@ -459,8 +459,13 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 return
             match = re.fullmatch(r"/api/v1/artifacts/([A-Za-z0-9._-]+)/preview", path)
             if method == "GET" and match:
-                self._session()
-                self._send_json(200, self._preview_payload(match.group(1)))
+                # D2: the artifact preview is run-scoped — it resolves only to
+                # runs the session is authorized for (a second session must
+                # not read a foreign run's artifact by deterministic file id).
+                session = self._session()
+                if not self._preview_allowed(session, match.group(1)):
+                    raise ApiError(403, "RUN_UNAUTHORIZED", "artifact preview requires an authorized run")
+                self._send_json(200, self._preview_payload(match.group(1), session=session))
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/deliver", path)
             if method == "POST" and match:
@@ -633,7 +638,10 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             version_path = version_dir / f"v{requested_version}.json"
             if not version_path.is_file():
                 raise ApiError(404, "NOT_FOUND", f"delivery {delivery_id} has no version {requested_version}")
-            doc = json.loads(version_path.read_text())
+            try:
+                doc = json.loads(version_path.read_text())
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ApiError(409, "STREAM_CORRUPT", f"delivery version unreadable: {exc}")
         else:
             available: list[tuple[int, Path]] = []
             if version_dir.is_dir():
@@ -644,7 +652,10 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             if not available:
                 raise ApiError(409, "STATE_CONFLICT", "no delivery version to export")
             # Highest integer version — never lexicographic (v10 sorts before v2).
-            doc = json.loads(max(available, key=lambda item: item[0])[1].read_text())
+            try:
+                doc = json.loads(max(available, key=lambda item: item[0])[1].read_text())
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ApiError(409, "STREAM_CORRUPT", f"delivery version unreadable: {exc}")
         source_bytes = (
             sum(path.stat().st_size for path in (run_dir / "evidence").rglob("*") if path.is_file())
             if (run_dir / "evidence").exists()
@@ -659,7 +670,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 run_dir / "events.jsonl",
                 "EXPORT_REFUSED",
                 {"reason": str(exc)[:200], "format": fmt, "delivery_id": doc.get("delivery_id")},
-                idempotency_key=f"export-refused:{run_id}:{delivery_id}:{fmt}:{str(exc)[:40]}",
+                idempotency_key=f"export-refused:{doc.get('delivery_id')}:{doc.get('version')}:{fmt}:{str(exc)[:40]}",
                 stream_id=run_id,
                 run_id=run_id,
             )
@@ -879,21 +890,55 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
         return action
 
-    def _preview_payload(self, artifact_id: str) -> dict:
+    def _preview_allowed(self, session, artifact_id: str) -> bool:
+        """True when the artifact resolves to at least one run the session is
+        authorized for (D2: run-scoped artifact preview)."""
+        found = False
+        for summary_path in sorted((Path(self.app.root) / "runs").glob("*/evidence/manifest-summary.json")):
+            try:
+                summary = json.loads(summary_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            matched = False
+            for location in (summary.get("artifacts") or []) or summary.get("files") or []:
+                # "files" entries may be sorted (file_id, sha256) tuples or
+                # dicts — accept both shapes.
+                if isinstance(location, dict):
+                    matched = location.get("file_id") == artifact_id
+                else:
+                    matched = bool(location) and location[0] == artifact_id
+                if matched:
+                    break
+            if not matched:
+                continue
+            found = True
+            if session.authorize(summary_path.parent.parent.name):
+                return True
+        if not found:
+            raise ApiError(404, "ARTIFACT_NOT_FOUND", "artifact is not available")
+        return False
+
+    def _preview_payload(self, artifact_id: str, *, session=None) -> dict:
         root = Path(self.app.root)
         for summary_path in sorted((root / "runs").glob("*/evidence/manifest-summary.json")):
             try:
                 summary = json.loads(summary_path.read_text())
             except (OSError, json.JSONDecodeError):
                 continue
+            run_id = summary_path.parent.parent.name
+            if session is not None and not session.authorize(run_id):
+                continue  # D2: foreign-run artifacts are not projected
             for entry in summary.get("files", []):
-                if entry.get("file_id") == artifact_id:
-                    if entry.get("parse_status") != "parsed":
-                        return {"unsupported": True, "parse_status": entry.get("parse_status")}
+                entry_id = entry.get("file_id") if isinstance(entry, dict) else (entry[0] if entry else None)
+                if entry_id == artifact_id:
+                    parse_status = entry.get("parse_status") if isinstance(entry, dict) else None
+                    if parse_status != "parsed":
+                        return {"unsupported": True, "parse_status": parse_status}
                     from ..evidence.formats import read_text
 
                     run_dir = summary_path.parent.parent
-                    suffix = ".md" if entry.get("type") in {"text", "markdown"} else ".csv"
+                    entry_type = entry.get("type") if isinstance(entry, dict) else None
+                    suffix = ".md" if entry_type in {"text", "markdown"} else ".csv"
                     parsed = read_text(run_dir / "evidence" / "view" / f"{artifact_id}{suffix}", line_end=500)
                     if not parsed.ok:
                         return {"unsupported": True, "reason": parsed.coverage_limitations}
@@ -921,6 +966,14 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             }
             return 200, preview
         delivery_id = body.get("delivery_id") or run_id
+        # Shared simple-name gate BEFORE any filesystem path is built from it
+        # (the /exports sibling defect, fixed once for every writer).
+        try:
+            from ..delivery.version import validate_delivery_id
+
+            validate_delivery_id(delivery_id)
+        except RuntimeError as exc:
+            raise ApiError(422, "INVALID_DELIVERY_ID", str(exc))
         try:
             doc = build_delivery(context, delivery_id=delivery_id, delivery_strategy=strategy)
         except RuntimeError as exc:

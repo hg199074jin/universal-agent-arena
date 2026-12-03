@@ -321,7 +321,13 @@ def main(argv=None) -> int:
         return 0
     if args.command == "deliver":
         from arena.delivery.synthesis import build_delivery
-        from arena.delivery.version import RunContext
+        from arena.delivery.version import RunContext, validate_delivery_id
+
+        try:
+            validate_delivery_id(args.delivery_id or args.run_id)
+        except RuntimeError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
 
         run_dir = Path(args.root) / "runs" / args.run_id
         context = RunContext(run_dir)

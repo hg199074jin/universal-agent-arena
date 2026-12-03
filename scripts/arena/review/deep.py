@@ -17,6 +17,7 @@ BudgetLedger; unknown requests are never auto-resent.
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -146,16 +147,21 @@ def run_deep_review(
 def _emit_budget_reached(run_dir: Path, ledger: BudgetLedger) -> None:
     from ..runtime.events import append as append_event
 
-    metric = "wall_clock" if ledger.wall_reached() else "logical_stage_calls"
+    if ledger.wall_reached():
+        metric, observed, cap = "wall_clock", (
+            time.monotonic() - ledger._started_at
+        ), ledger.wall_clock_seconds
+    else:
+        metric, observed, cap = "logical_stage_calls", ledger.metrics["logical_stage_calls"], ledger.hard_cap
     append_event(
         run_dir / "events.jsonl",
         "REVIEW_BUDGET_REACHED",
         {
             "metric": metric,
-            "observed": ledger.metrics.get(metric) if metric != "wall_clock" else ledger.wall_clock_seconds,
-            "cap": ledger.hard_cap,
+            "observed": observed,
+            "cap": cap,
         },
-        idempotency_key=f"review-budget-reached:{run_dir.name}",
+        idempotency_key=f"budget:{run_dir.name}:{metric}:{cap}",
         stream_id=run_dir.name,
         run_id=run_dir.name,
     )

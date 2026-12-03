@@ -54,6 +54,9 @@ def build_delivery(
     expected_version: int | None = None,
 ) -> dict[str, Any]:
     run_dir = context.run_dir
+    from .version import validate_delivery_id
+
+    validate_delivery_id(delivery_id)
     decided = _decided_claims(context)
     candidate_claims = _candidate_claims(run_dir)
     new_undecided = candidate_claims - set(decided)

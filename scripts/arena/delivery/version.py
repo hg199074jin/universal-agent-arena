@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,30 @@ class DeliveryError(RuntimeError):
 
 class DecisionError(DeliveryError):
     pass
+
+
+MAX_DELIVERY_ID_LENGTH = 128
+
+
+def validate_delivery_id(delivery_id: Any) -> str:
+    """Shared delivery-id validation (web + CLI + every writer).
+
+    A delivery_id becomes a filesystem path component (`deliveries/<id>` and
+    `<id>-v<N>.json`). It must therefore be a SIMPLE NAME: no separators, no
+    traversal components, no absolute starts, no wildcards, bounded length.
+    Without this shared gate, `POST /deliver {delivery_id: "../x"}` writes
+    outside the run directory (the /exports sibling defect, fixed once here
+    for every path).
+    """
+    if not isinstance(delivery_id, str) or not delivery_id:
+        raise DeliveryError("delivery_id must be a non-empty string")
+    if len(delivery_id) > MAX_DELIVERY_ID_LENGTH:
+        raise DeliveryError(f"delivery_id exceeds {MAX_DELIVERY_ID_LENGTH} characters")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", delivery_id):
+        raise DeliveryError(
+            "delivery_id must be a simple name without path, traversal or wildcard characters"
+        )
+    return delivery_id
 
 
 def _utc_now() -> str:
@@ -157,6 +182,7 @@ def create_delivery_version(
 ) -> dict:
     if strategy not in {"winner", "fusion"}:
         raise DeliveryError(f"invalid delivery_strategy: {strategy}")
+    validate_delivery_id(delivery_id)
     previous_versions_path = context.deliveries_dir / ".versions"
     known: list[dict] = []
     if previous_versions_path.exists():
@@ -194,6 +220,7 @@ def create_delivery_version(
     return record
 
 def supersede_delivery_version(context: RunContext, *, delivery_id: str, version: int, reason: str) -> dict:
+    validate_delivery_id(delivery_id)
     record = {
         "delivery_id": delivery_id,
         "version": version,
