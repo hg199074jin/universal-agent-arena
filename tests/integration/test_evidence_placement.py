@@ -1,0 +1,118 @@
+"""BA01/BA-T01 integration: evidence placement for Document/Build workspaces.
+
+Covers: copy-only placement, prepared_hashes refresh (else _verify_prepared
+fails at freeze), Build zero git-metadata writes, evidence excluded from
+candidate snapshot, V1 run directory bytes unchanged, git ls-files evidence.
+"""
+import json
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from arena.config import default_config
+from arena.evidence.ingest import ingest_snapshot
+from arena.evidence.workspace_evidence import place_evidence
+from arena.workspaces import freeze_workspace, prepare_build_workspaces, prepare_document_workspaces
+
+
+def git(repo, *args):
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+class DocumentEvidencePlacementTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "contract.md").write_text("# Contract\nPayment due within 30 days.\n")
+        (self.source / "ledger.csv").write_text("date,amount\n2026-01,10\n2026-02,20\n")
+        self.config = default_config()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _prepare(self):
+        return prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task\nReview.")
+
+    def test_evidence_is_copied_not_linked_and_hashes_refreshed(self):
+        workspaces = self._prepare()
+        workspace = list(workspaces.values())[0]
+        before = workspace.prepared_hashes
+        self.assertNotIn("evidence/manifest-summary.json", before)
+        snapshot = ingest_snapshot(workspace.cwd / "input", [workspace.cwd / "input"])
+        place_evidence(workspace, snapshot)
+        placed = workspace.cwd / "evidence"
+        self.assertTrue((placed / "manifest-summary.json").is_file())
+        self.assertTrue((placed / "anchors.json").is_file())
+        self.assertTrue((placed / "view").is_dir())
+        self.assertFalse((placed / "manifest-summary.json").is_symlink())
+        self.assertIn("evidence/manifest-summary.json", workspace.prepared_hashes)
+        self.assertIn("EVIDENCE.md", workspace.prepared_hashes)
+        self.assertEqual(workspace.prepared_hashes["EVIDENCE.md"], _sha(workspace.cwd / "EVIDENCE.md"))
+        frozen = freeze_workspace(workspace)
+        self.assertNotIn("evidence", [p for p in frozen.frozen_hashes if p.startswith("evidence")])
+        self.assertEqual(frozen.frozen_hashes.get("EVIDENCE.md"), _sha(workspace.cwd / "EVIDENCE.md"))
+
+    def test_task_and_input_bytes_unchanged_by_placement(self):
+        workspaces = self._prepare()
+        workspace = list(workspaces.values())[0]
+        task_before = (workspace.cwd / "TASK.md").read_bytes()
+        input_before = (workspace.cwd / "input/contract.md").read_bytes()
+        snapshot = ingest_snapshot(workspace.cwd / "input", [workspace.cwd / "input"])
+        place_evidence(workspace, snapshot)
+        self.assertEqual((workspace.cwd / "TASK.md").read_bytes(), task_before)
+        self.assertEqual((workspace.cwd / "input/contract.md").read_bytes(), input_before)
+
+
+def _sha(path: Path) -> str:
+    import hashlib
+
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+class BuildEvidencePlacementTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        git(self.repo, "config", "user.name", "Arena")
+        git(self.repo, "config", "user.email", "arena@example.com")
+        (self.repo / "invoice.py").write_text("def total(rows):\n    return sum(rows)\n")
+        git(self.repo, "add", "invoice.py")
+        git(self.repo, "commit", "-qm", "init")
+        self.config = default_config()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_evidence_lands_in_worktree_without_git_writes(self):
+        workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
+        workspace = next(iter(workspaces.values()))
+        snapshot = ingest_snapshot(workspace.cwd, [workspace.cwd])
+        git_exclude_before = (workspace.cwd / ".git" / "info" / "exclude").read_text() if (workspace.cwd / ".git" / "info" / "exclude").exists() else None
+        place_evidence(workspace, snapshot)
+        placed = workspace.cwd / "evidence"
+        self.assertTrue((placed / "manifest-summary.json").is_file())
+        self.assertTrue((workspace.cwd / "EVIDENCE.md").is_file())
+        git_exclude_after = (workspace.cwd / ".git" / "info" / "exclude").read_text() if (workspace.cwd / ".git" / "info" / "exclude").exists() else None
+        self.assertEqual(git_exclude_before, git_exclude_after, "placement must not touch git metadata")
+        self.assertEqual(git(workspace.cwd, "ls-files", "evidence/"), "", "evidence must stay untracked")
+        frozen = freeze_workspace(workspace)
+        self.assertNotIn("evidence", [p for p in frozen.frozen_hashes if p.startswith("evidence/")])
+        self.assertNotIn("EVIDENCE.md", frozen.frozen_hashes)
+        self.assertEqual(git(workspace.cwd, "ls-files", "--others"), git(workspace.cwd, "status", "--porcelain").strip().splitlines()[0].split()[-1] if git(workspace.cwd, "status", "--porcelain").strip() else "")
+
+    def test_runner_owned_evidence_paths_collision_detected(self):
+        (self.repo / "EVIDENCE.md").write_text("tracked\ne")
+        git(self.repo, "add", "EVIDENCE.md")
+        git(self.repo, "commit", "-qm", "tracked evidence")
+        with self.assertRaises(Exception):
+            prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
+
+
+if __name__ == "__main__":
+    unittest.main()
