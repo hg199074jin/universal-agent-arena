@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -111,8 +112,7 @@ class Scheduler:
         cleanup_verified = True
         try:
             with stdout_path.open("wb") as stdout_handle, stderr_path.open("wb") as stderr_handle:
-                process = subprocess.Popen(
-                    spec.argv,
+                popen_kwargs = dict(
                     cwd=spec.cwd,
                     env=spec.env,
                     stdin=subprocess.DEVNULL,
@@ -120,6 +120,14 @@ class Scheduler:
                     stderr=stderr_handle,
                     start_new_session=True,
                 )
+                try:
+                    process = subprocess.Popen(spec.argv, **popen_kwargs)
+                except OSError as exc:
+                    # Windows cannot execute scripts (shebang-less) directly; rerun them under this interpreter.
+                    if os.name == "nt" and getattr(exc, "winerror", None) == 193:
+                        process = subprocess.Popen([sys.executable, *spec.argv], **popen_kwargs)
+                    else:
+                        raise
                 start_token = pid_start_token(process.pid)
                 if spec.pid_file is not None:
                     self._record_pid(spec.pid_file, spec.worker_id, process.pid, start_token)

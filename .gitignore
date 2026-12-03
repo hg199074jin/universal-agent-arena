@@ -3,5 +3,6 @@ __pycache__/
 *.py[cod]
 runs/
 .superpowers/
+config/agents.local.json
 
 /output/

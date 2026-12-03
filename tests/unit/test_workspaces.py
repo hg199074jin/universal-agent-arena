@@ -46,10 +46,14 @@ class DocumentWorkspaceTests(unittest.TestCase):
         self.assertEqual((self.source / "contract.md").read_text(), "Payment due within 30 days.\n")
 
     def test_symlinks_are_rejected(self):
-        (self.source / "link.md").symlink_to(self.source / "contract.md")
+        try:
+            (self.source / "link.md").symlink_to(self.source / "contract.md")
+        except OSError:
+            self.skipTest("symlink creation requires privileges on this platform")  # Windows without developer mode
         with self.assertRaises(IntegrityError):
             prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "os.mkfifo is POSIX-only")
     def test_special_files_are_rejected(self):
         os.mkfifo(self.source / "pipe")
         with self.assertRaises(IntegrityError):

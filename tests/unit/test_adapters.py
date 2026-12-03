@@ -76,6 +76,7 @@ class AdapterTests(unittest.TestCase):
             self.assertIn("provider/model", argv)
 
     def test_environment_denylist_removes_values_without_printing_them(self):
+        original_path = os.environ.get("PATH")
         os.environ["GITHUB_TOKEN"] = "test-secret-value"
         os.environ["PATH"] = "/usr/bin:/bin"
         try:
@@ -84,6 +85,10 @@ class AdapterTests(unittest.TestCase):
             self.assertIn("PATH", env)
         finally:
             os.environ.pop("GITHUB_TOKEN", None)
+            if original_path is None:
+                os.environ.pop("PATH", None)
+            else:
+                os.environ["PATH"] = original_path
 
     def test_parse_and_classify_claude_error_max_turns(self):
         envelope = ClaudeAdapter().parse_output(json.dumps({"is_error": True, "subtype": "error_max_turns", "result": ""}))

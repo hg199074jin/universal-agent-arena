@@ -20,8 +20,9 @@ class ManifestTests(unittest.TestCase):
             self.assertNotIn("blind_map", manifest)
             self.assertNotIn("claude", public["workers"])
             self.assertEqual(set(public["workers"]), {"A", "B", "C", "D"})
-            self.assertEqual(stat.S_IMODE(run.manifest_path.stat().st_mode), 0o600)
-            self.assertEqual(stat.S_IMODE(run.run_dir.stat().st_mode), 0o700)
+            if os.name == "posix":  # POSIX permission bits do not exist on Windows
+                self.assertEqual(stat.S_IMODE(run.manifest_path.stat().st_mode), 0o600)
+                self.assertEqual(stat.S_IMODE(run.run_dir.stat().st_mode), 0o700)
 
     def test_public_status_never_contains_worker_identity_or_private_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
