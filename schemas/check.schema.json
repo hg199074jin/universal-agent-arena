@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena evidence check",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "check_id",
+    "claim_id",
+    "layer",
+    "rule_version",
+    "inputs_hash",
+    "expected",
+    "actual",
+    "status",
+    "reason"
+  ],
+  "properties": {
+    "check_id": {"type": "string"},
+    "claim_id": {"type": "string"},
+    "layer": {"type": "string", "enum": ["L1", "L2"]},
+    "rule_version": {"type": "string"},
+    "inputs_hash": {"type": "string"},
+    "expected": {},
+    "actual": {},
+    "status": {"type": "string", "enum": ["verified", "rejected", "unresolved", "unsupported"]},
+    "reason": {"type": ["string", "null"]}
+  }
+}

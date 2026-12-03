@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena evidence reference",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "ref_id",
+    "anchor_id",
+    "artifact_id",
+    "input_snapshot_id",
+    "source_hash",
+    "locator_type",
+    "locator_payload",
+    "excerpt_or_value",
+    "extractor_version"
+  ],
+  "properties": {
+    "ref_id": {"type": "string", "pattern": "^E[0-9a-f]{16}$"},
+    "anchor_id": {"type": ["string", "null"]},
+    "artifact_id": {"type": ["string", "null"]},
+    "input_snapshot_id": {"type": "string"},
+    "source_hash": {"type": ["string", "null"]},
+    "locator_type": {"type": "string", "enum": ["text", "csv", "xlsx", "pdf", "git", "test", "legacy"]},
+    "locator_payload": {"type": "object"},
+    "excerpt_or_value": {"type": ["string", "null"]},
+    "extractor_version": {"type": "string"},
+    "verification": {"type": "string", "enum": ["unverified", "verified", "rejected", "unresolved"]}
+  }
+}

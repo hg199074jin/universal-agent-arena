@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena claim",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "claim_id",
+    "statement",
+    "kind",
+    "subject",
+    "period",
+    "amount",
+    "unit",
+    "evidence_ids",
+    "counter_evidence_ids",
+    "limitations",
+    "status"
+  ],
+  "properties": {
+    "claim_id": {"type": "string"},
+    "statement": {"type": "string"},
+    "kind": {"type": "string", "enum": ["fact", "inference", "risk"]},
+    "subject": {"type": "string"},
+    "period": {"type": ["string", "null"]},
+    "amount": {"type": ["number", "null"]},
+    "unit": {"type": ["string", "null"]},
+    "evidence_ids": {"type": "array", "items": {"type": "string"}},
+    "counter_evidence_ids": {"type": "array", "items": {"type": "string"}},
+    "limitations": {"type": "array", "items": {"type": "string"}},
+    "status": {"type": "string", "enum": ["supported", "contested", "unresolved", "rejected"]}
+  }
+}

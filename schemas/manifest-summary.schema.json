@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena evidence manifest summary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "input_snapshot_id",
+    "files",
+    "extractor_version",
+    "limits"
+  ],
+  "properties": {
+    "input_snapshot_id": {"type": "string"},
+    "file_count": {"type": "integer", "minimum": 0},
+    "files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file_id", "relative_path", "type", "size", "sha256", "parse_status"],
+        "properties": {
+          "file_id": {"type": "string", "pattern": "^F[0-9a-f]{16}$"},
+          "relative_path": {"type": "string"},
+          "type": {"type": "string"},
+          "size": {"type": "integer", "minimum": 0},
+          "sha256": {"type": "string"},
+          "page_count": {"type": ["integer", "null"]},
+          "sheets": {"type": "array", "items": {"type": "string"}},
+          "columns": {"type": "array", "items": {"type": "string"}},
+          "rows": {"type": ["integer", "null"]},
+          "parse_status": {"type": "string", "enum": ["parsed", "unsupported"]},
+          "coverage_limitations": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
+    "extractor_version": {"type": "string"},
+    "limits": {"type": "object"},
+    "ingest_seconds": {"type": ["number", "null"]}
+  }
+}
