@@ -64,3 +64,16 @@
 - P1-4 groups: anchor_overlap now Jaccard; check.schema null enum; exact sufficiency tests; distinct ids/amount-conflict/inference tests.
 - P1-3/P1-5: web Build apply happy path + 409s, web Deep run, BB-T10 verify→deliver, CLI five-way, bindings/expiry, BB-T13, OOXML round-trips, traversal/ratio refusal.
 - Full suite 433 OK; Gate B-b round-3 re-review requested.
+
+
+## Gate B-b round-3 review FAIL → remediation loop STOPPED (handoff) — 2026-12-04
+
+- Round-3 独立审阅（冻结 be45215）= FAIL：0 P0 + 5 P1。四项为 round-2 同问题跨轮未关闭，一项为 web verify_apply 崩溃（repo:str 未转 Path）。
+- 按两次失败停修规则停止自动整改；代码冻结在 be45215（433 OK），状态已推送。
+- 剩余 5 项 P1（全部小改动，缺用户授权 round-4）：
+  1. web/_export_impl requested_version 未用（app.py:612-628）+ 字典序排序 v10<v2 + delivery_id 未校验。
+  2. claims.py check_sufficiency 缺 check["evidence_refs"]（L4 pending refs 恒空）。
+  3. test_web_deep_review 零 auth/CSRF/Origin 负测试（需 401/403 × /review /exports /apply /verify /deliver）。
+  4. build_apply.verify_apply repo 未转 Path(repo)（web 传 str，files 非空即 TypeError 500）。
+  5. README 引 ba06879（amend 前 SHA）且红 commit 记录与 task-ledger 不一致。
+- P2 观察（可随后处理）：approval 绑定字段 fail-open、apply-plan schema 缺 patches、deep.py 未用 wall_reached、review_depth Deep+bconfig-ref 拒绝、source_bytes 目录计入。

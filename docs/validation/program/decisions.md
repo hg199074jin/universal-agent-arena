@@ -37,3 +37,10 @@
 - 全部修复并验证：目标验证命令 1–3 全绿 + 全量 433 OK（>402）；commit `be45215`。
 - 按同缺陷两次失败停修规则：本次为该轮复审后的集中修复，逐条对照复审Finding逐条修复并以定向测试验证。
 - BB-T15 真实 Deep 双模式、Mac Office 渲染实测、Windows 子项继续 BLOCKED（不自证，D18/D06）。
+
+## D29 — Gate B-b round-3 FAIL → 按两次失败停修规则停止整改循环（2026-12-04）
+
+- Round-3 审阅（冻结 be45215）判 FAIL：0 P0 + 5 P1。四项为 round-2 同问题跨两轮未关闭（requested_version 未用 / L4 evidence_refs 缺失 / auth-CSRF 负测试缺失 / README-red_commit 不一致），一项新发现（web verify_apply repo:str → TypeError HTTP 500）。审阅者无 shell，测试未由审阅者执行（协调者全量 433 OK 已记录）。
+- 按 Magpie 规则（同一问题连续两次修复失败即停 + 门禁两轮 FAIL 后交用户决策）：不再自动发起 round-4 整改；代码冻结在 be45215（433 OK），状态已推送。
+- 待用户决策：授权 round-4 小范围整改（5 项均为小改动，见 progress.md 清单）或调整验收口径。
+- Gate B-b 保持 FAIL/PARTIAL 未决；Phase C 不启动。
