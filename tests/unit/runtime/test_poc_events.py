@@ -29,6 +29,16 @@ HELPER = ROOT / "tests" / "fixtures" / "poc" / "helper_append.py"
 HOLD_HELPER = ROOT / "tests" / "fixtures" / "poc" / "helper_hold_lock.py"
 
 
+def _forge(record: dict, **changes) -> str:
+    """Rebuild a self-consistent line with mutations (hash recomputed) for negative tests."""
+    event = dict(record)
+    event.update(changes)
+    event["sha256"] = events._line_sha256(
+        events.canonical({k: v for k, v in event.items() if k != "sha256"})
+    )
+    return events.canonical(event)
+
+
 class ChainTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -38,13 +48,12 @@ class ChainTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_chain_seq_hash_prev_and_envelope_fields(self):
-        first = append(self.stream, "RUN_CREATED", {"task_hash": "a" * 64})
-        second = append(self.stream, "INPUT_FROZEN", {"input_manifest_ref": "x"})
+        first = append(self.stream, "RUN_CREATED", {"task_hash": "a" * 64}, idempotency_key="k1")
+        second = append(self.stream, "INPUT_FROZEN", {"input_manifest_ref": "x"}, idempotency_key="k2")
         self.assertEqual(first.seq, 1)
         self.assertIsNone(first.event["prev_hash"])
         self.assertEqual(second.seq, 2)
         self.assertEqual(second.event["prev_hash"], first.event["sha256"])
-        # Complete Envelope v1: nullable fields are present, not omitted.
         for field in ("public_slot", "attempt_id", "run_id", "idempotency_key"):
             self.assertIn(field, first.event)
         self.assertIsNone(first.event["public_slot"])
@@ -59,7 +68,6 @@ class ChainTests(unittest.TestCase):
             self.assertEqual(record.event["sha256"], calc)
 
     def test_golden_canonical_hash_fixture(self):
-        """Freeze canonical serialization across Python/OS versions."""
         payload = {"b": 2, "a": "中文", "nested": {"z": None, "y": [1, 2.5]}}
         canonical = events.canonical(payload)
         self.assertEqual(
@@ -70,6 +78,12 @@ class ChainTests(unittest.TestCase):
             events._line_sha256(canonical),
             "471a9a79932a01a4d8441560491450d24d360608c0ea64115055760c136ce30c",
         )
+
+    def test_unicode_line_separators_roundtrip(self):
+        payload = {"summary": "a\u2028b\u2029c\x85d"}
+        append(self.stream, "RUN_CREATED", payload, idempotency_key="k-uni")
+        records = replay(self.stream)
+        self.assertEqual(records[0].payload["summary"], "a\u2028b\u2029c\x85d")
 
     def test_idempotency_same_key_same_mutation(self):
         append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
@@ -89,9 +103,13 @@ class ChainTests(unittest.TestCase):
         with self.assertRaises(IdempotencyConflict):
             append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1", run_id="run-2")
 
+    def test_required_idempotency_key_enforced(self):
+        with self.assertRaises(EventStreamError):
+            append(self.stream, "RUN_CREATED", {"n": 1})
+
     def test_corrupt_middle_line_fails_closed(self):
-        append(self.stream, "RUN_CREATED", {"n": 1})
-        append(self.stream, "INPUT_FROZEN", {"n": 2})
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
+        append(self.stream, "INPUT_FROZEN", {"n": 2}, idempotency_key="k2")
         lines = self.stream.read_text().splitlines()
         event = json.loads(lines[1])
         event["payload"]["n"] = 999  # tampered without rehashing
@@ -99,10 +117,10 @@ class ChainTests(unittest.TestCase):
         with self.assertRaises(CorruptStream):
             replay(self.stream)
         with self.assertRaises(CorruptStream):
-            append(self.stream, "X", {"n": 3})
+            append(self.stream, "TEST_EVENT", {"n": 3})
 
     def test_torn_tail_recovery_path(self):
-        append(self.stream, "RUN_CREATED", {"n": 1})
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
         with self.stream.open("ab") as handle:
             handle.write(b'{"seq":2,"kind":"torn"')  # no LF
         result = recover(self.stream)
@@ -115,11 +133,10 @@ class ChainTests(unittest.TestCase):
         self.assertIn(b'{"seq":2,"kind":"torn"', backup.read_bytes())
 
     def test_append_recovers_torn_tail_before_writing(self):
-        """CR-004: append must recover first, never concatenate onto a torn fragment."""
-        append(self.stream, "RUN_CREATED", {"n": 1})
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
         with self.stream.open("ab") as handle:
             handle.write(b'{"seq":2,"partial"')
-        record = append(self.stream, "INPUT_FROZEN", {"n": 2})
+        record = append(self.stream, "INPUT_FROZEN", {"n": 2}, idempotency_key="k2")
         records = replay(self.stream)
         self.assertEqual(
             [r.event["kind"] for r in records],
@@ -129,25 +146,65 @@ class ChainTests(unittest.TestCase):
         self.assertEqual(records[1].payload["tail_bytes"], len(b'{"seq":2,"partial"'))
 
     def test_duplicate_json_keys_rejected(self):
-        append(self.stream, "RUN_CREATED", {"n": 1})
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
         line = self.stream.read_text().rstrip("\n")
         tampered = line[:-1] + ',"kind":"RUN_CREATED"}'
         self.stream.write_text(tampered + "\n")
         with self.assertRaises(CorruptStream):
             replay(self.stream)
 
-    def test_unknown_schema_version_rejected(self):
-        append(self.stream, "RUN_CREATED", {"n": 1})
-        line = self.stream.read_text().rstrip("\n")
-        tampered = line.replace('"schema_version":1', '"schema_version":2', 1)
-        self.stream.write_text(tampered + "\n")
+    def test_unknown_schema_version_and_boolean_rejected(self):
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
+        original = json.loads(self.stream.read_text().splitlines()[0])
+        for bad in (2, True, "1"):
+            self.stream.write_text(_forge(original, schema_version=bad) + "\n")
+            with self.assertRaises(CorruptStream):
+                replay(self.stream)
+
+    def test_missing_nullable_field_rejected(self):
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
+        original = json.loads(self.stream.read_text().splitlines()[0])
+        for field in ("run_id", "public_slot", "attempt_id", "idempotency_key", "prev_hash"):
+            event = dict(original)
+            del event[field]
+            event["sha256"] = events._line_sha256(
+                events.canonical({k: v for k, v in event.items() if k != "sha256"})
+            )
+            self.stream.write_text(events.canonical(event) + "\n")
+            with self.assertRaises(CorruptStream):
+                replay(self.stream)
+
+    def test_invalid_or_missing_occurred_at_rejected(self):
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
+        original = json.loads(self.stream.read_text().splitlines()[0])
+        for bad in ("not-a-time", "2026-12-03T08:00:00", "2026-12-03T08:00:00+08:00", 123):
+            self.stream.write_text(_forge(original, occurred_at=bad) + "\n")
+            with self.assertRaises(CorruptStream):
+                replay(self.stream)
+        event = dict(original)
+        del event["occurred_at"]
+        event["sha256"] = events._line_sha256(
+            events.canonical({k: v for k, v in event.items() if k != "sha256"})
+        )
+        self.stream.write_text(events.canonical(event) + "\n")
+        with self.assertRaises(CorruptStream):
+            replay(self.stream)
+
+    def test_duplicate_event_id_rejected(self):
+        first = append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
+        append(self.stream, "TEST_EVENT", {"n": 2})
+        second = json.loads(self.stream.read_text().splitlines()[1])
+        forged = _forge(second, event_id=first.event_id)
+        self.stream.write_text(
+            self.stream.read_text().splitlines()[0] + "\n" + forged + "\n"
+        )
         with self.assertRaises(CorruptStream):
             replay(self.stream)
 
     def test_expected_version_tracks_last_seq(self):
         self.assertEqual(expected_version(self.stream), 0)
-        append(self.stream, "RUN_CREATED", {"n": 1})
-        append(self.stream, "INPUT_FROZEN", {"n": 2})
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
+        append(self.stream, "INPUT_FROZEN", {"n": 2}, idempotency_key="k2")
         self.assertEqual(expected_version(self.stream), 2)
 
 
@@ -200,7 +257,6 @@ class LockSemanticsTests(unittest.TestCase):
             lock_path = Path(str(self.stream) + ".lock")
             self.assertTrue(lock_path.exists())
         self.assertTrue(lock_path.exists())  # persistent by design; OS lock released
-        # A new acquire works immediately on the persistent file.
         with locks.StreamWriteLock(self.stream, timeout=1):
             pass
 

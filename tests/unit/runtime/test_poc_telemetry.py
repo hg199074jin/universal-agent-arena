@@ -47,7 +47,10 @@ class TelemetryTests(unittest.TestCase):
         # Discovery and business truth never consult telemetry.
         from arena.runtime.events import append
 
-        append(self.stream, "RUN_CREATED", {"task_hash": "f" * 64}, stream_id="run-1", run_id="run-1")
+        append(
+            self.stream, "RUN_CREATED", {"task_hash": "f" * 64},
+            idempotency_key="create-run-1", stream_id="run-1", run_id="run-1",
+        )
         catalog.register_run(
             self.root,
             "run-1",

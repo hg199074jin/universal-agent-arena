@@ -88,11 +88,11 @@ def validate_controlled_path(runs_root: Path, controlled_path: str) -> str:
     return str(path)
 
 
-def _verify_initial_event(runs_root: Path, controlled_path: str, initial_event_hash: str) -> None:
-    stream = runs_root / controlled_path / "events.jsonl"
+def _verify_initial_event(run_dir: Path, initial_event_hash: str) -> None:
+    stream = run_dir / "events.jsonl"
     if not stream.exists():
         raise RegistrationError(
-            f"registration requires a durable initial event: {controlled_path}/events.jsonl missing"
+            f"registration requires a durable initial event: {run_dir}/events.jsonl missing"
         )
     try:
         records = replay(stream)
@@ -115,10 +115,12 @@ def register_run(
     """Idempotent registration. Same key+payload -> original; different key -> conflict."""
     catalog = catalog_path(runs_root)
     catalog.parent.mkdir(parents=True, exist_ok=True)
-    validate_run_id(run_id)
-    controlled = validate_controlled_path(runs_root, controlled_path)
-    _verify_initial_event(runs_root, controlled, initial_event_hash)
+    # Frozen order: global lock -> controlled path -> durable initial event.
     with _global_lock(runs_root):
+        validate_run_id(run_id)
+        controlled = validate_controlled_path(runs_root, controlled_path)
+        resolved_run_dir = (runs_root / controlled).resolve()
+        _verify_initial_event(resolved_run_dir, initial_event_hash)
         entries, tombstoned = _scan_catalog(catalog)
         if run_id in tombstoned:
             raise RegistrationError(f"run {run_id!r} is tombstoned; re-registration refused")
@@ -163,6 +165,7 @@ def tombstone_run(runs_root: Path, run_id: str, reason: str) -> EventRecord:
                 "registration_hash": registration_hash,
                 "cleanup_intent": True,
             },
+            idempotency_key=f"tombstone:{run_id}",
             stream_id="catalog",
             run_id=run_id,
             visibility="private",

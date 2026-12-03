@@ -39,6 +39,26 @@ class IdempotencyConflict(EventStreamError):
         self.existing_seq = existing_seq
 
 
+# Creation/mutation/external-intent events must carry an idempotency key.
+REQUIRES_IDEMPOTENCY = {
+    "RUN_CREATED",
+    "RUN_REGISTERED",
+    "RUN_TOMBSTONED",
+    "INPUT_FROZEN",
+    "RUN_STATE_CHANGED",
+    "SLOT_ASSIGNED",
+    "ATTEMPT_CREATED",
+    "REPLAY_REQUESTED",
+    "EXTERNAL_INTENT",
+    "EXTERNAL_RESULT",
+    "RESULT_FROZEN",
+    "VERDICT_FROZEN",
+    "DELIVERY_VERSION_CREATED",
+    "DELIVERY_SUPERSEDED",
+    "QUICK_ROTATION_ALLOCATED",
+}
+
+
 def canonical(payload: dict) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
 
@@ -75,28 +95,49 @@ def _parse_event(line: str) -> dict:
         raise CorruptStream(f"invalid event JSON: {exc}") from exc
 
 
+def _valid_timestamp(value: str) -> bool:
+    if not isinstance(value, str) or not value.endswith("Z"):
+        return False
+    try:
+        parsed = datetime.fromisoformat(value[:-1] + "+00:00")
+    except ValueError:
+        return False
+    return parsed.tzinfo is not None
+
+
 def _parse_line(line: str, expected_seq: int | None, expected_prev: str | None) -> EventRecord:
     event = _parse_event(line)
-    if event.get("schema_version") != 1:
+    # Strict int check: True == 1 would otherwise pass.
+    if type(event.get("schema_version")) is not int or event.get("schema_version") != 1:
         raise CorruptStream(f"unsupported event schema_version: {event.get('schema_version')!r}")
-    for required, types in (
-        ("seq", int),
-        ("event_id", str),
-        ("kind", str),
-        ("visibility", str),
-        ("payload", dict),
-        ("sha256", str),
-        ("stream_id", str),
-    ):
-        if required not in event:
-            raise CorruptStream(f"event envelope missing field {required!r}")
-        if not isinstance(event[required], types) or isinstance(event[required], bool):
-            raise CorruptStream(f"event field {required!r} has wrong type")
+    required = {
+        "seq": int,
+        "event_id": str,
+        "kind": str,
+        "visibility": str,
+        "payload": dict,
+        "sha256": str,
+        "stream_id": str,
+        "occurred_at": str,
+    }
+    for name, expected_type in required.items():
+        if name not in event:
+            raise CorruptStream(f"event envelope missing field {name!r}")
+        value = event[name]
+        if not isinstance(value, expected_type) or isinstance(value, bool):
+            raise CorruptStream(f"event field {name!r} has wrong type")
+    if not _valid_timestamp(event["occurred_at"]):
+        raise CorruptStream(f"invalid occurred_at: {event['occurred_at']!r}")
+    # Nullable fields are part of Envelope v1: they must be present (null allowed).
     for nullable in ("run_id", "public_slot", "attempt_id", "idempotency_key", "prev_hash"):
-        if nullable in event and event[nullable] is not None and not isinstance(event[nullable], str):
+        if nullable not in event:
+            raise CorruptStream(f"event envelope missing nullable field {nullable!r}")
+        if event[nullable] is not None and not isinstance(event[nullable], str):
             raise CorruptStream(f"event field {nullable!r} must be string or null")
     if event["visibility"] not in {"private", "public"}:
         raise CorruptStream(f"invalid visibility: {event['visibility']!r}")
+    if event["kind"] in REQUIRES_IDEMPOTENCY and not event["idempotency_key"]:
+        raise CorruptStream(f"event kind {event['kind']!r} requires an idempotency_key")
     if expected_seq is None:
         if event.get("seq") != 1:
             raise CorruptStream(f"first seq must be 1, got {event.get('seq')}")
@@ -111,14 +152,28 @@ def _parse_line(line: str, expected_seq: int | None, expected_prev: str | None) 
 
 
 def _parse_records(data: bytes) -> list[EventRecord]:
+    """Split ONLY on LF. str.splitlines() would split on U+2028/U+2029 etc."""
     records: list[EventRecord] = []
     expected_seq: int | None = None
     expected_prev: str | None = None
-    for raw in data.decode("utf-8").splitlines(keepends=True):
-        line = raw.rstrip("\n")
-        if not line:
+    seen_ids: set[str] = set()
+    if not data:
+        return records
+    boundary = data.rfind(b"\n")
+    if boundary < 0:
+        return records  # no committed line
+    for raw in data[: boundary + 1].split(b"\n"):
+        if raw == b"":
             continue
-        records.append(_parse_line(line, expected_seq, expected_prev))
+        try:
+            line = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise CorruptStream(f"event line is not valid UTF-8: {exc}") from exc
+        record = _parse_line(line, expected_seq, expected_prev)
+        if record.event_id in seen_ids:
+            raise CorruptStream(f"duplicate event_id: {record.event_id!r}")
+        seen_ids.add(record.event_id)
+        records.append(record)
         expected_seq = records[-1].seq + 1
         expected_prev = records[-1].event["sha256"]
     return records
@@ -189,13 +244,14 @@ def _make_event(
     prev_hash: str | None,
     public_slot: str | None,
     attempt_id: str | None,
+    event_id: str | None = None,
 ) -> dict:
     event = {
         "schema_version": 1,
         "stream_id": stream_id,
         "run_id": run_id,
         "seq": seq,
-        "event_id": uuid.uuid4().hex,
+        "event_id": event_id or uuid.uuid4().hex,
         "idempotency_key": idempotency_key,
         "prev_hash": prev_hash,
         "occurred_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
@@ -230,6 +286,8 @@ def append(
     public_slot: str | None = None,
     attempt_id: str | None = None,
 ) -> EventRecord:
+    if kind in REQUIRES_IDEMPOTENCY and not idempotency_key:
+        raise EventStreamError(f"idempotency_key is required for event kind {kind!r}")
     with locks.StreamWriteLock(stream):
         stream.parent.mkdir(parents=True, exist_ok=True)
         data = stream.read_bytes() if stream.exists() else b""

@@ -20,8 +20,14 @@ class CatalogTests(unittest.TestCase):
     def seed_run(self, run_id: str, hash_value: str = "c" * 64) -> None:
         stream = self.root / "runs" / run_id / "events.jsonl"
         stream.parent.mkdir(parents=True)
-        append(stream, "RUN_CREATED", {"task_hash": hash_value}, stream_id=run_id, run_id=run_id)
-        append(stream, "INPUT_FROZEN", {"workspace_type": "Document"}, stream_id=run_id, run_id=run_id)
+        append(
+            stream, "RUN_CREATED", {"task_hash": hash_value},
+            idempotency_key=f"create-{run_id}", stream_id=run_id, run_id=run_id,
+        )
+        append(
+            stream, "INPUT_FROZEN", {"workspace_type": "Document"},
+            idempotency_key=f"input-{run_id}", stream_id=run_id, run_id=run_id,
+        )
 
     def registered(self, run_id: str, create_key: str, path: str = "runs/run-1"):
         initial_hash = replay(self.root / "runs" / run_id / "events.jsonl")[0].event["sha256"]
@@ -97,6 +103,24 @@ class CatalogTests(unittest.TestCase):
                     self.root, "run-1", create_key="k-path", initial_event_hash=initial_hash,
                     controlled_path=bad,
                 )
+
+    def test_symlink_escape_rejected(self):
+        outside = Path(self.tmp.name + "-outside")
+        outside.mkdir()
+        try:
+            (outside / "events.jsonl").write_text("")
+            try:
+                (self.root / "link").symlink_to(outside)
+            except OSError:
+                self.skipTest("symlink creation requires privileges on this platform")
+            with self.assertRaises(catalog.RegistrationError):
+                catalog.register_run(
+                    self.root, "run-1", create_key="k-link", initial_event_hash="0" * 64,
+                    controlled_path="link",
+                )
+        finally:
+            (outside / "events.jsonl").unlink(missing_ok=True)
+            outside.rmdir()
 
     def test_quick_rotation_allocation_idempotent(self):
         first = catalog.quick_rotation_allocation(self.root, ["claude", "codex"])

@@ -1,6 +1,7 @@
 """P02 PoC: SQLite derived index rebuild equivalence (R14)."""
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -20,11 +21,15 @@ class ProjectionTests(unittest.TestCase):
     def seed_registered_run(self, run_id: str, state: str, workspace: str):
         stream = self.root / "runs" / run_id / "events.jsonl"
         stream.parent.mkdir(parents=True)
-        append(stream, "RUN_CREATED", {"task_hash": "e" * 64}, stream_id=run_id, run_id=run_id)
+        append(
+            stream, "RUN_CREATED", {"task_hash": "e" * 64},
+            idempotency_key=f"create-{run_id}", stream_id=run_id, run_id=run_id,
+        )
         append(
             stream,
             "INPUT_FROZEN",
             {"workspace_type": workspace},
+            idempotency_key=f"input-{run_id}",
             stream_id=run_id,
             run_id=run_id,
         )
@@ -32,6 +37,7 @@ class ProjectionTests(unittest.TestCase):
             stream,
             "RUN_STATE_CHANGED",
             {"from": "INPUT_FROZEN", "to": state},
+            idempotency_key=f"state-{run_id}",
             stream_id=run_id,
             run_id=run_id,
         )
@@ -90,17 +96,35 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(projection.index_state(self.db), "OK")
         self.assertEqual([row["run_id"] for row in projection.indexed_runs(self.db)], ["run-1"])
 
-    def test_rebuild_with_open_connection_switches_atomically(self):
+    def test_corrupt_db_reports_stale(self):
         self.seed_registered_run("run-1", "COMPLETED", "Document")
         projection.rebuild_index(self.root, self.db)
-        old_connection = sqlite3.connect(self.db)  # simulate a stale projector connection
-        try:
+        self.db.write_bytes(b"this is not a sqlite database")
+        self.assertEqual(projection.index_state(self.db), "STALE")
+        with self.assertRaises(projection.IndexRebuildError):
+            projection.indexed_runs(self.db)
+        projection.rebuild_index(self.root, self.db)
+        self.assertEqual(projection.index_state(self.db), "OK")
+
+    def test_rebuild_serializes_with_readers(self):
+        self.seed_registered_run("run-1", "COMPLETED", "Document")
+        projection.rebuild_index(self.root, self.db)
+        from arena.runtime.locks import StreamWriteLock
+
+        entered = []
+
+        def rebuild():
             projection.rebuild_index(self.root, self.db)
-            rows = old_connection.execute("SELECT COUNT(*) FROM runs").fetchone()
-            self.assertEqual(rows[0], 1)  # old inode still readable
-            self.assertEqual([row["run_id"] for row in projection.indexed_runs(self.db)], ["run-1"])
-        finally:
-            old_connection.close()
+            entered.append(True)
+
+        with StreamWriteLock(self.db, timeout=5):  # simulate an active projector holding the index
+            worker = __import__("threading").Thread(target=rebuild)
+            worker.start()
+            time.sleep(0.2)
+            self.assertFalse(entered)
+        worker.join(timeout=10)
+        self.assertTrue(entered)
+        self.assertEqual(projection.index_state(self.db), "OK")
 
 
 if __name__ == "__main__":

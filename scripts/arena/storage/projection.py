@@ -15,9 +15,12 @@ import uuid
 from pathlib import Path
 
 from ..runtime.events import CorruptStream, replay
+from ..runtime.locks import LockTimeout, StreamWriteLock
 from .catalog import catalog_path, discover_runs
 
 INDEX_SCHEMA_VERSION = 1
+_READ_LOCK_TIMEOUT = 0.5
+_REBUILD_LOCK_TIMEOUT = 60.0
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS index_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS runs (
@@ -64,51 +67,77 @@ def _stream_run_state(run_dir: Path) -> tuple[str, str | None, int]:
     return state, workspace_type, last_seq
 
 
+def _index_lock(db_path: Path, timeout: float) -> StreamWriteLock:
+    """Rebuild/read mutex: companion lock file, DB data file never locked."""
+    return StreamWriteLock(db_path, timeout=timeout)
+
+
+def _checkpoint_and_clear_sidecars(db_path: Path) -> None:
+    """Caller holds the index lock exclusively: no live connections remain."""
+    if db_path.exists():
+        try:
+            connection = sqlite3.connect(db_path)
+            try:
+                connection.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            finally:
+                connection.close()
+        except sqlite3.DatabaseError:
+            pass  # corrupt old index: sidecars are discarding anyway
+    for suffix in ("-wal", "-shm"):
+        candidate = Path(str(db_path) + suffix)
+        if candidate.exists():
+            try:
+                candidate.unlink()
+            except OSError:
+                pass
+
+
 def rebuild_index(runs_root: Path, db_path: Path) -> dict:
-    """Build a fresh index in a temp file, then atomically switch it in."""
+    """Build a fresh index in a temp file, then atomically switch it in.
+
+    Holds the index lock for the whole rebuild: readers see INDEX_REBUILDING
+    (lock timeout) instead of a half-rebuilt or missing history.
+    """
     marker = _marker(db_path)
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.write_text(json.dumps({"pid": os.getpid(), "started_at": time.time()}))
     temp_db = db_path.with_name(db_path.name + ".tmp-" + uuid.uuid4().hex[:8])
     try:
-        connection = _connect(temp_db)
-        try:
-            catalog = catalog_path(runs_root)
+        with _index_lock(db_path, timeout=_REBUILD_LOCK_TIMEOUT):
+            connection = _connect(temp_db)
             try:
-                catalog_records = replay(catalog)
-            except CorruptStream as exc:
-                raise IndexRebuildError(f"catalog unreadable during rebuild: {exc}") from exc
-            for record in catalog_records:
-                if record.event["kind"] == "RUN_REGISTERED":
-                    relative = record.payload["controlled_relative_path"]
-                    run_dir = runs_root / relative
-                    state, workspace_type, last_seq = _stream_run_state(run_dir)
-                    connection.execute(
-                        "INSERT OR REPLACE INTO runs VALUES (?,?,0,?,?)",
-                        (record.payload["run_id"], state, workspace_type, last_seq),
-                    )
-                elif record.event["kind"] == "RUN_TOMBSTONED":
-                    connection.execute(
-                        "INSERT OR REPLACE INTO tombstones VALUES (?,?,?)",
-                        (record.payload["run_id"], record.seq, record.payload["reason"]),
-                    )
-                    connection.execute(
-                        "UPDATE runs SET tombstoned=1 WHERE run_id=?",
-                        (record.payload["run_id"],),
-                    )
-            connection.execute(
-                "INSERT OR REPLACE INTO index_meta VALUES ('index_schema_version', ?)",
-                (str(INDEX_SCHEMA_VERSION),),
-            )
-            connection.commit()
-        finally:
-            connection.close()
-        # Old WAL/SHM belong to the replaced DB; rebuild is the only writer.
-        for suffix in ("-wal", "-shm"):
-            candidate = Path(str(db_path) + suffix)
-            if candidate.exists():
-                candidate.unlink()
-        os.replace(temp_db, db_path)
+                catalog = catalog_path(runs_root)
+                try:
+                    catalog_records = replay(catalog)
+                except CorruptStream as exc:
+                    raise IndexRebuildError(f"catalog unreadable during rebuild: {exc}") from exc
+                for record in catalog_records:
+                    if record.event["kind"] == "RUN_REGISTERED":
+                        relative = record.payload["controlled_relative_path"]
+                        run_dir = runs_root / relative
+                        state, workspace_type, last_seq = _stream_run_state(run_dir)
+                        connection.execute(
+                            "INSERT OR REPLACE INTO runs VALUES (?,?,0,?,?)",
+                            (record.payload["run_id"], state, workspace_type, last_seq),
+                        )
+                    elif record.event["kind"] == "RUN_TOMBSTONED":
+                        connection.execute(
+                            "INSERT OR REPLACE INTO tombstones VALUES (?,?,?)",
+                            (record.payload["run_id"], record.seq, record.payload["reason"]),
+                        )
+                        connection.execute(
+                            "UPDATE runs SET tombstoned=1 WHERE run_id=?",
+                            (record.payload["run_id"],),
+                        )
+                connection.execute(
+                    "INSERT OR REPLACE INTO index_meta VALUES ('index_schema_version', ?)",
+                    (str(INDEX_SCHEMA_VERSION),),
+                )
+                connection.commit()
+            finally:
+                connection.close()
+            _checkpoint_and_clear_sidecars(db_path)
+            os.replace(temp_db, db_path)
     finally:
         for leftover in (temp_db, Path(str(temp_db) + "-wal"), Path(str(temp_db) + "-shm")):
             if leftover.exists():
@@ -138,15 +167,22 @@ def _tombstoned(runs_root: Path) -> list[str]:
 def index_state(db_path: Path) -> str:
     if _marker(db_path).exists():
         return "INDEX_REBUILDING"
-    if not db_path.exists():
-        return "MISSING"
-    connection = sqlite3.connect(db_path)
     try:
-        row = connection.execute(
-            "SELECT value FROM index_meta WHERE key='index_schema_version'"
-        ).fetchone()
-    finally:
-        connection.close()
+        with _index_lock(db_path, timeout=_READ_LOCK_TIMEOUT):
+            if not db_path.exists():
+                return "MISSING"
+            try:
+                connection = sqlite3.connect(db_path)
+                try:
+                    row = connection.execute(
+                        "SELECT value FROM index_meta WHERE key='index_schema_version'"
+                    ).fetchone()
+                finally:
+                    connection.close()
+            except sqlite3.DatabaseError:
+                return "STALE"
+    except LockTimeout:
+        return "INDEX_REBUILDING"
     if not row or row[0] != str(INDEX_SCHEMA_VERSION):
         return "STALE"
     return "OK"
@@ -158,14 +194,18 @@ def indexed_runs(db_path: Path) -> list[dict]:
         raise IndexRebuildError(
             f"index unusable ({state}); rebuild before querying"
         )
-    connection = sqlite3.connect(db_path)
     try:
-        rows = connection.execute(
-            "SELECT run_id, run_state, workspace_type, last_seq FROM runs "
-            "WHERE tombstoned=0 ORDER BY run_id"
-        ).fetchall()
-    finally:
-        connection.close()
+        with _index_lock(db_path, timeout=_READ_LOCK_TIMEOUT):
+            connection = sqlite3.connect(db_path)
+            try:
+                rows = connection.execute(
+                    "SELECT run_id, run_state, workspace_type, last_seq FROM runs "
+                    "WHERE tombstoned=0 ORDER BY run_id"
+                ).fetchall()
+            finally:
+                connection.close()
+    except (LockTimeout, sqlite3.DatabaseError) as exc:
+        raise IndexRebuildError(f"index unusable during query: {exc}") from exc
     return [
         {"run_id": row[0], "run_state": row[1], "workspace_type": row[2], "last_seq": row[3]}
         for row in rows
