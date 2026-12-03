@@ -71,6 +71,7 @@ class ArenaApp:
         self.startup_code = self.sessions.issue_code()
         self._idempotency_path = self.root / "web" / "idempotency.json"
         self._lock = threading.Lock()
+        self._create_locks: dict[str, threading.Lock] = {}
 
     # ---- idempotency for run creation ----
     def _load_idempotency(self) -> dict:
@@ -92,6 +93,14 @@ class ArenaApp:
         create_key = body.get("create_key")
         if not isinstance(create_key, str) or not create_key:
             raise ApiError(422, "MISSING_CREATE_KEY", "create_key is required")
+        # GA-009: serialize per create_key so concurrent identical requests
+        # create exactly one run; the second waits and replays the original.
+        with self._lock:
+            key_lock = self._create_locks.setdefault(create_key, threading.Lock())
+        with key_lock:
+            return self._create_run_serialized(body, session, create_key)
+
+    def _create_run_serialized(self, body: dict, session, create_key: str) -> tuple[int, dict]:
         request_hash = json.dumps({k: body[k] for k in sorted(body) if k != "expected_version"}, sort_keys=True)
         with self._lock:
             store = self._load_idempotency()
@@ -371,22 +380,26 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)", path)
             if method == "GET" and match:
-                self._session()
+                session = self._session()
+                self._require_authorized(session, match.group(1))
                 self._send_json(200, status_run(self.app.root, match.group(1)))
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/events", path)
             if method == "GET" and match:
-                self._session()
+                session = self._session()
+                self._require_authorized(session, match.group(1))
                 self._stream_events(match.group(1))
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/candidates", path)
             if method == "GET" and match:
-                self._session()
+                session = self._session()
+                self._require_authorized(session, match.group(1))
                 self._send_json(200, self.app.candidates(match.group(1)))
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/verdict", path)
             if method == "GET" and match:
-                self._session()
+                session = self._session()
+                self._require_authorized(session, match.group(1))
                 self._send_json(200, self.app.verdict(match.group(1)))
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/cancel", path)

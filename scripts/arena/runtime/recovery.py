@@ -9,6 +9,95 @@ from pathlib import Path
 
 from ..storage.catalog import catalog_path, discover_runs
 from .events import CorruptStream, EventStreamError, replay, recover
+from . import lease as lease_module
+from ..process import pid_start_token
+
+
+def scan_leftovers(runs_root: Path, *, now: float | None = None, stale_after: float | None = None) -> dict:
+    """Read-only leftover scan for `doctor --scan-leftovers` (GA-007/T05).
+
+    Reports unregistered runs, attempt lease health, and unknown intents
+    (EXTERNAL_INTENT without EXTERNAL_RESULT). Never mutates authoritative
+    files and never resends an intent.
+    """
+    import time
+
+    runs_root = Path(runs_root)
+    base = scan_runs(runs_root)
+    moment = time.time() if now is None else now
+    threshold = (
+        lease_module.HEARTBEAT_INTERVAL_SECONDS * lease_module.STALE_MULTIPLIER
+        if stale_after is None
+        else float(stale_after)
+    )
+    attempts: list[dict] = []
+    unknown_intents: list[dict] = []
+    for run_id in base["registered_runs"]:
+        run_dir = runs_root / run_id
+        attempts_dir = run_dir / "attempts"
+        if attempts_dir.is_dir():
+            for entry in sorted(attempts_dir.iterdir()):
+                if not entry.is_dir() or entry.name.startswith("."):
+                    continue
+                record = lease_module.read_lease(entry)
+                if record is None:
+                    continue
+                pid = int(record.get("pid", 0) or 0)
+                token = str(record.get("start_token", "") or "")
+                current = pid_start_token(pid) if pid > 0 else ""
+                alive = bool(current)
+                identity = bool(token) and current == token
+                klass = lease_module.classify_lease(
+                    record,
+                    now=moment,
+                    stale_after=threshold,
+                    process_alive=alive,
+                    identity_matches=identity,
+                )
+                attempts.append(
+                    {
+                        "run_id": run_id,
+                        "attempt_id": entry.name,
+                        "worker_id": record.get("worker_id"),
+                        "pid": pid,
+                        "class": klass,
+                        "heartbeat_age_seconds": round(moment - float(record.get("heartbeat_at", 0)), 3),
+                        "recommended_state": "INTERRUPTED" if klass != "fresh" else "RUNNING",
+                        "action": "none" if klass == "fresh" else "operator_review_no_auto_resend",
+                    }
+                )
+        stream = run_dir / "events.jsonl"
+        if not stream.exists():
+            continue
+        try:
+            records = replay(stream)
+        except CorruptStream as exc:
+            base["warnings"].append(f"run stream unreadable during scan ({run_id}): {exc}")
+            continue
+        intents: dict[str, dict] = {}
+        results: set[str] = set()
+        for record in records:
+            kind = record.event["kind"]
+            if kind == "EXTERNAL_INTENT":
+                intents[str(record.payload.get("operation_id"))] = {
+                    "run_id": run_id,
+                    "operation_id": record.payload.get("operation_id"),
+                    "seq": record.seq,
+                }
+            elif kind in {"EXTERNAL_RESULT", "WORKER_FINISHED", "ATTEMPT_CANCELLED"}:
+                results.add(str(record.payload.get("operation_id")))
+                if kind == "WORKER_FINISHED":
+                    results.add(f"spawn:{record.payload.get('attempt_id')}")
+                if kind == "ATTEMPT_CANCELLED":
+                    results.add(f"cancel-requested:{record.payload.get('attempt_id')}")
+        for operation_id, info in intents.items():
+            if operation_id not in results:
+                info["action"] = "no_auto_resend"
+                unknown_intents.append(info)
+    base["attempts"] = attempts
+    base["unknown_intents"] = unknown_intents
+    base["stale_attempts"] = [item for item in attempts if item["class"] != "fresh"]
+    return base
 
 
 def tombstoned_runs(runs_root: Path) -> list[str]:

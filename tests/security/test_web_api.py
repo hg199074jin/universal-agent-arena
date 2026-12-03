@@ -169,15 +169,75 @@ class WebApiTests(unittest.TestCase):
             "POST", f"/api/v1/runs/{run_id}/cancel", {"expected_version": 0}, headers={"Origin": "http://evil.example"}
         )
         self.assertEqual(status, 403)
-        # Another session (fresh login) may read public status but not mutate.
+        # Another session (fresh login) is refused for run-scoped reads and mutations.
         self.cookie = None
         self.csrf = None
         self.login(fresh=True)
-        status, _, _ = self.request("GET", f"/api/v1/runs/{run_id}")
-        self.assertEqual(status, 200)
+        status, body, _ = self.request("GET", f"/api/v1/runs/{run_id}")
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "RUN_UNAUTHORIZED")
         status, body, _ = self.request("POST", f"/api/v1/runs/{run_id}/cancel", {})
         self.assertEqual(status, 403)
         self.assertEqual(body["error_code"], "RUN_UNAUTHORIZED")
+
+    def test_run_scoped_get_authorization_matrix(self):
+        self.login()
+        _, data = self.create_run(key="matrix-a")
+        run_a = data["run_id"]
+        cookie_a, csrf_a = self.cookie, self.csrf
+        paths = [
+            f"/api/v1/runs/{run_a}",
+            f"/api/v1/runs/{run_a}/candidates",
+            f"/api/v1/runs/{run_a}/verdict",
+        ]
+        for path in paths:
+            self.assertEqual(self.request("GET", path, cookie=False)[0], 401)
+            self.assertEqual(self.request("GET", path)[0], 200)
+        # SSE refuses before any stream headers when unauthenticated/unauthorized.
+        self.assertEqual(self.request("GET", f"/api/v1/runs/{run_a}/events", cookie=False)[0], 401)
+        # Second session owns only its own run.
+        self.cookie, self.csrf = None, None
+        self.login(fresh=True)
+        _, data = self.create_run(key="matrix-b")
+        run_b = data["run_id"]
+        self.assertNotEqual(run_a, run_b)
+        for path in paths:
+            status, body, _ = self.request("GET", path)
+            self.assertEqual(status, 403, path)
+            self.assertEqual(body["error_code"], "RUN_UNAUTHORIZED")
+        status, body, _ = self.request("GET", f"/api/v1/runs/{run_a}/events")
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "RUN_UNAUTHORIZED")
+        self.assertEqual(self.request("GET", f"/api/v1/runs/{run_b}")[0], 200)
+        # Original session still owns run A and is refused run B.
+        self.cookie, self.csrf = cookie_a, csrf_a
+        self.assertEqual(self.request("GET", f"/api/v1/runs/{run_a}")[0], 200)
+        self.assertEqual(self.request("GET", f"/api/v1/runs/{run_b}")[0], 403)
+
+    def test_concurrent_identical_create_key_creates_one_run(self):
+        self.login()
+        barrier = threading.Barrier(2)
+        results = []
+
+        def worker():
+            barrier.wait()
+            status, data = self.create_run(key="race-key")
+            results.append((status, data))
+
+        threads = [threading.Thread(target=worker) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=60)
+        statuses = sorted(status for status, _ in results)
+        self.assertEqual(statuses, [200, 201])
+        run_ids = {data["run_id"] for _, data in results}
+        self.assertEqual(len(run_ids), 1)
+        run_dirs = [
+            path for path in (self.root / "runs").iterdir()
+            if path.is_dir() and not path.name.startswith(".") and path.name != "web"
+        ]
+        self.assertEqual(len(run_dirs), 1)
 
     def test_pending_candidates_verdict_and_blind_gate(self):
         self.login()

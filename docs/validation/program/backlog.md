@@ -29,9 +29,9 @@
 - [ ] 未实现：Review/Deep/严格隔离/多格式解析/融合（T33 deferred，B-a/B-b 范围）。
 - [ ] Linux、Orca 适配器、Track Benchmark、Dashboard 暂缓。
 
-## 浏览器验收残项（Gate A PARTIAL，遗留）
+## 浏览器验收（已关闭）
 
-- [ ] 完整会话 boot 的浏览器内演示：沙箱进程控制阻断（60s 码窗口 vs server 存活）；HTTP 级等价行为已全过。可在普通终端（非沙箱）手动 `arena.py web` 后浏览器打开 URL 补验，不影响 Gate A 其余结论。
+- [x] 完整会话 boot 的浏览器内演示：改用 `launchctl submit` 真实进程 + Playwright 在 60s 码窗口内完成；T28 三页操作证据见 `browser-smoke/README.md`。
 
 ## 明确不做
 

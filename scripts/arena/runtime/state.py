@@ -37,7 +37,7 @@ RUN_TRANSITIONS: dict[str, set[str]] = {
     "JUDGING": {"VERDICT_FROZEN", "FAILED", "BLOCKED", "INTERRUPTED"},
     "VERDICT_FROZEN": {"COMPLETED", "BLOCKED", "FAILED", "INTERRUPTED"},
     "COMPLETED": set(),
-    "BLOCKED": {"INTERRUPTED"},
+    "BLOCKED": set(),
     "FAILED": set(),
     "CANCELLED": set(),
     "INTERRUPTED": set(),

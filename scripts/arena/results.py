@@ -168,6 +168,13 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
 
     schema_path = Path(root) / "schemas" / "worker-result.schema.json"
     lifecycle_ok = lifecycle.has_event_stream(run)
+    frozen_attempts: set[str] = set()
+    if lifecycle_ok:
+        from .runtime.events import replay as replay_events
+
+        for record in replay_events(lifecycle.run_stream(run)):
+            if record.event["kind"] == "RESULT_FROZEN":
+                frozen_attempts.add(str(record.payload.get("attempt_id")))
     valid_count = 0
     integrity_failed = bool(run.manifest.get("integrity_events"))
     for worker_id, worker in run.manifest["workers"].items():
@@ -189,8 +196,9 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
         )
         worker["eligible"] = eligibility["eligible"]
         worker["eligibility"] = eligibility
-        if lifecycle_ok:
-            attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}:{worker_id}:1"
+        active_attempt = worker.get("status") in {"PENDING", "STARTING", "RUNNING"}
+        attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}:{worker_id}:1"
+        if lifecycle_ok and not active_attempt and attempt_id not in frozen_attempts:
             lifecycle.append_run_event(
                 run,
                 "RESULT_FROZEN",

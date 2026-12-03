@@ -18,7 +18,8 @@
 | Gate A Mac E2E（Document） | run `20261203-095746-e830cd6d`：3/4 valid（agy FAILED 本机认证等待超时，按规则不自动重试）；PASS_WITH_NOTES；赢家 C=opencode(95)；揭盲 B=codex/C=opencode/D=claude；事件链 38 条 valid、chain_ok True、COMPLETED+REVEALED、blind_compromised=false | 本轮实测（真实 CLI 运行） |
 | Gate A Mac E2E（Build） | run `20261203-100329-2cf29caf`：2/4 valid；agy FAILED（独立验收 FAILED）；claude SUCCESS 但 `tests.commands[0]` 非字符串 → schema 排除（诚实降级）；PASS；赢家 D=opencode(92) | 本轮实测（真实 CLI 运行） |
 | Gate A Web smoke（HTTP） | exchange 200（HttpOnly/SameSite=Strict cookie）+ Origin 403 + Origin 缺失 403 + 回放 409 + 过期 401；session 未认证 401；candidates 投影无身份/路径；doctor --rebuild-index 后 history 两 run 可见 | 本轮实测 |
-| Gate A Web smoke（浏览器，Playwright） | 页面加载（中文标题/三页导航）、fragment→exchange POST 真实发出（401 code-expired 属时序）；完整会话 boot 未演示：沙箱进程控制使后台 server 在码窗口内不可靠（多次尝试：后台 arena.py web、双 fork daemon、osascript 各阶段均无法稳定存活并供导航）——标 PARTIAL 并如实声明，未用 mock 冒充 | 本轮实测（partial，环境阻断） |
+| Gate A Web smoke（浏览器，Chrome+Playwright，GA-001 关闭） | 真实会话 boot：fragment 清除→`#/task`，页面内 `/api/v1/session` 200+CSRF；T28 中文/空格 handle、600 字长文本、`MISSING_TASK` alert、Tab+Enter 键盘、375px 无溢出；任务页创建 run `20261203-110904-cf40238f`（fake CLI，AWAITING_JUDGE/JUDGING/SEALED/单候选）、历史 2 行索引正常、评审匿名槽 A 无身份+冻结裁决可见；未授权 run 评审 403（授权门生效）。截图/JSON：`browser-smoke/README.md` + 4 PNG | 本轮实测 |
+| Gate A 复审修复（GA-003..GA-009） | `tests/unit/test_gate_a_fixes.py`（16 tests：终态全目标拒绝、BLOCKED→INTERRUPTED raise、catalog 全载荷冲突、freeze/reveal 守卫与不可逆、lease 假时钟四态+doctor --scan-leftovers 只读、取消意图先于 kill/故障注入 INTERRUPTED、回放观测证据按 attempt 隔离）；`test_web_api` 授权矩阵+并发 create_key；T32 版本化 fixture；全量 **257 tests OK**（143.8s） | 本轮实测 |
 
 ## 历史证据（历史报告，非本轮独立验收）
 

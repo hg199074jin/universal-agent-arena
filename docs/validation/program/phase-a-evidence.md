@@ -45,11 +45,11 @@
 | T25 | 任务页静态结构 + `POST /api/v1/runs`（同一 Runner/422 缺输入/Deep 拒绝/handle 授权）实测；浏览器级 smoke 见下 | PASS |
 | T26 | 评审页结构 + `candidates`/`verdict` API（匿名、pending、真实评分 null、缺席槽不显示） | PASS |
 | T27 | 历史页结构 + `GET /runs`（index MISSING→提示；rebuild 后 OK，旧 V1 未注册残留显式告警） | PASS |
-| T28 | 中文文案/窄屏 media query/键盘 focus 样式/状态含文字 badge；浏览器 Playwright smoke：页面结构/导航/fragment→exchange 路径通过，完整会话 boot 因沙箱进程控制+60s 码窗口时序阻断（partial，详见下节） | PARTIAL（结构+boot 路径通过；完整 boot 未在浏览器内演示，环境阻断非产品缺陷） |
+| T28 | 中文/窄屏/键盘/长文本 + 三页可操作：真实浏览器（Chrome+Playwright，launchd 服务）完成会话 boot（fragment 清除、`/api/v1/session` 200+CSRF）；中文可读、`中文 输入 样例` handle、600 字长文本、错误 `MISSING_TASK`（role=alert）可见、Tab 聚焦导航+Enter 激活、375px 无横向溢出、状态 badge 带文字；任务页创建 run `20261203-110904-cf40238f`、历史页索引正常 2 行、评审页匿名槽 A 无身份+冻结后裁决可见；证据/截图见 `browser-smoke/README.md` 与 4 张 PNG | PASS |
 | T29 | `tests/e2e/test_cli_compat.py`（start/status/wait/verify/freeze/reveal/doctor 全 CLI；无 Web 依赖） | PASS |
 | T30 | 真实 Mac 四 CLI：Document `20261203-095746-e830cd6d`（3/4 valid，PASS_WITH_NOTES，赢家 C=opencode）；Build `20261203-100329-2cf29caf`（2/4 valid，PASS，赢家 D=opencode；claude 因 `tests.commands[0]` 非字符串 schema 排除）；两 run 事件链 38 条 valid、catalog 注册、blind_compromised=false；Web HTTP smoke 通过（index/static/session 401/exchange cookie/run status/candidates/history OK） | PASS（记录真实降级） |
 | T31 | 本机无 Windows 环境 | **BLOCKED**（不用 mock/Linux 冒充） |
-| T32 | `tests/e2e/test_install_rollback.py`（只读 doctor 零写入、legacy 只读、重建不改事件 hash、HOME 不被写） | PASS |
+| T32 | `tests/e2e/test_install_rollback.py`：只读 doctor 零写入、legacy 只读、重建不改事件 hash、HOME 不被写；**GA-002 版本化 fixture**：安装 v1.5.0（code-a）→真实 start/wait→升级 v1.5.1（code-b）后追加权威事件→回滚 v1.5.0，断言旧字节前缀 hash 不变、升级后追加保留、status/rebuild 不回写、HOME 无全局写入 | PASS |
 | T33 | Review/Deep/融合/严格隔离/多格式未实现 | DEFERRED（不声称通过） |
 
 ## T30 真实运行细节
@@ -61,17 +61,11 @@
 
 模型观测（三层证据的实际观测层）：Document/Build 两场仅 claude 运行时信封暴露 `stepfun/step-5[1m]` / `firstParty`；codex/agy/opencode 为 `cli_envelope_not_exposed`，未观测即不声称。配置层未写死模型 ID；未修改 Magpie/CLI 全局配置（E2E 配置仅添加绝对命令路径，用于本 harness PATH 解析）。
 
-## 浏览器级 Web smoke（T28/T30，Playwright）
+## 浏览器级 Web smoke（T28/T30，Chrome + Playwright，真实会话 boot）
 
-已验证（真实浏览器加载 loopback 页面）：
-- 中文标题「通用 Agent 赛马场」、三页导航（任务/评审/历史）渲染成功；
-- 前端清除 fragment 并向 `/api/v1/session/exchange` 发起 POST（真实 console 记录 401 code-expired——浏览器 boot 路径执行正确，401 源于启动码 60s 窗口被沙箱进程控制耗时耗尽，属时序而非缺陷）；
-- `/favicon.ico` 404：静态白名单不含 favicon（有意为之，只允许 app.js/style.css/index.html），属可忽略的装饰性缺失。
+已完成（GA-001 关闭）：`launchctl submit` 启动真实服务进程（worktree root，真实 runs 数据），Playwright 在 60s 码窗口内导航，交换码→会话成功，fragment 清除进入 `#/task`。浏览器内实测：中文标题/导航、`中文 输入 样例` handle、600 字长文本保留、`MISSING_TASK` 错误 role=alert 可见、Tab 首焦导航链接 + Enter 激活评审链接、375px 无横向溢出、状态 badge 含文字；任务页表单创建 run `20261203-110904-cf40238f`（fake CLI，AWAITING_JUDGE、JUDGING、SEALED、单候选 DEGRADED），历史页索引正常显示 2 行，评审页匿名槽 A 无身份泄漏、CLI 冻结后裁决可见。另：未授权会话打开他 run 评审被 403 RUN_UNAUTHORIZED（GA-004 授权门生效，页面显式报错而非静默）。截图与 JSON 证据见 `browser-smoke/README.md`、`task.png`、`task-narrow.png`、`history.png`、`review.png`。
 
-未在浏览器内完成：完整会话 boot（exchange 成功→进入应用视图）。证据等级降为 partial，理由如下（环境阻断，非产品缺陷）：
-- 沙箱对后台进程组施加进程控制（实测：后台 `arena.py web` 与 daemon 双 fork 进程在启动 URL 打印前即停住；仅 `osascript` 拉起的一次实例存活并 LISTEN，但其阻塞行为使「取码→60s 内导航」的时序不可靠，导航到达时码已过期两次）。
-- HTTP 级会话 boot 已在先前 smoke 中完整通过（exchange 200 + HttpOnly/SameSite=Strict cookie、session 401 unauth、candidates 无身份泄露、history rebuild 后可见），T22/T23/T25–T27 的浏览器等价于该 HTTP 行为。
-- 如实声明：T28 浏览器级验收为 **partial（结构+boot 路径通过；完整会话 boot 因沙箱/时序阻断未在浏览器内演示）**，未用 mock 冒充。
+环境说明：沙箱会暂停 Bash 工具派生的后台进程，故服务改用 launchd 真实进程；产品代码未为验收做特殊改动。
 
 ## 平台/范围声明
 

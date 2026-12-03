@@ -101,6 +101,7 @@ class Scheduler:
         self,
         specs: list[WorkerSpec],
         on_update: Callable[[str, str], None] | None = None,
+        on_result: Callable[[WorkerResult], None] | None = None,
     ) -> list[WorkerResult]:
         self._active = 0
         self._peak = 0
@@ -112,6 +113,8 @@ class Scheduler:
                 with self._lock:
                     result.observed_concurrency = self._peak
                 results.append(result)
+                if on_result:
+                    on_result(result)
                 if on_update:
                     on_update(result.worker_id, result.status)
         return sorted(results, key=lambda item: specs.index(next(spec for spec in specs if spec.worker_id == item.worker_id)))

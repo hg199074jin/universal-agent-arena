@@ -6,3 +6,4 @@ runs/
 config/agents.local.json
 
 /output/
+web/

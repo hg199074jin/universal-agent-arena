@@ -129,10 +129,15 @@ def register_run(
         if run_id in entries:
             record = entries[run_id]
             if record.event.get("idempotency_key") == create_key:
-                if record.payload["initial_event_hash"] == initial_event_hash:
+                # Idempotent only when the COMPLETE payload matches (GA-008).
+                if (
+                    record.payload["initial_event_hash"] == initial_event_hash
+                    and record.payload["controlled_relative_path"] == controlled
+                ):
                     return record
                 raise RegistrationError(
-                    f"run {run_id!r} already registered with different initial hash"
+                    f"run {run_id!r} already registered with a different payload "
+                    "(initial_event_hash or controlled_relative_path)"
                 )
             raise RegistrationConflict(run_id, record.seq)
         return append(

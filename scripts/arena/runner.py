@@ -37,6 +37,17 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
 }
 TERMINAL_STATES = {"COMPLETED", "FAILED", "PARTIAL", "CANCELLED", "INTERRUPTED", "AWAITING_JUDGE"}
 
+# GA-003: production attempt outcomes MUST pass the canonical attempt machine.
+_ATTEMPT_STATE_BY_STATUS = {
+    "SUCCESS": "SUCCEEDED",
+    "SUCCEEDED": "SUCCEEDED",
+    "FAILED": "FAILED",
+    "BLOCKED": "BLOCKED",
+    "TIMEOUT": "TIMEOUT",
+    "CANCELLED": "CANCELLED",
+    "INTERRUPTED": "INTERRUPTED",
+}
+
 
 def _atomic_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -283,23 +294,41 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
     run = refresh_run_state(load_run(root, run_id))
     if run.manifest.get("state") in TERMINAL_STATES:
         return run.public_status()
+    from .runtime import lifecycle
+
+    # GA-006: durable cancel intent BEFORE any signal (crash-safe ordering).
+    if lifecycle.has_event_stream(run):
+        lifecycle.append_run_event(
+            run,
+            "CANCEL_REQUESTED",
+            {"reason": "operator_cancel", "scope": "run"},
+            key=f"cancel-requested:{run_id}",
+        )
     cleaned = True
     pids_path = run.run_dir / "worker-pids.json"
     try:
         worker_pids = json.loads(pids_path.read_text())
     except (FileNotFoundError, json.JSONDecodeError):
         worker_pids = {}
-    for entry in worker_pids.values():
-        if not cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", ""))):
+    try:
+        for entry in worker_pids.values():
+            if not cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", ""))):
+                cleaned = False
+        runner = run.manifest.get("runner") or {}
+        if not cancel_process(int(runner.get("pid", 0)), str(runner.get("start_token", ""))):
             cleaned = False
-    runner = run.manifest.get("runner") or {}
-    if not cancel_process(int(runner.get("pid", 0)), str(runner.get("start_token", ""))):
+    except Exception:  # fault-injection or OS error: cleanup is uncertain, never clean
         cleaned = False
     # Uncertain cleanup must never present as a clean CANCELLED run (T05).
     final_state = "CANCELLED" if cleaned else "INTERRUPTED"
-    from .runtime import lifecycle
 
     if lifecycle.has_event_stream(run):
+        lifecycle.append_run_event(
+            run,
+            "CANCEL_COMPLETED",
+            {"cleanup_verified": cleaned, "final_state": final_state, "scope": "run"},
+            key=f"cancel-completed:{run_id}",
+        )
         try:
             lifecycle.transition_run(run, final_state, reason="cancel")
         except Exception:
@@ -317,6 +346,95 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
 
 class SlotError(ValueError):
     """Anonymous slot operation rejected (unknown slot, frozen run, active attempt)."""
+
+
+def _validate_attempt_outcome(from_state: str, status: str) -> None:
+    """Canonical attempt machine is the single authority for outcome edges (GA-003)."""
+    from .runtime import state as state_machine
+
+    target = _ATTEMPT_STATE_BY_STATUS.get(status)
+    if target is None:
+        return
+    current = _ATTEMPT_STATE_BY_STATUS.get(from_state, from_state)
+    if current not in {"PENDING", "STARTING", "RUNNING"}:
+        current = "RUNNING"
+    state_machine.validate_attempt_transition(current, target)
+
+
+def _reset_attempt_model_evidence(worker: dict) -> None:
+    """A new attempt starts with fresh attempt-scoped evidence (GA-005/T04)."""
+    worker["model"] = None
+    worker["provider"] = None
+    worker["final_message"] = ""
+    worker["usage"] = None
+    evidence = worker.setdefault("model_evidence", {})
+    evidence["observed"] = {"model": None, "provider": None, "reason": "not_yet_observed"}
+
+
+def _apply_attempt_model_evidence(worker: dict, envelope, attempt_root: Path) -> None:
+    """Record observed evidence for the CURRENT attempt only; never inherit (GA-005)."""
+    evidence = worker.setdefault("model_evidence", {})
+    if envelope is not None:
+        worker["model"] = getattr(envelope, "model", None)
+        worker["provider"] = getattr(envelope, "provider", None)
+        worker["usage"] = getattr(envelope, "usage", None)
+        worker["final_message"] = getattr(envelope, "final_message", "")
+        observed = {"model": worker["model"], "provider": worker["provider"]}
+        if observed["model"] is None:
+            observed["reason"] = "cli_envelope_not_exposed"
+        else:
+            observed["source"] = "cli_envelope"
+    else:
+        _reset_attempt_model_evidence(worker)
+        observed = {"model": None, "provider": None, "reason": "cli_envelope_not_exposed"}
+    evidence["observed"] = observed
+    attempt_root.mkdir(parents=True, exist_ok=True)
+    _atomic_json(
+        attempt_root / "model-evidence.json",
+        {
+            "requested": evidence.get("requested"),
+            "configured": evidence.get("configured"),
+            "observed": observed,
+        },
+    )
+
+
+def _heartbeat_loop(run: Run, attempt_ids: dict[str, str], pid_file: Path, interval: int, stop_event: threading.Event) -> None:
+    """Rewrite per-attempt leases every interval while attempts run (GA-007)."""
+    from .runtime import lease as lease_module
+
+    while not stop_event.wait(interval):
+        try:
+            entries = json.loads(Path(pid_file).read_text())
+        except (FileNotFoundError, json.JSONDecodeError, OSError):
+            continue
+        for worker_id, entry in entries.items():
+            attempt_id = attempt_ids.get(worker_id)
+            if not attempt_id:
+                continue
+            try:
+                lease_module.write_lease(
+                    run.run_dir / "attempts" / attempt_id,
+                    run_id=run.manifest["run_id"],
+                    worker_id=worker_id,
+                    attempt_id=attempt_id,
+                    pid=int(entry.get("pid", 0)),
+                    start_token=str(entry.get("start_token", "")),
+                )
+            except (OSError, ValueError):
+                continue
+
+
+def _start_heartbeat(run: Run, attempt_ids: dict[str, str], pid_file: Path, interval: int) -> tuple[threading.Event, threading.Thread]:
+    stop_event = threading.Event()
+    thread = threading.Thread(
+        target=_heartbeat_loop,
+        args=(run, attempt_ids, Path(pid_file), int(interval), stop_event),
+        daemon=True,
+        name="arena-heartbeat",
+    )
+    thread.start()
+    return stop_event, thread
 
 
 def _slot_worker(run: Run, slot: str) -> str:
@@ -357,16 +475,33 @@ def cancel_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     except (FileNotFoundError, json.JSONDecodeError):
         entries = {}
     entry = entries.get(worker_id)
-    cleaned = (
-        cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", "")))
-        if entry
-        else False  # unknown cleanup is never eligible
-    )
-    worker.update({"status": "CANCELLED" if cleaned else "INTERRUPTED", "cleanup_verified": cleaned, "eligible": False})
     from .runtime import lifecycle
 
+    attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}:{worker_id}:1"
+    # GA-006: slot cancel intent is durable before any signal.
     if lifecycle.has_event_stream(run):
-        attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}:{worker_id}:1"
+        lifecycle.append_run_event(
+            run,
+            "CANCEL_REQUESTED",
+            {"reason": "slot_cancel", "scope": "slot", "slot": slot, "attempt_id": attempt_id},
+            key=f"cancel-requested:{attempt_id}",
+            slot=slot,
+            attempt_id=attempt_id,
+        )
+    try:
+        cleaned = (
+            cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", "")))
+            if entry
+            else False  # unknown cleanup is never eligible
+        )
+    except Exception:  # fault-injection or OS error: cleanup uncertain
+        cleaned = False
+    _validate_attempt_outcome(
+        worker.get("status") or "RUNNING", "CANCELLED" if cleaned else "INTERRUPTED"
+    )
+    worker.update({"status": "CANCELLED" if cleaned else "INTERRUPTED", "cleanup_verified": cleaned, "eligible": False})
+
+    if lifecycle.has_event_stream(run):
         lifecycle.append_run_event(
             run,
             "ATTEMPT_CANCELLED",
@@ -393,8 +528,8 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     if _verdict_frozen(run):
         raise SlotError("run verdict is frozen; replay refused")
     canonical = run.manifest.get("run_state")
-    if canonical not in {"RUNNING", "CANDIDATES_FROZEN", "VERIFYING", "JUDGING"}:
-        raise SlotError(f"run state {canonical} is not replayable")
+    if canonical not in {"RUNNING"}:
+        raise SlotError(f"run state {canonical} is not replayable (replay refused after CANDIDATES_FROZEN)")
     worker = run.manifest["workers"][worker_id]
     if worker.get("status") in {"PENDING", "STARTING", "RUNNING"}:
         raise SlotError("slot has an active attempt; cancel it before replay")
@@ -442,6 +577,25 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     config_hash = hashlib.sha256(
         json.dumps(config.to_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
+    if retry_of:
+        # Preserve the previous attempt's evidence snapshot before it is replaced.
+        previous_evidence = run.run_dir / "attempts" / retry_of / "model-evidence.json"
+        if not previous_evidence.exists():
+            evidence = worker.get("model_evidence") or {}
+            observed = evidence.get("observed") or {
+                "model": worker.get("model"),
+                "provider": worker.get("provider"),
+            }
+            previous_evidence.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_json(
+                previous_evidence,
+                {
+                    "requested": evidence.get("requested"),
+                    "configured": evidence.get("configured"),
+                    "observed": observed,
+                },
+            )
+    _reset_attempt_model_evidence(worker)  # GA-005: fresh attempt facts, no inheritance
     if lifecycle.has_event_stream(run):
         lifecycle.append_run_event(
             run,
@@ -485,7 +639,18 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
             key=f"spawn-intent:{attempt_id}",
             attempt_id=attempt_id,
         )
-    result = Scheduler(1).run([spec], on_update=None)[0]
+    heartbeat_stop, heartbeat_thread = _start_heartbeat(
+        run, {worker_id: attempt_id}, spec.pid_file, config.heartbeat_interval_seconds
+    )
+    try:
+        result = Scheduler(1).run(
+            [spec],
+            on_update=None,
+            on_result=lambda res: _apply_attempt_model_evidence(worker, res.envelope, attempt_root),
+        )[0]
+    finally:
+        heartbeat_stop.set()
+        heartbeat_thread.join(timeout=2)
     if lifecycle.has_event_stream(run):
         lifecycle.append_run_event(
             run,
@@ -523,16 +688,11 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
             "verification_status": None,
         }
     )
+    _validate_attempt_outcome("RUNNING", result.status)
     if result.envelope is not None:
-        worker["model"] = getattr(result.envelope, "model", None)
-        worker["provider"] = getattr(result.envelope, "provider", None)
-        worker["final_message"] = getattr(result.envelope, "final_message", "")
-        evidence = worker.setdefault("model_evidence", {})
-        evidence["observed"] = {
-            "model": worker["model"],
-            "provider": worker["provider"],
-            **({"source": "cli_envelope"} if worker["model"] else {"reason": "cli_envelope_not_exposed"}),
-        }
+        _apply_attempt_model_evidence(worker, result.envelope, attempt_root)
+    else:
+        _apply_attempt_model_evidence(worker, None, attempt_root)
     try:
         frozen = freeze_workspace(workspace)
         verification = verify_candidate(frozen, config)
@@ -688,12 +848,28 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 attempt_id=attempt_id,
             )
 
+    heartbeat_stop, heartbeat_thread = _start_heartbeat(
+        run, attempt_ids, run.run_dir / "worker-pids.json", config.heartbeat_interval_seconds
+    )
+
+    def on_result(result) -> None:
+        worker = run.manifest["workers"][result.worker_id]
+        attempt_id = attempt_ids.get(result.worker_id) or f"{run.manifest['run_id']}:{result.worker_id}:1"
+        _apply_attempt_model_evidence(
+            worker, result.envelope, run.run_dir / "attempts" / attempt_id
+        )
+        run.save_manifest()
+
     try:
-        results = Scheduler(config.max_concurrency).run(specs, on_update=on_update_with_telemetry)
+        results = Scheduler(config.max_concurrency).run(
+            specs, on_update=on_update_with_telemetry, on_result=on_result
+        )
     except BaseException:
         _cleanup_worker_groups(run)
         raise
     finally:
+        heartbeat_stop.set()
+        heartbeat_thread.join(timeout=2)
         for signum, previous in previous_handlers.items():
             try:
                 signal.signal(signum, previous)
@@ -701,6 +877,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 pass
     success_count = 0
     for result in results:
+        _validate_attempt_outcome("RUNNING", result.status)
         worker = run.manifest["workers"][result.worker_id]
         worker.update(
             {
@@ -712,18 +889,10 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 "logs": result.log_paths,
             }
         )
-        if result.envelope is not None:
-            worker["model"] = getattr(result.envelope, "model", None)
-            worker["provider"] = getattr(result.envelope, "provider", None)
-            worker["usage"] = getattr(result.envelope, "usage", None)
-            worker["final_message"] = getattr(result.envelope, "final_message", "")
-            evidence = worker.setdefault("model_evidence", {})
-            observed = {"model": worker["model"], "provider": worker["provider"]}
-            if observed["model"] is None:
-                observed["reason"] = "cli_envelope_not_exposed"
-            else:
-                observed["source"] = "cli_envelope"
-            evidence["observed"] = observed
+        attempt_root = run.run_dir / "attempts" / attempt_ids.get(
+            result.worker_id, f"{run.manifest['run_id']}:{result.worker_id}:1"
+        )
+        _apply_attempt_model_evidence(worker, result.envelope, attempt_root)
         try:
             frozen = freeze_workspace(workspaces[result.worker_id])
             verification = verify_candidate(frozen, config)

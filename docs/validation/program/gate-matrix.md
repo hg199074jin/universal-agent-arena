@@ -6,7 +6,7 @@
 | A01.2 | RED 核查 + 细化计划 1 | A01.1 通过 | B01–B09 逐项 RED 复现或证伪；产出 traceability.md、preflight.md、T01–T32 文件级任务 | DONE（8/8 RED 复现；B07/B08b/B08-held-out 正确延期） |
 | A01.3 (G0) | 独立预审 | A01.2 完成 | Architect/Security/QA 独立审阅；P0/P1 全部裁定关闭或改写方案；无未决方案问题 | CLOSED（APPROVE_WITH_FIXES，10×P1 逐条关闭：g0-closure.md + plan-task-details.md + state-machines.md + api-contract.md） |
 | G1 | 最小 PoC | G0 通过 | P01–P04 通过独立复核；架构地基（锁/hash/read boundary、集成方式）验证 | PASS（CR-001–012 + V01–V04 全部整改：d25b10c 172 OK → 1f5d8e6 179 OK；最终独立复核 PASS） |
-| Gate A (A06) | Phase A 验收 | A02–A06 完成 | T00–T32 全绿或合法 BLOCKED（T09/T14 拆 Mac/Win，Windows 子项无环境 BLOCKED 不阻塞其余项；T31 同）；clean install/rollback 通过；独立审阅无未关闭 P0/P1 | 实现+证据完成（`phase-a-evidence.md`：238 OK；Mac E2E 两场真实通过含诚实降级；Web HTTP smoke 通过、Playwright PARTIAL 如实声明；T31 BLOCKED、T33 deferred）——独立审阅进行中 |
+| Gate A (A06) | Phase A 验收 | A02–A06 完成 | T00–T32 全绿或合法 BLOCKED（T09/T14 拆 Mac/Win，Windows 子项无环境 BLOCKED 不阻塞其余项；T31 同）；clean install/rollback 通过；独立审阅无未关闭 P0/P1 | 修复+证据完成：独立复审 GA-001..GA-009 全部 P1 已修复（终态/回放/冻结/揭盲守卫、GET 授权、回放证据、取消意图、心跳租约+scan-leftovers、catalog 幂等、create_key 并发、T28 真实浏览器、T32 版本化回滚）；待复审包确认 |
 | B-a / B-b | Review 1+1、HTTP Adapter、锚点、MD/CSV/XLSX/文本 PDF/Git/Test L1–L2、Evidence/Domain Judge、MD/JSON 交付、Winner/Fusion、Build 后验证；DOCX/L3–L4/ClaimGroup/Deep/panel/arbitration/预算/人工复核/导出/Build Apply | Gate A 通过 | 各阶段按 docs/implementation/full-program/02、03 验收矩阵 | PENDING |
 | C | 六策略/DAG/Task Pack/预算/Agent 管理 | B-b 通过 | 按 04-phase-c.md | PENDING |
 | D | 黄金集/Oracle Point ID/Track/试验/指标/排行/建议 | C 通过 | 按 05-phase-d.md | PENDING |

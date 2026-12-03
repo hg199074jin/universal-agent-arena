@@ -8,6 +8,10 @@ from pathlib import Path
 def main():
     if os.environ.get("FAKE_MODE") == "sleep":
         time.sleep(30)
+    if os.environ.get("FAKE_SLEEP_SECONDS"):
+        time.sleep(float(os.environ["FAKE_SLEEP_SECONDS"]))
+    if os.environ.get("FAKE_CLAUDE_SLEEP_SECONDS"):
+        time.sleep(float(os.environ["FAKE_CLAUDE_SLEEP_SECONDS"]))
     Path("output").mkdir(exist_ok=True)
     Path("output/result.json").write_text(json.dumps({
         "schema_version": "1.0",
@@ -18,7 +22,11 @@ def main():
         "recommendations": [],
     }) if os.environ.get("FAKE_INVALID") != "1" else {})
     Path("output/report.md").write_text("fake complete\n")
-    print(json.dumps({"is_error": False, "subtype": "success", "result": "fake complete"}))
+    payload = {"is_error": False, "subtype": "success", "result": "fake complete"}
+    model = os.environ.get("FAKE_MODEL")
+    if model:
+        payload["modelUsage"] = {"fake": {"canonicalModel": model}}
+    print(json.dumps(payload))
 
 
 if __name__ == "__main__":

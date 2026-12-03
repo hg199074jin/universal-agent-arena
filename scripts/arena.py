@@ -11,10 +11,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from arena.config import resolve_config
 from arena.preflight import PreflightError, run_model_preflight
 from arena.runner import cancel_run, run_existing, start_run, status_run, wait_run
+from arena.version import __version__
 
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="arena", description="Universal Agent Arena local runner")
+    parser.add_argument("--version", action="version", version=__version__)
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     start = subparsers.add_parser("start", help="Create a run and start the local runner")
@@ -71,6 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
     doctor.add_argument("--root", default=".")
     doctor.add_argument("--rebuild-index", action="store_true")
     doctor.add_argument("--recover-run")
+    doctor.add_argument("--scan-leftovers", action="store_true", help="Read-only attempt lease/orphan/intent scan")
     doctor.add_argument("--register-input")
     doctor.add_argument("--register-config")
     doctor.add_argument("--revoke-handle")
@@ -174,7 +177,10 @@ def main(argv=None) -> int:
                 payload["recovery"] = recovery.recover_run(runs_root, args.recover_run)
             if args.rebuild_index:
                 payload["rebuild"] = projection.rebuild_index(runs_root, db_path)
-            payload.update(recovery.scan_runs(runs_root))
+            if args.scan_leftovers:
+                payload.update(recovery.scan_leftovers(runs_root))
+            else:
+                payload.update(recovery.scan_runs(runs_root))
             payload["catalog"] = recovery.verify_catalog_readable(runs_root)
             payload["index_state"] = projection.index_state(db_path)
         except Exception as exc:

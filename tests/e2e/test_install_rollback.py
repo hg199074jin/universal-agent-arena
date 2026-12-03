@@ -65,7 +65,35 @@ class InstallRollbackTests(unittest.TestCase):
         self.assertEqual(sha256(legacy / "manifest.json"), before)
         self.assertFalse((legacy / "events.jsonl").exists(), "legacy run must not be rewritten")
 
-    def test_upgrade_and_rollback_preserve_authoritative_logs(self):
+    def test_versioned_install_upgrade_rollback_preserves_logs(self):
+        """GA-002/T32: two identifiable code versions, real upgrade + rollback."""
+        import shutil
+
+        code_a = self.root / "code-a"
+        code_b = self.root / "code-b"
+        shutil.copytree(ROOT / "scripts", code_a / "scripts")
+        shutil.copytree(ROOT / "schemas", code_a / "schemas")
+        shutil.copytree(ROOT / "scripts", code_b / "scripts")
+        shutil.copytree(ROOT / "schemas", code_b / "schemas")
+        (code_b / "scripts" / "arena" / "version.py").write_text('__version__ = "1.5.1"\n')
+        active = self.root / "active"
+        active.symlink_to(code_a)
+
+        def run_active(*args):
+            return subprocess.run(
+                [sys.executable, str(active / "scripts" / "arena.py"), *args, "--root", str(self.root)],
+                capture_output=True, text=True, timeout=120, env=self.env,
+            )
+
+        def version():
+            result = subprocess.run(
+                [sys.executable, str(active / "scripts" / "arena.py"), "--version"],
+                capture_output=True, text=True, timeout=60, env=self.env,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result.stdout.strip()
+
+        self.assertEqual(version(), "1.5.0")  # installed version A
         source = self.root / "source"
         source.mkdir()
         (source / "input.md").write_text("synthetic input\n")
@@ -73,24 +101,57 @@ class InstallRollbackTests(unittest.TestCase):
         task.write_text("# Task\nReturn the required JSON.\n")
         config = self.root / "config.json"
         config.write_text(json.dumps({"agents": {"claude": {"command": str(FAKE), "enabled": True}}}))
-        started = json.loads(
-            self.cli("start", "--task", str(task), "--input", str(source),
-                     "--workspace-type", "Document", "--config", str(config)).stdout
+        started = run_active(
+            "start", "--task", str(task), "--input", str(source),
+            "--workspace-type", "Document", "--config", str(config),
         )
-        run_id = started["run_id"]
-        self.cli("wait", run_id, "--timeout", "30")
+        self.assertEqual(started.returncode, 0, started.stderr)
+        run_id = json.loads(started.stdout)["run_id"]
+        waited = run_active("wait", run_id, "--timeout", "30")
+        self.assertEqual(waited.returncode, 0, waited.stderr)
         events = self.root / "runs" / run_id / "events.jsonl"
-        events_before = sha256(events)
-        # Upgrade path: rebuild the derived index with the new code.
-        self.cli("doctor", "--rebuild-index")
-        self.assertEqual(sha256(events), events_before, "index rebuild modified authoritative events")
-        # Rollback path: run the same maintenance again; logs stay append-only.
-        self.cli("doctor", "--rebuild-index")
-        self.assertEqual(sha256(events), events_before)
-        # A second doctor run never deletes or truncates the log.
-        doctor = json.loads(self.cli("doctor").stdout)
-        self.assertEqual(doctor["index_state"], "OK")
+        bytes_after_a = events.read_bytes()
+        prefix_hash = hashlib.sha256(bytes_after_a).hexdigest()
+
+        # Upgrade to version B and append authoritative events under B.
+        active.unlink()
+        active.symlink_to(code_b)
+        self.assertEqual(version(), "1.5.1")
+        append_code = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(code_b / 'scripts')!r})\n"
+            "from pathlib import Path\n"
+            "from arena.runtime.events import append\n"
+            f"append(Path({str(events)!r}), 'DELIVERY_VALIDATED', "
+            "{'fixture': 'b-version', 'version': '1.5.1'}, "
+            "idempotency_key='fixture-b-event', "
+            f"stream_id={run_id!r}, run_id={run_id!r})\n"
+            "print('appended')\n"
+        )
+        appended = subprocess.run(
+            [sys.executable, "-c", append_code], capture_output=True, text=True, timeout=60, env=self.env
+        )
+        self.assertEqual(appended.returncode, 0, appended.stderr)
+        bytes_after_b = events.read_bytes()
+        self.assertGreater(len(bytes_after_b), len(bytes_after_a))
+        self.assertTrue(bytes_after_b.startswith(bytes_after_a), "B rewrite of A-era log bytes")
+
+        # Rollback to version A: reads preserved logs, never rewrites them.
+        active.unlink()
+        active.symlink_to(code_a)
+        self.assertEqual(version(), "1.5.0")
+        status = run_active("status", run_id)
+        self.assertEqual(status.returncode, 0, status.stderr)
+        self.assertEqual(events.read_bytes(), bytes_after_b)
+        doctor = json.loads(run_active("doctor", "--rebuild-index").stdout)
         self.assertIn(run_id, doctor["registered_runs"])
+        self.assertEqual(events.read_bytes(), bytes_after_b, "post-rollback action rewrote logs")
+        self.assertEqual(
+            hashlib.sha256(events.read_bytes()[: len(bytes_after_a)]).hexdigest(), prefix_hash
+        )
+        # Isolation: no global writes, no dependency installation into HOME.
+        self.assertEqual(list(self.home.rglob("*")), [])
+        self.assertFalse((self.home / ".local").exists())
 
 
 if __name__ == "__main__":

@@ -148,8 +148,18 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
 def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> None:
     judge = run.run_dir / "judge"
     freeze_path = judge / "freeze.json"
+    from .runtime import lifecycle
+    from .runtime import state as state_machine
+
+    # GA-003: freeze only from the canonical JUDGING state with complete artifacts.
+    canonical = lifecycle.canonical_state(run)
+    if canonical != "JUDGING":
+        raise JudgePacketError(f"freeze refused: run state {canonical} is not JUDGING")
+    if not (judge / "packet-hash.json").exists() or not (judge / "packet").is_dir():
+        raise JudgePacketError("freeze refused: judge packet artifacts are incomplete")
     if freeze_path.exists():
         raise JudgePacketError("verdict is already frozen; revision requires a new versioned record")
+    state_machine.validate_run_transition(canonical, "VERDICT_FROZEN")
     _atomic_write(judge / "verdict.md", verdict_text)
     _atomic_write(judge / "scorecard.json", json.dumps(scorecard, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
     freeze = {
@@ -159,7 +169,6 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
         "blind_map_sha256": _sha256(run.run_dir / "blind-map.json"),
     }
     _atomic_write(freeze_path, json.dumps(freeze, indent=2, sort_keys=True) + "\n")
-    from .runtime import lifecycle
 
     lifecycle.append_run_event(
         run,
@@ -185,6 +194,18 @@ def _load_run(root: str | Path, run_id: str) -> Run:
 
 def reveal(root: str | Path, run_id: str) -> dict[str, Any]:
     run = _load_run(root, run_id)
+    from .runtime import lifecycle
+    from .runtime import state as state_machine
+
+    # GA-003: reveal only from canonical VERDICT_FROZEN with an intact SEALED blind state.
+    canonical = lifecycle.canonical_state(run)
+    if canonical != "VERDICT_FROZEN":
+        raise JudgePacketError(f"reveal refused: run state {canonical} is not VERDICT_FROZEN")
+    blind_state = run.manifest.get("blind_state", "SEALED")
+    if blind_state != "SEALED":
+        raise JudgePacketError(f"reveal refused: blind state {blind_state} is irreversible")
+    state_machine.validate_blind_transition(blind_state, "REVEALED")
+    state_machine.validate_run_transition(canonical, "COMPLETED")
     judge = run.run_dir / "judge"
     freeze_path = judge / "freeze.json"
     if not freeze_path.exists():
@@ -208,7 +229,6 @@ def reveal(root: str | Path, run_id: str) -> dict[str, Any]:
     if actual != expected:
         raise JudgePacketError("packet content hash mismatch")
     blind_map = json.loads(blind_map_path.read_text())
-    from .runtime import lifecycle
 
     lifecycle.append_run_event(
         run,

@@ -48,6 +48,7 @@ class JudgePacketTests(unittest.TestCase):
         self.source.mkdir()
         (self.source / "contract.md").write_text("Section 3\nNo payment milestone is stated.\n")
         self.run = create_run(self.root, task_sha256="b" * 64, workspace_type="Document")
+        self.run.manifest["run_state"] = "JUDGING"  # canonical precondition (R17/A9)
         (self.run.run_dir / "task.md").write_text("# Task\nReview the contract.\n")
         self.run.manifest["source_root"] = str(self.source)
         self.run.manifest["input_manifest"] = document_manifest(self.source)

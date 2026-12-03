@@ -12,6 +12,10 @@ if "--version" in sys.argv:
 
 if os.environ.get("FAKE_MODE") == "sleep":
     time.sleep(30)
+if os.environ.get("FAKE_SLEEP_SECONDS"):
+    time.sleep(float(os.environ["FAKE_SLEEP_SECONDS"]))
+if os.environ.get("FAKE_TOGGLE_SLEEP_SECONDS"):
+    time.sleep(float(os.environ["FAKE_TOGGLE_SLEEP_SECONDS"]))
 
 Path("output").mkdir(exist_ok=True)
 invalid = os.environ.get("FAKE_TOGGLE") == "fail"

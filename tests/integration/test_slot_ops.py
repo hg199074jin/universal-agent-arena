@@ -36,6 +36,8 @@ class SlotOperationTests(unittest.TestCase):
     def tearDown(self):
         os.environ.pop("FAKE_TOGGLE", None)
         os.environ.pop("FAKE_MODE", None)
+        os.environ.pop("FAKE_SLEEP_SECONDS", None)
+        os.environ.pop("FAKE_CLAUDE_SLEEP_SECONDS", None)
         self.tmp.cleanup()
 
     def start(self):
@@ -47,20 +49,27 @@ class SlotOperationTests(unittest.TestCase):
         return next(slot for slot, worker in run.slot_to_worker.items() if worker == worker_id)
 
     def test_replay_one_slot_creates_new_attempt_and_preserves_old(self):
-        os.environ["FAKE_TOGGLE"] = "fail"
-        run_id, final = self.start()
-        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        # A10: replay is allowed while the run is RUNNING, before CANDIDATES_FROZEN.
+        os.environ["FAKE_TOGGLE"] = "fail"  # codex fails fast
+        os.environ["FAKE_CLAUDE_SLEEP_SECONDS"] = "30"  # claude keeps the run RUNNING
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
         slot = self.slot_of(run_id, "codex")
+        deadline = time.time() + 15
         run = load_run(self.root, run_id)
-        old_snapshot_hash = json.dumps(run.manifest["workers"]["codex"].get("verification"))
+        while time.time() < deadline:
+            run = load_run(self.root, run_id)
+            if run.manifest["workers"]["codex"]["status"] in {"SUCCESS", "FAILED"}:
+                break
+            time.sleep(0.1)
+        self.assertIn(run.manifest["workers"]["codex"]["status"], {"SUCCESS", "FAILED"})
+        self.assertEqual(run.manifest.get("run_state"), "RUNNING")
         old_attempt = run.manifest["workers"]["codex"].get("current_attempt_id")
-        self.assertEqual(run.manifest["workers"]["codex"]["eligible"], False)
 
         os.environ.pop("FAKE_TOGGLE", None)
+        os.environ.pop("FAKE_CLAUDE_SLEEP_SECONDS", None)
         result = replay_slot(self.root, run_id, slot)
         self.assertEqual(result["attempt_no"], 2)
         self.assertEqual(result["worker_state"], "SUCCESS")
-        self.assertEqual(result["quorum"]["valid_count"], 2)
         run = load_run(self.root, run_id)
         self.assertTrue(run.manifest["workers"]["codex"]["eligible"])
         self.assertEqual(run.manifest["workers"]["codex"]["current_attempt_id"], result["attempt_id"])
@@ -73,7 +82,16 @@ class SlotOperationTests(unittest.TestCase):
 
         kinds = [record.event["kind"] for record in replay_events(run.run_dir / "events.jsonl")]
         self.assertIn("REPLAY_REQUESTED", kinds)
-        self.assertEqual(kinds.count("RESULT_FROZEN"), 3)  # initial claude+codex, then new attempt
+        self.assertIn("RESULT_FROZEN", kinds)
+        cancel_run(self.root, run_id)
+
+    def test_replay_is_refused_after_candidates_frozen(self):
+        run_id, final = self.start()
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        slot = self.slot_of(run_id, "claude")
+        with self.assertRaises(Exception) as ctx:
+            replay_slot(self.root, run_id, slot)
+        self.assertIn("not replayable", str(ctx.exception))
 
     def test_replay_after_verdict_freeze_is_refused(self):
         from arena.judge_packet import freeze_verdict
