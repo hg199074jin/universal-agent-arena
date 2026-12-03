@@ -145,7 +145,7 @@ def b04_three_layer_model_evidence():
         cfg.agents = {"claude": AgentConfig(command=str(FAKE_AGENT), enabled=True)}
         run_id = start_run(root, task, source, config=cfg, workspace_type="Document")
         runtime = json.loads((root / "runs" / run_id / "worker-runtime.json").read_text())
-        claude = runtime.get("claude", {})
+        claude = next((w for w in runtime.get("workers", []) if w.get("worker_id") == "claude"), {})
         has_layers = all(k in claude for k in ("requested_model", "configured_model", "observed_model"))
         if has_layers:
             return True, "three layers recorded"

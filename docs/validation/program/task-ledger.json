@@ -6,8 +6,8 @@
   "entries": [
     {"id": "READ-ALL", "title": "完整阅读全周期/Phase A/架构/评审文档、源码、测试、Schema、配置、Skill、历史报告", "status": "done", "stage": "A01", "evidence": "progress.md 前置阅读记录"},
     {"id": "T00", "title": "基线复跑全部测试并记录实际结果", "status": "done", "stage": "A01", "result": "126 tests OK in 36.159s", "evidence": "本机执行输出，2026-12-03"},
-    {"id": "A01.2-B-RED", "title": "B01–B09 RED 核查（先复现再修复）", "status": "in_progress", "stage": "A01", "outputs": ["docs/validation/program/traceability.md", "docs/validation/program/preflight.md"]},
-    {"id": "G0", "title": "独立 Architect/Security/QA 预审，逐条裁定并关闭 P0/P1", "status": "pending", "stage": "A01"},
+    {"id": "A01.2-B-RED", "title": "B01–B09 RED 核查（先复现再修复）", "status": "done", "stage": "A01", "result": "8/8 RED reproduced (probe SHA a70f8f82…)", "outputs": ["docs/validation/program/traceability.md", "docs/validation/program/preflight.md", "docs/validation/program/plan-task-details.md"]},
+    {"id": "G0", "title": "独立 Architect/Security/QA 预审，逐条裁定并关闭 P0/P1", "status": "done", "stage": "A01", "result": "APPROVE_WITH_FIXES; 10xP1+1xP2 closed via g0-closure.md/plan-task-details.md/state-machines.md/api-contract.md", "reviewer_model": "magpie/group/reviewer", "dev_model": "magpie/group/free-first"},
     {"id": "P01", "title": "PoC 锁/hash/读边界（事件日志地基）", "status": "pending", "stage": "A01"},
     {"id": "P02", "title": "PoC 注册/tombstone/intent/索引重建", "status": "pending", "stage": "A01"},
     {"id": "P03", "title": "PoC 遥测/状态 reducer 分流", "status": "pending", "stage": "A01"},

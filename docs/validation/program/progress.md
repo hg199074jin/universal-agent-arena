@@ -12,11 +12,11 @@
 |---|---|---|
 | 前置阅读（全周期文档/Phase A 文档/架构/评审 R01–R16/源码/测试/Schema/配置/Skill/历史报告） | DONE | 2026-12-03 全部完整阅读 |
 | T00 基线复跑（V3 worktree） | DONE | **126 tests OK, 36.2s**（`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .`） |
-| A01.2 B01–B09 RED 核查 + 细化计划 | IN PROGRESS | 见 traceability.md / preflight.md |
-| A01.3 G0 独立预审 | PENDING | Architect/Security/QA 独立审阅，逐条裁定关闭 P0/P1 |
-| P01–P04 最小 PoC + G1 | PENDING | |
-| A02–A06 Phase A 实施 + Gate A | PENDING | T00–T32；T33 deferred |
-| Phase B-a / B-b | PENDING | Gate A 后自动推进 |
+| A01.2 B01–B09 RED 核查 + 细化计划 | DONE | 8/8 RED 复现；traceability.md / preflight.md / plan-task-details.md |
+| A01.3 G0 独立预审 | DONE（CLOSED） | APPROVE_WITH_FIXES，10×P1+1×P2 逐条关闭（g0-closure.md/state-machines.md/api-contract.md）；审核模型 magpie/group/reviewer ≠ 主开发 free-first |
+| P01–P04 最小 PoC + G1 | IN PROGRESS | P01 事件日志地基 PoC 开始 |
+| A02–A06 Phase A 实施 + Gate A | PENDING | T00–T32；T09/T14 拆 Mac/Win（Windows 无环境 BLOCKED，不降标准）；T33 deferred |
+| Phase B-a / B-b | PENDING | Gate A 后按用户全周期 Goal 自动推进（D10 裁定） |
 | Phase C / D / F | PENDING | |
 
 ## 当前约束（贯穿全程）

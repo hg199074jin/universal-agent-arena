@@ -1,0 +1,72 @@
+# Web API 最小契约（OpenAPI 子集，/api/v1 前缀；P1-09 冻结）
+
+冻结前缀：所有路由 `/api/v1/*`。无 bootstrap 请求（/health、/session/exchange）之外需实例会话。
+错误体统一 `{"error_code","message","retryable","request_id"}`；不返回 stack trace/绝对路径/provider 原始错误。
+
+## 认证与会话
+
+### POST /api/v1/session/exchange
+- 请求：`{"code":"<≥128bit 随机 hex, 60s, 单次>", "landing_path":"<受控,校验后跳转>"}`（fragment 由客户端清除，服务端拒绝接收 fragment 形式）。
+- 成功：200 `{"landing_path":...}` + Set-Cookie `arena-session-<instance_id>=<token>; HttpOnly; SameSite=Strict; Path=/`（HTTPS 时 Secure）。
+- 401 `CODE_INVALID`（缺失/格式/实例不符）；409 `CODE_REPLAYED`（已消费）；403 `ORIGIN_DENIED`/`INSTANCE_MISMATCH`。
+- code 原子消费（并发双消费恰一成功）；Cookie 名含 instance_id（端口不能隔离 Cookie）；会话绑定实例+授权 run 集；登出/重启即失效；TTL 3600s。
+
+### POST /api/v1/session/logout
+- 需 CSRF；204 撤销；401/403。
+
+### CSRF
+- 签发：会话建立时随响应返回 `csrf_token`；每个 mutation 携带 `X-CSRF-Token` 头并比对；mutation 额外校验 Origin/Host 严格同源；不匹配 403 CSRF_DENIED。
+
+## Handle 注册（CLI 侧，Web 只消费引用）
+
+- CLI：`arena doctor --register-input <abs_path> [--label]` → 输出 `input_handle`（受控持久引用，文件在授权 root 内、拒绝越界/符号链接；可撤销 `--revoke-input-handle`）。config_ref 同理（授权 config 文件引用）。
+- Web 只接受 handle 引用；不接收任意 path string、不做 URL/相对路径解析、不默认遍历 HOME；handle 可达性由 CLI 注册时冻结。
+
+## Runs
+
+### POST /api/v1/runs
+请求（二选一 task_text|task_handle；input_handle 必填；config_ref 可选；workspace_type Document|Build；quick bool；create_key UUID；expected_version=null）：
+```json
+{"task_text":"# Task\n...","input_handle":"ih_...","workspace_type":"Document","quick":false,"create_key":"..."}
+```
+成功 201 `{"run_id","version":1,"run_state":"QUEUED"}`；同 key 同请求 200 原结果；不同 payload 409 IDEMPOTENCY_CONFLICT。
+422 MISSING_INPUT（缺 handle/task）/ DEEP_UNSUPPORTED（review_depth=Deep）/ INVALID_WORKSPACE；403 HANDLE_UNAUTHORIZED；503 SERVICE_UNAVAILABLE（锁忙）。
+
+### GET /api/v1/runs?cursor=&limit=&status=
+200 `{"items":[{...public status...}],"next_cursor":null|str,"index_state":"OK|INDEX_REBUILDING"}`；422 INVALID_CURSOR/LIMIT；重建中 200 明确 INDEX_REBUILDING 或 503 INDEX_BUSY（测试固定其一：本契约选 200+index_state）。
+
+### GET /api/v1/runs/{run_id}
+200 public status（run_state/legacy_state/blind_state/version/slots/degradation）；404 NOT_FOUND；409 STREAM_CORRUPT。
+
+### GET /api/v1/runs/{run_id}/events （SSE）
+`text/event-stream`；durable seq；`Last-Event-ID` 重放；遥测事件无业务 id；过旧→明确 resync snapshot（error event + 最新 snapshot）。
+401/403/404；422 INVALID_CURSOR。
+
+### POST /api/v1/runs/{run_id}/cancel
+`{"expected_version":8,"key":"..."}` → 202 已记录取消意图；409 STATE_CONFLICT（终态/非法）。
+
+### POST /api/v1/runs/{run_id}/slots/{slot}/cancel
+同上；404 UNKNOWN_SLOT；409 FROZEN_SLOT/CONFLICT。
+
+### POST /api/v1/runs/{run_id}/slots/{slot}/replay
+`{"expected_version","key"}` → 202 `{"attempt_id","version"}`；409 ATTEMPT_ACTIVE/FROZEN_RUN/CONFIG_MISMATCH；422 INVALID_SLOT。
+
+### GET /api/v1/runs/{run_id}/candidates?slot=
+匿名冻结候选安全投影（文本/Diff/证据索引/真实评分或 null）；未冻结→200 明确 pending 或 409 PENDING_VERDICT（契约选 200+pending=true）；揭盲后才含身份映射。私有 artifact 禁止访问。
+
+### GET /api/v1/runs/{run_id}/verdict
+200 裁决/scorecard 安全视图或 `{"pending":true}`；404/409。
+
+### POST /api/v1/runs/{run_id}/freeze
+`{"expected_version","key","verdict_artifact_ref","scorecard_artifact_ref"}` → 200/202；409 INCOMPLETE/HASH/VERSION；422 INVALID_SCHEMA。
+（无受控上传机制时仅 CLI 冻结；Web 明确 API 未开放，不实现任意本机文件上传。）
+
+### POST /api/v1/runs/{run_id}/reveal
+→ 200 合法揭盲投影；409 REVEAL_UNFROZEN/HASH_MISMATCH；403 UNAUTHORIZED_RUN。
+
+### GET /api/v1/artifacts/{artifact_id}/preview
+仅已授权候选投影；有界 range/text/diff；200；403/404/413 SIZE_LIMIT。
+
+## 静态边界
+
+web 仅 loopback（--host 默认 127.0.0.1，非 loopback 拒绝；port=0 自动分配输出授权打开方式）；CSP no-store/no-referrer、无第三方资源、无任意读取/命令接口；盲审 UI 不读私有 metadata/原始路径。

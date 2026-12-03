@@ -2,13 +2,13 @@
 
 ## P0/P1（Phase A 必须修复）
 
-- [ ] B01 资格判定重复：runner.py 与 results.py 各自重算 eligibility；统一单一资格函数；Build 无验收不得标 PASSED/正式胜者。
+- [ ] B01 资格判定重复：runner.py 与 results.py 各自重算 eligibility；统一单一资格函数 `arena/eligibility.py`（覆盖 scheduler 第三处判定：WorkerResult.eligible 属性删除，只留原始事实）；Build 无验收不得标 PASSED/正式胜者。RED：B01a/B01b。
 - [ ] B02 配置加载未实现优先级：`start` 仅 `--config` 或默认；实现显式 > ARENA_CONFIG > repo agents.local.json > 默认，记录来源，CLI/Web/Skill 一致；无效显式报错不静默回退。
 - [ ] B03 preflight 自动修复全局配置：改为默认 check-only；授权 repair 走锁/备份/原子写/回读；报告差异并可阻断不安全启动（exit 2）；不改 Magpie。
 - [ ] B04 模型证据不足：requested/configured/observed 三层分开记录，未知 null+reason；不伪造实际运行模型；匿名投影不暴露。
-- [ ] B05 进程/恢复/日志：PID+启动身份、心跳租约、恢复扫描、残留告警；有界日志与截断标记；不声称同账号进程已强制隔离。
+- [ ] B05 进程/恢复/日志：PID+启动身份、心跳租约、恢复扫描、残留告警；**有界 I/O**（读分块超限拒绝、写侧截断+marker，g0-closure.md P1-04）；不声称同账号进程已强制隔离。
 - [ ] B06 Quick 轮换不持久化、匿名槽不稳定：冻结稳定 public slot + 独立私有身份映射；轮换持久化；裁判顺序另行随机。
-- [ ] B08a（A 范围）结果体积/路径/日志/输入限额与快照完整性：超大 JSON、日志、文件、symlink/junction、路径穿越、hash 变化按冻结限额拒绝/截断；截断 JSON 不得当 valid。
+- [ ] B08a（A 范围）结果体积/路径/日志/输入限额与快照完整性：超大 JSON、日志、文件、symlink/junction、路径穿越、hash 变化按冻结限额（g0-closure.md P1-07 阈值表）拒绝/截断；截断 JSON 不得当 valid。
 - [ ] B09 Mac/Windows 两模式单独 E2E；Windows T31 无环境 BLOCKED。
 
 ## P1（Phase A 地基，PoC 验证）

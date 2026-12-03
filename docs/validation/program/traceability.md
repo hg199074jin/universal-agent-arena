@@ -1,7 +1,7 @@
 # A01.2 B01–B09 RED 核查与 T01–T32 文件级追踪
 
-日期：2026-12-03 · 分支：`feat/arena-v3-program` @ `a393ec9` · 基线：`2a441d3`
-复现脚本：`docs/validation/program/red-probes/b-red-probes.py`（`PYTHONPATH=scripts python3 …`，8/8 RED）
+日期：2026-12-03 · 分支：`feat/arena-v3-program` @ `a393ec9`（G0 证据绑定的 HEAD；A01 交付后提交 `62b634a`）· 基线：`2a441d3`
+复现脚本：`docs/validation/program/red-probes/b-red-probes.py`（SHA-256 `a70f8f82988d4c0ca1cc99aafa950efc5cea2bae76f35b249271ebd2e4418c98`，`PYTHONPATH=scripts python3 …`，8/8 RED，exit 0）
 
 ## 一、RED 核查结果（本轮实测，非推测）
 
@@ -36,17 +36,19 @@
 
 ## 三、T01–T08 文件级任务（Phase A 首轮 RED→GREEN）
 
-- T01 `scripts/arena/eligibility.py`（新）：`worker_eligible(status, schema_valid, verification_status, cleanup_verified, integrity_ok, workspace_type, independent_acceptance)`。results.py/runner.py 全部改调它；Build 无独立验收 verification_status≠PASSED ⇒ 永不合格。RED：B01a/B01b（GREEN 后必须 false）。
+canonical 路径统一（见 g0-closure.md P1-01）：`arena/runtime/*`、`arena/storage/*`、`arena/web/*`；T09–T32 明细见 plan-task-details.md。
+
+- T01 `scripts/arena/eligibility.py`（新）：`worker_eligible(status, schema_valid, verification_status, cleanup_verified, integrity_ok, workspace_type, independent_acceptance)` → `{eligible, reasons[], verification}`。**三处判定全收口**：scheduler `WorkerResult.eligible` 属性删除（只留原始事实）、runner.py、results.py 全部改调它；Build 无独立验收 verification_status≠PASSED ⇒ 永不合格；缺字段保守默认（verification_status 缺省 NOT_VERIFIED、cleanup_verified 缺省 False）。RED：B01a/B01b（GREEN 后必须 false）。
 - T02 `scripts/arena/config.py`+`arena.py`：`resolve_config(explicit, env_var=ARENA_CONFIG, repo_local=root/config/agents.local.json)`，记录 `config_source`；显式无效 → ConfigError 退出码 2，不静默回退。RED：B02。
 - T03 `scripts/arena/preflight.py`：`run_model_preflight(config, repair=False)`；默认只读报告；`repair=True` 需锁+时间戳备份+原子写+回读校验； Magpie 永不触碰。RED：B03。
 - T04 `scripts/arena/model_evidence.py`（新）：attempt 记录 requested（配置/argv）、configured（preflight 报告）、observed（CLI 信封/回执，仅可关联时）；未知=null+reason；匿名投影剔除。RED：B04。
 - T05 `scripts/arena/process.py`+`scheduler.py`：PID+启动身份双校验；心跳租约文件；残留扫描 `arena doctor --scan-leftovers`；日志 tail 只读 64KB+写入侧截断标记。RED：B05。
 - T06 既有（wait 超时不取消、状态恢复）——保持绿。
 - T07 `manifest.py`：创建时冻结 public slot（写入 manifest 与 progress-map，裁判包复用同一映射，裁判阅读顺序另行 shuffle）；Quick 轮换持久化到 run 记录。RED：B06。
-- T08 `schema.py`：maxBytes/maxProperties/changed_files 与 evidence relative_path 同一路径策略（拒绝绝对/越界）；scheduler 写入截断+标记。RED：B08a。
-- T09–T16 A03：`scripts/arena/events.py`（追加式 hash 链+伴生锁+恢复）、`catalog.py`、`projection.py`（SQLite 派生+rebuild）。RED：PoC P01/P02/P03 后逐条 TDD。
-- T17–T24 A04：`api/`（/api/v1、SSE、一次性交换码、BlindState 门禁）。RED：PoC P04 后逐条 TDD。
-- T25–T28 A05：三页 Web（创建/评审/历史）；T29 CLI-only 兼容回归。
+- T08 `schema.py`：`maxBytes/maxProperties`、changed_files 与 evidence relative_path 同一路径策略（拒绝绝对/越界）、max depth；scheduler 写入截断+marker（有界 I/O 见 g0-closure.md P1-04）。RED：B08a。
+- T09–T16 A03：`runtime/events.py`（追加式 hash 链+伴生锁+恢复）、`runtime/locks.py`、`runtime/state.py`、`runtime/attempts.py`、`runtime/recovery.py`、`runtime/telemetry.py`、`storage/catalog.py`、`storage/projection.py`（SQLite 派生+rebuild）+ `schemas/event.schema.json`。RED：PoC P01/P02/P03 后逐条 TDD；T09/T14 拆 Mac/Win 子项（Windows 无环境 BLOCKED）。
+- T17–T24 A04：`web/{app,auth,views,sse}.py`（/api/v1、SSE、一次性交换码、BlindState 门禁）+ CLI `doctor --register-input`、`cancel --slot`、`replay`；API 契约见 api-contract.md。RED：PoC P04 后逐条 TDD。
+- T25–T28 A05：三页 Web（创建/评审/历史）；无构建前端（本机无 Node/npm，A05 处置见 g0-closure.md P1-10）；T29 CLI-only 兼容回归。
 - T30 Mac E2E 复跑（真实四 CLI，合成材料）；T31 Windows BLOCKED（无环境）；T32 install/rollback。
 
 ## 四、验收矩阵（Phase A 汇总）

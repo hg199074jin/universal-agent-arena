@@ -11,3 +11,5 @@
 | D07 | 2026-12-03 | 事件日志（ADR-001：追加式 events.jsonl + 不可变 artifact 为唯一真相；SQLite 仅可重建派生索引）为 Phase A 地基，先 PoC 后实施 | V1.1 ADR-001、R13/R14 |
 | D08 | 2026-12-03 | 全程单 Agent 主执行 + 最多 2 个 magpie 子代理并行（普通任务不主动升级模型；经济型优先） | 用户全局 Magpie Free-First V2.1 |
 | D09 | 2026-12-03 | 每阶段先产出文件级任务/方案/依赖/RED-GREEN/验收矩阵并经独立审阅，再实施；全周期 Goal 覆盖旧"每阶段停等确认"调度，但不覆盖架构/安全/验收约束 | 01-program-control.md |
+| D10 | 2026-12-03 | G0 后裁定：Gate A 完成后自动进入 Phase B-a/B-b（G0 审阅代理指出 progress.md 与 Phase A 旧 README"完成后停止"措辞冲突；用户当前全周期 Goal 明确自动推进，以用户当前指令为准），其余 Gate 质量与 BLOCKED 规则不变 | 用户全周期 Goal > 旧阶段 README |
+| D11 | 2026-12-03 | G0 关闭方案采用统一 canonical 模块路径（runtime/*、storage/*、web/*，03-implementation-design.md:22 优先）；A05 走无构建前端（本机无 Node/npm、无安装授权），质量门=Python 侧单元测试+内容安全负例，不宣称 npm 质量门通过 | G0 P1-01/P1-10 |

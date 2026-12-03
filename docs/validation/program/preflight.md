@@ -15,12 +15,12 @@
 | 四 CLI | 本机既有（Claude Code 2.1.327 / Codex 0.170.0 / Agy 1.5.21 / OpenCode 2.2.1，历史快照） | T30 复跑前重新只读核验版本与配置；不安装、不换 provider |
 | runs/ | gitignored，私有，不上传 | 证据以脱敏结论入 evidence-index.md |
 
-## 平台能力矩阵（B09 按实测记录）
+## 平台能力矩阵（B09 按实测记录；T09/T14 已拆 Mac/Win 子项）
 
 | 平台 | Document | Build | 事件日志/锁 | Web | 判定 |
 |---|---|---|---|---|---|
-| macOS（本机） | TBD（T30 复跑） | TBD（T30 复跑） | 可实施+双进程验证 | 可实施（无 npm 构建链） | 待 Gate A |
-| Windows | 历史 E2E 记录（未复跑） | **BLOCKED（无环境）** | 接口隔离+单测覆盖，real-machine 待补 | 同左 | T31 BLOCKED |
+| macOS（本机） | TBD（T30 复跑） | TBD（T30 复跑） | 可实施+双进程验证（T09-Mac/T14-Mac） | 可实施（无构建链，T25–T28） | 待 Gate A |
+| Windows | 历史 E2E 记录（未复跑） | **BLOCKED（无环境，T31）** | 接口隔离+单测覆盖，real-machine 待补（T09-Win/T14-Win BLOCKED） | 同左 | T31 BLOCKED |
 | Linux | 不声称通过 | 不声称通过 | 不声称通过 | 不适用 | 范围外 |
 
 ## B09 裁定
