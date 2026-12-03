@@ -135,48 +135,6 @@
       "note": "明确 deferred/NOT_APPLICABLE，不声称通过未来功能"
     },
     {
-      "id": "BA01",
-      "title": "证据导入/锚点/manifest summary",
-      "status": "pending",
-      "stage": "B-a",
-      "tests": "BA-T01/T02"
-    },
-    {
-      "id": "BA02",
-      "title": "格式解析与 L1–L2 检查/Decimal 复算",
-      "status": "pending",
-      "stage": "B-a",
-      "tests": "BA-T03/T04/T05"
-    },
-    {
-      "id": "BA03",
-      "title": "HTTP Adapter + Review 1+1（只读工具/匿名）",
-      "status": "pending",
-      "stage": "B-a",
-      "tests": "BA-T06/T07/T08"
-    },
-    {
-      "id": "BA04",
-      "title": "DeliveryVersion/Decision/Winner+Fusion",
-      "status": "pending",
-      "stage": "B-a",
-      "tests": "BA-T09/T10"
-    },
-    {
-      "id": "BA05",
-      "title": "Build 后置独立验证（复用 verify_candidate）",
-      "status": "pending",
-      "stage": "B-a",
-      "tests": "BA-T11"
-    },
-    {
-      "id": "BA06",
-      "title": "Web/CLI 集成 + 真实验收（人工核对项单列）",
-      "status": "pending",
-      "stage": "B-a",
-      "tests": "BA-T12/T13"
-    },
-    {
       "task": "BA01",
       "title": "Evidence ingest + anchors + copy-only placement",
       "status": "done",
