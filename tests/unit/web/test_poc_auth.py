@@ -32,6 +32,8 @@ class ExchangeTests(unittest.TestCase):
         self.assertIn("Path=/", header)
         self.assertEqual(cookie_name("instance-A") in header, True)
         self.assertEqual(landing, "/")
+        self.assertNotIn("Secure", header)
+        self.assertIn("Secure", cookie_header("instance-A", session.session_token, secure=True))
 
     def test_replay_is_rejected(self):
         code = self.registry.issue_code()
@@ -81,6 +83,47 @@ class ExchangeTests(unittest.TestCase):
                     bad, origin="http://127.0.0.1:8787", expected_origin="http://127.0.0.1:8787",
                     landing_path="/",
                 )
+
+    def test_landing_path_same_origin_only(self):
+        for bad in ["http://evil.example/", "//evil.example", "/a\\b", "/a#frag", "/a\x00b", "rel/path"]:
+            code = self.registry.issue_code()
+            with self.assertRaises(ExchangeError):
+                self.registry.exchange(
+                    code, origin="http://127.0.0.1:8787", expected_origin="http://127.0.0.1:8787",
+                    landing_path=bad,
+                )
+        code = self.registry.issue_code()
+        session, landing = self.registry.exchange(
+            code, origin="http://127.0.0.1:8787", expected_origin="http://127.0.0.1:8787",
+            landing_path="/runs/abc",
+        )
+        self.assertEqual(landing, "/runs/abc")
+
+    def test_concurrent_exchange_exactly_one_success(self):
+        import threading
+
+        code = self.registry.issue_code()
+        results = []
+        barrier = threading.Barrier(4)
+
+        def attempt():
+            barrier.wait()
+            try:
+                self.registry.exchange(
+                    code, origin="http://127.0.0.1:8787", expected_origin="http://127.0.0.1:8787",
+                    landing_path="/",
+                )
+                results.append("ok")
+            except ExchangeError as exc:
+                results.append(exc.error_code)
+
+        threads = [threading.Thread(target=attempt) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(results.count("ok"), 1)
+        self.assertEqual(results.count("CODE_REPLAYED"), 3)
 
     def test_instance_binding(self):
         code = self.registry.issue_code()

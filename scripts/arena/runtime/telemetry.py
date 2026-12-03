@@ -12,17 +12,31 @@ import time
 from pathlib import Path
 
 _FLUSH_EVERY = 64  # buffered appends; loss after crash is acceptable
+DEFAULT_MAX_BYTES = 8 * 1024 * 1024
 
 
 class TelemetryStore:
-    def __init__(self, run_dir: Path):
+    def __init__(self, run_dir: Path, max_bytes: int = DEFAULT_MAX_BYTES):
         self.run_dir = run_dir
         self.path = run_dir / "telemetry.jsonl"
+        self.max_bytes = max_bytes
         self._buffer: list[str] = []
+        self._buffered_bytes = 0
         self._writes = 0
+        self._sealed = False
+        self.dropped = 0
         run_dir.mkdir(parents=True, exist_ok=True)
 
-    def record(self, *, slot: str, kind: str, summary: str, attempt_id: str | None = None) -> None:
+    def _current_size(self) -> int:
+        try:
+            return self.path.stat().st_size
+        except FileNotFoundError:
+            return 0
+
+    def record(self, *, slot: str, kind: str, summary: str, attempt_id: str | None = None) -> bool:
+        if self._sealed:
+            self.dropped += 1
+            return False
         line = json.dumps(
             {
                 "run_id": self.run_dir.name,
@@ -34,10 +48,28 @@ class TelemetryStore:
             },
             ensure_ascii=False,
         )
+        pending = len(line.encode("utf-8")) + 1
+        if self._current_size() + self._buffered_bytes + pending > self.max_bytes:
+            self._seal()
+            return False
         self._buffer.append(line + "\n")
+        self._buffered_bytes += pending
         self._writes += 1
         if len(self._buffer) >= _FLUSH_EVERY:
             self.flush()
+        return True
+
+    def _seal(self) -> None:
+        """Stop appending; leave a visible truncation marker (never authoritative)."""
+        self.flush()
+        if not self._sealed:
+            marker = json.dumps(
+                {"kind": "TELEMETRY_TRUNCATED", "reason": "retention_limit", "limit_bytes": self.max_bytes}
+            )
+            with self.path.open("ab") as handle:
+                handle.write((marker + "\n").encode("utf-8"))
+            self._sealed = True
+        self.dropped += 1
 
     def flush(self) -> None:
         if not self._buffer:
@@ -46,6 +78,7 @@ class TelemetryStore:
             handle.write("".join(self._buffer).encode("utf-8"))
             # Deliberately NOT fsynced: recent telemetry may be lost on crash.
         self._buffer = []
+        self._buffered_bytes = 0
 
     def close(self) -> None:
         self.flush()

@@ -59,6 +59,45 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaises(catalog.RegistrationError):
             catalog.tombstone_run(self.root, "ghost", "nope")
 
+    def test_tombstoned_run_cannot_be_re_registered(self):
+        self.seed_run("run-1")
+        self.registered("run-1", "k1")
+        tombstone = catalog.tombstone_run(self.root, "run-1", "operator delete")
+        registration_hash = replay(self.catalog)[0].event["sha256"]
+        self.assertEqual(tombstone.payload["registration_hash"], registration_hash)
+        with self.assertRaises(catalog.RegistrationError):
+            self.registered("run-1", "k2")
+        self.assertEqual(catalog.discover_runs(self.root), [])
+
+    def test_initial_event_hash_is_verified(self):
+        self.seed_run("run-1")
+        with self.assertRaises(catalog.RegistrationError):
+            catalog.register_run(
+                self.root, "run-1", create_key="k1", initial_event_hash="0" * 64,
+                controlled_path="runs/run-1",
+            )
+        self.assertEqual(catalog.discover_runs(self.root), [])
+
+    def test_invalid_run_id_rejected(self):
+        self.seed_run("run-1")
+        initial_hash = replay(self.root / "runs" / "run-1" / "events.jsonl")[0].event["sha256"]
+        for bad in ["../run-1", "run/1", "", "-bad", "a" * 200]:
+            with self.assertRaises(catalog.RegistrationError):
+                catalog.register_run(
+                    self.root, bad, create_key="k-id", initial_event_hash=initial_hash,
+                    controlled_path="runs/run-1",
+                )
+
+    def test_controlled_path_escape_rejected(self):
+        self.seed_run("run-1")
+        for bad in ["../outside", "runs/../../outside", "/abs/run", "runs/run-1/../other"]:
+            with self.assertRaises(catalog.RegistrationError):
+                initial_hash = replay(self.root / "runs" / "run-1" / "events.jsonl")[0].event["sha256"]
+                catalog.register_run(
+                    self.root, "run-1", create_key="k-path", initial_event_hash=initial_hash,
+                    controlled_path=bad,
+                )
+
     def test_quick_rotation_allocation_idempotent(self):
         first = catalog.quick_rotation_allocation(self.root, ["claude", "codex"])
         second = catalog.quick_rotation_allocation(
@@ -66,6 +105,7 @@ class CatalogTests(unittest.TestCase):
         )
         self.assertEqual(first.seq, second.seq)
         self.assertEqual(sorted(first.payload["worker_pair"]), ["claude", "codex"])
+        self.assertEqual(first.payload["allocation_key"], first.event["idempotency_key"])
 
 
 class IntentTests(unittest.TestCase):

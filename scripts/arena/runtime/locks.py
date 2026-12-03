@@ -1,126 +1,153 @@
 """Companion lock for authoritative streams (ADR-001, R15).
 
-Locks are companion files (``<stream>.write.lock``), never the data file.
-Short-lived: released as soon as the committed byte boundary is determined.
-Stale locks (older than timeout, owner process gone) are reclaimable.
+One persistent companion lock file per stream (``<stream>.lock``) guarded by
+OS-level locks (POSIX flock / Windows msvcrt.locking). The data file itself is
+never locked. Readers pin the committed byte boundary while holding the SAME
+lock as appenders (short hold), so reads never span an in-flight append.
+
+The lock file persists after release: no unlink races, no mtime-based
+reclaiming. If a process dies, the OS releases its lock; a waiter proceeds.
+Owner metadata (pid/start token/nonce) is written for diagnostics only.
 """
 from __future__ import annotations
 
+import json
 import os
+import secrets
 import time
 from pathlib import Path
+
+from ..process import pid_start_token
+
+if os.name == "nt":  # pragma: no cover - exercised on Windows only
+    import msvcrt
+
+    def _try_lock(fd: int) -> bool:
+        try:
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            return True
+        except OSError:
+            return False
+
+    def _unlock(fd: int) -> None:
+        os.lseek(fd, 0, os.SEEK_SET)
+        msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+
+else:
+    import fcntl
+
+    def _try_lock(fd: int) -> bool:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def _unlock(fd: int) -> None:
+        fcntl.flock(fd, fcntl.LOCK_UN)
 
 
 class LockTimeout(RuntimeError):
     pass
 
 
-class _LockHandle:
-    def __init__(self, path: Path, fd: int):
-        self.path = path
+class _CompanionLock:
+    def __init__(self, stream: Path, timeout: float):
+        self.stream = stream
+        self.timeout = timeout
+        self._fd: int | None = None
+
+    def lock_path(self) -> Path:
+        return self.stream.with_name(self.stream.name + ".lock")
+
+    def acquire(self) -> None:
+        path = self.lock_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if os.name == "nt" and os.fstat(fd).st_size == 0:  # pragma: no cover
+                os.write(fd, b"0")  # locking needs a byte on Windows
+            deadline = time.monotonic() + self.timeout
+            while True:
+                if _try_lock(fd):
+                    break
+                if time.monotonic() > deadline:
+                    raise LockTimeout(f"stream lock busy: {path}")
+                time.sleep(0.02)
+        except BaseException:
+            os.close(fd)
+            raise
         self._fd = fd
+        self._write_metadata(fd)
+
+    def _write_metadata(self, fd: int) -> None:
+        payload = json.dumps(
+            {
+                "pid": os.getpid(),
+                "start_token": pid_start_token(os.getpid()),
+                "acquired_at": time.time(),
+                "nonce": secrets.token_hex(8),
+            }
+        ).encode("utf-8")
+        try:
+            os.ftruncate(fd, 0)
+            os.lseek(fd, 0, os.SEEK_SET)
+            os.write(fd, payload)
+        except OSError:
+            pass  # diagnostics only
 
     def release(self) -> None:
+        if self._fd is None:
+            return
         try:
-            os.close(self._fd)
+            _unlock(self._fd)
         except OSError:
             pass
-        try:
-            self.path.unlink()
-        except FileNotFoundError:
-            pass
-
-
-def _try_create(path: Path) -> int | None:
-    try:
-        return os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        return None
-
-
-def _stale(path: Path, timeout: float) -> bool:
-    try:
-        age = time.time() - path.stat().st_mtime
-    except FileNotFoundError:
-        return False
-    return age > timeout
+        os.close(self._fd)
+        self._fd = None
 
 
 class StreamWriteLock:
-    """Exclusive append lock for one stream. Blocks until acquired or timeout."""
+    """Exclusive append lock. Serialized with ReadBoundary on the same file."""
 
     def __init__(self, stream: Path, timeout: float = 30.0):
-        self.stream = stream
-        self.timeout = timeout
-        self._handle: _LockHandle | None = None
+        self._companion = _CompanionLock(stream, timeout)
 
     def __enter__(self) -> StreamWriteLock:
-        lock_path = self.stream.with_name(self.stream.name + ".write.lock")
-        deadline = time.monotonic() + self.timeout
-        while True:
-            fd = _try_create(lock_path)
-            if fd is not None:
-                self._handle = _LockHandle(lock_path, fd)
-                return self
-            if _stale(lock_path, self.timeout):
-                # Owner is gone: reclaim and retry creation.
-                try:
-                    lock_path.unlink()
-                except FileNotFoundError:
-                    pass
-                continue
-            if time.monotonic() > deadline:
-                raise LockTimeout(f"stream lock busy: {lock_path}")
-            time.sleep(0.05)
+        self._companion.acquire()
+        return self
 
     def __exit__(self, *exc) -> None:
-        if self._handle is not None:
-            self._handle.release()
-            self._handle = None
+        self._companion.release()
 
 
 class ReadBoundary:
-    """Short lock: pins the committed byte boundary, then releases.
+    """Short hold of the SAME companion lock: pins committed bytes, then releases.
 
-    Readers take this, read only complete LF-terminated lines, then release;
-    writers may proceed once the reader released the lock.
+    Writers cannot append while a boundary is pinned, and readers never observe
+    a line a writer is still emitting.
     """
 
     def __init__(self, stream: Path, timeout: float = 10.0):
         self.stream = stream
-        self.timeout = timeout
-        self._handle: _LockHandle | None = None
+        self._companion = _CompanionLock(stream, timeout)
         self.committed_bytes = 0
 
     def __enter__(self) -> ReadBoundary:
-        lock_path = self.stream.with_name(self.stream.name + ".read.lock")
-        deadline = time.monotonic() + self.timeout
-        while True:
-            fd = _try_create(lock_path)
-            if fd is not None:
-                self._handle = _LockHandle(lock_path, fd)
-                break
-            if _stale(lock_path, self.timeout):
-                try:
-                    lock_path.unlink()
-                except FileNotFoundError:
-                    pass
-                continue
-            if time.monotonic() > deadline:
-                raise LockTimeout(f"read lock busy: {lock_path}")
-            time.sleep(0.05)
-        if self.stream.exists():
-            self.committed_bytes = self._committed_size()
+        self._companion.acquire()
+        try:
+            if self.stream.exists():
+                self.committed_bytes = self._committed_size()
+        finally:
+            self._companion.release()
         return self
 
     def _committed_size(self) -> int:
         with self.stream.open("rb") as handle:
             data = handle.read()
-        complete = data.count(b"\n")
         end = data.rfind(b"\n")
         return end + 1 if end >= 0 else 0
 
     def __exit__(self, *exc) -> None:
-        if self._handle is not None:
-            self._handle.release()
-            self._handle = None
+        self._companion.release()

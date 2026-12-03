@@ -7,23 +7,26 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
-from arena.runtime import events
+from arena.runtime import events, locks
 from arena.runtime.events import (
     CorruptStream,
     EventStreamError,
     IdempotencyConflict,
     append,
-    last_record,
-    replay,
     expected_version,
+    recover,
+    replay,
 )
 
 
-HELPER = Path(__file__).resolve().parents[2] / "fixtures" / "poc" / "helper_append.py"
 ROOT = Path(__file__).resolve().parents[3]
+HELPER = ROOT / "tests" / "fixtures" / "poc" / "helper_append.py"
+HOLD_HELPER = ROOT / "tests" / "fixtures" / "poc" / "helper_hold_lock.py"
 
 
 class ChainTests(unittest.TestCase):
@@ -34,13 +37,19 @@ class ChainTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_chain_seq_hash_prev(self):
+    def test_chain_seq_hash_prev_and_envelope_fields(self):
         first = append(self.stream, "RUN_CREATED", {"task_hash": "a" * 64})
         second = append(self.stream, "INPUT_FROZEN", {"input_manifest_ref": "x"})
         self.assertEqual(first.seq, 1)
         self.assertIsNone(first.event["prev_hash"])
         self.assertEqual(second.seq, 2)
         self.assertEqual(second.event["prev_hash"], first.event["sha256"])
+        # Complete Envelope v1: nullable fields are present, not omitted.
+        for field in ("public_slot", "attempt_id", "run_id", "idempotency_key"):
+            self.assertIn(field, first.event)
+        self.assertIsNone(first.event["public_slot"])
+        self.assertIsNone(first.event["attempt_id"])
+        self.assertIn("occurred_at", first.event)
         records = replay(self.stream)
         self.assertEqual([r.seq for r in records], [1, 2])
         for record in records:
@@ -49,16 +58,36 @@ class ChainTests(unittest.TestCase):
             )
             self.assertEqual(record.event["sha256"], calc)
 
-    def test_idempotency_same_key_same_payload(self):
+    def test_golden_canonical_hash_fixture(self):
+        """Freeze canonical serialization across Python/OS versions."""
+        payload = {"b": 2, "a": "中文", "nested": {"z": None, "y": [1, 2.5]}}
+        canonical = events.canonical(payload)
+        self.assertEqual(
+            canonical,
+            '{"a":"中文","b":2,"nested":{"y":[1,2.5],"z":null}}',
+        )
+        self.assertEqual(
+            events._line_sha256(canonical),
+            "471a9a79932a01a4d8441560491450d24d360608c0ea64115055760c136ce30c",
+        )
+
+    def test_idempotency_same_key_same_mutation(self):
         append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
         again = append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
         self.assertEqual(again.seq, 1)
         self.assertEqual(len(replay(self.stream)), 1)
 
-    def test_idempotency_conflict_on_different_payload(self):
+    def test_idempotency_conflict_on_payload_change(self):
         append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
         with self.assertRaises(IdempotencyConflict):
             append(self.stream, "RUN_CREATED", {"n": 2}, idempotency_key="k1")
+
+    def test_idempotency_conflict_on_mutation_identity_change(self):
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1", run_id="run-1")
+        with self.assertRaises(IdempotencyConflict):
+            append(self.stream, "RUN_STATE_CHANGED", {"n": 1}, idempotency_key="k1", run_id="run-1")
+        with self.assertRaises(IdempotencyConflict):
+            append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1", run_id="run-2")
 
     def test_corrupt_middle_line_fails_closed(self):
         append(self.stream, "RUN_CREATED", {"n": 1})
@@ -69,28 +98,133 @@ class ChainTests(unittest.TestCase):
         self.stream.write_text("\n".join([lines[0], events.canonical(event)]) + "\n")
         with self.assertRaises(CorruptStream):
             replay(self.stream)
-        # fail-closed: no further appends on a corrupt stream
         with self.assertRaises(CorruptStream):
             append(self.stream, "X", {"n": 3})
 
-    def test_torn_tail_backed_up_and_truncated(self):
+    def test_torn_tail_recovery_path(self):
         append(self.stream, "RUN_CREATED", {"n": 1})
         with self.stream.open("ab") as handle:
             handle.write(b'{"seq":2,"kind":"torn"')  # no LF
-        with self.assertRaises(EventStreamError) as ctx:
-            replay(self.stream, recovery=True)
-        self.assertIn("torn tail recovered", str(ctx.exception))
+        result = recover(self.stream)
+        self.assertTrue(result["recovered"])
         records = replay(self.stream)
-        self.assertEqual([r.seq for r in records], [1])
-        backups = list(self.stream.parent.glob(self.stream.name + ".recovery-tail-*"))
-        self.assertEqual(len(backups), 1)
-        self.assertIn(b'{"seq":2,"kind":"torn"', backups[0].read_bytes())
+        self.assertEqual([r.event["kind"] for r in records], ["RUN_CREATED", "RECOVERY_RECORDED"])
+        self.assertEqual(records[1].payload["reason"], "torn_tail")
+        backup = self.stream.parent / records[1].payload["backup_name"]
+        self.assertTrue(backup.exists())
+        self.assertIn(b'{"seq":2,"kind":"torn"', backup.read_bytes())
+
+    def test_append_recovers_torn_tail_before_writing(self):
+        """CR-004: append must recover first, never concatenate onto a torn fragment."""
+        append(self.stream, "RUN_CREATED", {"n": 1})
+        with self.stream.open("ab") as handle:
+            handle.write(b'{"seq":2,"partial"')
+        record = append(self.stream, "INPUT_FROZEN", {"n": 2})
+        records = replay(self.stream)
+        self.assertEqual(
+            [r.event["kind"] for r in records],
+            ["RUN_CREATED", "RECOVERY_RECORDED", "INPUT_FROZEN"],
+        )
+        self.assertEqual(record.seq, 3)
+        self.assertEqual(records[1].payload["tail_bytes"], len(b'{"seq":2,"partial"'))
+
+    def test_duplicate_json_keys_rejected(self):
+        append(self.stream, "RUN_CREATED", {"n": 1})
+        line = self.stream.read_text().rstrip("\n")
+        tampered = line[:-1] + ',"kind":"RUN_CREATED"}'
+        self.stream.write_text(tampered + "\n")
+        with self.assertRaises(CorruptStream):
+            replay(self.stream)
+
+    def test_unknown_schema_version_rejected(self):
+        append(self.stream, "RUN_CREATED", {"n": 1})
+        line = self.stream.read_text().rstrip("\n")
+        tampered = line.replace('"schema_version":1', '"schema_version":2', 1)
+        self.stream.write_text(tampered + "\n")
+        with self.assertRaises(CorruptStream):
+            replay(self.stream)
 
     def test_expected_version_tracks_last_seq(self):
         self.assertEqual(expected_version(self.stream), 0)
         append(self.stream, "RUN_CREATED", {"n": 1})
         append(self.stream, "INPUT_FROZEN", {"n": 2})
         self.assertEqual(expected_version(self.stream), 2)
+
+
+class LockSemanticsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.stream = Path(self.tmp.name) / "run.jsonl"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_reader_boundary_blocks_while_writer_holds_lock(self):
+        held = threading.Event()
+        release = threading.Event()
+        boundary_done = threading.Event()
+
+        def writer():
+            with locks.StreamWriteLock(self.stream, timeout=5):
+                held.set()
+                release.wait(timeout=5)
+
+        def reader():
+            held.wait(timeout=5)
+            started = time.monotonic()
+            with locks.ReadBoundary(self.stream, timeout=5) as boundary:
+                self.assertEqual(boundary.committed_bytes, 0)
+            self.assertGreaterEqual(time.monotonic() - started, 0.05)
+            boundary_done.set()
+
+        writer_thread = threading.Thread(target=writer)
+        reader_thread = threading.Thread(target=reader)
+        writer_thread.start()
+        reader_thread.start()
+        release.wait(timeout=0.1)
+        time.sleep(0.1)
+        self.assertFalse(boundary_done.is_set())
+        release.set()
+        writer_thread.join(timeout=5)
+        reader_thread.join(timeout=5)
+        self.assertTrue(boundary_done.is_set())
+
+    def test_live_writer_is_never_robbed(self):
+        with locks.StreamWriteLock(self.stream, timeout=5):
+            with self.assertRaises(locks.LockTimeout):
+                with locks.StreamWriteLock(self.stream, timeout=0.2):
+                    pass
+
+    def test_lock_file_persists_after_release(self):
+        with locks.StreamWriteLock(self.stream, timeout=5):
+            lock_path = Path(str(self.stream) + ".lock")
+            self.assertTrue(lock_path.exists())
+        self.assertTrue(lock_path.exists())  # persistent by design; OS lock released
+        # A new acquire works immediately on the persistent file.
+        with locks.StreamWriteLock(self.stream, timeout=1):
+            pass
+
+    def test_forced_process_death_releases_lock(self):
+        env = dict(os.environ, PYTHONPATH=str(ROOT / "scripts"))
+        holder = subprocess.Popen(
+            [sys.executable, str(HOLD_HELPER), str(self.stream)],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            self.assertEqual(holder.stdout.readline().strip(), "locked")
+            with self.assertRaises(locks.LockTimeout):
+                with locks.StreamWriteLock(self.stream, timeout=0.3):
+                    pass
+        finally:
+            holder.kill()  # SIGKILL: OS must release the flock
+            holder.wait(timeout=5)
+            if holder.stdout is not None:
+                holder.stdout.close()
+        with locks.StreamWriteLock(self.stream, timeout=2):
+            pass
 
 
 class TwoProcessTests(unittest.TestCase):
@@ -106,25 +240,18 @@ class TwoProcessTests(unittest.TestCase):
         env = dict(os.environ, PYTHONPATH=str(ROOT / "scripts"))
         processes = [
             subprocess.Popen(
-                [
-                    sys.executable,
-                    str(HELPER),
-                    str(self.stream),
-                    str(per_process),
-                    str(index),
-                ],
+                [sys.executable, str(HELPER), str(self.stream), str(per_process), str(index)],
                 env=env,
                 stdin=subprocess.DEVNULL,
             )
             for index in range(2)
         ]
         for process in processes:
-            self.assertEqual(process.wait(), 0, process.stderr.read() if process.stderr else "")
+            self.assertEqual(process.wait(), 0)
         records = replay(self.stream)
         seqs = [r.seq for r in records]
         self.assertEqual(len(records), per_process * 2)
         self.assertEqual(seqs, list(range(1, per_process * 2 + 1)))
-        # Chain validates across the whole interleaved stream.
         prev_hash = None
         for record in records:
             self.assertEqual(record.event["prev_hash"], prev_hash)

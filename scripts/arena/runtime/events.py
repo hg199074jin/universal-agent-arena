@@ -1,13 +1,15 @@
 """Authoritative append-only event stream (ADR-001, R13/R15). PoC for G1.
 
 - One stream = one JSONL file (LF-delimited, UTF-8, canonical JSON).
+- Envelope v1: schema_version/stream_id/run_id/seq/event_id/idempotency_key/
+  prev_hash/sha256/occurred_at/kind/public_slot/attempt_id/visibility/payload.
 - Hash chain: seq, prev_hash, sha256 over canonical line minus sha256.
-- Companion locks only (runtime.locks); data file never locked.
-- Readers pin the committed boundary under a short lock, then parse.
-- Recovery: torn tail may be backed up+truncated under the write lock;
-  a corrupt complete line (hash mismatch) fails closed.
-- Idempotency: same key + same payload returns the committed event;
-  same key + different payload raises IdempotencyConflict.
+- Companion lock only (runtime.locks); the data file is never locked.
+- Readers pin the committed boundary under the same lock, then parse.
+- Torn tail: append() recovers first (backup+fsync then truncate) and records
+  RECOVERY_RECORDED before the new event. A corrupt complete line fails closed.
+- Idempotency compares the complete mutation (kind/stream/run/visibility/
+  public_slot/attempt_id/payload), not payload alone.
 """
 from __future__ import annotations
 
@@ -27,7 +29,7 @@ class EventStreamError(RuntimeError):
 
 
 class CorruptStream(EventStreamError):
-    """A complete line failed hash validation: refuse to read or append."""
+    """A complete line failed validation: refuse to read or append."""
 
 
 class IdempotencyConflict(EventStreamError):
@@ -57,8 +59,44 @@ class EventRecord:
         return self.event["payload"]
 
 
+def _no_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise CorruptStream(f"duplicate JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def _parse_event(line: str) -> dict:
+    try:
+        return json.loads(line, object_pairs_hook=_no_duplicate_keys)
+    except json.JSONDecodeError as exc:
+        raise CorruptStream(f"invalid event JSON: {exc}") from exc
+
+
 def _parse_line(line: str, expected_seq: int | None, expected_prev: str | None) -> EventRecord:
-    event = json.loads(line)
+    event = _parse_event(line)
+    if event.get("schema_version") != 1:
+        raise CorruptStream(f"unsupported event schema_version: {event.get('schema_version')!r}")
+    for required, types in (
+        ("seq", int),
+        ("event_id", str),
+        ("kind", str),
+        ("visibility", str),
+        ("payload", dict),
+        ("sha256", str),
+        ("stream_id", str),
+    ):
+        if required not in event:
+            raise CorruptStream(f"event envelope missing field {required!r}")
+        if not isinstance(event[required], types) or isinstance(event[required], bool):
+            raise CorruptStream(f"event field {required!r} has wrong type")
+    for nullable in ("run_id", "public_slot", "attempt_id", "idempotency_key", "prev_hash"):
+        if nullable in event and event[nullable] is not None and not isinstance(event[nullable], str):
+            raise CorruptStream(f"event field {nullable!r} must be string or null")
+    if event["visibility"] not in {"private", "public"}:
+        raise CorruptStream(f"invalid visibility: {event['visibility']!r}")
     if expected_seq is None:
         if event.get("seq") != 1:
             raise CorruptStream(f"first seq must be 1, got {event.get('seq')}")
@@ -72,18 +110,10 @@ def _parse_line(line: str, expected_seq: int | None, expected_prev: str | None) 
     return EventRecord(seq=event["seq"], event_id=event["event_id"], event=event, raw_line=line)
 
 
-def replay(stream: Path, recovery: bool = False) -> list[EventRecord]:
-    """Validate the whole chain; optionally recover a torn tail first."""
-    if recovery:
-        _recover_tail(stream)
+def _parse_records(data: bytes) -> list[EventRecord]:
     records: list[EventRecord] = []
     expected_seq: int | None = None
     expected_prev: str | None = None
-    if stream.exists():
-        with locks.ReadBoundary(stream) as boundary:
-            data = stream.read_bytes()[: boundary.committed_bytes]
-    else:
-        data = b""
     for raw in data.decode("utf-8").splitlines(keepends=True):
         line = raw.rstrip("\n")
         if not line:
@@ -94,35 +124,98 @@ def replay(stream: Path, recovery: bool = False) -> list[EventRecord]:
     return records
 
 
+def _read_records(stream: Path) -> list[EventRecord]:
+    """Parse the whole committed file. Caller must hold the companion lock."""
+    if not stream.exists():
+        return []
+    data = stream.read_bytes()
+    end = data.rfind(b"\n")
+    committed = data[: end + 1] if end >= 0 else b""
+    return _parse_records(committed)
+
+
+def replay(stream: Path) -> list[EventRecord]:
+    """Validate the whole chain read at a pinned committed boundary."""
+    with locks.ReadBoundary(stream) as boundary:
+        data = stream.read_bytes()[: boundary.committed_bytes] if stream.exists() else b""
+    return _parse_records(data)
+
+
 def last_record(stream: Path) -> EventRecord | None:
     records = replay(stream)
     return records[-1] if records else None
 
 
-def _recover_tail(stream: Path) -> None:
-    """Under the write lock: back up and truncate an incomplete final line."""
-    with locks.StreamWriteLock(stream):
-        if not stream.exists():
-            return
-        data = stream.read_bytes()
-        end = data.rfind(b"\n")
-        if end == -1:
-            complete = b""
-        else:
-            complete = data[: end + 1]
-        tail = data[end + 1:] if end >= 0 else data
-        if tail:
-            backup = stream.with_name(stream.name + ".recovery-tail-" + uuid.uuid4().hex[:8])
-            backup.write_bytes(tail)
-            backup.chmod(0o600)
-            with stream.open("wb") as handle:
-                handle.write(complete)
-                handle.flush()
-                os.fsync(handle.fileno())
-            raise EventStreamError(
-                f"torn tail recovered: {len(tail)} bytes backed up to {backup.name}"
-            )
-        return
+def _fsync_backup(stream: Path, tail: bytes) -> Path:
+    backup = stream.with_name(stream.name + ".recovery-tail-" + uuid.uuid4().hex[:8])
+    with backup.open("wb") as handle:
+        handle.write(tail)
+        handle.flush()
+        os.fsync(handle.fileno())
+    backup.chmod(0o600)
+    return backup
+
+
+def _truncate_to(stream: Path, complete: bytes) -> None:
+    with stream.open("wb") as handle:
+        handle.write(complete)
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def _mutation_fingerprint(event: dict) -> str:
+    return canonical(
+        {
+            "kind": event["kind"],
+            "stream_id": event["stream_id"],
+            "run_id": event.get("run_id"),
+            "visibility": event["visibility"],
+            "public_slot": event.get("public_slot"),
+            "attempt_id": event.get("attempt_id"),
+            "payload": event["payload"],
+        }
+    )
+
+
+def _make_event(
+    *,
+    stream_id: str,
+    run_id: str | None,
+    seq: int,
+    kind: str,
+    payload: dict,
+    visibility: str,
+    idempotency_key: str | None,
+    prev_hash: str | None,
+    public_slot: str | None,
+    attempt_id: str | None,
+) -> dict:
+    event = {
+        "schema_version": 1,
+        "stream_id": stream_id,
+        "run_id": run_id,
+        "seq": seq,
+        "event_id": uuid.uuid4().hex,
+        "idempotency_key": idempotency_key,
+        "prev_hash": prev_hash,
+        "occurred_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "kind": kind,
+        "public_slot": public_slot,
+        "attempt_id": attempt_id,
+        "visibility": visibility,
+        "payload": payload,
+    }
+    event["sha256"] = _line_sha256(canonical({k: v for k, v in event.items() if k != "sha256"}))
+    return event
+
+
+def _write_event(stream: Path, event: dict) -> EventRecord:
+    line = canonical(event) + "\n"
+    with stream.open("ab") as handle:
+        handle.write(line.encode("utf-8"))
+        handle.flush()
+        os.fsync(handle.fileno())
+    return EventRecord(seq=event["seq"], event_id=event["event_id"], event=event)
 
 
 def append(
@@ -134,40 +227,106 @@ def append(
     stream_id: str | None = None,
     run_id: str | None = None,
     visibility: str = "private",
+    public_slot: str | None = None,
+    attempt_id: str | None = None,
 ) -> EventRecord:
     with locks.StreamWriteLock(stream):
-        events_dir = stream.parent
-        events_dir.mkdir(parents=True, exist_ok=True)
-        last = last_record(stream)
-        if last is not None:
-            if idempotency_key:
-                for record in replay(stream):
-                    if record.event.get("idempotency_key") == idempotency_key:
-                        existing = canonical(record.event["payload"])
-                        if existing == canonical(payload):
-                            return record
-                        raise IdempotencyConflict(idempotency_key, record.seq)
-        seq = 1 if last is None else last.seq + 1
-        event = {
-            "schema_version": 1,
-            "stream_id": stream_id or stream.stem,
-            "run_id": run_id,
-            "seq": seq,
-            "event_id": uuid.uuid4().hex,
-            "idempotency_key": idempotency_key,
-            "prev_hash": None if last is None else last.event["sha256"],
-            "occurred_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
-            "kind": kind,
-            "visibility": visibility,
-            "payload": payload,
-        }
-        event["sha256"] = _line_sha256(canonical({k: v for k, v in event.items() if k != "sha256"}))
-        line = canonical(event) + "\n"
-        with stream.open("ab") as handle:
-            handle.write(line.encode("utf-8"))
-            handle.flush()
-            os.fsync(handle.fileno())
-        return EventRecord(seq=seq, event_id=event["event_id"], event=event)
+        stream.parent.mkdir(parents=True, exist_ok=True)
+        data = stream.read_bytes() if stream.exists() else b""
+        end = data.rfind(b"\n")
+        complete = data[: end + 1] if end >= 0 else b""
+        tail = data[end + 1:] if end >= 0 else data
+        recovered = None
+        if tail:
+            # CR-004: recover a torn tail durably before appending anything.
+            backup = _fsync_backup(stream, tail)
+            _truncate_to(stream, complete)
+            recovered = {"tail_bytes": len(tail), "backup_name": backup.name, "tail_sha256": hashlib.sha256(tail).hexdigest()}
+            data = complete
+        records = _parse_records(data)
+        stream_id_value = stream_id or stream.stem
+        if idempotency_key:
+            for record in records:
+                if record.event.get("idempotency_key") != idempotency_key:
+                    continue
+                incoming = {
+                    "kind": kind,
+                    "stream_id": stream_id_value,
+                    "run_id": run_id,
+                    "visibility": visibility,
+                    "public_slot": public_slot,
+                    "attempt_id": attempt_id,
+                    "payload": payload,
+                }
+                if _mutation_fingerprint(record.event) == _mutation_fingerprint(incoming):
+                    return record
+                raise IdempotencyConflict(idempotency_key, record.seq)
+        last = records[-1] if records else None
+        if recovered is not None:
+            recovery_event = _make_event(
+                stream_id=stream_id_value,
+                run_id=run_id,
+                seq=(last.seq + 1) if last else 1,
+                kind="RECOVERY_RECORDED",
+                payload={"reason": "torn_tail", **recovered},
+                visibility="private",
+                idempotency_key=None,
+                prev_hash=last.event["sha256"] if last else None,
+                public_slot=None,
+                attempt_id=None,
+            )
+            _write_event(stream, recovery_event)
+            last = EventRecord(recovery_event["seq"], recovery_event["event_id"], recovery_event)
+        event = _make_event(
+            stream_id=stream_id_value,
+            run_id=run_id,
+            seq=(last.seq + 1) if last else 1,
+            kind=kind,
+            payload=payload,
+            visibility=visibility,
+            idempotency_key=idempotency_key,
+            prev_hash=last.event["sha256"] if last else None,
+            public_slot=public_slot,
+            attempt_id=attempt_id,
+        )
+        return _write_event(stream, event)
+
+
+def recover(stream: Path) -> dict | None:
+    """Explicit recovery: back up+truncate a torn tail and record the fact."""
+    with locks.StreamWriteLock(stream):
+        if not stream.exists():
+            return None
+        data = stream.read_bytes()
+        end = data.rfind(b"\n")
+        complete = data[: end + 1] if end >= 0 else b""
+        tail = data[end + 1:] if end >= 0 else data
+        if not tail:
+            _read_records(stream)  # full-line corruption still fails closed here
+            return None
+        backup = _fsync_backup(stream, tail)
+        _truncate_to(stream, complete)
+        records = _parse_records(complete)
+        last = records[-1] if records else None
+        event = _make_event(
+            stream_id=stream.stem,
+            run_id=None,
+            seq=(last.seq + 1) if last else 1,
+            kind="RECOVERY_RECORDED",
+            payload={
+                "reason": "torn_tail",
+                "tail_bytes": len(tail),
+                "backup_name": backup.name,
+                "tail_sha256": hashlib.sha256(tail).hexdigest(),
+            },
+            visibility="private",
+            idempotency_key=None,
+            prev_hash=last.event["sha256"] if last else None,
+            public_slot=None,
+            attempt_id=None,
+        )
+        record = _write_event(stream, event)
+        return {"recovered": True, "seq": record.seq, "backup_name": backup.name}
 
 
 @dataclass

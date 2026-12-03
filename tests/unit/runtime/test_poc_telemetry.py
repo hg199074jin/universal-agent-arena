@@ -57,6 +57,20 @@ class TelemetryTests(unittest.TestCase):
         )
         self.assertEqual(catalog.discover_runs(self.root), ["run-1"])
 
+    def test_telemetry_retention_is_bounded(self):
+        store = telemetry.TelemetryStore(self.run_dir, max_bytes=4096)
+        accepted = 0
+        for index in range(1000):
+            if store.record(slot="A", kind="TOOL_CALLED", summary="x" * 100):
+                accepted += 1
+        store.close()
+        size = (self.run_dir / "telemetry.jsonl").stat().st_size
+        self.assertLessEqual(size, 4096 + 200)  # marker may exceed by one line
+        self.assertGreater(store.dropped, 0)
+        lines = store.read_all()
+        self.assertEqual(lines[-1]["kind"], "TELEMETRY_TRUNCATED")
+        self.assertLess(accepted, 1000)
+
     def test_summary_is_a_business_event_in_main_chain(self):
         store = telemetry.TelemetryStore(self.run_dir)
         for index in range(5):

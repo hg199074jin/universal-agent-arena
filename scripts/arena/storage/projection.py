@@ -1,12 +1,17 @@
 """SQLite derived index only (R14): rebuildable, never authoritative. PoC for G1.
 
-Rebuild = close connections, discard DB/WAL/SHM, replay catalog + run streams,
-rebuild equivalently (state, slots, verdicts, versions, tombstones). Authoritative
-CLI never depends on the DB; index loss is never "empty history".
+Rebuild coordination (CR-008): a rebuild marker makes INDEX_REBUILDING visible;
+the new index is built into a temporary file and switched in atomically, so an
+interrupted rebuild leaves the previous index intact. The authoritative CLI
+never depends on the DB; index loss is never "empty history".
 """
 from __future__ import annotations
 
+import json
+import os
 import sqlite3
+import time
+import uuid
 from pathlib import Path
 
 from ..runtime.events import CorruptStream, replay
@@ -41,6 +46,10 @@ def _connect(db_path: Path) -> sqlite3.Connection:
     return connection
 
 
+def _marker(db_path: Path) -> Path:
+    return db_path.with_name(db_path.name + ".rebuild.marker")
+
+
 def _stream_run_state(run_dir: Path) -> tuple[str, str | None, int]:
     state = "CREATED"
     workspace_type = None
@@ -56,45 +65,61 @@ def _stream_run_state(run_dir: Path) -> tuple[str, str | None, int]:
 
 
 def rebuild_index(runs_root: Path, db_path: Path) -> dict:
-    """Drop the DB, replay authoritative logs, return rebuild summary."""
-    for suffix in ("", "-wal", "-shm"):
-        candidate = Path(str(db_path) + suffix)
-        if candidate.exists():
-            candidate.unlink()
-    connection = _connect(db_path)
+    """Build a fresh index in a temp file, then atomically switch it in."""
+    marker = _marker(db_path)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({"pid": os.getpid(), "started_at": time.time()}))
+    temp_db = db_path.with_name(db_path.name + ".tmp-" + uuid.uuid4().hex[:8])
     try:
-        connection.execute("DELETE FROM runs")
-        connection.execute("DELETE FROM tombstones")
-        catalog = catalog_path(runs_root)
+        connection = _connect(temp_db)
         try:
-            catalog_records = replay(catalog)
-        except CorruptStream as exc:
-            raise IndexRebuildError(f"catalog unreadable during rebuild: {exc}") from exc
-        for record in catalog_records:
-            if record.event["kind"] == "RUN_REGISTERED":
-                relative = record.payload["controlled_relative_path"]
-                run_dir = runs_root / relative
-                state, workspace_type, last_seq = _stream_run_state(run_dir)
-                connection.execute(
-                    "INSERT OR REPLACE INTO runs VALUES (?,?,0,?,?)",
-                    (record.payload["run_id"], state, workspace_type, last_seq),
-                )
-            elif record.event["kind"] == "RUN_TOMBSTONED":
-                connection.execute(
-                    "INSERT OR REPLACE INTO tombstones VALUES (?,?,?)",
-                    (record.payload["run_id"], record.seq, record.payload["reason"]),
-                )
-                connection.execute(
-                    "UPDATE runs SET tombstoned=1 WHERE run_id=?",
-                    (record.payload["run_id"],),
-                )
-        connection.execute(
-            "INSERT OR REPLACE INTO index_meta VALUES ('index_schema_version', ?)",
-            (str(INDEX_SCHEMA_VERSION),),
-        )
-        connection.commit()
+            catalog = catalog_path(runs_root)
+            try:
+                catalog_records = replay(catalog)
+            except CorruptStream as exc:
+                raise IndexRebuildError(f"catalog unreadable during rebuild: {exc}") from exc
+            for record in catalog_records:
+                if record.event["kind"] == "RUN_REGISTERED":
+                    relative = record.payload["controlled_relative_path"]
+                    run_dir = runs_root / relative
+                    state, workspace_type, last_seq = _stream_run_state(run_dir)
+                    connection.execute(
+                        "INSERT OR REPLACE INTO runs VALUES (?,?,0,?,?)",
+                        (record.payload["run_id"], state, workspace_type, last_seq),
+                    )
+                elif record.event["kind"] == "RUN_TOMBSTONED":
+                    connection.execute(
+                        "INSERT OR REPLACE INTO tombstones VALUES (?,?,?)",
+                        (record.payload["run_id"], record.seq, record.payload["reason"]),
+                    )
+                    connection.execute(
+                        "UPDATE runs SET tombstoned=1 WHERE run_id=?",
+                        (record.payload["run_id"],),
+                    )
+            connection.execute(
+                "INSERT OR REPLACE INTO index_meta VALUES ('index_schema_version', ?)",
+                (str(INDEX_SCHEMA_VERSION),),
+            )
+            connection.commit()
+        finally:
+            connection.close()
+        # Old WAL/SHM belong to the replaced DB; rebuild is the only writer.
+        for suffix in ("-wal", "-shm"):
+            candidate = Path(str(db_path) + suffix)
+            if candidate.exists():
+                candidate.unlink()
+        os.replace(temp_db, db_path)
     finally:
-        connection.close()
+        for leftover in (temp_db, Path(str(temp_db) + "-wal"), Path(str(temp_db) + "-shm")):
+            if leftover.exists():
+                try:
+                    leftover.unlink()
+                except OSError:
+                    pass
+        try:
+            marker.unlink()
+        except FileNotFoundError:
+            pass
     return {
         "index_schema_version": INDEX_SCHEMA_VERSION,
         "registered_runs": discover_runs(runs_root),
@@ -111,6 +136,8 @@ def _tombstoned(runs_root: Path) -> list[str]:
 
 
 def index_state(db_path: Path) -> str:
+    if _marker(db_path).exists():
+        return "INDEX_REBUILDING"
     if not db_path.exists():
         return "MISSING"
     connection = sqlite3.connect(db_path)
@@ -126,9 +153,10 @@ def index_state(db_path: Path) -> str:
 
 
 def indexed_runs(db_path: Path) -> list[dict]:
-    if index_state(db_path) != "OK":
+    state = index_state(db_path)
+    if state != "OK":
         raise IndexRebuildError(
-            f"index unusable ({index_state(db_path)}); rebuild before querying"
+            f"index unusable ({state}); rebuild before querying"
         )
     connection = sqlite3.connect(db_path)
     try:

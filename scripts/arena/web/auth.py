@@ -10,8 +10,20 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+import threading
 import time
 from dataclasses import dataclass, field
+
+
+def validate_landing_path(path: str) -> str:
+    """Same-origin relative landing only: no scheme, no //, no backslash, no control chars."""
+    if not isinstance(path, str) or not path.startswith("/"):
+        raise ExchangeError("origin", "landing path must be origin-relative")
+    if path.startswith("//") or "\\" in path or "#" in path:
+        raise ExchangeError("origin", "landing path rejected")
+    if any(ord(char) < 32 for char in path):
+        raise ExchangeError("origin", "landing path control characters rejected")
+    return path
 
 EXCHANGE_TTL_SECONDS = 60
 SESSION_TTL_SECONDS = 3600
@@ -60,21 +72,24 @@ class SessionRegistry:
         self._codes: dict[str, float] = {}
         self._consumed: set[str] = set()
         self._sessions: dict[str, Session] = {}
+        self._lock = threading.Lock()
 
     def issue_code(self) -> str:
         code = secrets.token_hex(CODE_BYTES)
-        self._codes[code] = time.time()
+        with self._lock:
+            self._codes[code] = time.time()
         return code
 
     def _consume(self, code: str) -> None:
-        if code in self._consumed:
-            raise ExchangeError("replayed", "code already consumed")
-        if code not in self._codes:
-            raise ExchangeError("unknown", "unknown code")
-        issued = self._codes.pop(code)
-        if time.time() - issued > EXCHANGE_TTL_SECONDS:
-            raise ExchangeError("expired", "code expired")
-        self._consumed.add(code)
+        with self._lock:
+            if code in self._consumed:
+                raise ExchangeError("replayed", "code already consumed")
+            if code not in self._codes:
+                raise ExchangeError("unknown", "unknown code")
+            issued = self._codes.pop(code)
+            if time.time() - issued > EXCHANGE_TTL_SECONDS:
+                raise ExchangeError("expired", "code expired")
+            self._consumed.add(code)
 
     def exchange(
         self,
@@ -88,17 +103,20 @@ class SessionRegistry:
             raise ExchangeError("origin", "origin denied")
         if "#" in code or "\n" in code or " " in code:
             raise ExchangeError("missing", "malformed code")
+        landing = validate_landing_path(landing_path)
         self._consume(code)
         session = Session(
             session_token=secrets.token_hex(32),
             instance_id=self.instance_id,
             csrf_token=secrets.token_hex(16),
         )
-        self._sessions[session.session_token] = session
-        return session, landing_path
+        with self._lock:
+            self._sessions[session.session_token] = session
+        return session, landing
 
     def session_by_token(self, cookie_value: str) -> Session:
-        session = self._sessions.get(cookie_value)
+        with self._lock:
+            session = self._sessions.get(cookie_value)
         if session is None or not session.is_valid():
             raise ExchangeError("unknown", "no live session")
         return session
@@ -123,7 +141,8 @@ def cookie_name(instance_id: str) -> str:
     return f"arena-session-{digest}"
 
 
-def cookie_header(instance_id: str, session_token: str) -> str:
-    return (
-        f"{cookie_name(instance_id)}={session_token}; HttpOnly; SameSite=Strict; Path=/"
-    )
+def cookie_header(instance_id: str, session_token: str, *, secure: bool = False) -> str:
+    attributes = f"{cookie_name(instance_id)}={session_token}; HttpOnly; SameSite=Strict; Path=/"
+    if secure:
+        attributes += "; Secure"
+    return attributes

@@ -77,6 +77,31 @@ class ProjectionTests(unittest.TestCase):
         with self.assertRaises(projection.IndexRebuildError):
             projection.indexed_runs(self.db)
 
+    def test_rebuild_marker_reports_rebuilding(self):
+        self.seed_registered_run("run-1", "COMPLETED", "Document")
+        projection.rebuild_index(self.root, self.db)
+        marker = projection._marker(self.db)
+        marker.write_text("{}")
+        self.assertEqual(projection.index_state(self.db), "INDEX_REBUILDING")
+        with self.assertRaises(projection.IndexRebuildError):
+            projection.indexed_runs(self.db)
+        # A subsequent rebuild clears the marker and produces a queryable index.
+        projection.rebuild_index(self.root, self.db)
+        self.assertEqual(projection.index_state(self.db), "OK")
+        self.assertEqual([row["run_id"] for row in projection.indexed_runs(self.db)], ["run-1"])
+
+    def test_rebuild_with_open_connection_switches_atomically(self):
+        self.seed_registered_run("run-1", "COMPLETED", "Document")
+        projection.rebuild_index(self.root, self.db)
+        old_connection = sqlite3.connect(self.db)  # simulate a stale projector connection
+        try:
+            projection.rebuild_index(self.root, self.db)
+            rows = old_connection.execute("SELECT COUNT(*) FROM runs").fetchone()
+            self.assertEqual(rows[0], 1)  # old inode still readable
+            self.assertEqual([row["run_id"] for row in projection.indexed_runs(self.db)], ["run-1"])
+        finally:
+            old_connection.close()
+
 
 if __name__ == "__main__":
     unittest.main()
