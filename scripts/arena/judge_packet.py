@@ -4,7 +4,6 @@ import hashlib
 import json
 import os
 import re
-import secrets
 from pathlib import Path
 from typing import Any
 
@@ -68,12 +67,18 @@ def _sanitize_json(value: Any, identities: list[str], paths: list[str]) -> tuple
 
 
 def build_judge_packet(run: Run, root: str | Path) -> Path:
-    eligible = [worker_id for worker_id, worker in run.manifest["workers"].items() if worker.get("eligible")]
+    eligible = {worker_id for worker_id, worker in run.manifest["workers"].items() if worker.get("eligible")}
     if not eligible:
         raise JudgePacketError("no eligible candidates")
-    shuffled = list(eligible)
-    secrets.SystemRandom().shuffle(shuffled)
-    blind_map = {chr(ord("A") + index): worker_id for index, worker_id in enumerate(shuffled)}
+    # Stable public slots (B06/T07): reuse the creation-time slot mapping; the
+    # judge packet must never reshuffle identities across the run.
+    blind_map = {
+        slot: worker_id
+        for slot, worker_id in sorted(run.slot_to_worker.items())
+        if worker_id in eligible
+    }
+    if not blind_map:
+        blind_map = {chr(ord("A") + index): worker_id for index, worker_id in enumerate(sorted(eligible))}
     _atomic_write(run.run_dir / "blind-map.json", json.dumps(blind_map, indent=2, sort_keys=True) + "\n")
     identities = list(run.manifest["workers"]) + ["Claude Code", "Codex", "Antigravity", "OpenCode"]
     paths = [str(run.run_dir), str(run.manifest.get("source_root") or "")]

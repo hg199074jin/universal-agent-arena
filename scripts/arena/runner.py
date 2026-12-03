@@ -61,6 +61,7 @@ def start_run(
     rotation: int = 0,
     allow_dirty: bool = False,
     preflight_report: dict | None = None,
+    config_source: dict | None = None,
 ) -> str:
     root = Path(root).resolve()
     config = config or default_config()
@@ -85,10 +86,53 @@ def start_run(
         config=run_config,
         review_depth=review_depth,
     )
+    run.manifest["config_source"] = config_source or {"source": "caller", "path": None}
+    if quick:
+        rotation_record = {
+            "requested": True,
+            "rotation": rotation,
+            "workers": list(selected),
+        }
+        try:
+            from .storage.catalog import quick_rotation_allocation
+
+            allocation = quick_rotation_allocation(
+                Path(root) / "runs",
+                list(selected),
+                allocation_key=f"quick:{rotation}:{'-'.join(sorted(selected))}",
+            )
+            rotation_record["rotation_generation_id"] = allocation.payload["rotation_generation_id"]
+            rotation_record["allocation_seq"] = allocation.seq
+        except Exception as exc:  # rotation is auditable but must not fake success
+            rotation_record["rotation_error"] = str(exc)
+        run.manifest["quick_rotation"] = rotation_record
     (run.run_dir / "task.md").write_text(task_text)
     (run.run_dir / "task.md").chmod(0o444)
     if preflight_report:
         run.manifest["model_preflight"] = preflight_report
+    # T04: requested / configured / observed model evidence are separate facts.
+    model_evidence: dict[str, dict] = {}
+    for worker_id in selected:
+        agent = run_config.agents[worker_id]
+        requested = {
+            "model": agent.model,
+            "effort": agent.effort,
+            "source": "agent_config" if (agent.model or agent.effort) else "inherit",
+        }
+        expectation = (config.model_expectations or {}).get(worker_id)
+        configured = {
+            "expectation": expectation,
+            "preflight": (preflight_report or {}).get(worker_id),
+            "source": "model_expectations" if expectation else "not_configured",
+        }
+        model_evidence[worker_id] = {
+            "requested": requested,
+            "configured": configured,
+            "observed": {"model": None, "provider": None, "reason": "not_yet_observed"},
+        }
+    run.manifest["model_evidence"] = model_evidence
+    for worker_id, evidence in model_evidence.items():
+        run.manifest["workers"][worker_id]["model_evidence"] = copy.deepcopy(evidence)
     try:
         if workspace_type == "Document":
             workspaces = prepare_document_workspaces(run.run_dir, input_path, run_config, task_text)
@@ -227,11 +271,13 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
     runner = run.manifest.get("runner") or {}
     if not cancel_process(int(runner.get("pid", 0)), str(runner.get("start_token", ""))):
         cleaned = False
-    run.manifest["state"] = "CANCELLED"
+    # Uncertain cleanup must never present as a clean CANCELLED run (T05).
+    final_state = "CANCELLED" if cleaned else "INTERRUPTED"
+    run.manifest["state"] = final_state
     run.manifest["integrity_events"].append({"type": "CANCEL", "cleanup_verified": cleaned})
     for worker in run.manifest["workers"].values():
         if worker.get("status") not in TERMINAL_STATES:
-            worker["status"] = "CANCELLED"
+            worker["status"] = "CANCELLED" if cleaned else "INTERRUPTED"
             worker["eligible"] = False
     run.save_manifest()
     run.save_public_status()
@@ -289,6 +335,8 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 adapter=adapter,
                 log_dir=workspace.archive_dir,
                 pid_file=run.run_dir / "worker-pids.json",
+                log_limit_bytes=config.log_limit_bytes,
+                log_tail_bytes=config.log_tail_bytes,
             )
         )
 
@@ -317,7 +365,6 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 "reason": result.reason,
                 "elapsed_seconds": result.elapsed_seconds,
                 "cleanup_verified": result.cleanup_verified,
-                "eligible": result.eligible,
                 "logs": result.log_paths,
             }
         )
@@ -326,29 +373,24 @@ def run_existing(root: str | Path, run_id: str) -> None:
             worker["provider"] = getattr(result.envelope, "provider", None)
             worker["usage"] = getattr(result.envelope, "usage", None)
             worker["final_message"] = getattr(result.envelope, "final_message", "")
+            evidence = worker.setdefault("model_evidence", {})
+            observed = {"model": worker["model"], "provider": worker["provider"]}
+            if observed["model"] is None:
+                observed["reason"] = "cli_envelope_not_exposed"
+            else:
+                observed["source"] = "cli_envelope"
+            evidence["observed"] = observed
         try:
             frozen = freeze_workspace(workspaces[result.worker_id])
             verification = verify_candidate(frozen, config)
             worker["verification_status"] = verification["status"]
             worker["verification"] = verification
-            if frozen.workspace_type == "Build" and verification["status"] != "PASSED":
-                worker["eligible"] = False
             _atomic_json(frozen.archive_dir / "verification" / "verification.json", verification)
         except Exception as exc:
             worker["verification_status"] = "INTEGRITY_FAILED"
-            worker["eligible"] = False
             run.manifest["integrity_events"].append({"worker": result.worker_id, "type": "FREEZE_FAILED", "detail": str(exc)})
-        if worker.get("eligible"):
-            success_count += 1
         run.save_manifest()
         run.save_public_status()
-    if success_count == len(results):
-        state = "COMPLETED"
-    elif success_count == 0:
-        state = "FAILED"
-    else:
-        state = "PARTIAL"
-    update_public_status(run, state=state)
     try:
         from .results import finalize_results
         from .judge_packet import build_judge_packet
@@ -357,6 +399,10 @@ def run_existing(root: str | Path, run_id: str) -> None:
         if quorum["valid_count"] == 0:
             update_public_status(run, state="FAILED")
             return
+        if quorum["valid_count"] == quorum["requested_count"]:
+            update_public_status(run, state="COMPLETED")
+        else:
+            update_public_status(run, state="PARTIAL")
         build_judge_packet(run, root)
         update_public_status(run, state="AWAITING_JUDGE")
     except Exception as exc:

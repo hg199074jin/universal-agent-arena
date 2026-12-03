@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from arena.config import default_config, load_config
+from arena.config import resolve_config
 from arena.preflight import PreflightError, run_model_preflight
 from arena.runner import cancel_run, run_existing, start_run, status_run, wait_run
 
@@ -45,8 +45,9 @@ def build_parser() -> argparse.ArgumentParser:
     reveal.add_argument("run_id")
     reveal.add_argument("--root", default=".")
 
-    preflight = subparsers.add_parser("preflight", help="Verify and repair CLI default model settings")
+    preflight = subparsers.add_parser("preflight", help="Check (or explicitly repair) CLI default model settings")
     preflight.add_argument("--config")
+    preflight.add_argument("--repair", action="store_true", help="Authorize persistent repair of matching keys")
     preflight.add_argument("--root", default=".")
 
     verify = subparsers.add_parser("verify", help="Re-check one finding by anonymous slot")
@@ -70,7 +71,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "start":
-        config = load_config(args.config) if args.config else default_config()
+        resolved = resolve_config(args.config, root=args.root)
+        config = resolved.config
         preflight_report = None
         if config.model_expectations:
             try:
@@ -89,6 +91,7 @@ def main(argv=None) -> int:
             rotation=args.rotation,
             allow_dirty=args.allow_dirty,
             preflight_report=preflight_report,
+            config_source={"source": resolved.source, "path": resolved.path},
         )
         result = {"run_id": run_id, "status": status_run(args.root, run_id)}
         if preflight_report:
@@ -110,9 +113,10 @@ def main(argv=None) -> int:
     if args.command == "preflight":
         from arena.preflight import preflight_passed
 
-        config = load_config(args.config) if args.config else default_config()
+        resolved = resolve_config(args.config, root=args.root)
+        config = resolved.config
         try:
-            report = run_model_preflight(config)
+            report = run_model_preflight(config, repair=args.repair)
         except PreflightError as exc:
             print(json.dumps(exc.report, ensure_ascii=False, indent=2))
             return 2

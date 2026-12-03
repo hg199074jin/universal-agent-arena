@@ -41,18 +41,28 @@ class SchedulerTests(unittest.TestCase):
     def test_waiting_output_is_blocked_not_success(self):
         result = Scheduler(max_concurrency=1).run([self.spec("w1", "waiting")])[0]
         self.assertEqual(result.status, "BLOCKED")
-        self.assertFalse(result.eligible)
+        self.assertTrue(result.cleanup_verified)
 
-    def test_large_output_is_truncated_in_memory_but_logged(self):
+    def test_large_output_is_bounded_but_logged(self):
         result = Scheduler(max_concurrency=1).run([self.spec("w1", "large")])[0]
         self.assertEqual(result.status, "SUCCESS")
         self.assertGreater(result.stdout_bytes, 100_000)
-        self.assertLess(len(result.stdout_tail), 20_000)
+        self.assertLessEqual(len(result.stdout_tail), 64 * 1024)
+        self.assertFalse(result.log_truncated)  # 150KB < 10MiB limit
 
     def test_nonzero_exit_is_failed_even_with_json(self):
         result = Scheduler(max_concurrency=1).run([self.spec("w1", "nonzero")])[0]
         self.assertEqual(result.status, "FAILED")
-        self.assertFalse(result.eligible)
+
+    def test_oversize_log_is_truncated_with_marker(self):
+        spec = self.spec("w1", "large")
+        spec.log_limit_bytes = 50_000
+        result = Scheduler(max_concurrency=1).run([spec])[0]
+        self.assertEqual(result.status, "SUCCESS")
+        self.assertTrue(result.log_truncated)
+        log_path = Path(result.log_paths["stdout"])
+        self.assertLessEqual(log_path.stat().st_size, 50_000 + 200)
+        self.assertIn(b"ARENA_LOG_TRUNCATED", log_path.read_bytes())
 
     def test_parent_crash_does_not_resubmit_workers(self):
         specs = [self.spec("w1", "ok")]

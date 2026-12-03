@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,19 @@ class ArenaConfig:
         ]
     )
     environment_allowlist: list[str] | None = None
+    # Frozen Phase A thresholds (g0-closure.md P1-07). Positive ints; schema
+    # versions pinned to 1; never lowered to make negative tests pass.
+    event_schema_version: int = 1
+    index_schema_version: int = 1
+    log_limit_bytes: int = 10 * 1024 * 1024
+    result_limit_bytes: int = 8 * 1024 * 1024
+    log_tail_bytes: int = 64 * 1024
+    heartbeat_interval_seconds: int = 5
+    lock_timeout_seconds: int = 10
+    telemetry_retention_hours: int = 24
+    telemetry_max_bytes: int = 8 * 1024 * 1024
+    session_ttl_seconds: int = 3600
+    exchange_ttl_seconds: int = 60
     bootstrap_argv: list[str] | None = None
     acceptance_argv: list[str] | None = None
     workspace_root: str | None = None
@@ -90,6 +104,24 @@ class ArenaConfig:
             raise ConfigError("max_budget_usd must be positive or null")
         if self.input_max_bytes <= 0 or self.input_max_files <= 0:
             raise ConfigError("input limits must be positive")
+        if self.event_schema_version != 1:
+            raise ConfigError("event_schema_version must be 1")
+        if self.index_schema_version != 1:
+            raise ConfigError("index_schema_version must be 1")
+        for name in (
+            "log_limit_bytes",
+            "result_limit_bytes",
+            "log_tail_bytes",
+            "heartbeat_interval_seconds",
+            "lock_timeout_seconds",
+            "telemetry_retention_hours",
+            "telemetry_max_bytes",
+            "session_ttl_seconds",
+            "exchange_ttl_seconds",
+        ):
+            value = getattr(self, name)
+            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                raise ConfigError(f"{name} must be a positive integer")
         if self.environment_policy not in {"inherit_with_denylist", "strict_allowlist"}:
             raise ConfigError("unsupported environment_policy")
         if self.environment_policy == "strict_allowlist":
@@ -167,6 +199,17 @@ class ArenaConfig:
             "environment_policy": self.environment_policy,
             "environment_denylist": self.environment_denylist,
             "environment_allowlist": self.environment_allowlist,
+            "event_schema_version": self.event_schema_version,
+            "index_schema_version": self.index_schema_version,
+            "log_limit_bytes": self.log_limit_bytes,
+            "result_limit_bytes": self.result_limit_bytes,
+            "log_tail_bytes": self.log_tail_bytes,
+            "heartbeat_interval_seconds": self.heartbeat_interval_seconds,
+            "lock_timeout_seconds": self.lock_timeout_seconds,
+            "telemetry_retention_hours": self.telemetry_retention_hours,
+            "telemetry_max_bytes": self.telemetry_max_bytes,
+            "session_ttl_seconds": self.session_ttl_seconds,
+            "exchange_ttl_seconds": self.exchange_ttl_seconds,
             "bootstrap_argv": self.bootstrap_argv,
             "acceptance_argv": self.acceptance_argv,
             "workspace_root": self.workspace_root,
@@ -179,6 +222,39 @@ class ArenaConfig:
 
 def default_config() -> ArenaConfig:
     return ArenaConfig()
+
+
+@dataclass
+class ResolvedConfig:
+    config: ArenaConfig
+    source: str  # explicit | env | repo_local | default
+    path: str | None = None
+
+
+CONFIG_ENV_VAR = "ARENA_CONFIG"
+
+
+def resolve_config(
+    explicit_path: str | Path | None = None,
+    *,
+    root: str | Path = ".",
+    env: dict[str, str] | None = None,
+) -> ResolvedConfig:
+    """Precedence (B02): explicit > ARENA_CONFIG > root/config/agents.local.json > defaults.
+
+    An invalid explicit config raises ConfigError; it never falls back silently.
+    default_config() itself stays pure and environment-independent.
+    """
+    if explicit_path:
+        return ResolvedConfig(load_config(explicit_path), "explicit", str(explicit_path))
+    environment = env if env is not None else os.environ
+    env_path = environment.get(CONFIG_ENV_VAR)
+    if env_path:
+        return ResolvedConfig(load_config(env_path), "env", str(env_path))
+    repo_local = Path(root) / "config" / "agents.local.json"
+    if repo_local.exists():
+        return ResolvedConfig(load_config(repo_local), "repo_local", str(repo_local))
+    return ResolvedConfig(default_config(), "default", None)
 
 
 def _reject_secret_fields(value: Any, path: str = "config") -> None:

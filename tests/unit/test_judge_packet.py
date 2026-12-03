@@ -83,6 +83,13 @@ class JudgePacketTests(unittest.TestCase):
         revealed = reveal(self.root, self.run.manifest["run_id"])
         self.assertEqual(set(revealed["mapping"].values()), {"claude", "codex"})
 
+    def test_public_slots_stay_stable_from_creation_to_packet(self):
+        creation_map = json.loads((self.run.run_dir / "progress-map.json").read_text())
+        build_judge_packet(self.run, self.root)
+        blind_map = json.loads((self.run.run_dir / "blind-map.json").read_text())
+        for slot, worker_id in blind_map.items():
+            self.assertEqual(creation_map[slot], worker_id, "judge packet reshuffled a public slot")
+
     def test_tampering_after_freeze_blocks_reveal(self):
         build_judge_packet(self.run, self.root)
         freeze_verdict(self.run, "# Verdict\nOriginal.\n", {"verdict": "PASS"})

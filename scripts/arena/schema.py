@@ -25,6 +25,8 @@ SUPPORTED_KEYWORDS = {
     "maximum",
     "minItems",
     "maxItems",
+    "maxBytes",
+    "maxProperties",
 }
 
 
@@ -63,6 +65,11 @@ def _validate_relative_path(value: str) -> None:
 def validate_worker_result(result: Any, schema: dict[str, Any]) -> None:
     _check_keywords(schema, "$")
     _validate(result, schema, "$")
+    if isinstance(result, dict) and isinstance(result.get("changed_files"), list):
+        for item in result["changed_files"]:
+            if not isinstance(item, str):
+                raise SchemaError("changed_files entries must be strings")
+            _validate_relative_path(item)
 
 
 def _validate(value: Any, schema: dict[str, Any], path: str) -> None:
@@ -90,6 +97,9 @@ def _validate(value: Any, schema: dict[str, Any], path: str) -> None:
             raise SchemaError(f"{path} must be >= {schema['minimum']}")
         if "maximum" in schema and value > schema["maximum"]:
             raise SchemaError(f"{path} must be <= {schema['maximum']}")
+    if isinstance(value, str):
+        if "maxBytes" in schema and len(value.encode("utf-8")) > schema["maxBytes"]:
+            raise SchemaError(f"{path} exceeds maxBytes {schema['maxBytes']}")
     if isinstance(value, list):
         if "minItems" in schema and len(value) < schema["minItems"]:
             raise SchemaError(f"{path} must contain at least {schema['minItems']} items")
@@ -99,6 +109,8 @@ def _validate(value: Any, schema: dict[str, Any], path: str) -> None:
             for index, item in enumerate(value):
                 _validate(item, schema["items"], f"{path}[{index}]")
     if isinstance(value, dict):
+        if "maxProperties" in schema and len(value) > schema["maxProperties"]:
+            raise SchemaError(f"{path} exceeds maxProperties {schema['maxProperties']}")
         for key in schema.get("required", []):
             if key not in value:
                 raise SchemaError(f"{path} missing required field: {key}")

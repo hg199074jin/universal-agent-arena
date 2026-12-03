@@ -112,3 +112,44 @@ class BuildSnapshotParsingTests(unittest.TestCase):
         parsed = parse_worker_result(self.run, "claude", Path("schemas/worker-result.schema.json"))
         self.assertTrue(parsed.schema_valid, parsed.errors)
         self.assertEqual(parsed.parse_status, "file")
+
+
+class ResultLimitTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
+        self.snapshot = self.run.run_dir / "workers/claude/snapshot"
+        self.snapshot.mkdir(parents=True)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_oversize_result_is_rejected_before_validation(self):
+        from unittest.mock import patch
+
+        from arena import results as results_mod
+
+        (self.snapshot / "result.json").write_text(json.dumps(valid_result()))
+        with patch.object(results_mod, "RESULT_LIMIT_BYTES", 64):
+            parsed = parse_worker_result(self.run, "claude", Path("schemas/worker-result.schema.json"))
+        self.assertFalse(parsed.schema_valid)
+        self.assertTrue(any("result_too_large" in error for error in parsed.errors))
+
+    def test_excessive_json_depth_is_rejected(self):
+        from unittest.mock import patch
+
+        from arena import results as results_mod
+
+        deep = {"a": None}
+        cursor = deep
+        for _ in range(10):
+            cursor["a"] = {"a": None}
+            cursor = cursor["a"]
+        result = valid_result()
+        result["assumptions"] = [deep]
+        (self.snapshot / "result.json").write_text(json.dumps(result))
+        with patch.object(results_mod, "MAX_JSON_DEPTH", 4):
+            parsed = parse_worker_result(self.run, "claude", Path("schemas/worker-result.schema.json"))
+        self.assertFalse(parsed.schema_valid)
+        self.assertTrue(any("json_too_deep" in error for error in parsed.errors))

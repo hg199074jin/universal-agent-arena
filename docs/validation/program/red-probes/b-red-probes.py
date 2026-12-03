@@ -15,9 +15,9 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
-from arena.config import ArenaConfig, AgentConfig, default_config, select_workers
+from arena.config import ArenaConfig, AgentConfig, default_config, resolve_config, select_workers
 from arena.manifest import create_run
-from arena.preflight import run_model_preflight
+from arena.preflight import PreflightError, run_model_preflight
 from arena.results import finalize_results, parse_worker_result
 from arena.runner import start_run
 from arena.schema import load_worker_schema, validate_worker_result
@@ -66,7 +66,9 @@ def b01a_not_verified_build():
         snap = run.run_dir / "workers/claude/snapshot"
         snap.mkdir(parents=True)
         (snap / "result.json").write_text(json.dumps(build_result()))
-        run.manifest["workers"]["claude"].update({"status": "SUCCESS", "verification_status": "NOT_VERIFIED", "eligible": True})
+        run.manifest["workers"]["claude"].update(
+            {"status": "SUCCESS", "verification_status": "NOT_VERIFIED", "cleanup_verified": True, "eligible": True}
+        )
         run.save_manifest()
         finalize_results(run, root)
         return run.manifest["workers"]["claude"]["eligible"] is False, f"eligible={run.manifest['workers']['claude']['eligible']}"
@@ -87,26 +89,26 @@ def b01b_cleanup_uncertain():
 
 
 def b02_config_precedence():
-    """Explicit > ARENA_CONFIG > repo agents.local.json > defaults; env/local must be honored."""
+    """Explicit > ARENA_CONFIG > repo agents.local.json > defaults (entry-level resolver)."""
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         env_cfg = root / "env-config.json"
         env_cfg.write_text(json.dumps({"max_concurrency": 2}))
+        explicit_cfg = root / "explicit-config.json"
+        explicit_cfg.write_text(json.dumps({"max_concurrency": 1}))
         repo_cfg = root / "config" / "agents.local.json"
         repo_cfg.parent.mkdir()
         repo_cfg.write_text(json.dumps({"max_concurrency": 3}))
-        old = os.environ.get("ARENA_CONFIG")
-        os.environ["ARENA_CONFIG"] = str(env_cfg)
-        try:
-            cfg = default_config()
-        finally:
-            if old is None:
-                os.environ.pop("ARENA_CONFIG", None)
-            else:
-                os.environ["ARENA_CONFIG"] = old
-        if cfg.max_concurrency == 2:
-            return True, "env honored"
-        return False, f"default_config ignored ARENA_CONFIG (max_concurrency={cfg.max_concurrency})"
+        env_resolved = resolve_config(root=root, env={"ARENA_CONFIG": str(env_cfg)})
+        if env_resolved.source != "env" or env_resolved.config.max_concurrency != 2:
+            return False, f"env precedence broken: {env_resolved.source}/{env_resolved.config.max_concurrency}"
+        explicit_resolved = resolve_config(explicit_cfg, root=root, env={"ARENA_CONFIG": str(env_cfg)})
+        if explicit_resolved.source != "explicit" or explicit_resolved.config.max_concurrency != 1:
+            return False, "explicit precedence broken"
+        local_resolved = resolve_config(root=root, env={})
+        if local_resolved.source != "repo_local" or local_resolved.config.max_concurrency != 3:
+            return False, "repo-local precedence broken"
+        return True, "explicit>env>repo_local>default all honored"
 
 
 def b03_preflight_default_check_only():
@@ -120,16 +122,25 @@ def b03_preflight_default_check_only():
         old = os.environ.get("CODEX_HOME")
         os.environ["CODEX_HOME"] = str(codex_home)
         try:
-            run_model_preflight(ArenaConfig(model_expectations={"codex": {"model": "new-model"}}))
+            try:
+                run_model_preflight(ArenaConfig(model_expectations={"codex": {"model": "new-model"}}))
+            except PreflightError:
+                pass  # default check-only blocks, which is correct
+            if cfg.read_text() != 'model = "old-model"\nmodel_reasoning_effort = "low"\n':
+                return False, f"check-only preflight wrote to global config: {cfg.read_text()!r}"
+            repaired = run_model_preflight(
+                ArenaConfig(model_expectations={"codex": {"model": "new-model"}}), repair=True
+            )
+            if repaired["codex"]["status"] != "fixed":
+                return False, f"authorized repair failed: {repaired['codex']['status']}"
+            if 'model = "new-model"' not in cfg.read_text():
+                return False, "authorized repair did not update the key"
         finally:
             if old is None:
                 os.environ.pop("CODEX_HOME", None)
             else:
                 os.environ["CODEX_HOME"] = old
-        current = cfg.read_text()
-        if current == 'model = "old-model"\nmodel_reasoning_effort = "low"\n':
-            return True, "no write"
-        return False, f"global config modified by default preflight: {current!r}"
+        return True, "default check-only; explicit repair applies with backup"
 
 
 def b04_three_layer_model_evidence():
@@ -144,13 +155,14 @@ def b04_three_layer_model_evidence():
         cfg = default_config()
         cfg.agents = {"claude": AgentConfig(command=str(FAKE_AGENT), enabled=True)}
         run_id = start_run(root, task, source, config=cfg, workspace_type="Document")
-        runtime = json.loads((root / "runs" / run_id / "worker-runtime.json").read_text())
-        claude = next((w for w in runtime.get("workers", []) if w.get("worker_id") == "claude"), {})
-        has_layers = all(k in claude for k in ("requested_model", "configured_model", "observed_model"))
-        if has_layers:
-            return True, "three layers recorded"
-        keys = sorted(claude.keys())
-        return False, f"worker-runtime lacks requested/configured/observed model keys; has {keys[:12]}..."
+        manifest = json.loads((root / "runs" / run_id / "manifest.json").read_text())
+        evidence = (manifest.get("workers", {}).get("claude", {}) or {}).get("model_evidence", {})
+        has_layers = all(k in evidence for k in ("requested", "configured", "observed"))
+        observed = evidence.get("observed", {})
+        unknown_is_honest = observed.get("model") is None and observed.get("reason") == "not_yet_observed" or observed.get("source") == "cli_envelope"
+        if has_layers and unknown_is_honest:
+            return True, "requested/configured/observed recorded separately"
+        return False, f"model_evidence incomplete: {json.dumps(evidence)[:200]}"
 
 
 def large_argv(mode: str):
@@ -158,7 +170,7 @@ def large_argv(mode: str):
 
 
 def b05_bounded_log_read():
-    """Scheduler must not read unbounded logs into memory (3MB output probing full read)."""
+    """Scheduler must not read unbounded logs into memory (bounded to log_limit)."""
     with tempfile.TemporaryDirectory() as tmp:
         workspace = Path(tmp)
         read_sizes: list[int] = []
@@ -173,9 +185,10 @@ def b05_bounded_log_read():
         with patch("pathlib.Path.read_text", spy):
             out = Scheduler(max_concurrency=1).run([spec])[0]
         max_read = max(read_sizes) if read_sizes else 0
-        if max_read <= 64_000:
-            return True, f"bounded reads only (max {max_read}B)"
-        return False, f"scheduler read {max_read}B of stdout (unbounded; tail only required)"
+        bounded_tail = len(out.stdout_tail) <= spec.log_tail_bytes
+        if out.stdout_bytes > 100_000 and bounded_tail and max_read <= spec.log_limit_bytes:
+            return True, f"150KB output -> bounded tail {len(out.stdout_tail)}B, full reads {max_read}B"
+        return False, f"unbounded read/tail: bytes={out.stdout_bytes} tail={len(out.stdout_tail)} read={max_read}"
 
 
 def b06_stable_slots():

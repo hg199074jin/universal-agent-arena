@@ -26,6 +26,26 @@ class WorkerSpec:
     adapter: BaseAdapter | None = None
     log_dir: Path | None = None
     pid_file: Path | None = None
+    log_limit_bytes: int = 10 * 1024 * 1024
+    log_tail_bytes: int = 64 * 1024
+
+
+def _enforce_log_limit(path: Path, limit: int) -> bool:
+    """Write-side cap: keep at most `limit` bytes and append a truncation marker."""
+    try:
+        size = path.stat().st_size
+    except FileNotFoundError:
+        return False
+    if size <= limit:
+        return False
+    with path.open("rb") as handle:
+        head = handle.read(limit)
+    marker = f"\n[ARENA_LOG_TRUNCATED original_bytes={size} kept_bytes={limit}]\n".encode()
+    with path.open("wb") as handle:
+        handle.write(head + marker)
+        handle.flush()
+        os.fsync(handle.fileno())
+    return True
 
 
 @dataclass
@@ -44,10 +64,10 @@ class WorkerResult:
     observed_concurrency: int = 1
     envelope: object | None = None
     log_paths: dict[str, str] = field(default_factory=dict)
-
-    @property
-    def eligible(self) -> bool:
-        return self.status == "SUCCESS" and self.returncode == 0 and self.cleanup_verified
+    log_truncated: bool = False
+    # NOTE: no `eligible` property here. The scheduler records raw process facts
+    # (status/returncode/cleanup_verified); eligibility is computed once by
+    # arena.eligibility.worker_eligible after schema/verification are known (B01).
 
 
 def _script_fallback_argv(argv: list[str]) -> list[str] | None:
@@ -55,6 +75,17 @@ def _script_fallback_argv(argv: list[str]) -> list[str] | None:
     if argv and argv[0].lower().endswith((".py", ".pyw")):
         return [sys.executable, *argv]
     return None
+
+
+def _read_tail(path: Path, limit: int) -> str:
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - limit))
+            return handle.read().decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        return ""
 
 
 class Scheduler:
@@ -146,8 +177,12 @@ class Scheduler:
                     timed_out = True
                     cleanup_verified = terminate_process_group(process.pid, reap=lambda: process.wait(timeout=1))
                     returncode = process.poll()
-            stdout_text = stdout_path.read_text(errors="replace")
-            stderr_text = stderr_path.read_text(errors="replace")
+            original_stdout_bytes = stdout_path.stat().st_size if stdout_path.exists() else 0
+            original_stderr_bytes = stderr_path.stat().st_size if stderr_path.exists() else 0
+            truncated = _enforce_log_limit(stdout_path, spec.log_limit_bytes)
+            truncated = _enforce_log_limit(stderr_path, spec.log_limit_bytes) or truncated
+            stdout_text = _read_tail(stdout_path, spec.log_limit_bytes)
+            stderr_text = _read_tail(stderr_path, spec.log_limit_bytes)
             envelope = None
             if spec.adapter is not None:
                 envelope = spec.adapter.parse_output(stdout_text)
@@ -168,14 +203,15 @@ class Scheduler:
                 returncode=returncode,
                 status=status,
                 reason=reason,
-                stdout_tail=stdout_text[-16_000:],
-                stderr_tail=stderr_text[-16_000:],
-                stdout_bytes=stdout_path.stat().st_size,
-                stderr_bytes=stderr_path.stat().st_size,
+                stdout_tail=stdout_text[-spec.log_tail_bytes:],
+                stderr_tail=stderr_text[-spec.log_tail_bytes:],
+                stdout_bytes=original_stdout_bytes,
+                stderr_bytes=original_stderr_bytes,
                 elapsed_seconds=round(time.monotonic() - started, 3),
                 cleanup_verified=cleanup_verified,
                 envelope=envelope,
                 log_paths={"stdout": str(stdout_path), "stderr": str(stderr_path)},
+                log_truncated=truncated,
             )
         finally:
             with self._lock:

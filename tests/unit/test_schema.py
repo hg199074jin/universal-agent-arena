@@ -74,6 +74,21 @@ class WorkerSchemaTests(unittest.TestCase):
         with self.assertRaises(SchemaError):
             validate_worker_result(self.valid_result(), schema)
 
+    def test_oversize_summary_rejected_by_max_bytes(self):
+        result = self.valid_result()
+        result["summary"] = "x" * (1024 * 1024 + 1)
+        with self.assertRaises(SchemaError):
+            validate_worker_result(result, self.schema)
+
+    def test_changed_files_path_escape_rejected(self):
+        result = self.valid_result()
+        result["changed_files"] = ["src/ok.py"]
+        validate_worker_result(result, self.schema)  # relative path accepted
+        for bad in ["../evil.py", "/abs/evil.py", "src/../../evil.py", "C:/evil.py", "src\\evil.py"]:
+            result["changed_files"] = [bad]
+            with self.assertRaises(SchemaError):
+                validate_worker_result(result, self.schema)
+
     def test_schema_file_is_json(self):
         self.assertIsInstance(json.loads(Path("schemas/worker-result.schema.json").read_text()), dict)
 

@@ -91,7 +91,7 @@ class CodexCheckTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
     def test_mismatch_is_fixed_with_backup(self):
-        report = _check_codex({"model": "gpt-6.1-terra", "reasoning_effort": "medium"})
+        report = _check_codex({"model": "gpt-6.1-terra", "reasoning_effort": "medium"}, repair=True)
         self.assertEqual(report["status"], "fixed")
         self.assertEqual(sorted(report["changed"]), ["model", "model_reasoning_effort"])
         text = self.path.read_text(encoding="utf-8")
@@ -102,6 +102,13 @@ class CodexCheckTests(unittest.TestCase):
         backups = list(self.tmp.name and Path(self.tmp.name).glob("config.toml.bak-preflight-*"))
         self.assertEqual(len(backups), 1)
         self.assertIn('model = "gpt-5.5"', backups[0].read_text(encoding="utf-8"))
+
+    def test_mismatch_check_only_is_default_and_writes_nothing(self):
+        before = self.path.read_text(encoding="utf-8")
+        report = _check_codex({"model": "gpt-6.1-terra", "reasoning_effort": "medium"})
+        self.assertEqual(report["status"], "mismatch")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), before)
+        self.assertEqual(list(Path(self.tmp.name).glob("config.toml.bak-preflight-*")), [])
 
     def test_missing_config_file_is_error(self):
         self.path.unlink()
@@ -125,7 +132,7 @@ class AgyCheckTests(unittest.TestCase):
         self.assertEqual(_check_agy({"model": "gemini-4-carbon-high"})["status"], "ok")
 
     def test_mismatch_is_fixed_and_other_keys_survive(self):
-        report = _check_agy({"model": "gemini-4-neon-medium"})
+        report = _check_agy({"model": "gemini-4-neon-medium"}, repair=True)
         self.assertEqual(report["status"], "fixed")
         data = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(data["model"], "gemini-4-neon-medium")
@@ -167,6 +174,20 @@ class RunPreflightTests(unittest.TestCase):
                     run_model_preflight(config)
         self.assertEqual(ctx.exception.report["codex"]["status"], "error")
 
+    def test_run_default_check_only_blocks_and_repair_opt_in_fixes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "config.toml"
+            path.write_text('model = "old-model"\n')
+            config = self._config({"codex": {"model": "new-model"}})
+            with patch("arena.preflight.codex_config_path", return_value=path):
+                with self.assertRaises(PreflightError) as ctx:
+                    run_model_preflight(config)
+                self.assertEqual(ctx.exception.report["codex"]["status"], "mismatch")
+                self.assertIn('"old-model"', path.read_text(encoding="utf-8"))
+                report = run_model_preflight(config, repair=True)
+            self.assertEqual(report["codex"]["status"], "fixed")
+            self.assertIn('"new-model"', path.read_text(encoding="utf-8"))
+
     def test_preflight_passed_logic(self):
         self.assertTrue(preflight_passed({"codex": {"status": "ok"}, "agy": {"status": "fixed"}}))
         self.assertFalse(preflight_passed({"codex": {"status": "error"}}))
@@ -188,7 +209,7 @@ class ClaudeCheckTests(unittest.TestCase):
         self.assertEqual(_check_claude({"model": "stepfun/step-5[1m]"})["status"], "ok")
 
     def test_mismatch_is_fixed_and_other_keys_survive(self):
-        report = _check_claude({"model": "group/free-first"})
+        report = _check_claude({"model": "group/free-first"}, repair=True)
         self.assertEqual(report["status"], "fixed")
         data = json.loads(self.path.read_text(encoding="utf-8"))
         self.assertEqual(data["model"], "group/free-first")
@@ -219,7 +240,7 @@ class OpenCodeCheckTests(unittest.TestCase):
         return {"model": "magpie/group/deepseek-pool", "effort": "high"}
 
     def test_missing_variant_is_created(self):
-        report = _check_opencode(self.expectation())
+        report = _check_opencode(self.expectation(), repair=True)
         self.assertEqual(report["status"], "fixed")
         self.assertIn("variant#high", report["changed"])
         data = json.loads(self.path.read_text(encoding="utf-8"))
@@ -232,15 +253,15 @@ class OpenCodeCheckTests(unittest.TestCase):
         data = json.loads(self.path.read_text(encoding="utf-8"))
         data["providers"]["magpie"]["models"]["group/deepseek-pool"]["variants"][0]["body"] = {"reasoning_effort": "low"}
         self.path.write_text(json.dumps(data), encoding="utf-8")
-        report = _check_opencode(self.expectation())
+        report = _check_opencode(self.expectation(), repair=True)
         self.assertEqual(report["changed"], ["variant#high"])
         variants = json.loads(self.path.read_text(encoding="utf-8"))["providers"]["magpie"]["models"]["group/deepseek-pool"]["variants"]
         self.assertEqual(variants[0]["body"]["reasoning_effort"], "high")
 
     def test_all_match_reports_ok_without_writes(self):
-        _check_opencode(self.expectation())
+        self._check_opencode(self.expectation())
         before = self.path.read_text(encoding="utf-8")
-        report = _check_opencode(self.expectation())
+        report = self._check_opencode(self.expectation())
         self.assertEqual(report["status"], "ok")
         self.assertEqual(self.path.read_text(encoding="utf-8"), before)
 
@@ -248,12 +269,12 @@ class OpenCodeCheckTests(unittest.TestCase):
         data = json.loads(self.path.read_text(encoding="utf-8"))
         data["model"] = "group/free-first"
         self.path.write_text(json.dumps(data), encoding="utf-8")
-        report = _check_opencode(self.expectation())
+        report = _check_opencode(self.expectation(), repair=True)
         self.assertIn("model", report["changed"])
         self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["model"], "magpie/group/deepseek-pool")
 
     def _check_opencode(self, expectation):
-        return _check_opencode(expectation)
+        return _check_opencode(expectation, repair=True)
 
 
 class AdapterModelEffortTests(unittest.TestCase):
@@ -367,7 +388,7 @@ class OpenCodeJsoncTests(unittest.TestCase):
         from arena.preflight import _check_opencode
 
         with patch("arena.preflight.opencode_config_path", return_value=self.path):
-            report = _check_opencode({"model": "magpie/group/deepseek-pool", "effort": "high"})
+            report = _check_opencode({"model": "magpie/group/deepseek-pool", "effort": "high"}, repair=True)
         self.assertEqual(report["status"], "fixed")
         self.assertIn("variant#high", report["changed"])
         data = json.loads(self.path.read_text(encoding="utf-8"))

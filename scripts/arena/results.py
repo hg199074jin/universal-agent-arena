@@ -6,8 +6,20 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .eligibility import worker_eligible
 from .manifest import Run
 from .schema import SchemaError, load_worker_schema, validate_worker_result
+
+RESULT_LIMIT_BYTES = 8 * 1024 * 1024  # frozen threshold (g0-closure P1-07)
+MAX_JSON_DEPTH = 64
+
+
+def _json_depth(value, depth: int = 0) -> int:
+    if isinstance(value, dict):
+        return max([depth] + [_json_depth(child, depth + 1) for child in value.values()])
+    if isinstance(value, list):
+        return max([depth] + [_json_depth(child, depth + 1) for child in value])
+    return depth
 
 
 @dataclass
@@ -69,10 +81,25 @@ def parse_worker_result(
     candidate: Any = None
     if result_path.exists():
         try:
-            candidate = json.loads(result_path.read_text())
+            raw_bytes = result_path.read_bytes()
+        except OSError as exc:
+            parsed.errors.append(f"result_unreadable: {exc}")
+            return parsed
+        if len(raw_bytes) > RESULT_LIMIT_BYTES:
+            parsed.parse_status = "schema_invalid"
+            parsed.errors.append(
+                f"result_too_large: {len(raw_bytes)} > {RESULT_LIMIT_BYTES} bytes"
+            )
+            return parsed
+        try:
+            candidate = json.loads(raw_bytes.decode("utf-8"))
             parsed.parse_status = "file"
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, UnicodeDecodeError):
             parsed.file_error = "invalid_json"
+        if candidate is not None and _json_depth(candidate) > MAX_JSON_DEPTH:
+            parsed.parse_status = "schema_invalid"
+            parsed.errors.append(f"json_too_deep: > {MAX_JSON_DEPTH}")
+            candidate = None
     file_schema_error = ""
     if candidate is not None:
         try:
@@ -149,13 +176,16 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
         worker["report_conflict"] = parsed.report_conflict
         worker["parse_errors"] = parsed.errors
         verification_status = worker.get("verification_status")
-        eligible = (
-            worker.get("status") == "SUCCESS"
-            and parsed.schema_valid
-            and verification_status not in {"FAILED", "TIMEOUT", "INTEGRITY_FAILED", "ERROR"}
-            and not integrity_failed
+        eligibility = worker_eligible(
+            status=worker.get("status"),
+            schema_valid=parsed.schema_valid,
+            verification_status=verification_status,
+            cleanup_verified=worker.get("cleanup_verified"),
+            integrity_ok=not integrity_failed and verification_status != "INTEGRITY_FAILED",
+            workspace_type=run.manifest.get("workspace_type"),
         )
-        worker["eligible"] = eligible
+        worker["eligible"] = eligibility["eligible"]
+        worker["eligibility"] = eligibility
         if parsed.result is not None:
             result_path = run.run_dir / "workers" / worker_id / "result.json"
             result_path.write_text(json.dumps(parsed.result, indent=2, ensure_ascii=False) + "\n")
@@ -167,7 +197,7 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
             else:
                 markdown.write_text(f"# {parsed.result.get('summary', 'Result')}\n")
             markdown.chmod(0o600)
-        if eligible:
+        if eligibility["eligible"]:
             valid_count += 1
     quorum = determine_quorum(valid_count, len(run.manifest["workers"]))
     run.manifest["quorum"] = quorum

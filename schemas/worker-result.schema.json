@@ -13,9 +13,10 @@
   ],
   "properties": {
     "schema_version": {"type": "string", "enum": ["1.0"]},
-    "summary": {"type": "string"},
+    "summary": {"type": "string", "maxBytes": 1048576},
     "findings": {
       "type": "array",
+      "maxItems": 500,
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -37,6 +38,7 @@
           "kind": {"type": "string", "enum": ["fact", "inference", "risk"]},
           "evidence_refs": {
             "type": "array",
+            "maxItems": 50,
             "items": {
               "type": "object",
               "additionalProperties": false,
