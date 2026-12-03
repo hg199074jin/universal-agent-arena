@@ -167,10 +167,10 @@ def _tombstoned(runs_root: Path) -> list[str]:
 def index_state(db_path: Path) -> str:
     if _marker(db_path).exists():
         return "INDEX_REBUILDING"
+    if not db_path.exists():
+        return "MISSING"  # read-only probe: no lock files when the index is absent
     try:
         with _index_lock(db_path, timeout=_READ_LOCK_TIMEOUT):
-            if not db_path.exists():
-                return "MISSING"
             try:
                 connection = sqlite3.connect(db_path)
                 try:

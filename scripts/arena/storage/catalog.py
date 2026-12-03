@@ -50,6 +50,8 @@ def _global_lock(runs_root: Path) -> locks.StreamWriteLock:
 def _scan_catalog(catalog: Path) -> tuple[dict[str, EventRecord], set[str]]:
     entries: dict[str, EventRecord] = {}
     tombstoned: set[str] = set()
+    if not catalog.exists():
+        return entries, tombstoned  # read-only probe: no lock files for missing catalog
     try:
         records = replay(catalog)
     except CorruptStream as exc:

@@ -191,8 +191,10 @@ def _read_records(stream: Path) -> list[EventRecord]:
 
 def replay(stream: Path) -> list[EventRecord]:
     """Validate the whole chain read at a pinned committed boundary."""
+    if not stream.exists():
+        return []  # read-only absence: never create lock files for a missing stream
     with locks.ReadBoundary(stream) as boundary:
-        data = stream.read_bytes()[: boundary.committed_bytes] if stream.exists() else b""
+        data = stream.read_bytes()[: boundary.committed_bytes]
     return _parse_records(data)
 
 

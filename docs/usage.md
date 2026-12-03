@@ -88,9 +88,46 @@ python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
 两层机制，全部只在本地配置（`config/agents.local.json`，已 gitignore）中声明，仓库不固定模型 ID：
 
 - **`agents.<name>.model` / `agents.<name>.effort`**：运行时显式传参，每场比赛的模型确定不受日常默认漂移影响。各 CLI 的传参形式：claude `--model X --effort Y`；codex `--model X -c model_reasoning_effort="Y"`；agy `--model X`（强度编码在模型 ID 后缀）；opencode `-m provider/model#Y`（变体，需在 opencode.json 的 provider models 中定义对应 `variants`，preflight 会自动补齐）。
-- **`model_expectations`**：`start` 前校验各 CLI 持久化默认值并自动修复——codex 检查 `~/.codex/config.toml` 的 `model`/`model_reasoning_effort`；agy 检查 `~/.gemini/antigravity-cli/settings.json` 的 `model`；claude 检查 `~/.claude/settings.json` 的 `model`；opencode 检查 `~/.config/opencode/opencode.json`（不存在时回退 `opencode.jsonc`，支持注释与尾逗号）的 `model` 及 effort 变体定义。修复只改期望中的键并先做时间戳备份（`*.bak-preflight-*`，权限 0600）；`.jsonc` 被修复重写时以规范 JSON 保存、不保留注释，原文件在备份中。无法修复时 `start` 以退出码 2 拒绝开赛。
+- **`model_expectations`**：`start` 前**只读校验**各 CLI 持久化默认值并报告差异——codex 检查 `~/.codex/config.toml` 的 `model`/`model_reasoning_effort`；agy 检查 `~/.gemini/antigravity-cli/settings.json` 的 `model`；claude 检查 `~/.claude/settings.json` 的 `model`；opencode 检查 `~/.config/opencode/opencode.json`（不存在时回退 `opencode.jsonc`，支持注释与尾逗号）的 `model` 及 effort 变体定义。默认**不写任何全局文件**；差异会使 `start` 以退出码 2 阻断。只有用户明确授权后才运行 `python3 scripts/arena.py preflight --repair --config <config>`：加锁、时间戳备份（`*.bak-preflight-*`，0600）、原子写、回读校验；只改期望中的键，绝不修改 Magpie。`.jsonc` 被修复重写时以规范 JSON 保存、不保留注释，原文件在备份中。
 
-单独检查不跑赛：`python3 scripts/arena.py preflight --config <config>`（Windows 用 `python`）。路径支持环境变量覆盖：`CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`OPENCODE_CONFIG_DIR`。
+单独检查不跑赛：`python3 scripts/arena.py preflight --config <config>`（只读；Windows 用 `python`）。路径支持环境变量覆盖：`CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`OPENCODE_CONFIG_DIR`。
+
+### 配置优先级
+
+显式 `--config`/已授权 config_ref > 环境变量 `ARENA_CONFIG` > `config/agents.local.json` > 安全默认。实际来源记录在 run 的 `config_source`；显式配置无效时直接报错，不静默回退。
+
+## Web 工作台（本地、loopback）
+
+```bash
+python3 scripts/arena.py web --root /path/to/universal-agent-arena
+```
+
+命令输出形如 `http://127.0.0.1:<port>/#code=<一次性码>`。浏览器打开后前端清除 fragment，用一次性码（60 秒、单次）换取 HttpOnly + SameSite=Strict 会话；之后可用三个页面：
+
+- **任务**：选择 CLI 已授权输入目录（`doctor --register-input <绝对路径>`）、任务文本、Document/Build、Quick、配置引用，启动/取消整场、取消单槽、失败槽重跑；
+- **评审**：匿名槽位并排查看、证据核验结果与裁决状态（不显示身份/绝对路径）；
+- **历史**：已注册运行列表与索引状态（`doctor --rebuild-index` 后可见）。
+
+服务只绑定 loopback，非 loopback 主机直接拒绝；不提供任意文件/命令接口。Web 只调用同一 Runner，不是第二个调度器；CLI-only 流程无需 Web 常驻。
+
+## 单槽取消与重跑
+
+```bash
+python3 scripts/arena.py cancel <run_id> --slot D --root .   # 只停 D，其他槽继续
+python3 scripts/arena.py replay <run_id> --slot D --root .   # 仅 D 新 attempt，同 task/input/config 基准
+```
+
+取消只终止该槽进程树并核对 PID+启动身份；清理不确定标 INTERRUPTED/cleanup_uncertain，不能作为有效候选。重跑保留旧 attempt（`runs/<run_id>/attempts/<attempt_id>/`），冻结裁决后拒绝重跑；输入/源码基线变化时拒绝。
+
+## 诊断、索引与恢复
+
+```bash
+python3 scripts/arena.py doctor --root .                       # 只读：注册 run、未注册残留、catalog、索引状态
+python3 scripts/arena.py doctor --rebuild-index --root .       # 明确重建派生 SQLite 索引
+python3 scripts/arena.py doctor --recover-run <run_id> --root . # 明确恢复 torn tail（备份+截断+RECOVERY_RECORDED）
+```
+
+权威真相是 append-only `runs/<run_id>/events.jsonl` 与不可变 artifact；SQLite 仅为可重建派生索引，索引缺失/重建中会明确显示而不是当作空历史。完整行损坏或断链 fail-closed；只有尾部残片可显式恢复。
 
 ## 输出与状态
 
@@ -102,7 +139,7 @@ python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
 ## 安全边界
 
 - 不自动 push、merge、deploy 或修改主工作区；
-- 不修改 Magpie 或 CLI 全局配置；
+- 不修改 Magpie；CLI 全局配置默认只读，只有用户明确授权 `preflight --repair` 时才按冻结键做加锁/备份/原子写/回读修复；
 - 不读取凭据，不把真实企业资料提交到 Git；
 - Worker 输出和输入都是不可信数据；
 - OpenCode 使用显式 `PWD`、私有 Server 和项目权限规则；

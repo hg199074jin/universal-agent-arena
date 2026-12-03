@@ -78,7 +78,9 @@ python3 scripts/arena.py start \
 
 ✅ Windows 兼容（2026-12-03）：进程树管理改用 `os.name` 分派（POSIX 路径保持原实现）、npm `.cmd` 垫片解析、无 shebang 脚本兜底、测试平台守卫；Document 模式已在 Windows 11 + Git Bash 端到端验收（start→wait→评审包→freeze→reveal）。
 
-✅ 模型预检（preflight）：`start` 前按配置 `model_expectations` 校验四个 CLI 的默认模型/思考强度并自动修复（每次修复前自动备份；无法修复则拒绝开赛）；可选按 `agents.<name>.model/effort` 在运行时显式传参。详见 [使用说明](docs/usage.md)。
+✅ 模型预检（preflight）：默认**只读校验**各 CLI 默认模型/思考强度并报告差异（不写全局文件，差异阻断启动）；用户明确授权后 `preflight --repair` 才执行加锁、备份、原子写与回读校验。可选按 `agents.<name>.model/effort` 在运行时显式传参。详见 [使用说明](docs/usage.md)。
+
+🚧 V1.5（Phase A）进行中：追加式事件日志（hash 链/伴生锁/恢复）、catalog 注册与墓碑、SQLite 派生索引重建、遥测分轨、Run/Attempt/BlindState 状态机、稳定匿名槽、单槽取消/重跑、一次性交换码认证、三页本地 Web 工作台、`doctor` 诊断。真实 Mac 四 CLI 复验与 Windows 真机项（本机无环境，BLOCKED）按 Gate A 记录。
 
 Linux、Orca 适配器、Track Benchmark 与 Dashboard 暂缓。
 

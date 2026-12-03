@@ -67,10 +67,15 @@ def build_parser() -> argparse.ArgumentParser:
     internal.add_argument("run_id")
     internal.add_argument("--root", default=".")
 
-    doctor = subparsers.add_parser("doctor", help="Read-only diagnostics; explicit index rebuild/recovery")
+    doctor = subparsers.add_parser("doctor", help="Read-only diagnostics; explicit index rebuild/recovery/handles")
     doctor.add_argument("--root", default=".")
     doctor.add_argument("--rebuild-index", action="store_true")
     doctor.add_argument("--recover-run")
+    doctor.add_argument("--register-input")
+    doctor.add_argument("--register-config")
+    doctor.add_argument("--revoke-handle")
+    doctor.add_argument("--list-handles", action="store_true")
+    doctor.add_argument("--label")
 
     replay = subparsers.add_parser("replay", help="Re-run one anonymous slot as a new attempt")
     replay.add_argument("run_id")
@@ -144,11 +149,27 @@ def main(argv=None) -> int:
     if args.command == "doctor":
         from arena.runtime import recovery
         from arena.storage import projection
+        from arena.web import handles
 
         runs_root = Path(args.root).resolve() / "runs"
         db_path = runs_root / "index.db"
         payload: dict = {}
         try:
+            if args.register_input:
+                payload["registered"] = handles.register_handle(
+                    Path(args.root).resolve(), args.register_input, kind="input", label=args.label
+                )
+            if args.register_config:
+                payload["registered_config"] = handles.register_handle(
+                    Path(args.root).resolve(), args.register_config, kind="config", label=args.label
+                )
+            if args.revoke_handle:
+                payload["revoked"] = handles.revoke_handle(Path(args.root).resolve(), args.revoke_handle)
+            if args.list_handles:
+                payload["handles"] = [
+                    {"handle": item["handle"], "kind": item["kind"], "label": item.get("label")}
+                    for item in handles.list_handles(Path(args.root).resolve())
+                ]
             if args.recover_run:
                 payload["recovery"] = recovery.recover_run(runs_root, args.recover_run)
             if args.rebuild_index:
