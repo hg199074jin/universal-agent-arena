@@ -14,7 +14,7 @@
 | T00 基线复跑（V3 worktree） | DONE | **126 tests OK, 36.2s**（`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .`） |
 | A01.2 B01–B09 RED 核查 + 细化计划 | DONE | 8/8 RED 复现；traceability.md / preflight.md / plan-task-details.md |
 | A01.3 G0 独立预审 | DONE（CLOSED） | APPROVE_WITH_FIXES，10×P1+1×P2 逐条关闭（g0-closure.md/state-machines.md/api-contract.md）；审核模型 magpie/group/reviewer ≠ 主开发 free-first |
-| P01–P04 最小 PoC + G1 | IN PROGRESS | P01 事件日志地基 PoC 开始 |
+| P01–P04 最小 PoC + G1 | IN PROGRESS | P01–P04 代码与测试已提交（`91ee0b1`，154/154 全绿）；G1 独立复核进行中 |
 | A02–A06 Phase A 实施 + Gate A | PENDING | T00–T32；T09/T14 拆 Mac/Win（Windows 无环境 BLOCKED，不降标准）；T33 deferred |
 | Phase B-a / B-b | PENDING | Gate A 后按用户全周期 Goal 自动推进（D10 裁定） |
 | Phase C / D / F | PENDING | |

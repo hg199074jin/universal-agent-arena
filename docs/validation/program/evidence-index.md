@@ -10,6 +10,7 @@
 | B01–B09 RED 核查 | probe 8/8 RED（脚本 SHA-256 `a70f8f82988d4c0ca1cc99aafa950efc5cea2bae76f35b249271ebd2e4418c98`，HEAD `a393ec9`，exit 0，仅写隔离 temp CODEX_HOME）；G0（`magpie/group/reviewer`）静态核对+复跑请求核对：APPROVE_WITH_FIXES，8 项 RED 均真实，B04 probe 已修（读 `runtime["workers"]`）仍 8/8 RED | 本轮实测+独立审核 |
 | G0 关闭 | 10×P1+1×P2 逐条关闭：g0-closure.md、plan-task-details.md、state-machines.md、api-contract.md；gate-matrix A01.3=CLOSED | 关闭记录 |
 | A05 npm 阻断 | 本机无 Node/npm、无安装授权 → 无构建前端+等价质量门（g0-closure.md P1-10） | 环境实测 |
+| P01–P04 PoC | commit `91ee0b1`：`runtime/events.py`（7 测试含两真实进程 50 事件无缺口链完整）、`runtime/locks.py`、`storage/catalog.py`+`projection.py`（注册幂等/冲突/tombstone/未注册不调度/删库重建等价/STALE 重建）、`runtime/attempts.py`（intent 无 result=INTERRUPTED_UNKNOWN 不重发）、`runtime/telemetry.py`（1 万条写入无 fsync 无 seq，遥测丢失不影响发现）、`web/auth.py`（码 128bit/60s/单次/回放 409/过期 401/Origin 403/实例绑定/CSRF）；全量 `154 tests OK, 36.3s` | 本轮实测 |
 
 ## 历史证据（历史报告，非本轮独立验收）
 
