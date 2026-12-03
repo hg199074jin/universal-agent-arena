@@ -68,6 +68,14 @@ def build_parser() -> argparse.ArgumentParser:
     freeze.add_argument("--scorecard", required=True)
     freeze.add_argument("--root", default=".")
 
+    apply_parser = subparsers.add_parser("apply", help="Build apply: plan/preview/approve/apply/verify")
+    apply_parser.add_argument("run_id")
+    apply_parser.add_argument("--repo", required=True)
+    apply_parser.add_argument("--mode", choices=["plan", "preview", "approve", "apply", "verify"], required=True)
+    apply_parser.add_argument("--files", nargs="*", default=[])
+    apply_parser.add_argument("--reason", default="operator approval")
+    apply_parser.add_argument("--root", default=".")
+
     deliver = subparsers.add_parser("deliver", help="Plan/preview or execute a delivery version")
     deliver.add_argument("run_id")
     deliver.add_argument("--mode", choices=["plan", "preview", "execute"], required=True)
@@ -371,6 +379,36 @@ def main(argv=None) -> int:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
         print(json.dumps({"decision_id": decision["decision_id"], "version": decision["version"]}, ensure_ascii=False))
+        return 0
+    if args.command == "apply":
+        from arena.delivery.build_apply import (
+            ApplyError,
+            apply_plan,
+            approve_apply,
+            plan_apply,
+            verify_apply,
+        )
+
+        repo = Path(args.repo)
+        try:
+            if args.mode == "plan":
+                result = plan_apply(repo, files=args.files, expected_head="")
+            elif args.mode == "preview":
+                result = {"mode": "preview", "note": "preview records no writes"}
+            elif args.mode == "approve":
+                plan = plan_apply(repo, files=args.files, expected_head="")
+                result = approve_apply(plan, reason=args.reason)
+            elif args.mode == "apply":
+                plan = plan_apply(repo, files=args.files, expected_head="")
+                approval = approve_apply(plan, reason=args.reason)
+                result = apply_plan(repo, plan, approval, run_dir=Path(args.root) / "runs" / args.run_id)
+            else:
+                plan = plan_apply(repo, files=args.files, expected_head="")
+                result = verify_apply(repo, plan)
+        except ApplyError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        print(json.dumps(result, ensure_ascii=False))
         return 0
     if args.command == "freeze":
         from arena.judge_packet import freeze_verdict

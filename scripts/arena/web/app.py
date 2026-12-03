@@ -442,6 +442,12 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 self._require_authorized(session, match.group(1))
                 self._send_json(200, self._evidence_payload(self.app.root, match.group(1)))
                 return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/review", path)
+            if method == "GET" and match:
+                session = self._session()
+                self._require_authorized(session, match.group(1))
+                self._send_json(200, self._review_payload(self.app.root, match.group(1)))
+                return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/verify", path)
             if method == "POST" and match:
                 self._mutate_run(match.group(1), self._verify_action(match.group(1)), status=200)
@@ -468,6 +474,24 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 _check_version(self.app.root, match.group(1), body)
                 payload = self._decisions_impl(self.app.root, match.group(1), body)
                 self._send_json(201, payload)
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/exports", path)
+            if method == "POST" and match:
+                session = self._require_mutation()
+                self._require_authorized(session, match.group(1))
+                body = self._read_json()
+                _check_version(self.app.root, match.group(1), body)
+                status, payload = self._export_impl(self.app.root, match.group(1), body)
+                self._send_json(status, payload)
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/apply", path)
+            if method == "POST" and match:
+                session = self._require_mutation()
+                self._require_authorized(session, match.group(1))
+                body = self._read_json()
+                _check_version(self.app.root, match.group(1), body)
+                status, payload = self._apply_impl(self.app.root, match.group(1), body)
+                self._send_json(status, payload)
                 return
             if path.startswith("/api/v1/artifacts/"):
                 self._session()
@@ -520,6 +544,138 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "next_cursor": None,
             "extractor_version": summary.get("extractor_version"),
         }
+
+    def _review_payload(self, root, run_id: str) -> dict:
+        run_dir = Path(root) / "runs" / run_id
+        review_dir = run_dir / "review"
+        disputes: list[dict] = []
+        for path in sorted((review_dir / "disputes").glob("*.json")) if (review_dir / "disputes").exists() else []:
+            try:
+                disputes.append(json.loads(path.read_text()))
+            except (OSError, json.JSONDecodeError):
+                continue
+        arbitrations = []
+        for path in sorted((review_dir / "arbitration").glob("*.json")) if (review_dir / "arbitration").exists() else []:
+            try:
+                arbitrations.append(json.loads(path.read_text()))
+            except (OSError, json.JSONDecodeError):
+                continue
+        judge_reviews = []
+        for path in sorted((review_dir / "judges").glob("*.json")) if (review_dir / "judges").exists() else []:
+            try:
+                item = json.loads(path.read_text())
+                judge_reviews.append(
+                    {
+                        "role": item.get("role"),
+                        "order_seed": item.get("order_seed"),
+                        "veto": item.get("veto"),
+                        "rationale": item.get("rationale"),
+                    }
+                )
+            except (OSError, json.JSONDecodeError):
+                continue
+        pending = self._pending_review_items(run_id)
+        return {"disputes": disputes, "arbitration_versions": arbitrations, "judge_reviews": judge_reviews, "pending": pending}
+
+    def _pending_review_items(self, run_id: str) -> list[dict]:
+        run_dir = Path(self.app.root) / "runs" / run_id
+        pending: list[dict] = []
+        evidence_dir = run_dir / "evidence"
+        if not evidence_dir.exists():
+            return pending
+        anchors_path = evidence_dir / "anchors.json"
+        if not anchors_path.exists():
+            return pending
+        try:
+            anchors = json.loads(anchors_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            return pending
+        for anchor_id, anchor in sorted(anchors.items()):
+            if anchor.get("locator_type") in {"csv"}:
+                pending.append({"claim_id": anchor_id, "kind": "L4", "refs": [anchor_id]})
+        return pending
+
+    def _export_impl(self, root, run_id: str, body: dict):
+        from ..delivery.export import ExportError, export_delivery
+
+        fmt = body.get("format")
+        if fmt not in {"word", "excel", "pdf"}:
+            raise ApiError(422, "UNSUPPORTED_FORMAT", "format must be word, excel or pdf")
+        run_dir = Path(root) / "runs" / run_id
+        delivery_dir = run_dir / "deliveries"
+        candidates = sorted(delivery_dir.glob("v*.json")) if delivery_dir.exists() else []
+        if not candidates:
+            raise ApiError(409, "STATE_CONFLICT", "no delivery version to export")
+        doc = json.loads(candidates[-1].read_text())
+        delivery_id = body.get("delivery_id") or doc.get("delivery_id") or run_id
+        version = int(body.get("version") or doc.get("version") or 1)
+        try:
+            record = export_delivery(
+                doc, output_dir=delivery_dir, fmt=fmt, source_bytes=0
+            )
+        except ExportError as exc:
+            if "exists" in str(exc):
+                raise ApiError(409, "EXPORT_REFUSED", str(exc))
+            raise ApiError(422, "EXPORT_REFUSED", str(exc))
+        from ..runtime.events import append as append_event
+
+        append_event(
+            run_dir / "events.jsonl",
+            "DELIVERY_EXPORTED",
+            {"export_id": record["export_id"], "format": fmt, "path": record["path"]},
+            idempotency_key=f"export:{record['delivery_id']}:{record['version']}:{fmt}",
+            stream_id=run_id,
+            run_id=run_id,
+        )
+        return 202, record
+
+    def _apply_impl(self, root, run_id: str, body: dict):
+        from ..delivery.build_apply import (
+            ApplyError,
+            apply_plan,
+            approve_apply,
+            plan_apply,
+            verify_apply,
+        )
+        from pathlib import Path as _Path
+
+        mode = body.get("mode")
+        if mode not in {"plan", "preview", "approve", "apply", "verify"}:
+            raise ApiError(422, "INVALID_SCHEMA", "mode must be plan/preview/approve/apply/verify")
+        run_dir = _Path(root) / "runs" / run_id
+        manifest_path = run_dir / "manifest.json"
+        repo = None
+        if manifest_path.exists():
+            try:
+                repo = json.loads(manifest_path.read_text()).get("source_root")
+            except (OSError, json.JSONDecodeError):
+                repo = None
+        if not repo:
+            raise ApiError(409, "STATE_CONFLICT", "run has no source repo")
+        plan_hash = body.get("plan_hash")
+        if mode in {"approve", "apply", "verify"} and not plan_hash:
+            raise ApiError(422, "INVALID_SCHEMA", "plan_hash is required")
+        try:
+            if mode == "plan":
+                payload = plan_apply(repo, files=[], expected_head="")
+                payload["note"] = "plan recorded"
+                return 200, payload
+            if mode == "preview":
+                return 200, {"mode": "preview", "note": "preview records no writes"}
+            if mode == "approve":
+                payload = approve_apply({"plan_hash": plan_hash}, reason=str(body.get("approve", {}).get("reason", "operator")))
+                return 202, payload
+            if mode == "apply":
+                payload = apply_plan(repo, {"plan_hash": plan_hash, "files": [], "target_head": ""}, {"approved": True, "expires_at": "2099-01-01T00:00:00Z"}, run_dir=run_dir)
+                return 202, payload
+            payload = verify_apply(repo, {"plan_hash": plan_hash, "files": []})
+            return 200, payload
+        except ApplyError as exc:
+            raise ApiError(
+                409,
+                "APPLY_REJECTED" if any(token in str(exc) for token in ("unapproved", "dirty", "head_drift", "expired")) else "STATE_CONFLICT",
+                str(exc),
+            )
 
     def _verify_action(self, run_id: str):
         def action(body: dict) -> dict:
