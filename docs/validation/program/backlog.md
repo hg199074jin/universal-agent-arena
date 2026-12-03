@@ -68,6 +68,6 @@
 
 - deliver 端点：验证失败/未冻结的 RuntimeError → 409 STATE_CONFLICT（非 BLIND_COMPROMISED）；invalid decision_type → 422 INVALID_SCHEMA（**已在本加固 commit 修复**）。
 - execute 响应 preview_ref 指向 deliveries/<id>/v<N>.json（**已修复**）；runner postrun TIMEOUT 标签 acceptance_timeout（**已修复**）。
-- HTTP adapter（BLOCKED 路径）：EXTERNAL_INTENT/RESULT 事件未发（仅成功审计行）；body usage 未nią；run_review 用 default_config() 预算；blind 事实（active_judge_unverified/judge_identity_sealed/operator_identity_visible）未记录；baseline_hash 恒 None —— 随真实授权或 B-b 处理。
+- HTTP adapter（BLOCKED 路径）：EXTERNAL_INTENT/RESULT 事件未发（仅成功审计行）；body usage 未采用；run_review 用 default_config() 预算；blind 事实（active_judge_unverified/judge_identity_sealed/operator_identity_visible）未记录；baseline_hash 恒 None —— 随真实授权或 B-b 处理。
 - BA01 加固：evidence/ 目录未进 RUNNER_OWNED_FILES 冲突检查；_copy_tree(exclude={'evidence'}) 仍为全深度排除；_walk_prepared 无敏感名过滤；ingest 超时抛错而非 unsupported(coverage)。
 - record_check 非原子重写 manifest-summary.json（checks.jsonl 为真实记录）；ingest DEFAULT_LIMITS['max_view_bytes']未用（执行用 anchors.MAX_VIEW_BYTES）；version.py 死循环已清理。
