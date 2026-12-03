@@ -1,0 +1,203 @@
+"""DeliveryVersion and Decision records: append-only, versioned, conflict-aware."""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+DELIVERY_STATE_DRAFT = "DRAFT"
+DELIVERY_STATE_APPROVED = "APPROVED"
+DELIVERY_STATE_SUPERSEDED = "SUPERSEDED"
+
+VALID_DECISION_TYPES = {"accept", "reject", "amend", "override"}
+
+
+class DeliveryError(RuntimeError):
+    pass
+
+
+class DecisionError(DeliveryError):
+    pass
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def _atomic(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    import os
+
+    os.chmod(tmp, 0o600)
+    import os
+
+    os.replace(tmp, path)
+
+
+class RunContext:
+    """Minimal read/write surface over a run for delivery records."""
+
+    def __init__(self, run_dir: Path):
+        self.run_dir = Path(run_dir)
+        self.decisions_path = self.run_dir / "decisions.jsonl"
+        self.deliveries_dir = self.run_dir / "deliveries"
+        self.decisions_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+
+    def append_event(self, kind: str, payload: dict, *, key: str, visibility: str = "public") -> None:
+        from ..runtime import lifecycle
+
+        class _Run:
+            pass
+
+        run = _Run()
+        run.run_dir = self.run_dir
+        run.manifest = {"run_id": self.run_dir.name}
+        lifecycle.append_run_event(run, kind, payload, key=key, visibility=visibility)
+
+    def load_decisions(self) -> list[dict]:
+        if not self.decisions_path.exists():
+            return []
+        decisions = []
+        for line in self.decisions_path.read_text().splitlines():
+            if line.strip():
+                decisions.append(json.loads(line))
+        decisions.sort(key=lambda item: (item.get("version") or 0, item.get("decision_id") or ""))
+        return decisions
+
+    def load_manifest(self) -> dict:
+        return json.loads((self.run_dir / "manifest.json").read_text())
+
+
+def create_decision(
+    context: RunContext,
+    *,
+    claim_id: str,
+    decision_type: str,
+    reason: str,
+    actor_type: str = "operator",
+    base_version: int | None = None,
+    source_hashes: list[str] | None = None,
+) -> dict:
+    """Record one operator decision; base_version guards against stale writes."""
+    if decision_type not in VALID_DECISION_TYPES:
+        raise DecisionError(f"invalid decision_type: {decision_type}")
+    previous = [item for item in context.load_decisions() if item.get("claim_id") == claim_id]
+    current = max((item.get("version") or 0) for item in previous) if previous else 0
+    if base_version is not None:
+        if current == base_version:
+            pass  # decision is based on the current version
+        elif current > base_version:
+            raise DecisionError(
+                f"BASE_SUPERSEDED: claim {claim_id} moved to version {current}; "
+                f"the based-on version {base_version} is stale"
+            )
+        else:
+            raise DecisionError(
+                f"VERSION_CONFLICT: claim {claim_id} is at version {current}, not {base_version}"
+            )
+    version = current + 1
+    decision = {
+        "decision_id": "D" + hashlib.sha256(
+            _canonical(
+                {
+                    "claim_id": claim_id,
+                    "decision_type": decision_type,
+                    "reason": reason,
+                    "version": version,
+                    "timestamp": _utc_now(),
+                }
+            ).encode("utf-8")
+        ).hexdigest()[:16],
+        "version": version,
+        "claim_id": claim_id,
+        "decision_type": decision_type,
+        "actor_type": actor_type,
+        "reason": reason,
+        "previous_id": previous[-1]["decision_id"] if previous else None,
+        "source_hashes": source_hashes or [],
+        "timestamp": _utc_now(),
+    }
+    with context.decisions_path.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(decision, sort_keys=True) + "\n")
+    context.append_event(
+        "DECISION_RECORDED",
+        {
+            "decision_id": decision["decision_id"],
+            "version": version,
+            "claim_id": claim_id,
+            "decision_type": decision_type,
+        },
+        key=f"decision:{decision['decision_id']}",
+    )
+    return decision
+
+
+def current_decision_version(context: RunContext, claim_id: str) -> int:
+    current = 0
+    for decision in context.load_decisions():
+        if decision.get("claim_id") == claim_id:
+            current = decision.get("version") or 0
+    return current
+
+
+def create_delivery_version(
+    context: RunContext,
+    *,
+    delivery_id: str,
+    strategy: str = "winner",
+    expected_version: int | None = None,
+) -> dict:
+    if strategy not in {"winner", "fusion"}:
+        raise DeliveryError(f"invalid delivery_strategy: {strategy}")
+    deliveries = context.deliveries_dir / delivery_id
+    if deliveries.exists():
+        raise DeliveryError(f"delivery {delivery_id} already exists")
+    version = 1
+    previous_versions_path = context.deliveries_dir / ".versions"
+    if previous_versions_path.exists():
+        known = json.loads(previous_versions_path.read_text())
+        version = max(int(item.get("version", 0)) for item in known) + 1 if known else 1
+    record = {
+        "delivery_id": delivery_id,
+        "version": version,
+        "state": DELIVERY_STATE_DRAFT,
+        "delivery_strategy": strategy,
+        "created_at": _utc_now(),
+    }
+    _atomic(deliveries_path := context.deliveries_dir / f"{delivery_id}-v{version}.json", record)
+    known = []
+    if previous_versions_path.exists():
+        known = json.loads(previous_versions_path.read_text())
+    known.append({"delivery_id": delivery_id, "version": version})
+    _atomic(previous_versions_path, known)
+    context.append_event(
+        "DELIVERY_VERSION_CREATED",
+        {"delivery_id": delivery_id, "version": version, "delivery_strategy": strategy},
+        key=f"delivery-created:{delivery_id}:{version}",
+    )
+    return record
+
+
+def supersede_delivery_version(context: RunContext, *, delivery_id: str, version: int, reason: str) -> dict:
+    record = {
+        "delivery_id": delivery_id,
+        "version": version,
+        "state": DELIVERY_STATE_SUPERSEDED,
+        "superseded_reason": reason,
+        "superseded_at": _utc_now(),
+    }
+    _atomic(context.deliveries_dir / f"{delivery_id}-v{version}-superseded.json", record)
+    context.append_event(
+        "DELIVERY_VERSION_SUPERSEDED",
+        {"delivery_id": delivery_id, "version": version, "reason": reason},
+        key=f"delivery-superseded:{delivery_id}:{version}",
+    )
+    return record

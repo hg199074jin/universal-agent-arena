@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena operator decision",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "decision_id",
+    "version",
+    "claim_id",
+    "decision_type",
+    "actor_type",
+    "reason",
+    "previous_id",
+    "source_hashes",
+    "timestamp"
+  ],
+  "properties": {
+    "decision_id": {"type": "string"},
+    "version": {"type": "integer", "minimum": 1},
+    "claim_id": {"type": "string"},
+    "decision_type": {"type": "string", "enum": ["accept", "reject", "amend", "override"]},
+    "actor_type": {"type": "string"},
+    "reason": {"type": "string"},
+    "previous_id": {"type": ["string", "null"]},
+    "source_hashes": {"type": "array", "items": {"type": "string"}},
+    "timestamp": {"type": "string"}
+  }
+}

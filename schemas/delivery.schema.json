@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena delivery",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["delivery_id", "strategy", "version", "claims", "blind_compromised", "anonymous_projection"],
+  "properties": {
+    "delivery_id": {"type": "string"},
+    "strategy": {"type": "string", "enum": ["winner", "fusion"]},
+    "version": {"type": "integer", "minimum": 1},
+    "claims": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["claim_id", "status"],
+        "properties": {
+          "claim_id": {"type": "string"},
+          "status": {"type": "string", "enum": ["included", "excluded", "unresolved"]},
+          "decision": {"type": ["object", "null"]}
+        }
+      }
+    },
+    "blind_compromised": {"type": "boolean"},
+    "anonymous_projection": {"type": "boolean"},
+    "unresolved_claims": {"type": "array", "items": {"type": "string"}},
+    "delivery_md_sha256": {"type": "string"}
+  }
+}
