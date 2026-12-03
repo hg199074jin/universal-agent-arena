@@ -16,3 +16,4 @@
 | D12 | 2026-12-03 | Gate A 浏览器级 Web 验收记为 PARTIAL：Playwright 验证页面结构+fragment→exchange boot 路径；完整会话 boot 因沙箱对后台 server 进程的进程控制（60s 交换码窗口内无法稳定导航）未在浏览器内演示。HTTP 级会话 boot 已完整通过。不以 mock/截图冒充浏览器验收 | 环境实测：后台 arena.py web/daemon/osascript 三种启动方式均无法跨工具调用稳定存活 |
 | D13 | 2026-12-03 | D12 关闭：T28 以真实浏览器 PASS 完成。沙箱仅暂停 Bash 派生后台进程；改用 `launchctl submit` 启动真实服务进程后，Playwright 在码窗口内完成会话 boot 与三页操作（中文/空格 handle、600 字长文本、错误 alert、Tab+Enter 键盘、375px 无溢出、任务创建→历史→匿名评审+冻结裁决），截图与 JSON 见 `browser-smoke/README.md`。未改产品代码以适配验收 | GA-001 复核证据；launchctl 实测进程不受 Bash 沙箱暂停影响 |
 | D14 | 2026-12-03 | Gate A 独立复审（magpie-reviewer）FAIL 的 GA-001..GA-009 全部按冻结契约修复：状态机终态/回放/冻结/揭盲守卫、GET run 授权、回放模型证据、取消意图先持久化、心跳租约+doctor --scan-leftovers、catalog 全载荷幂等、create_key 并发串行；T28 真实浏览器、T32 版本化安装/升级/回滚 fixture。不降低冻结阈值/验收文档 | 复审报告 + 修复 commit；修复后全量测试与复查探针 |
+| D15 | 2026-12-03 | Gate A PASS（复审 `54a2839`，无未关闭 P0/P1）；P2 文档一致性修正后即关闭 Gate A，按 D10 自动进入 Phase B-a（先计划+独立审阅，再 BA01–BA06 实施） | 独立复审 PASS 报告；用户全周期 Goal |

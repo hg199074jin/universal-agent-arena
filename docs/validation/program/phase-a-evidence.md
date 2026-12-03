@@ -8,7 +8,7 @@
 | 项 | 结果 | 命令 |
 |---|---|---|
 | T00 基线（A01 时点） | **126 tests OK, 36.2s** | `PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` |
-| Gate A 全量（复审修复后，当前） | **262 tests OK, 124.9s** | 同上（126 基线 + 131 新增/修复；复审修复前 238 为历史记录） |
+| Gate A 全量（复审修复后，当前） | **262 tests OK, 124.9s** | 同上（126 基线 + 136 新增/修复；复审修复前 238 为历史记录） |
 | B01–B08 探针 | 8/8 PASS（A02 后） | `PYTHONPATH=scripts python3 docs/validation/program/red-probes/b-red-probes.py` |
 
 ## T00–T32 映射
