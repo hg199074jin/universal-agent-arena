@@ -69,9 +69,23 @@ def create_initial_event(run, *, task_sha256: str, workspace_type: str, race_typ
     run.save_public_status()
 
 
-def freeze_inputs(run, *, task_sha256: str, input_manifest_ref: str = "input-manifest.json", acceptance_hash: str | None = None) -> None:
+def freeze_inputs(run, *, task_sha256: str, input_manifest_ref: str = "input-manifest.json", acceptance_hash: str | None = None, evidence_snapshot_hash: str | None = None) -> None:
     from_state = canonical_state(run)
     state.validate_run_transition(from_state, "INPUT_FROZEN")
+    if evidence_snapshot_hash:
+        append_run_event(
+            run,
+            "INGEST_FROZEN",
+            {
+                "input_snapshot_id": run.manifest.get("evidence", {}).get("input_snapshot_id"),
+                "snapshot_hash": evidence_snapshot_hash,
+                "extractor_version": run.manifest.get("evidence", {}).get("extractor_version"),
+                "file_count": run.manifest.get("evidence", {}).get("file_count"),
+                "anchor_count": run.manifest.get("evidence", {}).get("anchor_count"),
+            },
+            key=f"ingest-frozen:{run.manifest['run_id']}",
+            visibility="public",
+        )
     append_run_event(
         run,
         "INPUT_FROZEN",
@@ -80,6 +94,7 @@ def freeze_inputs(run, *, task_sha256: str, input_manifest_ref: str = "input-man
             "task_hash": task_sha256,
             "baseline_acceptance_hash": acceptance_hash,
             "workspace_type": run.manifest.get("workspace_type"),
+            "evidence_snapshot_hash": evidence_snapshot_hash,
         },
         key=f"input-frozen:{run.manifest['run_id']}",
     )

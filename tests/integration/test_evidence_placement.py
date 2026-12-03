@@ -41,7 +41,8 @@ class DocumentEvidencePlacementTests(unittest.TestCase):
         workspace = list(workspaces.values())[0]
         before = workspace.prepared_hashes
         self.assertNotIn("evidence/manifest-summary.json", before)
-        snapshot = ingest_snapshot(workspace.cwd / "input", [workspace.cwd / "input"])
+        run_dir = self.root / "runs" / "run-1"
+        snapshot = ingest_snapshot(run_dir, [workspace.cwd / "input"])
         place_evidence(workspace, snapshot)
         placed = workspace.cwd / "evidence"
         self.assertTrue((placed / "manifest-summary.json").is_file())
@@ -52,15 +53,15 @@ class DocumentEvidencePlacementTests(unittest.TestCase):
         self.assertIn("EVIDENCE.md", workspace.prepared_hashes)
         self.assertEqual(workspace.prepared_hashes["EVIDENCE.md"], _sha(workspace.cwd / "EVIDENCE.md"))
         frozen = freeze_workspace(workspace)
-        self.assertNotIn("evidence", [p for p in frozen.frozen_hashes if p.startswith("evidence")])
-        self.assertEqual(frozen.frozen_hashes.get("EVIDENCE.md"), _sha(workspace.cwd / "EVIDENCE.md"))
+        self.assertFalse(any(p.startswith("evidence") for p in frozen.frozen_hashes))
 
     def test_task_and_input_bytes_unchanged_by_placement(self):
         workspaces = self._prepare()
         workspace = list(workspaces.values())[0]
         task_before = (workspace.cwd / "TASK.md").read_bytes()
         input_before = (workspace.cwd / "input/contract.md").read_bytes()
-        snapshot = ingest_snapshot(workspace.cwd / "input", [workspace.cwd / "input"])
+        run_dir = self.root / "runs" / "run-1"
+        snapshot = ingest_snapshot(run_dir, [workspace.cwd / "input"])
         place_evidence(workspace, snapshot)
         self.assertEqual((workspace.cwd / "TASK.md").read_bytes(), task_before)
         self.assertEqual((workspace.cwd / "input/contract.md").read_bytes(), input_before)
@@ -92,7 +93,8 @@ class BuildEvidencePlacementTests(unittest.TestCase):
     def test_evidence_lands_in_worktree_without_git_writes(self):
         workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
         workspace = next(iter(workspaces.values()))
-        snapshot = ingest_snapshot(workspace.cwd, [workspace.cwd])
+        run_dir = self.root / "runs" / "run-1"
+        snapshot = ingest_snapshot(run_dir, [workspace.cwd])
         git_exclude_before = (workspace.cwd / ".git" / "info" / "exclude").read_text() if (workspace.cwd / ".git" / "info" / "exclude").exists() else None
         place_evidence(workspace, snapshot)
         placed = workspace.cwd / "evidence"
@@ -102,9 +104,11 @@ class BuildEvidencePlacementTests(unittest.TestCase):
         self.assertEqual(git_exclude_before, git_exclude_after, "placement must not touch git metadata")
         self.assertEqual(git(workspace.cwd, "ls-files", "evidence/"), "", "evidence must stay untracked")
         frozen = freeze_workspace(workspace)
-        self.assertNotIn("evidence", [p for p in frozen.frozen_hashes if p.startswith("evidence/")])
+        self.assertFalse(any(p == "evidence" or p.startswith("evidence/") for p in frozen.frozen_hashes))
         self.assertNotIn("EVIDENCE.md", frozen.frozen_hashes)
-        self.assertEqual(git(workspace.cwd, "ls-files", "--others"), git(workspace.cwd, "status", "--porcelain").strip().splitlines()[0].split()[-1] if git(workspace.cwd, "status", "--porcelain").strip() else "")
+        self.assertFalse(
+            any(p == "evidence" or p.startswith("evidence/") or p == "EVIDENCE.md" for p in frozen.untracked_files)
+        )
 
     def test_runner_owned_evidence_paths_collision_detected(self):
         (self.repo / "EVIDENCE.md").write_text("tracked\ne")

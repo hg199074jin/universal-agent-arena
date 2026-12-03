@@ -158,6 +158,18 @@ def start_run(
         run.save_manifest()
         run.save_public_status()
         raise
+    # BA01: ingest frozen evidence from prepared copies and copy it into every
+    # workspace BEFORE worker-runtime records prepared_hashes; freeze in the
+    # runner subprocess verifies against those hashes.
+    from .evidence.ingest import ingest_snapshot
+    from .evidence.workspace_evidence import place_evidence
+
+    prepared_roots = [w.cwd / "input" if w.workspace_type == "Document" else w.cwd for w in workspaces.values()]
+    snapshot = ingest_snapshot(run.run_dir, prepared_roots)
+    for workspace in workspaces.values():
+        place_evidence(workspace, snapshot)
+    run.manifest["evidence"] = snapshot.snapshot_meta()
+
     runtime = {"run_id": run.manifest["run_id"], "root": str(root), "workers": []}
     for worker_id, workspace in workspaces.items():
         adapter = _adapter(worker_id)
@@ -211,7 +223,11 @@ def start_run(
     config_hash = hashlib.sha256(
         json.dumps(run_config.to_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
     ).hexdigest()
-    lifecycle.freeze_inputs(run, task_sha256=run.manifest["task_sha256"])
+    lifecycle.freeze_inputs(
+        run,
+        task_sha256=run.manifest["task_sha256"],
+        evidence_snapshot_hash=snapshot.snapshot_hash,
+    )
     lifecycle.assign_slots(run, config_hash=config_hash)
     from .runtime.events import replay as replay_events
     from .storage.catalog import register_run

@@ -1,0 +1,409 @@
+"""Evidence ingest: from prepared copies to frozen per-run evidence artifacts.
+
+Reads ONLY from prepared copies (Document ``workspace/input/``, Build worktree
+roots); the live source root is never re-walked here. Writes
+``runs/<id>/evidence/{manifest-summary.json,anchors.json,view/}`` with 0600
+modes, plus the anchor dictionary consumed by judges/review (BA02 adds
+structured re-parsers; this extractor version covers text/markdown/csv).
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import json
+import os
+import stat
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Iterable
+
+from .anchors import (
+    build_anchor_dictionary,
+    content_hash,
+    file_id,
+    render_readable_view,
+    resolve_anchor,
+    make_evidence_ref,
+)
+
+EXTRACTOR_VERSION = "arena.evidence/1.0"
+
+DEFAULT_LIMITS: dict[str, Any] = {
+    "max_files": 2000,
+    "max_bytes_per_file": 64 * 1024 * 1024,
+    "max_view_bytes": 2 * 1024 * 1024,
+    "max_anchors_per_file": 20000,
+    "max_csv_rows": 2000,
+    "ingest_timeout_seconds": 300,
+}
+
+CSV_TYPE = "csv"
+TEXT_TYPES = {"text", "markdown"}
+
+
+def canonical(payload: dict) -> str:
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def _detect_type(path: Path) -> str:
+    name = path.name.lower()
+    if name.endswith(".csv") or name.endswith(".tsv"):
+        return CSV_TYPE
+    if name.endswith(".md") or name.endswith(".markdown"):
+        return "markdown"
+    return "text"
+
+
+class IngestError(RuntimeError):
+    """Ingest cannot complete safely (limits exceeded / binary content)."""
+
+
+@dataclass
+class EvidenceSnapshot:
+    run_dir: Path
+    input_snapshot_id: str
+    snapshot_hash: str
+    extractor_version: str
+    manifest: dict
+    anchors: dict[str, dict]
+    summary_path: Path
+    anchors_path: Path
+    view_dir: Path
+    _sources: list[dict] = field(default_factory=list)
+
+    def __getitem__(self, key: str):
+        if hasattr(self, key):
+            return getattr(self, key)
+        if key in self.manifest:
+            return self.manifest[key]
+        if key in self.anchors:
+            return self.anchors[key]
+        raise KeyError(key)
+
+    def resolve_anchor(self, anchor_id_: str) -> dict | None:
+        return resolve_anchor(self.anchors, anchor_id_)
+
+    def make_evidence_ref(self, anchor_id_: str, *, excerpt: str | None = None, artifact_id: str | None = None) -> dict:
+        anchor = self.resolve_anchor(anchor_id_)
+        if anchor is None:
+            raise KeyError(f"unknown anchor id: {anchor_id_}")
+        return make_evidence_ref(
+            anchor,
+            input_snapshot_id=self.input_snapshot_id,
+            excerpt=excerpt,
+            artifact_id=artifact_id,
+        )
+
+    def legacy_ref(self, worker_ref: dict) -> dict:
+        """V1 worker-result compatibility: locators stay unverified, no anchor."""
+        if not isinstance(worker_ref, dict):
+            raise TypeError("legacy worker evidence refs must be objects")
+        locator = worker_ref.get("locator")
+        if not isinstance(locator, str) or not locator:
+            raise ValueError("legacy worker evidence requires a locator string")
+        destination = canonical(
+            {
+                "input_snapshot_id": self.input_snapshot_id,
+                "relative_path": worker_ref.get("relative_path"),
+                "locator": locator,
+            }
+        )
+        return {
+            "ref_id": "E" + hashlib.sha256(destination.encode("utf-8")).hexdigest()[:16],
+            "anchor_id": None,
+            "artifact_id": worker_ref.get("relative_path"),
+            "input_snapshot_id": self.input_snapshot_id,
+            "source_hash": None,
+            "locator_type": "legacy",
+            "locator_payload": {"raw": locator},
+            "excerpt_or_value": worker_ref.get("excerpt_or_value"),
+            "extractor_version": self.extractor_version,
+            "verification": "unverified",
+        }
+
+    def snapshot_meta(self) -> dict:
+        return {
+            "input_snapshot_id": self.input_snapshot_id,
+            "snapshot_hash": self.snapshot_hash,
+            "extractor_version": self.extractor_version,
+            "file_count": self.manifest["file_count"],
+            "anchor_count": len(self.anchors),
+        }
+
+
+def _walk_prepared(root: Path) -> list[tuple[str, Path]]:
+    found: list[tuple[str, Path]] = []
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        current = Path(dirpath)
+        for dirname in list(dirnames):
+            path = current / dirname
+            if path.is_symlink():
+                raise IngestError(f"symlink inside prepared copy is not allowed: {path}")
+            if path.name == ".git":
+                dirnames.remove(dirname)
+        for filename in filenames:
+            path = current / filename
+            if path.is_symlink():
+                raise IngestError(f"symlink inside prepared copy is not allowed: {path}")
+            found.append((path.relative_to(root).as_posix(), path))
+    found.sort()
+    return found
+
+
+def _normalize_roots(prepared_roots: Iterable[Path] | Path | str) -> list[Path]:
+    if isinstance(prepared_roots, (str, Path)):
+        return [Path(prepared_roots)]
+    return [Path(root) for root in prepared_roots]
+
+
+def _line_start_offset(lines: list[str], index: int) -> int:
+    return sum(len(line) + 1 for line in lines[: index - 1])
+
+
+def _extract_text_anchors(path: Path, record: dict, sources: list[dict], limits: dict) -> None:
+    data = path.read_bytes()
+    if len(data) > limits["max_bytes_per_file"]:
+        record["parse_status"] = "unsupported"
+        record["coverage_limitations"].append("file exceeds the text extractor byte cap")
+        return
+    try:
+        text = data.decode("utf-8")
+        lines = text.splitlines()
+    except UnicodeDecodeError:
+        record["parse_status"] = "unsupported"
+        record["coverage_limitations"].append("file is not UTF-8 text")
+        return
+    record["parse_status"] = "parsed"
+    record["rows"] = len(lines)
+    section: str | None = None
+    emitted = 0
+    for index, line in enumerate(lines, start=1):
+        if not line.strip():
+            continue
+        emitted += 1
+        if emitted > limits["max_anchors_per_file"]:
+            record["coverage_limitations"].append(
+                f"anchor coverage truncated at {limits['max_anchors_per_file']} lines"
+            )
+            break
+        if line.startswith("#"):
+            section = line.lstrip("#").strip() or None
+        sources.append(
+            {
+                "file_id": record["file_id"],
+                "relative_path": record["relative_path"],
+                "view_kind": record["type"],
+                "text": text,
+                "locator_type": "text",
+                "locator_payload": {
+                    "path": record["relative_path"],
+                    "line_start": index,
+                    "line_end": index,
+                    "char_start": _line_start_offset(lines, index),
+                    "char_end": _line_start_offset(lines, index) + len(line),
+                    "section": section,
+                },
+                "excerpt_or_value": line,
+                "source_hash": record["sha256"],
+            }
+        )
+
+
+def _extract_csv_anchors(path: Path, record: dict, sources: list[dict], limits: dict) -> None:
+    try:
+        text = path.read_bytes().decode("utf-8-sig")
+        rows = list(csv.reader(io_string(text)))
+    except (OSError, UnicodeDecodeError, csv.Error) as exc:
+        record["parse_status"] = "unsupported"
+        record["coverage_limitations"].append(f"csv parse failed: {exc}")
+        return
+    record["parse_status"] = "parsed"
+    record["columns"] = rows[0] if rows else []
+    record["rows"] = max(len(rows) - 1, 0)
+    if len(rows) - 1 > limits["max_csv_rows"]:
+        record["coverage_limitations"].append(
+            f"csv anchor coverage truncated at {limits['max_csv_rows']} rows of {len(rows) - 1}"
+        )
+    emitted_rows = 0
+    for index in range(1, len(rows)):
+        if emitted_rows >= limits["max_csv_rows"]:
+            break
+        row = rows[index]
+        row_text = ",".join(row)
+        emitted_rows += 1
+        sources.append(
+            {
+                "file_id": record["file_id"],
+                "relative_path": record["relative_path"],
+                "view_kind": "csv",
+                "text": text,
+                "locator_type": "csv",
+                "locator_payload": {
+                    "path": record["relative_path"],
+                    "row_id": f"r{index}",
+                    "column_name": None,
+                    "row_hash": content_hash(row_text),
+                },
+                "excerpt_or_value": row_text,
+                "source_hash": record["sha256"],
+            }
+        )
+
+
+def io_string(text: str):
+    import io
+
+    return io.StringIO(text)
+
+
+def ingest_snapshot(
+    run_dir: Path | str,
+    prepared_roots: Iterable[Path] | Path | str,
+    *,
+    limits: dict[str, Any] | None = None,
+) -> EvidenceSnapshot:
+    """Ingest one evidence snapshot from prepared copies.
+
+    ``prepared_roots`` are the prepared copies of ONE workspace (Document
+    ``input/`` dir, Build worktree root). Several roots are deduplicated with
+    an identical-hash requirement; divergence fails closed.
+    """
+    run_dir = Path(run_dir)
+    limits = {**DEFAULT_LIMITS, **(limits or {})}
+    started = time.monotonic()
+    roots = _normalize_roots(prepared_roots)
+    if not roots:
+        raise IngestError("ingest_snapshot requires at least one prepared copy")
+    for root in roots:
+        if not root.is_dir():
+            raise IngestError(f"prepared copy is not a directory: {root}")
+
+    files: dict[str, dict] = {}
+    sources: list[dict] = []
+    for root in roots:
+        for relative, path in _walk_prepared(root):
+            stat_result = path.stat()
+            if not stat.S_ISREG(stat_result.st_mode):
+                raise IngestError(f"special file inside prepared copy: {relative}")
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            sha = digest.hexdigest()
+            if relative in files:
+                if files[relative]["sha256"] != sha or files[relative]["size"] != stat_result.st_size:
+                    raise IngestError(f"prepared copies diverge on {relative!r}")
+                continue
+            files[relative] = {
+                "file_id": file_id(relative),
+                "relative_path": relative,
+                "type": _detect_type(path),
+                "size": stat_result.st_size,
+                "sha256": sha,
+                "parse_status": "unsupported",
+                "coverage_limitations": [],
+            }
+            if len(files) > limits["max_files"]:
+                raise IngestError(f"evidence manifest exceeds file limit {limits['max_files']}")
+
+    for relative, record in sorted(files.items()):
+        path = roots[0] / relative
+        if record["type"] == CSV_TYPE:
+            _extract_csv_anchors(path, record, sources, limits)
+        elif record["type"] in TEXT_TYPES:
+            _extract_text_anchors(path, record, sources, limits)
+        else:
+            record["parse_status"] = "unsupported"
+            record["coverage_limitations"].append(
+                "structured parsing (xlsx/pdf) deferred to next extractor_version"
+            )
+        if time.monotonic() - started > limits["ingest_timeout_seconds"]:
+            raise IngestError("evidence ingest exceeded the time budget")
+
+    files_list = []
+    for record in (files[k] for k in sorted(files)):
+        files_list.append(
+            {
+                "file_id": record["file_id"],
+                "relative_path": record["relative_path"],
+                "type": record["type"],
+                "size": record["size"],
+                "sha256": record["sha256"],
+                "page_count": None,
+                "sheets": record.get("columns") if record["type"] == CSV_TYPE else [],
+                "columns": record.get("columns", []),
+                "rows": record.get("rows"),
+                "parse_status": record["parse_status"],
+                "coverage_limitations": record["coverage_limitations"],
+            }
+        )
+
+    input_snapshot_id = hashlib.sha256(
+        canonical(
+            {
+                "extractor_version": EXTRACTOR_VERSION,
+                "files": [
+                    {
+                        "file_id": r["file_id"],
+                        "relative_path": r["relative_path"],
+                        "sha256": r["sha256"],
+                        "size": r["size"],
+                        "type": r["type"],
+                    }
+                    for r in files_list
+                ],
+            }
+        ).encode("utf-8")
+    ).hexdigest()
+    anchors = build_anchor_dictionary(sources, input_snapshot_id=input_snapshot_id, extractor_version=EXTRACTOR_VERSION)
+
+    evidence_dir = run_dir / "evidence"
+    evidence_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    view_dir = evidence_dir / "view"
+    written_views = render_readable_view(view_dir, sources)
+
+    manifest = {
+        "input_snapshot_id": input_snapshot_id,
+        "file_count": len(files_list),
+        "files": files_list,
+        "extractor_version": EXTRACTOR_VERSION,
+        "limits": limits,
+        "ingest_seconds": round(time.monotonic() - started, 3),
+    }
+
+    def _write_private(path: Path, payload: Any) -> None:
+        tmp = path.with_suffix(path.suffix + ".tmp")
+        tmp.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+
+    summary_path = evidence_dir / "manifest-summary.json"
+    anchors_path = evidence_dir / "anchors.json"
+    _write_private(summary_path, manifest)
+    _write_private(anchors_path, anchors)
+
+    snapshot_hash = hashlib.sha256(
+        canonical(
+            {
+                "input_snapshot_id": input_snapshot_id,
+                "extractor_version": EXTRACTOR_VERSION,
+                "files": sorted((f["file_id"], f["sha256"]) for f in files_list),
+                "anchors": sorted((k, a["content_hash"]) for k, a in anchors.items()),
+            }
+        ).encode("utf-8")
+    ).hexdigest()
+
+    return EvidenceSnapshot(
+        run_dir=run_dir,
+        input_snapshot_id=input_snapshot_id,
+        snapshot_hash=snapshot_hash,
+        extractor_version=EXTRACTOR_VERSION,
+        manifest=manifest,
+        anchors=anchors,
+        summary_path=summary_path,
+        anchors_path=anchors_path,
+        view_dir=view_dir,
+        _sources=sources,
+    )

@@ -34,7 +34,7 @@ EXCLUDED_INPUT_NAMES = {
     "auth.json",
 }
 SENSITIVE_SUFFIXES = {".key", ".pem"}
-RUNNER_OWNED_FILES = {"TASK.md", "opencode.jsonc", "worker-result.schema.json"}
+RUNNER_OWNED_FILES = {"TASK.md", "opencode.jsonc", "worker-result.schema.json", "EVIDENCE.md"}
 OUTPUT_ALLOWED_FILES = {"result.json", "report.md", "last-message.txt"}
 OPENCODE_PERMISSIONS = """{
   "$schema": "https://opencode.ai/config.json",
@@ -371,8 +371,8 @@ def prepare_build_workspaces(
             try:
                 for runner_file in RUNNER_OWNED_FILES:
                     candidate = workspace / runner_file
-                    if candidate.exists() and candidate.is_file():
-                        raise SetupError(f"runner-owned file collides with tracked file: {runner_file}")
+                    if candidate.exists():
+                        raise SetupError(f"runner-owned path collides with tracked path: {runner_file}")
                 _write_readonly(workspace / "TASK.md", task_text)
                 _write_opencode_config(workspace)
                 _write_worker_schema(workspace)
@@ -472,6 +472,8 @@ def freeze_workspace(workspace: PreparedWorkspace) -> PreparedWorkspace:
             relative
             for relative in raw_untracked
             if relative not in RUNNER_OWNED_FILES
+            and relative != "evidence"
+            and not relative.startswith("evidence/")
             and not relative.startswith("output/")
             and "__pycache__/" not in relative
             and not relative.endswith(".pyc")
@@ -517,7 +519,7 @@ def freeze_workspace(workspace: PreparedWorkspace) -> PreparedWorkspace:
         hashes = _copy_tree(
             workspace.cwd,
             snapshot_dir,
-            exclude={".git", "__pycache__", ".pytest_cache", ".mypy_cache"},
+            exclude={".git", "__pycache__", ".pytest_cache", ".mypy_cache", "evidence"},
             exclude_root=RUNNER_OWNED_FILES | {"opencode.jsonc"},
             exclude_suffixes={".pyc"},
             exclude_relative={"output/last-message.txt"},
