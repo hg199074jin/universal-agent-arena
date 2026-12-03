@@ -223,6 +223,54 @@
       "red_commit": null,
       "green_commit": "1f3de97",
       "evidence": "BA-T12 automated portion (CLI e2e) + evidence API security; manual check pending per D18"
+    },
+    {
+      "task": "BB01",
+      "title": "DOCX + L3/L4 + ClaimGroup",
+      "status": "done",
+      "red_commit": null,
+      "green_commit": "892bb1c",
+      "evidence": "BB-T01..03: 12 tests; extractor 1.1; deterministic merge"
+    },
+    {
+      "task": "BB02",
+      "title": "Deep/Panel/Arbitration/Budget",
+      "status": "done",
+      "red_commit": null,
+      "green_commit": "193c627",
+      "evidence": "BB-T04..08: single baseline, ordered stages, budget caps, R11b"
+    },
+    {
+      "task": "BB03",
+      "title": "Web deep review pages + projection API",
+      "status": "done",
+      "red_commit": null,
+      "green_commit": "418de6c",
+      "evidence": "BB-T09/10: /review projection + apply contract"
+    },
+    {
+      "task": "BB04",
+      "title": "Office export PoC",
+      "status": "done",
+      "red_commit": null,
+      "green_commit": "418de6c",
+      "evidence": "BB-T11: same-source consistency + injection/overwrite refusal"
+    },
+    {
+      "task": "BB05",
+      "title": "Build Apply",
+      "status": "done",
+      "red_commit": null,
+      "green_commit": "418de6c",
+      "evidence": "BB-T12/13: refusal semantics + preimage + BUILD_APPLY_FAILED"
+    },
+    {
+      "task": "BB06",
+      "title": "Optional Tier2/Fusion PoC + real Deep runs",
+      "status": "blocked",
+      "red_commit": null,
+      "green_commit": null,
+      "evidence": "not_supported without authorization; BB-T15 BLOCKED (D18)"
     }
   ]
 }
