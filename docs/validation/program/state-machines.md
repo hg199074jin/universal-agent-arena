@@ -61,9 +61,8 @@ WORKER_* / SLOT_ASSIGNED → run_state 快照事件；telemetry kind 独立流�
 
 | # | from | to | guard | reason_code |
 |---|---|---|---|---|
-| R11 | VERIFYING/JUDGING（strategy=review） | VERDICT_FROZEN | Rule Judge + Evidence/Domain Judge 复核完成且 rubric/baseline/checks hash 绑定；缺复核拒绝 | REVIEW_INCOMPLETE |
-| R12 | 任意（strategy=review） | — | 确定性 veto 命中 → 冻结拒绝，不可投票覆盖 | DETERMINISTIC_FAILURE |
+| R11a | JUDGING（strategy=review） | VERDICT_FROZEN | REVIEW_COMPLETED + rubric/baseline/checks hash 绑定 + 无确定性 veto；缺复核拒绝 | REVIEW_INCOMPLETE / DETERMINISTIC_FAILURE |
 | D1 | Delivery DRAFT | SYNTHESIZING/VALIDATING | 仅已裁定主张；盲态合成默认 | — |
-| D2 | Delivery VALIDATING | READY | validation_status=passed；unsupported/未决保留 | DELIVERY_INCOMPLETE |
-| D3 | Delivery READY/AWAITING_APPROVAL | DELIVERED | approval_ref 有效且未因新 Decision 失效 | APPROVAL_STALE |
+| D2 | Delivery VALIDATING | READY | validation_status=passed（结构/hash/一致性）；unresolved 保留并在交付报告中列明，不阻断 | DELIVERY_INCOMPLETE |
+| D3 | Delivery READY | DELIVERED | 无审批要求时直接交付；配置要求审批时经 AWAITING_APPROVAL 且 approval_ref 有效 | APPROVAL_STALE |
 | DEC1 | Decision（独立追加） | — | 不改 Run 状态；base_version 过期 → 409 BASE_SUPERSEDED；旧审批失效 | — |

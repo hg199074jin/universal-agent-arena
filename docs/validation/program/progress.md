@@ -17,7 +17,7 @@
 | P01–P04 最小 PoC + G1 | DONE | PoC 提交 `91ee0b1`；G1 独立复核先 PASS_WITH_FIXES（CR-001–012 全部整改，`d25b10c`，172 OK），复审 V01–V04 残留再整改（`1f5d8e6`，179 OK），最终 G1 PASS |
 | A02–A06 Phase A 实施 | DONE | A02 `1ebb2df`、A03 `cb0b863`、A04 `5136a33`+`ac957ee`、A05 `5e880e4`、A06 `32ec7a6`；复审修复前历史：238 tests OK, 117.1s（当前 Gate A 全量 262 OK, 124.9s） |
 | Gate A 验收 | **PASS**（2026-12-03） | 独立复审 PASS（commit `54a2839`，无未关闭 P0/P1）：GA-001..GA-009 全关闭；全量 262 OK/124.9s；T31 Windows BLOCKED、T33 deferred；3 项 P2 文档一致性已修正 |
-| Phase B-a | PLAN rev2（待复审确认） | 计划已按独立审阅修复 P0-1、P1-1..P1-8；契约增量冻结于 api-contract.md/state-machines.md（D17）；解析器 ADR D16；授权状态 D18；确认后按 RED→GREEN 实施 BA01–BA06 |
+| Phase B-a | PLAN rev3（待确认） | rev2 修复 P0-1/P1-1..P1-8；rev3 修复复核 B1（文件级任务表恢复）/B2（Build 证据 copy-only）/C1–C4（R11a、Delivery、端点、预算）；契约冻结于 api-contract.md/state-machines.md；确认后 RED→GREEN 实施 |
 | Phase B-a / B-b | PENDING | Gate A 通过后按用户全周期 Goal 自动推进（D10 裁定） |
 | Phase C / D / F | PENDING | |
 

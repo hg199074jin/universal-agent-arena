@@ -21,6 +21,19 @@
 - [x] 单槽 cancel/replay（attempt 保留、冻结后拒绝、基准校验）；API /api/v1 + SSE（公共事件）+ 一次性交换码认证（128bit/60s/单次/实例绑定）。
 - [x] 三个 Web 页面（无构建、textContent-only、严格 CSP、CSRF/Origin/Host 门）；CLI-only 兼容；clean install/rollback。
 
+## P2（Phase B-a 计划复核记录，非阻断）
+
+- [ ] 六个新事件 kind 的幂等键/可见性/关系（DECISION_RECORDED vs DELIVERY_VERSION_CREATED/SUPERSEDED/approval 事件）。
+- [ ] Anchor 派生细节（file_id/canonical locator/hash 长度/确定性测试）；ingest 读冻结 prepared 副本；read_range 从冻结 artifact 提供。
+- [ ] 解析器细节：XLSX 日期/数字样式、inline strings、zip 成员/比率/数量上限、加密条目；PDF ObjStm/xref-stream、字符串转义、hex、TJ kerning、单流解压上限；fixture 生成器；extractor_version 策略。
+- [ ] 文件清单补齐：config.py/config.schema.json/agents.example.json、worker-result.schema 1.0 兼容 ADR+回归、judge_packet legacy adapter、新目录 tests/__init__.py、verify CLI 兼容、verification.py 路径歧义。
+- [ ] RED 证据格式（命令/exit code/失败名/HEAD）与 RED-commit-before-GREEN；BA-T01 字节不变断言；canary 环境注入；不删除既有测试。
+- [ ] 流程：逐任务 ledger；独立 code/evidence 复审与 Gate 验收区分；Windows 子项 BLOCKED。
+- [ ] 测试补充：BA-T04 合并单元格/缺页；BA-T10 409 版本冲突；BA-T09 traceability/unresolved/degradation 报告；blind_compromised 时拒绝合成。
+- [ ] worker-result 1.0 schema 文件变更需 ADR + 旧结果仍通过校验的回归测试。
+- [ ] review 策略执行者选择规则；未知 strategy → CONFIG_INVALID；strategy 写入 RUN_CREATED/replay；review 身份展示投影（非匿名 public_status）。
+- [ ] gate-matrix B-a 行补 PARTIAL 规则（D18）（已补）；§12 "ledger" 指向六件持久化文件。
+
 ## P2（记录，不阻断 Phase A）
 
 - [ ] 运行器被 SIGKILL 时 worker 可能成孤儿（TERM/INT/HUP 已处理）。

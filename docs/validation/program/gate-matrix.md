@@ -7,7 +7,7 @@
 | A01.3 (G0) | 独立预审 | A01.2 完成 | Architect/Security/QA 独立审阅；P0/P1 全部裁定关闭或改写方案；无未决方案问题 | CLOSED（APPROVE_WITH_FIXES，10×P1 逐条关闭：g0-closure.md + plan-task-details.md + state-machines.md + api-contract.md） |
 | G1 | 最小 PoC | G0 通过 | P01–P04 通过独立复核；架构地基（锁/hash/read boundary、集成方式）验证 | PASS（CR-001–012 + V01–V04 全部整改：d25b10c 172 OK → 1f5d8e6 179 OK；最终独立复核 PASS） |
 | Gate A (A06) | Phase A 验收 | A02–A06 完成 | T00–T32 全绿或合法 BLOCKED（T09/T14 拆 Mac/Win，Windows 子项无环境 BLOCKED 不阻塞其余项；T31 同）；clean install/rollback 通过；独立审阅无未关闭 P0/P1 | **PASS**（独立复审 2026-12-03：GA-001..GA-009 全部关闭，无未关闭 P0/P1；commit 54a2839；全量 262 OK/124.9s；仅 3 项 P2 文档一致性问题，已修正） |
-| B-a / B-b | Review 1+1、HTTP Adapter、锚点、MD/CSV/XLSX/文本 PDF/Git/Test L1–L2、Evidence/Domain Judge、MD/JSON 交付、Winner/Fusion、Build 后验证；DOCX/L3–L4/ClaimGroup/Deep/panel/arbitration/预算/人工复核/导出/Build Apply | Gate A 通过 | 各阶段按 docs/implementation/full-program/02、03 验收矩阵 | PENDING |
+| B-a / B-b | Review 1+1、HTTP Adapter、锚点、MD/CSV/XLSX/文本 PDF/Git/Test L1–L2、Evidence/Domain Judge、MD/JSON 交付、Winner/Fusion、Build 后验证；DOCX/L3–L4/ClaimGroup/Deep/panel/arbitration/预算/人工复核/导出/Build Apply | Gate A 通过 | 各阶段按 docs/implementation/full-program/02、03 验收矩阵；B-a 在 HTTP API 未授权时记 PARTIAL（D18） | PENDING |
 | C | 六策略/DAG/Task Pack/预算/Agent 管理 | B-b 通过 | 按 04-phase-c.md | PENDING |
 | D | 黄金集/Oracle Point ID/Track/试验/指标/排行/建议 | C 通过 | 按 05-phase-d.md | PENDING |
 | F | 集成/回归/安全/恢复/真实产品对比/终审 | D 通过 | 全模块 M01–M10、B01–09、R01–16 traceability；必选 P0/P1=0 | PENDING |

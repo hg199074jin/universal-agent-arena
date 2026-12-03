@@ -1,7 +1,7 @@
-# Phase B-a 文件级任务与验收计划（V2.0a）— rev2（P0/P1 修复后）
+# Phase B-a 文件级任务与验收计划（V2.0a）— rev3（审阅复核修复后）
 
 依据：`docs/implementation/full-program/02-phase-b-a.md`、spec §5.1/§7.1/§7.2、Gate A 冻结契约。
-状态：PLAN rev2（响应独立审阅 P0-1、P1-1..P1-8；待复审确认后实施）。
+状态：PLAN rev3（rev2 P0/P1 + 复核 B1/B2/C1–C4 修复；待确认后实施）。
 前置：Gate A PASS（54a2839）；基线 `1cf3943` 全量 **262 tests OK**。
 范围：BA01–BA06；BA-T01..BA-T13。不做 Deep/多裁判团/DOCX 复杂结构/OCR/Office 导出/Apply。
 
@@ -33,10 +33,83 @@ Locator tagged union（locator_type + locator_payload）：
 `legacy{raw}` + `verification=unverified`（v1.0 worker-result 兼容，`judge_packet.verify_evidence` 保持 legacy adapter）。
 Claim/check 关系可回查：decision→claim→check→evidence→artifact。
 
+## 1A. 文件级任务（rev2 恢复，含 deltas）
+
+### BA01 证据导入 + 锚点（BA-T01/T02）
+
+| 文件 | 内容 |
+|---|---|
+| `scripts/arena/evidence/__init__.py` | 包导出 |
+| `scripts/arena/evidence/ingest.py` | `ingest_snapshot(run, input_manifest) -> EvidenceSnapshot`：从冻结 prepared 副本读取（不重走 source_root）；写 `runs/<id>/evidence/{manifest-summary.json,anchors.json,view/}`（0600）；`manifest_summary()` 逐文件字段；证据总时长/页/文件数限额；`INGEST_FROZEN`（key `ingest-frozen:<run>`，public，counts+hashes only） |
+| `scripts/arena/evidence/anchors.py` | `build_anchor_dictionary`、`render_readable_view`、`resolve_anchor(anchor_id)->Anchor|None`、`make_evidence_ref`、`anchor_id` 派生（file_id+locator canonical hash）；V1 legacy locator 适配 |
+| `scripts/arena/evidence/workspace_evidence.py` | `place_evidence(workspace, snapshot)`：Document 复制到 `<workspace>/evidence/`（copy-only）；Build 复制到 worktree `<worktree>/evidence/` 并写 `EVIDENCE.md`；零 git 元数据写入 |
+| `runner.py`（接入） | 输入冻结后、INPUT_FROZEN 前调用 ingest+place；证据 hash 写入 INPUT_FROZEN payload（`evidence_snapshot_hash`） |
+| `tests/unit/evidence/test_ingest.py`、`test_anchors.py`、`tests/integration/test_evidence_placement.py` | BA-T01/T02；Build 证据排除/无 git 写入/`ls-files` 断言 |
+
+### BA02 格式解析与检查（BA-T03/T04/T05）
+
+| 文件 | 内容 |
+|---|---|
+| `scripts/arena/evidence/formats.py` | `read_text/markdown/csv/xlsx/pdf_text/git_ref/test_ref`；统一 `ParsedRange`；zip/解压/页/行限额；XLSX cached/formula 区分；PDF 最小 Flate 解析，不支持→unsupported |
+| `scripts/arena/evidence/checks.py` | `check_existence(L1)`、`check_accuracy(L2)`、`check_decimal`（合计/过滤/单位/舍入）、`check_duplicates`；返回 Check 实体（check_id/layer/rule_version/inputs_hash/expected/actual/status/reason） |
+| `schemas/{evidence-ref,anchor,manifest-summary,claim,check}.schema.json` | §1 冻结实体 |
+| `tests/unit/evidence/test_formats.py`、`test_checks.py`、`tests/fixtures/evidence/gen_fixtures.py` | 确定性生成器（源码脚本，不存二进制）；负例：错页/格/主体/期间/金额、同名、变更、公式缓存、扫描/加密 PDF、合并单元格、缺页 |
+
+### BA03 HTTP Adapter + Review 1+1（BA-T06/T07/T08）
+
+| 文件 | 内容 |
+|---|---|
+| `scripts/arena/adapters/http_api.py` | OpenAI/Anthropic-compatible profile + 显式 endpoint；`http_api.*` 来自 config；纯 env 凭据；INTENT/RESULT 无重试；能力探测；usage real/estimated/unknown；judge-only |
+| `scripts/arena/adapters/base.py`（扩展） | `build_workspace_env` 无条件剥离 `api_key_env`/`endpoint_env`；`Capability` 增 http_api 标志 |
+| `scripts/arena/review/__init__.py`、`rule.py`、`evidence.py` | Rule Judge + 独立 Evidence/Domain Judge；只读工具 allowlist；`REVIEW_COMPLETED`（key `review-completed:<run>:<attempt>`，private）；`review.max_judge_requests`/`max_tool_rounds` 预算，超限 → REVIEW_INCOMPLETE |
+| `schemas/rubric.schema.json`、`scripts/arena/review/rubric.py` | 权重和=100、单调、defaults 30/25/20/15/10、veto 规则 |
+| `tests/unit/review/test_rule.py`、`test_evidence.py`、`test_rubric.py`、`tests/security/test_http_adapter.py`、`tests/integration/test_review_flow.py` | BA-T06/T07/T08；canary key（env 参数注入） |
+
+### BA04 DeliveryVersion / Decision（BA-T09/T10）
+
+| 文件 | 内容 |
+|---|---|
+| `scripts/arena/delivery/__init__.py`、`version.py` | DeliveryVersion 状态机 + `DELIVERY_VERSION_CREATED/SUPERSEDED`、`DECISION_RECORDED`（public；key `decision:<decision_id>`）；approval 旧版失效 |
+| `scripts/arena/delivery/synthesis.py` | Winner/Fusion 仅已裁定主张；拒绝项不复活；新命题复验/标 unresolved；MD/JSON 一致；盲态预览；`blind_compromised` 时拒绝合成 |
+| `scripts/arena/delivery/validation.py` | decision→claim→check→evidence→artifact 可回查；结构/hash/一致性；unresolved 报告不阻断 |
+| `schemas/decision.schema.json`、`schemas/delivery.schema.json` | §1 + Delivery 字段 |
+| `tests/unit/delivery/test_version.py`、`test_synthesis.py` | BA-T09/T10；版本冲突 409；旧审批失效 |
+
+### BA05 Build 后置验证（BA-T11）
+
+| 文件 | 内容 |
+|---|---|
+| `scripts/arena/verification.py` | 复用 `workspaces.verify_candidate`，不建第二 Runner；清理谓词（PID+start token、进程树消失）；`acceptance_fixture_dir` 仅在验证副本注入；逐候选验证；`BUILD_POSTRUN_VERIFIED`（key `postrun:<attempt>`，private；`isolated_post_run=true`、fixture hash、argv_id、exit_code、stdout hash）；winner 交付含获胜快照、Diff、独立测试结果 |
+| `runner.py`（Build 分支） | finalize 前逐候选调用；cleanup 不明/测试失败 → FAILED（reason 区分 cleanup_uncertain / acceptance_failed）；禁止自动 Apply |
+| `tests/integration/test_build_postrun.py` | BA-T11：未退出、清理不明、测试失败、夹具泄漏、注入时序 |
+
+### BA06 Web/CLI 集成（BA-T12/T13）
+
+| 文件 | 内容 |
+|---|---|
+| `scripts/arena/web/app.py` | §6 端点；沿用认证/授权/CSRF；legacy run evidence 200 legacy_unverified；unsupported 200 |
+| `scripts/arena/web/static/*` | 评审页内嵌锚点/预览与最小结构化操作（执行者身份仅操作员可见） |
+| `scripts/arena.py` | `verify --anchor/--claim`（保留 `--slot/--finding`）、`deliver`、`decision` |
+| `tests/security/test_web_evidence_api.py`、`tests/e2e/test_ba_acceptance.py` | BA-T12（人工核对项单独标记）/T13（回归） |
+
+### 新增事件（kind / idempotency key / visibility）
+
+| kind | key | visibility |
+|---|---|---|
+| INGEST_FROZEN | `ingest-frozen:<run>` | public（仅 counts/hashes） |
+| CHECK_COMPLETED | `check:<check_id>` | private |
+| REVIEW_COMPLETED | `review-completed:<run>:<attempt>` | private |
+| DECISION_RECORDED | `decision:<decision_id>` | public |
+| DELIVERY_VERSION_CREATED / SUPERSEDED | `delivery:<delivery_id>:<version>` | public |
+| DELIVERY_VALIDATED | `delivery-validated:<delivery_id>:<version>` | public |
+| BUILD_POSTRUN_VERIFIED | `postrun:<attempt_id>` | private（揭盲后公开投影） |
+
+`REQUIRES_IDEMPOTENCY` 必须包含以上全部 kind；新增 kind 不进入遥测流。
+
 ## 2. 锚点消费协议（P1-1）
 
 - Document：`runs/<run>/evidence/`（manifest-summary.json、anchors.json、view/）；只读挂载进每个 worker workspace 的 `evidence/`（复制或只读链接），**不计入候选产物**（新增 `RUNNER_OWNED_FILES`/排除规则；`freeze_workspace` 忽略）。
-- Build：worktree 根 `evidence/` 由 Runner 创建并加入 `.git/info/exclude` + `RUNNER_OWNED_FILES`；`freeze_workspace`/diff 不采集；Worker 不得修改（hash 校验）。
+- Build：worktree 根 `evidence/` **仅复制**（copy-only）；**零 git 元数据写入**（不写 `.git/info/exclude`——链接 worktree 的 info/exclude 指向用户源仓库）；由 Runner 侧 `_copy_tree(exclude={"evidence"})` + `ls-files --others` 过滤，不依赖 git 忽略；`RUNNER_OWNED_FILES` 冲突检查扩展到目录（当前仅 `is_file()`）；验证后断言 `git ls-files evidence/` 为空且 Worker 未篡改（hash 校验）；symlink 一律拒绝（不做只读链接）。
 - 指导文件：`EVIDENCE.md`（Runner 写入 workspace，独立于 `TASK.md`，不改变冻结 task hash）：说明摘要/锚点/分页读取与引用格式；Worker 引用 `anchor_id + excerpt_or_value`。
 - 引用格式：worker-result `schema_version` 仍 1.0（兼容）；`locator` 允许 `"anchor:<anchor_id>"`（legacy 字段承载），`evidence_refs` 新增可选 `anchor_id`；新 2.0 schema 在 B-b 引入。解析器 `parse_worker_result` 解析 `anchor:` 前缀 → `resolve_anchor` → 命中则 verified 候选，否则 unresolved；不模糊匹配自动通过。
 - 锚点稳定性：同一 `input_snapshot_id + extractor_version` 内稳定；跨版本重新生成并映射，不宣称跨快照稳定。字典/视图冻结并 hash 记录（`INGEST_FROZEN` payload）。
@@ -45,7 +118,7 @@ Claim/check 关系可回查：decision→claim→check→evidence→artifact。
 ## 3. Review 与策略（P1-2）
 
 - 配置新增 `strategy: race|review`（默认 race）；`review` 仅 Document/Build 均可用，单执行者 + Rule Judge + 独立 Evidence/Domain Judge；`review_depth` 仍 Standard（Deep 拒绝）。
-- 状态机增量（写入 state-machines.md，ADR D17）：Run `CANDIDATES_FROZEN→VERIFYING` 后 `REVIEW_COMPLETED` 为 judge 前置；`freeze_verdict` 增加 R11 前置：`review_required(strategy, quorum)` 未完成 → 409 `REVIEW_INCOMPLETE`（"缺复核=未完成"）。Race 模式不受影响。
+- 状态机增量（写入 state-machines.md，ADR D17）：Run `CANDIDATES_FROZEN→VERIFYING` 后 `REVIEW_COMPLETED` 为 **freeze 前置**（R11a：JUDGING→VERDICT_FROZEN）；`freeze_verdict` 增加 R11 前置：`review_required(strategy, quorum)` 未完成 → 409 `REVIEW_INCOMPLETE`（"缺复核=未完成"）。Race 模式不受影响。
 - quorum 词表：Review 策略下单一执行者不允许以 `DEGRADED_SINGLE_CANDIDATE` 充数；要求 ≥1 执行者 + 完整 Rule/Evidence 复核，否则 `REVIEW_INCOMPLETE`（不进入冻结）。
 - 盲审事实（公开投影）：`operator_identity_visible: true`（操作员可见执行者身份）、`judge_identity_sealed: true`（裁判上下文不含身份/路径/Cookie）；`judge_independence_unverified` 如实记录（无法运行时证明时）。
 - Rubric：`rubric_id/version`、维度权重和=100、有限值、锚点单调；默认权重 Document/Build 均 30/25/20/15/10；freeze 绑定 rubric/baseline/check 的 hash（`VERDICT_FROZEN` payload 增 `rubric_hash`, `baseline_hash`, `checks_hash`）。baseline 由模板改为冻结哈希文件。
@@ -64,20 +137,22 @@ Claim/check 关系可回查：decision→claim→check→evidence→artifact。
 - 复用既有 `workspaces.verify_candidate`（独立副本 + `acceptance_argv`），不建第二 Runner；扩展：全部 worker 清理谓词（PID+start token，进程树消失）→ 才允许验证；未退出/清理不明/验收失败 → `verification_status=FAILED`，`eligible=false`。
 - 逐候选验证（judge 前），非 Winner-only；Winner 判定仍按评审结果；不自动 Apply。
 - 夹具机制：`acceptance_fixture_dir` 仅复制进验证副本（验证时注入），Worker 工作区与快照永远不含；`BUILD_POSTRUN_VERIFIED` 记录 `isolated_post_run=true`、fixture hash、argv_id、exit_code、stdout hash。
+- Build 交付内容：获胜快照、Diff、独立后置测试结果（含 fixture hash/argv_id/exit_code/stdout hash），不自动 Apply。
 - BA-T11 负例：Worker 仍存活 → 拒绝；清理不明 → 拒绝；夹具泄漏到 worker 视图 → 检测失败；注入时序（清理前不存在/清理后仅验证副本存在）。
 
 ## 6. Web/CLI 契约（P1-3，冻结进 api-contract.md）
 
 | 端点 | 请求 | 成功 | 错误 |
 |---|---|---|---|
-| GET `/api/v1/runs/{id}/evidence?cursor=&limit=` | — | 200 `{items[{anchor_id,file_id,locator_type,parse_status,coverage_limitations}],next_cursor,extractor_version}` | 401/403 RUN_UNAUTHORIZED/404/409 STREAM_CORRUPT |
-| POST `/api/v1/runs/{id}/verify` | `{expected_version,key,claim_id?,ref_id?,anchor_id?,excerpt?}` | 200 `{results[{check_id,status,reason}]}` | 409 STATE_CONFLICT/INCOMPLETE；422 INVALID_SCHEMA；403 |
+| GET `/api/v1/runs/{id}/evidence?cursor=&limit=` | — | 200 `{items[{anchor_id,artifact_id,file_id,locator_type,parse_status,coverage_limitations}],next_cursor,extractor_version}`；legacy → 200 `{items:[],legacy_unverified:true}` | 401/403 RUN_UNAUTHORIZED/404/409 STREAM_CORRUPT |
+| POST `/api/v1/runs/{id}/verify` | `{expected_version,key,claim_id?,ref_id?,anchor_id?,excerpt?}` | 200 `{results[...]}`（INPUT_FROZEN 起可用；anchor 不匹配→200 unresolved） | 409 STATE_CONFLICT；422 INVALID_SCHEMA；403；404 UNKNOWN_REF |
 | GET `/api/v1/artifacts/{artifact_id}/preview?range=&format=text\|diff\|json` | — | 200 有界内容 | 404；413 SIZE_LIMIT |
-| POST `/api/v1/runs/{id}/deliver` | `{expected_version,key,mode:plan\|preview\|execute,strategy:winner\|fusion}` | 200/202 `{delivery_id,version,state,preview_ref}`；plan 不写版本 | 409 STATE_CONFLICT（非 VERDICT_FROZEN/COMPLETED）/BLIND_COMPROMISED；422 UNSUPPORTED_FORMAT |
+| POST `/api/v1/runs/{id}/deliver` | `{expected_version,key,mode:plan\|preview\|execute,delivery_strategy:winner\|fusion}` | plan/preview 200（不写版本）；execute 202 `{delivery_id,version,state,preview_ref}` | 409 STATE_CONFLICT（非 VERDICT_FROZEN/COMPLETED）/BLIND_COMPROMISED；422 UNSUPPORTED_FORMAT |
 | POST `/api/v1/runs/{id}/decisions` | `{expected_version,key,claim_id,decision_type,reason,base_version}` | 201 `{decision_id,version}`；不改 Run 状态 | 409 VERSION_CONFLICT/BASE_SUPERSEDED；422 |
 
 - 授权/CSRF/Origin/Host 全部沿用 Gate A；`expected_version` 仍为 run stream last_seq；`/decisions` 允许在 Run 终态后追加（R17 只约束 Run 状态，Decision 为独立追加记录）；`supersedes` 旧审批失效（新 Decision/新 DeliveryVersion，旧物保留）。
 - 未支持格式：200 + `parse_status=unsupported`（evidence/manifest 明确），不伪造 404；preview 对 unsupported 返回 200 `{unsupported:true}`。
+- decision_type 枚举 accept/reject/amend/override；`delivery_strategy` 避免与 run `strategy` 混淆；evidence `artifact_id` 指向源文件冻结 artifact。
 - Web 仅评审页内嵌锚点/预览 + 最小结构化操作；CLI `verify --anchor/--claim`（保留旧 `--slot/--finding`）、`deliver`、`decision`。
 
 ## 7. 数值阈值（P1-4 冻结）
@@ -93,6 +168,7 @@ Claim/check 关系可回查：decision→claim→check→evidence→artifact。
 | HTTP 输出 | `http_api.max_output_bytes=1 MiB`（默认）；schema `maxBytes` 独立 |
 | HTTP 超时 | `timeout_seconds=120`（默认，正数） |
 | evidence ingest | 总时长 ≤ 300s；超时 → parse_status=unsupported(coverage) |
+| review 预算 | `review.max_judge_requests=16`、`review.max_tool_rounds=8`；超限 → REVIEW_INCOMPLETE(budget)，不重试 |
 | config 路由 | 新字段通过 `config.py` 白名单（未知键拒绝）、`config.schema.json`、`config/agents.example.json` 三处同步 |
 
 ## 8. 文件清单（补充 P2-4）
