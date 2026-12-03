@@ -65,6 +65,11 @@ def build_parser() -> argparse.ArgumentParser:
     internal = subparsers.add_parser("_run", help=argparse.SUPPRESS)
     internal.add_argument("run_id")
     internal.add_argument("--root", default=".")
+
+    doctor = subparsers.add_parser("doctor", help="Read-only diagnostics; explicit index rebuild/recovery")
+    doctor.add_argument("--root", default=".")
+    doctor.add_argument("--rebuild-index", action="store_true")
+    doctor.add_argument("--recover-run")
     return parser
 
 
@@ -106,6 +111,27 @@ def main(argv=None) -> int:
         return 0
     if args.command == "cancel":
         print(json.dumps(cancel_run(args.root, args.run_id), ensure_ascii=False))
+        return 0
+    if args.command == "doctor":
+        from arena.runtime import recovery
+        from arena.storage import projection
+
+        runs_root = Path(args.root).resolve() / "runs"
+        db_path = runs_root / "index.db"
+        payload: dict = {}
+        try:
+            if args.recover_run:
+                payload["recovery"] = recovery.recover_run(runs_root, args.recover_run)
+            if args.rebuild_index:
+                payload["rebuild"] = projection.rebuild_index(runs_root, db_path)
+            payload.update(recovery.scan_runs(runs_root))
+            payload["catalog"] = recovery.verify_catalog_readable(runs_root)
+            payload["index_state"] = projection.index_state(db_path)
+        except Exception as exc:
+            payload["error"] = str(exc)
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 2
+        print(json.dumps(payload, ensure_ascii=False, indent=2))
         return 0
     if args.command == "_run":
         run_existing(args.root, args.run_id)

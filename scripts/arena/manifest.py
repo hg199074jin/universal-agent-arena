@@ -70,6 +70,8 @@ class Run:
             "workspace_type": self.manifest["workspace_type"],
             "review_depth": self.manifest["review_depth"],
             "state": self.manifest["state"],
+            "run_state": self.manifest.get("run_state", "CREATED"),
+            "blind_state": self.manifest.get("blind_state", "SEALED"),
             "heartbeat": self.manifest.get("heartbeat", 0),
             "workers": workers,
             "judge_packet": self.manifest.get("judge_packet"),
@@ -99,6 +101,7 @@ def create_run(
     secrets.SystemRandom().shuffle(shuffled)
     slot_to_worker = dict(zip(slots, shuffled))
     now = _now()
+    create_key = f"create:{run_id}"
     manifest = {
         "schema_version": "1.0",
         "run_id": run_id,
@@ -109,6 +112,9 @@ def create_run(
         "workspace_type": workspace_type,
         "review_depth": review_depth or config.review_depth,
         "state": "CREATED",
+        "run_state": "CREATED",
+        "blind_state": "SEALED",
+        "create_key": create_key,
         "heartbeat": 0,
         "config": config.to_dict(),
         "permission_profile": config.permission_profile,
@@ -137,6 +143,15 @@ def create_run(
     run.save_manifest()
     _atomic_write_json(run.progress_map_path, slot_to_worker, 0o600)
     run.save_public_status()
+    from .runtime.lifecycle import create_initial_event
+
+    create_initial_event(
+        run,
+        task_sha256=task_sha256,
+        workspace_type=workspace_type,
+        race_type=manifest["race_type"],
+        requested_workers=len(worker_ids),
+    )
     return run
 
 

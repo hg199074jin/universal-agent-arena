@@ -139,6 +139,9 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
     run.manifest["blind_compromised"] = residual_risk
     run.save_manifest()
     run.save_public_status()
+    from .runtime import lifecycle
+
+    lifecycle.transition_if(run, "VERIFYING", "JUDGING", reason="judge_packet_built")
     return packet
 
 
@@ -156,6 +159,22 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
         "blind_map_sha256": _sha256(run.run_dir / "blind-map.json"),
     }
     _atomic_write(freeze_path, json.dumps(freeze, indent=2, sort_keys=True) + "\n")
+    from .runtime import lifecycle
+
+    lifecycle.append_run_event(
+        run,
+        "VERDICT_FROZEN",
+        {
+            "verdict_hash": freeze["verdict_sha256"],
+            "scorecard_hash": freeze["scorecard_sha256"],
+            "packet_hash": freeze["packet_hash_sha256"],
+            "blind_map_hash": freeze["blind_map_sha256"],
+            "version": 1,
+        },
+        key=f"verdict-frozen:{run.manifest['run_id']}",
+        visibility="public",
+    )
+    lifecycle.transition_if(run, "JUDGING", "VERDICT_FROZEN", reason="verdict_frozen")
 
 
 def _load_run(root: str | Path, run_id: str) -> Run:
@@ -189,6 +208,21 @@ def reveal(root: str | Path, run_id: str) -> dict[str, Any]:
     if actual != expected:
         raise JudgePacketError("packet content hash mismatch")
     blind_map = json.loads(blind_map_path.read_text())
+    from .runtime import lifecycle
+
+    lifecycle.append_run_event(
+        run,
+        "REVEALED",
+        {
+            "verdict_hash": freeze["verdict_sha256"],
+            "reason": "operator_reveal_after_freeze",
+        },
+        key=f"revealed:{run_id}",
+        visibility="public",
+    )
+    run.manifest["blind_state"] = "REVEALED"
+    run.save_manifest()
+    lifecycle.transition_if(run, "VERDICT_FROZEN", "COMPLETED", reason="revealed")
     return {
         "run_id": run_id,
         "mapping": blind_map,

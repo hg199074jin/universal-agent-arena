@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena authoritative event envelope v1",
+  "description": "Documentation schema. Runtime validation lives in scripts/arena/runtime/events.py (strict types, hash chain, LF-only parsing).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "stream_id",
+    "run_id",
+    "seq",
+    "event_id",
+    "idempotency_key",
+    "prev_hash",
+    "occurred_at",
+    "kind",
+    "public_slot",
+    "attempt_id",
+    "visibility",
+    "payload",
+    "sha256"
+  ],
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1},
+    "stream_id": {"type": "string"},
+    "run_id": {"type": ["string", "null"]},
+    "seq": {"type": "integer", "minimum": 1},
+    "event_id": {"type": "string"},
+    "idempotency_key": {"type": ["string", "null"]},
+    "prev_hash": {"type": ["string", "null"]},
+    "occurred_at": {"type": "string"},
+    "kind": {"type": "string"},
+    "public_slot": {"type": ["string", "null"]},
+    "attempt_id": {"type": ["string", "null"]},
+    "visibility": {"type": "string", "enum": ["private", "public"]},
+    "payload": {"type": "object"},
+    "sha256": {"type": "string"}
+  }
+}

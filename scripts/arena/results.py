@@ -164,7 +164,10 @@ def determine_quorum(valid_count: int, requested_count: int) -> dict[str, Any]:
 
 
 def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
+    from .runtime import lifecycle
+
     schema_path = Path(root) / "schemas" / "worker-result.schema.json"
+    lifecycle_ok = lifecycle.has_event_stream(run)
     valid_count = 0
     integrity_failed = bool(run.manifest.get("integrity_events"))
     for worker_id, worker in run.manifest["workers"].items():
@@ -186,6 +189,21 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
         )
         worker["eligible"] = eligibility["eligible"]
         worker["eligibility"] = eligibility
+        if lifecycle_ok:
+            attempt_id = f"{run.manifest['run_id']}:{worker_id}:1"
+            lifecycle.append_run_event(
+                run,
+                "RESULT_FROZEN",
+                {
+                    "attempt_id": attempt_id,
+                    "eligible": eligibility["eligible"],
+                    "reasons": eligibility["reasons"],
+                    "verification": eligibility["verification"],
+                    "parse_status": parsed.parse_status,
+                },
+                key=f"result-frozen:{run.manifest['run_id']}:{worker_id}",
+                attempt_id=attempt_id,
+            )
         if parsed.result is not None:
             result_path = run.run_dir / "workers" / worker_id / "result.json"
             result_path.write_text(json.dumps(parsed.result, indent=2, ensure_ascii=False) + "\n")
@@ -199,6 +217,9 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
             markdown.chmod(0o600)
         if eligibility["eligible"]:
             valid_count += 1
+    if lifecycle_ok:
+        lifecycle.transition_if(run, "RUNNING", "CANDIDATES_FROZEN", reason="results_frozen")
+        lifecycle.transition_if(run, "CANDIDATES_FROZEN", "VERIFYING", reason="eligibility_computed")
     quorum = determine_quorum(valid_count, len(run.manifest["workers"]))
     run.manifest["quorum"] = quorum
     run.manifest["state"] = "RESULTS_FROZEN"

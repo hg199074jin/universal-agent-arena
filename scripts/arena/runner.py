@@ -133,6 +133,9 @@ def start_run(
     run.manifest["model_evidence"] = model_evidence
     for worker_id, evidence in model_evidence.items():
         run.manifest["workers"][worker_id]["model_evidence"] = copy.deepcopy(evidence)
+    from .runtime import lifecycle
+
+    lifecycle.transition_run(run, "PREFLIGHT", reason="config_validated")
     try:
         if workspace_type == "Document":
             workspaces = prepare_document_workspaces(run.run_dir, input_path, run_config, task_text)
@@ -188,9 +191,29 @@ def start_run(
 
         run.manifest["quorum"] = determine_quorum(0, len(run.manifest["workers"]))
         run.manifest["state"] = "FAILED"
-        run.save_manifest()
-        run.save_public_status()
+        try:
+            lifecycle.transition_run(run, "BLOCKED", reason="no_eligible_workers")
+        except Exception:
+            run.save_manifest()
+            run.save_public_status()
         return run.manifest["run_id"]
+    config_hash = hashlib.sha256(
+        json.dumps(run_config.to_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    lifecycle.freeze_inputs(run, task_sha256=run.manifest["task_sha256"])
+    lifecycle.assign_slots(run, config_hash=config_hash)
+    from .runtime.events import replay as replay_events
+    from .storage.catalog import register_run
+
+    first_event_hash = replay_events(run.run_dir / "events.jsonl")[0].event["sha256"]
+    register_run(
+        root / "runs",
+        run.manifest["run_id"],
+        create_key=run.manifest["create_key"],
+        initial_event_hash=first_event_hash,
+        controlled_path=run.manifest["run_id"],
+    )
+    lifecycle.transition_run(run, "QUEUED", reason="registered")
     runner = subprocess.Popen(
         [sys.executable, "-I", str(Path(__file__).resolve().parents[1] / "arena.py"), "_run", run.manifest["run_id"], "--root", str(root)],
         stdin=subprocess.DEVNULL,
@@ -200,6 +223,7 @@ def start_run(
     )
     run.manifest["runner"] = {"pid": runner.pid, "start_token": pid_start_token(runner.pid)}
     threading.Thread(target=runner.wait, daemon=True).start()
+    lifecycle.transition_run(run, "RUNNING", reason="runner_spawned")
     run.manifest["state"] = "RUNNING"
     run.save_manifest()
     run.save_public_status()
@@ -273,6 +297,13 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
         cleaned = False
     # Uncertain cleanup must never present as a clean CANCELLED run (T05).
     final_state = "CANCELLED" if cleaned else "INTERRUPTED"
+    from .runtime import lifecycle
+
+    if lifecycle.has_event_stream(run):
+        try:
+            lifecycle.transition_run(run, final_state, reason="cancel")
+        except Exception:
+            pass  # legacy/terminal states keep compatibility fields only
     run.manifest["state"] = final_state
     run.manifest["integrity_events"].append({"type": "CANCEL", "cleanup_verified": cleaned})
     for worker in run.manifest["workers"].values():
@@ -344,8 +375,59 @@ def run_existing(root: str | Path, run_id: str) -> None:
         update_worker_status(run, worker_id, status=status)
         update_public_status(run, state="RUNNING")
 
+    from .runtime import lifecycle
+    from .runtime.telemetry import TelemetryStore, record_summary
+
+    lifecycle_ok = lifecycle.has_event_stream(run)
+    slot_by_worker = {worker_id: slot for slot, worker_id in run.slot_to_worker.items()}
+    telemetry = TelemetryStore(run.run_dir, max_bytes=config.telemetry_max_bytes) if lifecycle_ok else None
+
+    def on_update_with_telemetry(worker_id: str, status: str) -> None:
+        on_update(worker_id, status)
+        if telemetry is not None:
+            telemetry.record(
+                slot=slot_by_worker.get(worker_id, "?"),
+                kind="WORKER_STATUS",
+                summary=status,
+                attempt_id=f"{run.manifest['run_id']}:{worker_id}:1",
+            )
+
+    attempt_ids: dict[str, str] = {}
+    if lifecycle_ok:
+        for item in runtime["workers"]:
+            worker_id = item["worker_id"]
+            attempt_id = f"{run.manifest['run_id']}:{worker_id}:1"
+            attempt_ids[worker_id] = attempt_id
+            lifecycle.append_run_event(
+                run,
+                "ATTEMPT_CREATED",
+                {
+                    "attempt_id": attempt_id,
+                    "slot": slot_by_worker.get(worker_id),
+                    "attempt_no": 1,
+                    "retry_of": None,
+                    "config_hash": item.get("task_sha256", ""),
+                },
+                key=f"attempt-created:{attempt_id}",
+                slot=slot_by_worker.get(worker_id),
+                attempt_id=attempt_id,
+            )
+            lifecycle.append_run_event(
+                run,
+                "EXTERNAL_INTENT",
+                {
+                    "operation_id": f"spawn:{attempt_id}",
+                    "kind": "cli_spawn",
+                    "target": worker_id,
+                    "attempt": attempt_id,
+                    "request_hash": item.get("task_sha256", ""),
+                },
+                key=f"spawn-intent:{attempt_id}",
+                attempt_id=attempt_id,
+            )
+
     try:
-        results = Scheduler(config.max_concurrency).run(specs, on_update=on_update)
+        results = Scheduler(config.max_concurrency).run(specs, on_update=on_update_with_telemetry)
     except BaseException:
         _cleanup_worker_groups(run)
         raise
@@ -391,12 +473,51 @@ def run_existing(root: str | Path, run_id: str) -> None:
             run.manifest["integrity_events"].append({"worker": result.worker_id, "type": "FREEZE_FAILED", "detail": str(exc)})
         run.save_manifest()
         run.save_public_status()
+    if lifecycle_ok:
+        for result in results:
+            attempt_id = attempt_ids.get(result.worker_id)
+            if not attempt_id:
+                continue
+            lifecycle.append_run_event(
+                run,
+                "WORKER_FINISHED",
+                {
+                    "attempt_id": attempt_id,
+                    "status": result.status,
+                    "reason": result.reason,
+                    "exit_code": result.returncode,
+                    "cleanup_verified": result.cleanup_verified,
+                },
+                key=f"worker-finished:{attempt_id}",
+                attempt_id=attempt_id,
+            )
+            lifecycle.append_run_event(
+                run,
+                "EXTERNAL_RESULT",
+                {
+                    "operation_id": f"spawn:{attempt_id}",
+                    "status": result.status,
+                    "observed": {"returncode": result.returncode},
+                },
+                key=f"spawn-result:{attempt_id}",
+                attempt_id=attempt_id,
+            )
+    if telemetry is not None:
+        telemetry.close()
+        record_summary(
+            run.run_dir / "events.jsonl",
+            run_id=run.manifest["run_id"],
+            slot="run",
+            attempts=len(results),
+            duration_seconds=sum(item.elapsed_seconds for item in results),
+        )
     try:
         from .results import finalize_results
         from .judge_packet import build_judge_packet
 
         quorum = finalize_results(run, root)
         if quorum["valid_count"] == 0:
+            lifecycle.transition_if(run, "VERIFYING", "FAILED", reason="no_valid_candidate")
             update_public_status(run, state="FAILED")
             return
         if quorum["valid_count"] == quorum["requested_count"]:
