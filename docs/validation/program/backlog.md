@@ -1,33 +1,37 @@
 # Backlog — Universal Agent Arena V1.5→V3.0 全周期
 
-## P0/P1（Phase A 必须修复）
+## P0/P1（Phase A 必须修复）—— 全部完成 ✅
 
-- [ ] B01 资格判定重复：runner.py 与 results.py 各自重算 eligibility；统一单一资格函数 `arena/eligibility.py`（覆盖 scheduler 第三处判定：WorkerResult.eligible 属性删除，只留原始事实）；Build 无验收不得标 PASSED/正式胜者。RED：B01a/B01b。
-- [ ] B02 配置加载未实现优先级：`start` 仅 `--config` 或默认；实现显式 > ARENA_CONFIG > repo agents.local.json > 默认，记录来源，CLI/Web/Skill 一致；无效显式报错不静默回退。
-- [ ] B03 preflight 自动修复全局配置：改为默认 check-only；授权 repair 走锁/备份/原子写/回读；报告差异并可阻断不安全启动（exit 2）；不改 Magpie。
-- [ ] B04 模型证据不足：requested/configured/observed 三层分开记录，未知 null+reason；不伪造实际运行模型；匿名投影不暴露。
-- [ ] B05 进程/恢复/日志：PID+启动身份、心跳租约、恢复扫描、残留告警；**有界 I/O**（读分块超限拒绝、写侧截断+marker，g0-closure.md P1-04）；不声称同账号进程已强制隔离。
-- [ ] B06 Quick 轮换不持久化、匿名槽不稳定：冻结稳定 public slot + 独立私有身份映射；轮换持久化；裁判顺序另行随机。
-- [ ] B08a（A 范围）结果体积/路径/日志/输入限额与快照完整性：超大 JSON、日志、文件、symlink/junction、路径穿越、hash 变化按冻结限额（g0-closure.md P1-07 阈值表）拒绝/截断；截断 JSON 不得当 valid。
-- [ ] B09 Mac/Windows 两模式单独 E2E；Windows T31 无环境 BLOCKED。
+- [x] B01 资格判定重复：`arena/eligibility.py` 单一资格函数（process/cleanup/schema/integrity/verification vetoes；Build 无 PASSED 不得标正式）；scheduler 第三处判定删除（WorkerResult.eligible 移除，只留事实）。RED：B01a/B01b 探针 PASS。
+- [x] B02 配置优先级：显式 > ARENA_CONFIG > repo agents.local.json > 默认；`config_source` 记录；无效显式报错不静默回退（test_config_resolution）。
+- [x] B03 preflight：默认 check-only（差异 exit 2 阻断且不写）；`--repair` 须显式（锁+时间戳备份+原子写+回读）；不改 Magpie。
+- [x] B04 模型三层证据：requested/configured/observed 分离；未知 null+reason；匿名投影不暴露；真实 E2E 仅 claude 信封可见、其余 `cli_envelope_not_exposed` 诚实记录。
+- [x] B05 进程/恢复/日志：PID+启动身份 cleanup 校验；不确定→INTERRUPTED/cleanup_uncertain；残留告警；有界 I/O 双向（写侧截断+marker、读侧 tail only、超限拒绝）。
+- [x] B06 Quick 轮换持久化（allocation_key catalog 世代）、稳定匿名槽creation→packet 一致、blind-map 仅私有 0600。
+- [x] B08a（A 范围）结果体积/路径/限额：schema maxBytes/maxProperties、结果 8MiB/深度 64、日志 10MiB 截断、路径穿越/symlink 拒绝；截断不当 valid。
+- [x] B09 Mac E2E 两场真实通过（Document PASS_WITH_NOTES 3/4；Build PASS 2/4；诚实降级记录）；Windows T31 BLOCKED（无环境）。
 
-## P1（Phase A 地基，PoC 验证）
+## P1（Phase A 地基，PoC 验证）—— 全部完成 ✅
 
-- [ ] events.jsonl 追加式事件日志 + hash 链（seq/prev_hash/sha256）+ 伴生锁 + flush/fsync + 损坏 fail-closed。
-- [ ] catalog/events.jsonl 注册/tombstone/跨运行业务事实；未注册不调度；tombstone 排除。
-- [ ] SQLite 派生索引（index_schema_version、关闭连接后重放、INDEX_REBUILDING/lag、缺失索引≠空历史）。
-- [ ] R13 遥测分流（R01 主链之外，高频可丢可采样，不得授权清理/预算释放/重放）。
-- [ ] Run/Attempt/DeliveryVersion/BlindState 三（+Blind）状态机与非法边 409。
-- [ ] 单槽 cancel/replay；API /api/v1 + SSE + 一次性交换码认证（R16）。
-- [ ] 三个 Web 页面 MVP；CLI-only 兼容；clean install/升级/回滚。
+- [x] events.jsonl 追加式事件日志 + hash 链（seq/prev_hash/sha256）+ OS 级伴生锁 + flush/fsync + torn-tail 恢复 + 损坏 fail-closed（两真实进程验收）。
+- [x] catalog 注册/tombstone/终态/未注册残留告警/跨运行事实；symlink 逃逸拒绝。
+- [x] SQLite 派生索引（schema_version、原子重建、INDEX_REBUILDING/MISSING/STALE/OK、并发串行、缺失≠空历史）。
+- [x] R13 遥测分流（非权威、无 fsync、无 seq、8MiB 截断、丢失不影响发现）。
+- [x] Run/Attempt/DeliveryVersion/BlindState 状态机 + 非法边拒绝 + Blind 不可逆。
+- [x] 单槽 cancel/replay（attempt 保留、冻结后拒绝、基准校验）；API /api/v1 + SSE（公共事件）+ 一次性交换码认证（128bit/60s/单次/实例绑定）。
+- [x] 三个 Web 页面（无构建、textContent-only、严格 CSP、CSRF/Origin/Host 门）；CLI-only 兼容；clean install/rollback。
 
 ## P2（记录，不阻断 Phase A）
 
-- 运行器被 SIGKILL 时 worker 可能成孤儿（TERM/INT/HUP 已处理）。
-- Adapter 能力标志按 Phase 0 固定版本硬编码，不解析旧版 --help。
-- 测试完整性固定路径启发式（后续 L1–L2 确定性验收）。
-- 未实现：Review/Deep/严格隔离/多格式解析/融合（T33 deferred）。
-- Linux、Orca 适配器、Track Benchmark、Dashboard 暂缓。
+- [ ] 运行器被 SIGKILL 时 worker 可能成孤儿（TERM/INT/HUP 已处理）。
+- [ ] Adapter 能力标志按 Phase 0 固定版本硬编码，不解析旧版 --help。
+- [ ] 测试完整性固定路径启发式（后续 L1–L2 确定性验收）。
+- [ ] 未实现：Review/Deep/严格隔离/多格式解析/融合（T33 deferred，B-a/B-b 范围）。
+- [ ] Linux、Orca 适配器、Track Benchmark、Dashboard 暂缓。
+
+## 浏览器验收残项（Gate A PARTIAL，遗留）
+
+- [ ] 完整会话 boot 的浏览器内演示：沙箱进程控制阻断（60s 码窗口 vs server 存活）；HTTP 级等价行为已全过。可在普通终端（非沙箱）手动 `arena.py web` 后浏览器打开 URL 补验，不影响 Gate A 其余结论。
 
 ## 明确不做
 

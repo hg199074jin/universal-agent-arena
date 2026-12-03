@@ -4,6 +4,7 @@
   "branch": "feat/arena-v3-program",
   "updated": "2026-12-03",
   "entries": [
+    {"id": "GATE-A", "title": "Gate A 独立验收审阅", "status": "in_progress", "stage": "GateA", "result": "evidence complete (phase-a-evidence.md); independent magpie-reviewer review pending", "evidence": "docs/validation/program/phase-a-evidence.md"},
     {"id": "READ-ALL", "title": "完整阅读全周期/Phase A/架构/评审文档、源码、测试、Schema、配置、Skill、历史报告", "status": "done", "stage": "A01", "evidence": "progress.md 前置阅读记录"},
     {"id": "T00", "title": "基线复跑全部测试并记录实际结果", "status": "done", "stage": "A01", "result": "126 tests OK in 36.159s", "evidence": "本机执行输出，2026-12-03"},
     {"id": "A01.2-B-RED", "title": "B01–B09 RED 核查（先复现再修复）", "status": "done", "stage": "A01", "result": "8/8 RED reproduced (probe SHA a70f8f82…)", "outputs": ["docs/validation/program/traceability.md", "docs/validation/program/preflight.md", "docs/validation/program/plan-task-details.md"]},
@@ -12,12 +13,12 @@
     {"id": "P02", "title": "PoC 注册/tombstone/intent/索引重建", "status": "done", "stage": "A01", "result": "storage/catalog.py+projection.py+runtime/attempts.py; 11 tests; rebuild equivalence after DB deletion", "commit": "91ee0b1"},
     {"id": "P03", "title": "PoC 遥测/状态 reducer 分流", "status": "done", "stage": "A01", "result": "runtime/telemetry.py; 3 tests; 10k writes no fsync/no seq, loss never authorizes", "commit": "91ee0b1"},
     {"id": "P04", "title": "PoC 一次性交换码 HTTP 握手", "status": "done", "stage": "A01", "result": "web/auth.py; 7 tests; replay 409/expired 401/origin 403/instance binding/csrf", "commit": "91ee0b1"},
-    {"id": "G1", "title": "PoC 独立复核门", "status": "in_progress", "stage": "A01"},
-    {"id": "A02", "title": "资格统一/配置优先级/模型三层/进程清理/稳定槽/限界", "status": "pending", "stage": "A02", "tests": "T01–T08"},
-    {"id": "A03", "title": "事件日志/不可变 artifact/catalog/锁/SQLite/遥测/恢复", "status": "pending", "stage": "A03", "tests": "T09–T16"},
-    {"id": "A04", "title": "单槽取消/重跑/API/SSE/认证", "status": "pending", "stage": "A04", "tests": "T17–T24"},
-    {"id": "A05", "title": "三个 Web 页面", "status": "pending", "stage": "A05", "tests": "T25–T28"},
-    {"id": "A06", "title": "自动化/安全/Mac/Windows/安装回滚/Gate A", "status": "pending", "stage": "A06", "tests": "T29–T32"},
+    {"id": "G1", "title": "PoC 独立复核门", "status": "done", "stage": "A01", "result": "PASS after remediation (d25b10c 172 OK; 1f5d8e6 179 OK; final independent review PASS)"},
+    {"id": "A02", "title": "资格统一/配置优先级/模型三层/进程清理/稳定槽/限界", "status": "done", "stage": "A02", "result": "T01–T08 green; commit 1ebb2df", "tests": "T01–T08"},
+    {"id": "A03", "title": "事件日志/不可变 artifact/catalog/锁/SQLite/遥测/恢复", "status": "done", "stage": "A03", "result": "T09–T16 green; commit cb0b863", "tests": "T09–T16"},
+    {"id": "A04", "title": "单槽取消/重跑/API/SSE/认证", "status": "done", "stage": "A04", "result": "T17–T24 green; commits 5136a33 + ac957ee", "tests": "T17–T24"},
+    {"id": "A05", "title": "三个 Web 页面", "status": "done", "stage": "A05", "result": "T25–T28; commit 5e880e4; no-build frontend; Playwright PARTIAL (structural+boot path only; full session boot blocked by sandbox process control + 60s code window)", "tests": "T25–T28"},
+    {"id": "A06", "title": "自动化/安全/Mac/Windows/安装回滚/Gate A", "status": "done", "stage": "A06", "result": "T29/T32 green; T30 Mac real four-CLI E2E x2 (document PASS_WITH_NOTES 3/4; build PASS 2/4; honest degradations recorded); T31 Windows BLOCKED (no environment); commit 32ec7a6; full suite 238 OK in 117.1s", "tests": "T29–T32"},
     {"id": "T33", "title": "Review/Deep/隔离/多格式/融合范围检查", "status": "deferred", "stage": "A06", "note": "明确 deferred/NOT_APPLICABLE，不声称通过未来功能"}
   ]
 }

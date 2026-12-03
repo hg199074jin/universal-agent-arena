@@ -14,6 +14,11 @@
 | G1 独立复核 | `magpie/group/reviewer`（≠ 主开发 free-first）：G1 PASS_WITH_FIXES；CR-001–011 必修、CR-012 可后置；PoC 架构边界确认为可复用种子 | 独立审核 |
 | G1 整改 | commit `d25b10c`：OS 级伴生锁（单一持久锁/flock+msvcrt/无 mtime 夺锁/append 无锁内部重放防自死锁）、Envelope v1 完整校验+golden hash、全 mutation 幂等、torn-tail 先恢复（fsync 备份+RECOVERY_RECORDED）、catalog 根约束/run_id/初始 hash、墓碑终态+registration_hash、Quick payload allocation_key、索引原子重建+INDEX_REBUILDING、遥测 max_bytes 截断、交换码并发恰一成功、landing_path 同源校验、Cookie Secure 可选；全量 `172 tests OK, 37.7s` | 本轮实测 |
 | G1 复审残留整改 | commit `1f5d8e6`：Envelope 严格（nullable 必填/occurred_at UTC 必填/no bool schema/event_id 唯一/必需幂等 key 双侧强制）、注册校验全在全局锁内+symlink 逃逸测试、索引互斥+checkpoint sidecar+损坏 DB→STALE+并发重建串行、LF-only 字节解析+U+2028/2029 round-trip；全量 `179 tests OK, 38.4s` | 本轮实测 |
+| Gate A 全量套件 | 2026-12-03 终跑：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → `Ran 238 tests in 117.142s / OK`（126 基线 + 112 新增） | 本轮实测 |
+| Gate A Mac E2E（Document） | run `20261203-095746-e830cd6d`：3/4 valid（agy FAILED 本机认证等待超时，按规则不自动重试）；PASS_WITH_NOTES；赢家 C=opencode(95)；揭盲 B=codex/C=opencode/D=claude；事件链 38 条 valid、chain_ok True、COMPLETED+REVEALED、blind_compromised=false | 本轮实测（真实 CLI 运行） |
+| Gate A Mac E2E（Build） | run `20261203-100329-2cf29caf`：2/4 valid；agy FAILED（独立验收 FAILED）；claude SUCCESS 但 `tests.commands[0]` 非字符串 → schema 排除（诚实降级）；PASS；赢家 D=opencode(92) | 本轮实测（真实 CLI 运行） |
+| Gate A Web smoke（HTTP） | exchange 200（HttpOnly/SameSite=Strict cookie）+ Origin 403 + Origin 缺失 403 + 回放 409 + 过期 401；session 未认证 401；candidates 投影无身份/路径；doctor --rebuild-index 后 history 两 run 可见 | 本轮实测 |
+| Gate A Web smoke（浏览器，Playwright） | 页面加载（中文标题/三页导航）、fragment→exchange POST 真实发出（401 code-expired 属时序）；完整会话 boot 未演示：沙箱进程控制使后台 server 在码窗口内不可靠（多次尝试：后台 arena.py web、双 fork daemon、osascript 各阶段均无法稳定存活并供导航）——标 PARTIAL 并如实声明，未用 mock 冒充 | 本轮实测（partial，环境阻断） |
 
 ## 历史证据（历史报告，非本轮独立验收）
 
