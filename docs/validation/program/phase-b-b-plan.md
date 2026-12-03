@@ -27,17 +27,17 @@ Python 3.15.2 标准库。DOCX 用 zipfile+ElementTree 最小解析（段落/表
 | 文件 | 内容 |
 |---|---|
 | `scripts/arena/config.py`（P1-3 启用） | 解除 Deep 守卫（仅 `strategy=review` 下可用）；新增校验字段 `review.deep.{top_k,planned_logical_calls,hard_cap,wall_clock_seconds,concurrency}`、`export.max_file_ratio`、`apply.approval_ttl_hours`；三处同步（config.schema.json、agents.example.json） |
-| `scripts/arena/review/deep.py`（P1-4） | `run_deep_review(run_dir, ...) -> DeepReport`：有序阶段清单——① 首轮各裁判独立评分 ② 确定性校验（B-a L1/L2 复跑）③ 共享 Baseline 冻结（`BASELINE_FROZEN` 每 run 恰一次）④ Top-K 争议 ⑤ 2 挑战者单轮质疑 ⑥ 复验 ⑦ ≤1 次集中修正（须引用首轮未见的 ≥1 evidence_ref，否则 `CORRECTION_NO_NEW_EVIDENCE` 拒绝，争议保持 unresolved_reason）⑧ 裁判/仲裁 ⑨ 盲态合成；裁判评分对象 = 修正后版本的 `candidate_hash` |
+| `scripts/arena/review/deep.py`（P1-4） | `run_deep_review(run_dir, ...) -> DeepReport`：有序阶段清单——① 首轮各角色独立分析（产出 Dispute.positions；**不生成 JudgeReview**——裁判从不早于基线）② 确定性校验（B-a L1/L2 复跑）③ 共享 Baseline 冻结（`BASELINE_FROZEN` 每 run 恰一次，spec「候选进入裁判前」）④ Top-K 争议 ⑤ 2 挑战者单轮质疑（产出 `Dispute.challenges`，非 JudgeReview）⑥ 复验 ⑦ ≤1 次集中修正（须引用首轮未见的 ≥1 evidence_ref，否则 `CORRECTION_NO_NEW_EVIDENCE` 拒绝，争议保持 unresolved_reason）⑧ 裁判/仲裁（**唯一**产生 JudgeReview 的阶段：role+order_seed+修正后 candidate_hash）⑨ 盲态合成 |
 | `scripts/arena/review/baseline.py` | 共享 Baseline（`BASELINE_FROZEN`，private，key `baseline-frozen:<run>`）；JudgeReview={role,rubric_hash,baseline_hash,candidate_hash,order_seed,scores,veto,evidence_refs,rationale}（全部 JudgeReview.baseline_hash 相等） |
 | `scripts/arena/review/challenge.py` | Top-K 争议（默认 5）→ 2 挑战者单轮质疑 → 复验 |
 | `scripts/arena/review/panel.py` | Judge Panel：Rule/Evidence-Domain/Red Team/Chief 按预算选择；独立上下文、顺序 seed、rubric 冻结、veto；不简单平均/多数票；身份泄露记 compromised，原裁决不覆盖 |
 | `scripts/arena/review/arbitration.py` | 争议聚类 Dispute={group_ids,positions,materiality,challenges,resolution,unresolved_reason}；未决显式保留 |
-| `scripts/arena/review/budget.py` | logical_stage_calls/api_requests/cli_invocations/turns/token 分列；上限（计划 11/上限 12、wall-clock 1800s、并发 4）运行前冻结；触顶停新增；权威预留/结算不依赖遥测；未知请求不自动重发；CLI 内部轮次无法硬控（明示）；触顶后续作需新授权记录 |
+| `scripts/arena/review/budget.py`（含 M-13 承接：**worker-result 2.0 schema**（B-a 延后项）与 **blind 事实记录** `active_judge_unverified`/`judge_identity_sealed`/`operator_identity_visible`——T05 匿名依赖 blind 事实，实施或显式再延后） | logical_stage_calls/api_requests/cli_invocations/turns/token 分列；上限（计划 11/上限 12、wall-clock 1800s、并发 4）运行前冻结；触顶停新增；**优先预留裁决/交付预算**（spec line 20）；权威预留/结算不依赖遥测；未知请求不自动重发；CLI 内部轮次无法硬控（明示）；触顶后续作需新授权记录 |
 | `scripts/arena/runner.py`（P1-3 派发） | `review_depth=="Deep"`（仅 strategy=review）派发 Deep 编排器；完成后 `run.manifest["review"]` 记录（R11a 保持） |
 | `scripts/arena/judge_packet.py`（P1-3 冻结绑定） | Deep 冻结前置（完成 Deep 评审 + 仲裁已记录）；VERDICT_FROZEN payload 增 `arbitration_hash`、`judge_reviews_hash`、真实 `baseline_hash`（不再 None） |
-| `scripts/arena/review/rule.py`（P1-2） | accuracy/veto 只统计 `layer in {L1,L2}`；L3/L4 实体不影响 B-a 评分（回归测试：追加 L3/L4 后 Rule Judge 报告不变） |
-| `docs/validation/program/state-machines.md` | 新增 R11b 行（Run JUDGING→VERDICT_FROZEN 在 Deep 模式下的仲裁前置） |
-| `tests/unit/review/test_bb_*.py`、`tests/integration/test_deep_review_flow.py` | T04（少数独有正确由测试自算的确定性 check 裁定，非 fixture 标签）；T05（恰一次 BASELINE_FROZEN、全部 JudgeReview.baseline_hash 相等、裁判评修正后 candidate_hash、顺序 seed/匿名；锚点/权重非法拒绝）；T06（超 Top-K/触顶 → 不超冻结预算、不无限重试、未处理争议可见）；T07（修订/仲裁 → 新版本、原 hash 不变；无新增证据停止）；T08（篡改/提前揭盲拒绝；未决不宣称最终） |
+| `scripts/arena/review/rule.py`（P1-2） | accuracy/veto 只统计 `layer in {L1,L2}`；L3/L4 实体不影响 B-a 评分（回归测试：追加 L3/L4 后 Rule Judge 报告不变）；L3/L4 行 `status=verified`（已评）或 `unsupported`（输入缺失），语义在 support_status/sufficiency_status |
+| `docs/validation/program/state-machines.md`（**实施时必须实际写入 R11b 行**，Gate B-b 核验） | Run JUDGING→VERDICT_FROZEN 在 Deep 模式下的仲裁前置 |
+| `tests/unit/runtime/test_poc_events.py`（M-1：断言无新事件 kind 进入 telemetry.jsonl）、`tests/unit/review/test_bb_*.py`、`tests/integration/test_deep_review_flow.py` | T04（少数独有正确由测试自算的确定性 check 裁定，非 fixture 标签）；T05（恰一次 BASELINE_FROZEN、全部 JudgeReview.baseline_hash 相等、裁判评修正后 candidate_hash、顺序 seed/匿名；锚点/权重非法拒绝）；T06（超 Top-K/触顶 → 不超冻结预算、不无限重试、未处理争议可见）；T07（修订/仲裁 → 新版本、原 hash 不变；无新增证据停止）；T08（篡改/提前揭盲拒绝；未决不宣称最终） |
 
 ### BB03 Web 深度评审页（BB-T09/T10）
 
@@ -68,7 +68,7 @@ Python 3.15.2 标准库。DOCX 用 zipfile+ElementTree 最小解析（段落/表
 
 ## 2. 契约与事件
 
-实体 schema（B-a 一实体一 schema 惯例，`schemas/`）：ClaimGroup、Dispute、JudgeReview、Baseline、ApplyPlan/Approval、ExportRecord、`SupportCheck`/`SufficiencyCheck`（或扩展 check.schema per P1-2a）。
+实体 schema（B-a 一实体一 schema 惯例，`schemas/`）：ClaimGroup、Dispute、JudgeReview、Baseline、ApplyPlan/Approval、ExportRecord、`SupportCheck`/`SufficiencyCheck`（混合：check.schema layer 枚举扩 L3/L4 + support_status/sufficiency_status 字段）。
 
 事件（events.py:43-65 `REQUIRES_IDEMPOTENCY`；遥测不感知该集合，新增 kind 需断言测试）：
 
@@ -79,12 +79,12 @@ Python 3.15.2 标准库。DOCX 用 zipfile+ElementTree 最小解析（段落/表
 | JUDGE_REVIEW_RECORDED | `judge-review:<run>:<role>:<order_seed>` | private |
 | ARBITRATION_RECORDED | `arbitration:<run>:<version>` | private |
 | DEEP_REVIEW_COMPLETED | `deep-completed:<run>` | private |
-| REVIEW_BUDGET_REACHED | `budget:<run>:<metric>` | private |
 | DELIVERY_EXPORTED | `export:<delivery_id>:<version>:<format>` | public |
 | BUILD_APPLY_PLANNED/APPROVED/APPLIED/VERIFIED | `apply:<run>:<step>:<plan_hash>` | public（plan/verify public；approve/apply private→揭盲后投影） |
 | BUILD_APPLY_FAILED | `apply-failed:<run>:<plan_hash>` | private |
-| APPLY_REJECTED | `apply-rejected:<run>:<reason>` | private |
-| EXPORT_REFUSED | `export-refused:<delivery_id>:<reason>` | private |
+| APPLY_REJECTED | `apply-rejected:<run>:<plan_hash>:<reason>` | private |
+| EXPORT_REFUSED | `export-refused:<delivery_id>:<version>:<format>:<reason>` | private |
+| REVIEW_BUDGET_REACHED | `budget:<run>:<metric>:<cap>`（cap 入键避免授权续作后二次 REACHED 误 409） | private |
 
 ## 3. 阈值与来源（P1-8）
 
@@ -99,7 +99,7 @@ Python 3.15.2 标准库。DOCX 用 zipfile+ElementTree 最小解析（段落/表
 
 ## 4. RED 证据与提交顺序
 
-每个 BB 先 RED（ImportError/AttributeError，命令+exit code+HEAD 记录）再 GREEN；BB-T14/15 为验收/回归（ACCEPTANCE 标记，不自证 PASS）；BB-T13 同 T12 走 RED。
+每个 BB 先 RED（ImportError/AttributeError，命令+exit code+failing test names+HEAD 记录，BRE commit 先于 GREEN commit）再 GREEN；BB-T14/15 为验收/回归（ACCEPTANCE 标记，不自证 PASS）；BB-T13 同 T12 走 RED。
 
 ## 5. 授权状态与 Gate B-b 记录
 
@@ -122,7 +122,7 @@ Python 3.15.2 标准库。DOCX 用 zipfile+ElementTree 最小解析（段落/表
 | BB-T09 | 无三栏页/无 review 投影 API | 原件/锚点/待核实/反证可追溯；改判留理由 |
 | BB-T10 | 无复验触发 | 复验 = verify→deliver execute → 新 DeliveryVersion、旧审批失效、Run 不回退（R17）、默认盲态 |
 | BB-T11 | 无 export | 同源 MD/JSON/Word/Excel/PDF 一致；中文/分页；拒绝覆盖/公式注入（实测子项无授权 BLOCKED） |
-| BB-T12 | 无 apply | dirty/HEAD/未批准 → 拒绝无修改；批准只应用精确计划；失败 → preimage+applied 清单、不回滚 |
+| BB-T12 | 无 apply | dirty/HEAD/未批准 → 拒绝无修改；批准只应用精确计划；失败 → preimage+applied 清单、不回滚（不停手，冻结语义） |
 | BB-T13 | 无 apply（同 T12 RED） | 集成失败 → 不合并、保留 Winner/恢复证据 |
 | BB-T14 | — | 可选 PoC 独立证据；未启用 not_supported；Tier2 held_out_verified 标注规则 |
 | BB-T15 | ACCEPTANCE | 真实 Deep 双模式（待授权 BLOCKED 则单列） |
