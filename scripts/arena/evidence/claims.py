@@ -142,4 +142,7 @@ def check_sufficiency(
     )
     check["sufficiency_status"] = sufficiency
     check["claim_kind"] = kind
+    # L4 carries the cited refs exactly like L3 so the review projection can
+    # surface them (anchor ids only — never excerpt text).
+    check["evidence_refs"] = resolved_evidence
     return check

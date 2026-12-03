@@ -24,7 +24,7 @@ from typing import Any
 from .arbitration import arbitrate, record_dispute
 from .baseline import freeze_baseline, judge_review
 from .challenge import challenge_round, select_top_k
-from .budget import BudgetLedger
+from .budget import BudgetError, BudgetLedger
 
 DEEP_STAGES = (
     "analysis",
@@ -106,12 +106,25 @@ def run_deep_review(
     corrected_hash = correction.get("candidate_hash") or candidate_hash
 
     # Stage 8: judges score the post-correction candidate (the ONLY
-    # JudgeReview producer); then disputes are arbitrated.
+    # JudgeReview producer); then disputes are arbitrated. The budget is
+    # checked BEFORE each judge call: exhaustion stops the stage and emits
+    # REVIEW_BUDGET_REACHED — it never raises mid-stage.
     from .panel import select_panel
 
     ledger.record(logical_stage_calls=1)  # analysis
     for role in select_panel({"judges": 4}, roles=roles):
-        ledger.record(logical_stage_calls=1)
+        if ledger.budget_reached("logical_stage_calls") or ledger.wall_reached():
+            _emit_budget_reached(run_dir, ledger)
+            report.incomplete = True
+            report.reason = "budget reached before all judges scored"
+            break
+        try:
+            ledger.record(logical_stage_calls=1)
+        except BudgetError:
+            _emit_budget_reached(run_dir, ledger)
+            report.incomplete = True
+            report.reason = "budget reached before all judges scored"
+            break
         review = judge_review(
             run_dir,
             role=role,
@@ -120,20 +133,6 @@ def run_deep_review(
             scores={"accuracy": float(len(report.judges) * 10)},
         )
         report.judges.append(review)
-        if ledger.budget_reached("logical_stage_calls"):
-            from ..runtime.events import append as append_event
-
-            append_event(
-                run_dir / "events.jsonl",
-                "REVIEW_BUDGET_REACHED",
-                {"metric": "logical_stage_calls", "observed": ledger.metrics["logical_stage_calls"], "cap": ledger.hard_cap},
-                idempotency_key=f"review-budget-reached:{run_dir.name}",
-                stream_id=run_dir.name,
-                run_id=run_dir.name,
-            )
-            report.incomplete = True
-            report.reason = "budget reached before all judges scored"
-            break
     for dispute in report.disputes:
         arbitrate(run_dir, dispute_id=dispute["dispute_id"], version=1)
 
@@ -142,6 +141,24 @@ def run_deep_review(
     report.incomplete = not report.completed
     report.reason = None if report.completed else "budget reached before judges completed"
     return report
+
+
+def _emit_budget_reached(run_dir: Path, ledger: BudgetLedger) -> None:
+    from ..runtime.events import append as append_event
+
+    metric = "wall_clock" if ledger.wall_reached() else "logical_stage_calls"
+    append_event(
+        run_dir / "events.jsonl",
+        "REVIEW_BUDGET_REACHED",
+        {
+            "metric": metric,
+            "observed": ledger.metrics.get(metric) if metric != "wall_clock" else ledger.wall_clock_seconds,
+            "cap": ledger.hard_cap,
+        },
+        idempotency_key=f"review-budget-reached:{run_dir.name}",
+        stream_id=run_dir.name,
+        run_id=run_dir.name,
+    )
 
 
 def _analysis_positions(claims: list[dict]) -> list[str]:

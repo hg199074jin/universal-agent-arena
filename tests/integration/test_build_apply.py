@@ -84,6 +84,15 @@ class BuildApplyTests(unittest.TestCase):
         self.assertTrue(verified["verified"])
         self.assertEqual(verified["mismatches"], [])
 
+    def test_verify_apply_accepts_repo_as_str(self):
+        # Round-3 P1-4: the web layer passes manifest source_root (a str); a
+        # non-empty plan used to raise TypeError on `repo / relative`.
+        plan = self._plan()
+        apply_plan(self.repo, plan, approve_apply(plan, reason="ok"), run_dir=self.run_dir)
+        verified = verify_apply(str(self.repo), plan, run_dir=self.run_dir)
+        self.assertTrue(verified["verified"])
+        self.assertEqual(verified["mismatches"], [])
+
     def test_failure_emits_failed_event_without_rollback(self):
         plan = self._plan()
         plan = {
@@ -137,6 +146,24 @@ class ApprovalBindingTests(unittest.TestCase):
         with self.assertRaises(ApplyError) as ctx:
             apply_plan(self.repo, self.plan, approval, run_dir=self.run_dir)
         self.assertIn("different target HEAD", str(ctx.exception))
+
+    def test_approval_without_binding_fields_is_refused(self):
+        # P2-1: a record that omits repo/git_common_dir/target_head is refused
+        # fail-closed, not silently skipped.
+        with self.assertRaises(ApplyError) as ctx:
+            apply_plan(
+                self.repo, self.plan,
+                {"approved": True, "plan_hash": self.plan["plan_hash"], "expires_at": "2999-01-01T00:00:00Z"},
+                run_dir=self.run_dir,
+            )
+        self.assertIn("binding fields", str(ctx.exception))
+
+    def test_git_common_dir_binding_is_absolute(self):
+        approval = approve_apply(self.plan, reason="ok")
+        self.assertTrue(Path(approval["git_common_dir"]).is_absolute())
+        # Same repo, same binding: apply proceeds.
+        result = apply_plan(self.repo, self.plan, approval, run_dir=self.run_dir)
+        self.assertEqual(result["applied"], ["module.py"])
 
     def test_expired_approval_is_refused(self):
         from datetime import datetime, timedelta, timezone

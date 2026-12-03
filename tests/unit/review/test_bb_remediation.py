@@ -155,6 +155,17 @@ class BudgetSemanticsTests(unittest.TestCase):
         with self.assertRaises(BudgetError):
             ledger.record(logical_stage_calls=1)
 
+    def test_budget_exhaustion_stops_judges_and_emits_event(self):
+        # P2-3: exhaustion must stop the judge stage (never raise mid-stage)
+        # and record REVIEW_BUDGET_REACHED.
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp)
+            report = run_deep_review(run_dir, planned_logical_calls=1, hard_cap=1)
+            self.assertTrue(report.incomplete)
+            self.assertEqual(report.judges, [])
+            events = [json.loads(line)["kind"] for line in (run_dir / "events.jsonl").read_text().splitlines()]
+            self.assertIn("REVIEW_BUDGET_REACHED", events)
+
     def test_unknown_request_never_resent(self):
         from arena.review.budget import BudgetLedger
 

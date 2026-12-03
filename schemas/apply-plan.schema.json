@@ -8,7 +8,8 @@
     "plan_hash",
     "repo",
     "target_head",
-    "files"
+    "files",
+    "patches"
   ],
   "properties": {
     "step": {
@@ -26,6 +27,12 @@
     "files": {
       "type": "array",
       "items": {
+        "type": "string"
+      }
+    },
+    "patches": {
+      "type": "object",
+      "additionalProperties": {
         "type": "string"
       }
     }

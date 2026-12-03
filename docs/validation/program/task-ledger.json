@@ -2,7 +2,7 @@
   "program": "universal-agent-arena-v1.5-to-v3",
   "baseline_commit": "2a441d38d054b4cfac9c5445514cae7ab7e48e9b",
   "branch": "feat/arena-v3-program",
-  "updated": "2026-12-03",
+  "updated": "2026-12-04",
   "entries": [
     {
       "id": "GATE-A",
@@ -186,7 +186,7 @@
       "task": "BB01",
       "title": "DOCX + L3/L4 + ClaimGroup",
       "status": "done",
-      "red_commit": null,
+      "red_commit": "6976f9f",
       "green_commit": "892bb1c",
       "evidence": "BB-T01..03: 12 tests; extractor 1.1; deterministic merge"
     },
@@ -194,7 +194,7 @@
       "task": "BB02",
       "title": "Deep/Panel/Arbitration/Budget",
       "status": "done",
-      "red_commit": null,
+      "red_commit": "94bdc11",
       "green_commit": "193c627",
       "evidence": "BB-T04..08: single baseline, ordered stages, budget caps, R11b"
     },

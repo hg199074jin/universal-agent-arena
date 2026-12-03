@@ -108,6 +108,92 @@ class DeepReviewApiTests(unittest.TestCase):
         self.assertEqual(status, 202)
         self.assertIn("sha256", exported)
 
+    # ---- Round-3 P1-1: _export_impl must honor requested_version ----
+
+    def _version(self, run_id):
+        return len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines())
+
+    def _run_with_deliveries(self, key, versions):
+        self._exchange()
+        run_id = self._create_run(key)
+        delivery_dir = self.root / "runs" / run_id / "deliveries" / run_id
+        delivery_dir.mkdir(parents=True)
+        for v in versions:
+            (delivery_dir / f"v{v}.json").write_text(
+                json.dumps(
+                    {"delivery_id": run_id, "version": v, "claims": [{"claim_id": f"c-v{v}", "status": "included"}]}
+                )
+            )
+        return run_id
+
+    def test_exports_honor_requested_version(self):
+        run_id = self._run_with_deliveries("exp-ver-1", [1, 2, 10])
+        status, exported = self.request(
+            "POST", f"/api/v1/runs/{run_id}/exports",
+            {"expected_version": self._version(run_id), "key": "k", "format": "pdf", "version": 1},
+        )
+        self.assertEqual(status, 202, exported)
+        self.assertEqual(exported["version"], 1)
+        html = (self.root / "runs" / run_id / "deliveries" / exported["path"]).read_text()
+        self.assertIn("c-v1", html)
+        self.assertNotIn("c-v10", html)
+
+    def test_exports_without_version_pick_highest_integer(self):
+        # Lexicographic sort would pick v2 over v10; the highest integer wins.
+        run_id = self._run_with_deliveries("exp-ver-2", [2, 10])
+        status, exported = self.request(
+            "POST", f"/api/v1/runs/{run_id}/exports",
+            {"expected_version": self._version(run_id), "key": "k", "format": "pdf"},
+        )
+        self.assertEqual(status, 202, exported)
+        self.assertEqual(exported["version"], 10)
+
+    def test_exports_refuse_missing_version(self):
+        run_id = self._run_with_deliveries("exp-ver-3", [1])
+        status, body = self.request(
+            "POST", f"/api/v1/runs/{run_id}/exports",
+            {"expected_version": self._version(run_id), "key": "k", "format": "pdf", "version": 99},
+        )
+        self.assertIn(status, {404, 409})
+        self.assertIn(body["error_code"], {"NOT_FOUND", "STATE_CONFLICT"})
+
+    def test_exports_refuse_glob_and_traversal_delivery_id(self):
+        run_id = self._run_with_deliveries("exp-ver-4", [1])
+        for bad in ("*", "../" + run_id):
+            status, body = self.request(
+                "POST", f"/api/v1/runs/{run_id}/exports",
+                {"expected_version": self._version(run_id), "key": "k", "format": "pdf", "delivery_id": bad},
+            )
+            self.assertIn(status, {409, 422}, (bad, body))
+            self.assertIn("delivery_id", body["message"])
+        self.assertFalse((self.root / "runs" / run_id / f"{run_id}-v1.pdf").exists())
+
+    # ---- Round-3 P1-2: L4 pending items must carry real evidence refs ----
+
+    def test_review_pending_projects_real_l3_l4_refs(self):
+        self._exchange()
+        run_id = self._create_run("review-refs-1")
+        run_dir = self.root / "runs" / run_id
+        from arena.evidence.checks import record_check
+        from arena.evidence.claims import check_sufficiency, check_support
+
+        l3 = check_support(
+            {"claim_id": "c-l3", "kind": "fact", "statement": "s", "evidence": ["A1"]},
+            anchors={"A1": {"anchor_id": "A1"}},
+            evidence_ok=False,  # unresolved, but the cited ref is known
+        )
+        l4 = check_sufficiency(
+            {"claim_id": "c-l4", "kind": "inference", "statement": "s", "evidence": ["A1"]},
+            anchors={"A1": {"anchor_id": "A1"}},
+        )
+        record_check(run_dir, l3)
+        record_check(run_dir, l4)
+        status, review = self.request("GET", f"/api/v1/runs/{run_id}/review")
+        self.assertEqual(status, 200)
+        pending = {item["claim_id"]: item for item in review["pending"]}
+        self.assertEqual(pending["c-l3"]["refs"], ["A1"])
+        self.assertEqual(pending["c-l4"]["refs"], ["A1"])
+
     def test_apply_refuses_document_run(self):
         self._exchange()
         run_id = self._create_run()
@@ -237,6 +323,28 @@ class BuildApplyWebTests(unittest.TestCase):
         self.assertEqual(verified[0], 200, verified[1])
         self.assertTrue(verified[1]["verified"])
 
+    def test_web_verify_with_nonempty_persisted_plan(self):
+        # Round-3 P1-4: web passes manifest source_root (str) into verify_apply;
+        # a non-empty plan used to raise TypeError -> HTTP 500.
+        from arena.delivery.build_apply import apply_plan, approve_apply, plan_apply
+
+        run_id = self._create_build_run("build-verify-1")
+        run_dir = self.root / "runs" / run_id
+        plan = plan_apply(self.source, files=["module.py"], patches={"module.py": "VALUE = 2\n"})
+        approval = approve_apply(plan, reason="operator")
+        apply_plan(self.source, plan, approval, run_dir=run_dir)
+        (run_dir / "apply" / "plan.json").write_text(json.dumps(plan))
+        approvals_dir = run_dir / "apply" / "approvals"
+        approvals_dir.mkdir(parents=True, exist_ok=True)
+        (approvals_dir / f"{plan['plan_hash']}.json").write_text(json.dumps(approval))
+        status, verified = self.request(
+            "POST", f"/api/v1/runs/{run_id}/apply",
+            {"expected_version": self._version(run_id), "key": "k", "mode": "verify", "plan_hash": plan["plan_hash"]},
+        )
+        self.assertEqual(status, 200, verified)
+        self.assertTrue(verified["verified"])
+        self.assertEqual(verified["mismatches"], [])
+
     def test_build_apply_unapproved_is_refused(self):
         run_id = self._create_build_run("build-2")
         plan = self.request(
@@ -306,6 +414,32 @@ class WebDeepRunTests(unittest.TestCase):
             return response.status, json.loads(raw.decode()) if raw else {}
         except json.JSONDecodeError:
             return response.status, {"raw": raw.decode(errors="replace")}
+
+    def test_web_deep_run_accepts_review_strategy_from_config_ref(self):
+        # Round-3 P2-4: strategy=review may come from the referenced config
+        # rather than the request body; Deep must not be refused then.
+        config = default_config()
+        config.strategy = "review"
+        config.agents = {"claude": AgentConfig(command=str(FAKE_AGENT), enabled=True)}
+        config_path = self.root / "web-config-review.json"
+        config_path.write_text(json.dumps(config.to_dict()))
+        config_handle = handles.register_handle(self.root, config_path, kind="config")["handle"]
+        self._exchange()
+        status, body = self.request(
+            "POST",
+            "/api/v1/runs",
+            {
+                "task_text": "# Task\nReturn the required JSON.\n",
+                "input_handle": self.input_handle,
+                "config_ref": config_handle,
+                "workspace_type": "Document",
+                "review_depth": "Deep",
+                "create_key": "deep-web-cfg-1",
+            },
+        )
+        self.assertEqual(status, 201, body)
+        manifest = json.loads((self.root / "runs" / body["run_id"] / "manifest.json").read_text())
+        self.assertEqual(manifest.get("review_depth"), "Deep")
 
     def test_web_deep_run_records_deep_events(self):
         self._exchange()

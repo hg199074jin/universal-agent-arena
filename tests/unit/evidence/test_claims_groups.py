@@ -65,6 +65,15 @@ class SufficiencyCheckTests(unittest.TestCase):
         )
         self.assertEqual(result["sufficiency_status"], "insufficient")
 
+    def test_sufficiency_persists_evidence_refs(self):
+        # Round-3 P1-2: L4 records must carry the cited refs like L3 does,
+        # otherwise the review projection shows empty refs for L4 items.
+        result = check_sufficiency(
+            {"claim_id": "c8", "kind": "fact", "statement": "s", "evidence": ["A1"]},
+            anchors={"A1": {"anchor_id": "A1"}},
+        )
+        self.assertEqual(result["evidence_refs"], ["A1"])
+
 
 class ClaimGroupTests(unittest.TestCase):
     def _claims(self):

@@ -113,8 +113,6 @@ class ArenaApp:
         workspace_type = body.get("workspace_type", "Document")
         if workspace_type not in {"Document", "Build"}:
             raise ApiError(422, "INVALID_WORKSPACE", "workspace_type must be Document or Build")
-        if body.get("review_depth") == "Deep" and body.get("strategy") != "review":
-            raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review requires strategy=review")
         input_handle = body.get("input_handle")
         if not input_handle:
             raise ApiError(422, "MISSING_INPUT", "input_handle is required")
@@ -144,6 +142,10 @@ class ArenaApp:
         if body.get("strategy") in {"race", "review"} and config.strategy != body["strategy"]:
             # A web run request may choose the run strategy; Deep requires review.
             config.strategy = body["strategy"]
+        if body.get("review_depth") == "Deep" and config.strategy != "review":
+            # Deep is gated on the EFFECTIVE strategy (request override or the
+            # referenced config), never on the request body alone.
+            raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review requires strategy=review")
         preflight_report = None
         if config.model_expectations:
             try:
@@ -604,35 +606,68 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
     def _export_impl(self, root, run_id: str, body: dict):
         from ..delivery.export import ExportError, export_delivery
+        from ..runtime.events import append as append_event
 
         fmt = body.get("format")
         if fmt not in {"word", "excel", "pdf"}:
             raise ApiError(422, "UNSUPPORTED_FORMAT", "format must be word, excel or pdf")
         run_dir = Path(root) / "runs" / run_id
-        delivery_id = body.get("delivery_id") or run_id
+        delivery_id = str(body.get("delivery_id") or run_id)
+        # Validate BEFORE any glob: a simple name only. A delivery_id that is
+        # interpolated into a glob pattern is otherwise the attack surface
+        # (traversal out of deliveries/, wildcard matching other deliveries).
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", delivery_id):
+            raise ApiError(
+                422, "INVALID_DELIVERY_ID", "delivery_id must be a simple name without path or wildcard characters"
+            )
         requested_version = body.get("version")
         delivery_dir = run_dir / "deliveries"
-        candidates = []
-        delivery_root = delivery_dir
-        if delivery_root.exists():
-            for version_path in sorted(delivery_root.glob(f"{delivery_id}/v*.json")):
-                candidates.append(version_path)
-        if not candidates:
-            raise ApiError(409, "STATE_CONFLICT", "no delivery version to export")
-        doc = json.loads(candidates[-1].read_text())
-        version = int(requested_version or doc.get("version") or 1)
-        source_bytes = sum(path.stat().st_size for path in (run_dir / "evidence").rglob("*")) if (run_dir / "evidence").exists() else 0
+        version_dir = delivery_dir / delivery_id
+        if requested_version is not None:
+            # An explicit version is loaded exactly; it is never silently
+            # substituted with the latest one.
+            try:
+                requested_version = int(requested_version)
+            except (TypeError, ValueError):
+                raise ApiError(422, "INVALID_VERSION", "version must be an integer")
+            version_path = version_dir / f"v{requested_version}.json"
+            if not version_path.is_file():
+                raise ApiError(404, "NOT_FOUND", f"delivery {delivery_id} has no version {requested_version}")
+            doc = json.loads(version_path.read_text())
+        else:
+            available: list[tuple[int, Path]] = []
+            if version_dir.is_dir():
+                for candidate in version_dir.glob("v*.json"):
+                    match = re.fullmatch(r"v(\d+)\.json", candidate.name)
+                    if match and candidate.is_file():
+                        available.append((int(match.group(1)), candidate))
+            if not available:
+                raise ApiError(409, "STATE_CONFLICT", "no delivery version to export")
+            # Highest integer version — never lexicographic (v10 sorts before v2).
+            doc = json.loads(max(available, key=lambda item: item[0])[1].read_text())
+        source_bytes = (
+            sum(path.stat().st_size for path in (run_dir / "evidence").rglob("*") if path.is_file())
+            if (run_dir / "evidence").exists()
+            else 0
+        )
         try:
             record = export_delivery(
                 doc, output_dir=delivery_dir, fmt=fmt, source_bytes=source_bytes
             )
         except ExportError as exc:
+            append_event(
+                run_dir / "events.jsonl",
+                "EXPORT_REFUSED",
+                {"reason": str(exc)[:200], "format": fmt, "delivery_id": doc.get("delivery_id")},
+                idempotency_key=f"export-refused:{run_id}:{delivery_id}:{fmt}:{str(exc)[:40]}",
+                stream_id=run_id,
+                run_id=run_id,
+            )
             raise ApiError(
                 409 if "exists" in str(exc) or "ratio" in str(exc) else 422,
                 "EXPORT_REFUSED",
                 str(exc),
             )
-        from ..runtime.events import append as append_event
 
         append_event(
             run_dir / "events.jsonl",
