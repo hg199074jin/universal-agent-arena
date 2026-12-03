@@ -41,6 +41,7 @@ def transition_run(run, to_state: str, *, reason: str | None = None, key: str | 
         "RUN_STATE_CHANGED",
         {"from": from_state, "to": to_state, "reason": reason},
         key=key or f"state:{run.manifest['run_id']}:{to_state}",
+        visibility="public",
     )
     run.manifest["run_state"] = to_state
     run.save_manifest()
@@ -87,6 +88,7 @@ def freeze_inputs(run, *, task_sha256: str, input_manifest_ref: str = "input-man
         "RUN_STATE_CHANGED",
         {"from": from_state, "to": "INPUT_FROZEN", "reason": "input_frozen"},
         key=f"state:{run.manifest['run_id']}:INPUT_FROZEN",
+        visibility="public",
     )
     run.manifest["run_state"] = "INPUT_FROZEN"
     run.save_manifest()

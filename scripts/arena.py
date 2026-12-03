@@ -76,6 +76,11 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument("run_id")
     replay.add_argument("--slot", required=True)
     replay.add_argument("--root", default=".")
+
+    web = subparsers.add_parser("web", help="Start the local loopback Web workbench")
+    web.add_argument("--root", default=".")
+    web.add_argument("--host", default="127.0.0.1")
+    web.add_argument("--port", type=int, default=0)
     return parser
 
 
@@ -156,6 +161,23 @@ def main(argv=None) -> int:
             print(json.dumps(payload, ensure_ascii=False, indent=2))
             return 2
         print(json.dumps(payload, ensure_ascii=False, indent=2))
+        return 0
+    if args.command == "web":
+        from arena.web.app import create_server, issue_startup_url
+
+        try:
+            server = create_server(args.root, args.host, args.port)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        print(json.dumps({"url": issue_startup_url(server), "host": args.host}, ensure_ascii=False), flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            server.shutdown()
+            server.server_close()
         return 0
     if args.command == "_run":
         run_existing(args.root, args.run_id)

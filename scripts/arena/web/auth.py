@@ -135,6 +135,10 @@ class SessionRegistry:
         if not hmac.compare_digest(session.csrf_token, csrf_header or ""):
             raise ExchangeError("origin", "csrf denied")
 
+    def logout(self, cookie_value: str) -> None:
+        with self._lock:
+            self._sessions.pop(cookie_value, None)
+
 
 def cookie_name(instance_id: str) -> str:
     digest = hmac.new(instance_id.encode(), b"cookie-name", hashlib.sha256).hexdigest()[:12]

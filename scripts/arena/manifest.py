@@ -74,7 +74,7 @@ class Run:
             "blind_state": self.manifest.get("blind_state", "SEALED"),
             "heartbeat": self.manifest.get("heartbeat", 0),
             "workers": workers,
-            "judge_packet": self.manifest.get("judge_packet"),
+            "judge_packet_ready": bool(self.manifest.get("judge_packet")),
             "quorum": self.manifest.get("quorum"),
             "blind_compromised": bool(self.manifest.get("blind_compromised", False)),
             "updated_at": self.manifest.get("updated_at"),

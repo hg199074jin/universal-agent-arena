@@ -1,0 +1,512 @@
+"""Local Web API (Phase A, R16/T19-T24): stdlib http.server, loopback only.
+
+No third-party dependencies; no arbitrary file/command access. All mutations
+require same-origin + CSRF + an authorized session; candidate/verdict views are
+sanitized projections of the judge packet, never private run metadata.
+"""
+from __future__ import annotations
+
+import json
+import re
+import secrets
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from ..config import ConfigError, resolve_config
+from ..judge_packet import JudgePacketError, reveal
+from ..preflight import PreflightError, run_model_preflight
+from ..runner import TERMINAL_STATES, SlotError, cancel_run, cancel_slot, load_run, replay_slot, start_run, status_run
+from ..runtime.events import replay as replay_events
+from ..storage import projection
+from .auth import ExchangeError, SessionRegistry, cookie_name, cookie_header, validate_landing_path
+from .handles import HandleError, resolve_handle
+
+MAX_BODY_BYTES = 1024 * 1024
+SSE_POLL_SECONDS = 0.5
+SSE_MAX_SECONDS = 60
+
+
+class ApiError(Exception):
+    def __init__(self, status: int, code: str, message: str, retryable: bool = False):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+        self.message = message
+        self.retryable = retryable
+
+
+def _run_manifest(root: Path, run_id: str) -> dict:
+    try:
+        return json.loads((root / "runs" / run_id / "manifest.json").read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        raise ApiError(404, "NOT_FOUND", "run not found")
+
+
+def _expected_version(root: Path, run_id: str) -> int:
+    stream = root / "runs" / run_id / "events.jsonl"
+    if not stream.exists():
+        return 0
+    return max((record.seq for record in replay_events(stream)), default=0)
+
+
+def _check_version(root: Path, run_id: str, body: dict) -> None:
+    if "expected_version" in body and body["expected_version"] is not None:
+        current = _expected_version(root, run_id)
+        if int(body["expected_version"]) != current:
+            raise ApiError(409, "VERSION_CONFLICT", f"expected_version {body['expected_version']} != {current}")
+
+
+class ArenaApp:
+    def __init__(self, root: str | Path, host: str = "127.0.0.1", port: int = 0):
+        self.root = Path(root).resolve()
+        self.host = host
+        self.port = port
+        self.instance_id = uuid.uuid4().hex
+        self.sessions = SessionRegistry(self.instance_id)
+        self.startup_code = self.sessions.issue_code()
+        self._idempotency_path = self.root / "web" / "idempotency.json"
+        self._lock = threading.Lock()
+
+    # ---- idempotency for run creation ----
+    def _load_idempotency(self) -> dict:
+        try:
+            return json.loads(self._idempotency_path.read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            return {}
+
+    def _save_idempotency(self, data: dict) -> None:
+        self._idempotency_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        tmp = self._idempotency_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+        tmp.chmod(0o600)
+        import os
+
+        os.replace(tmp, self._idempotency_path)
+
+    def create_run(self, body: dict, session) -> tuple[int, dict]:
+        create_key = body.get("create_key")
+        if not isinstance(create_key, str) or not create_key:
+            raise ApiError(422, "MISSING_CREATE_KEY", "create_key is required")
+        request_hash = json.dumps({k: body[k] for k in sorted(body) if k != "expected_version"}, sort_keys=True)
+        with self._lock:
+            store = self._load_idempotency()
+            existing = store.get(create_key)
+            if existing:
+                if existing.get("request_hash") != request_hash:
+                    raise ApiError(409, "IDEMPOTENCY_CONFLICT", "create_key reused with a different request")
+                return 200, {"run_id": existing["run_id"], "version": _expected_version(self.root, existing["run_id"]), "run_state": _run_manifest(self.root, existing["run_id"]).get("run_state")}
+
+        workspace_type = body.get("workspace_type", "Document")
+        if workspace_type not in {"Document", "Build"}:
+            raise ApiError(422, "INVALID_WORKSPACE", "workspace_type must be Document or Build")
+        if body.get("review_depth") == "Deep":
+            raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review is not implemented; use Standard")
+        input_handle = body.get("input_handle")
+        if not input_handle:
+            raise ApiError(422, "MISSING_INPUT", "input_handle is required")
+        try:
+            input_entry = resolve_handle(self.root, input_handle)
+            input_path = Path(input_entry["path"])
+        except HandleError as exc:
+            raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
+        task_text = body.get("task_text")
+        if task_text is None and body.get("task_handle"):
+            try:
+                task_path = Path(resolve_handle(self.root, body["task_handle"])["path"])
+            except HandleError as exc:
+                raise ApiError(422, "INVALID_TASK", str(exc))
+            task_text = task_path.read_text()
+        if not isinstance(task_text, str) or not task_text.strip():
+            raise ApiError(422, "MISSING_TASK", "task_text or task_handle is required")
+        config = None
+        config_path = None
+        if body.get("config_ref"):
+            try:
+                config_path = Path(resolve_handle(self.root, body["config_ref"])["path"])
+            except HandleError as exc:
+                raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
+        resolved = resolve_config(config_path, root=self.root)
+        config = resolved.config
+        preflight_report = None
+        if config.model_expectations:
+            try:
+                preflight_report = run_model_preflight(config)
+            except PreflightError as exc:
+                raise ApiError(409, "PREFLIGHT_MISMATCH", str(exc))
+        tasks_dir = self.root / "web" / "tasks"
+        tasks_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        temp_task = tasks_dir / f"task-{uuid.uuid4().hex}.md"
+        temp_task.write_text(task_text)
+        try:
+            run_id = start_run(
+                self.root,
+                temp_task,
+                input_path,
+                config=config,
+                workspace_type=workspace_type,
+                review_depth="Standard",
+                quick=bool(body.get("quick", False)),
+                rotation=int(body.get("rotation", 0) or 0),
+                preflight_report=preflight_report,
+                config_source={"source": resolved.source, "path": resolved.path},
+            )
+        except ConfigError as exc:
+            raise ApiError(422, "INVALID_CONFIG", str(exc))
+        finally:
+            temp_task.unlink(missing_ok=True)
+        self.sessions.grant_run(session.session_token, run_id)
+        with self._lock:
+            store = self._load_idempotency()
+            store[create_key] = {"request_hash": request_hash, "run_id": run_id}
+            self._save_idempotency(store)
+        return 201, {"run_id": run_id, "version": _expected_version(self.root, run_id), "run_state": "QUEUED"}
+
+    def list_runs(self) -> dict:
+        db = self.root / "runs" / "index.db"
+        state = projection.index_state(db)
+        if state != "OK":
+            return {"items": [], "next_cursor": None, "index_state": state}
+        items = projection.indexed_runs(db)
+        return {"items": items, "next_cursor": None, "index_state": "OK"}
+
+    def candidates(self, run_id: str) -> dict:
+        manifest = _run_manifest(self.root, run_id)
+        packet = manifest.get("judge_packet")
+        if not packet or not Path(packet).exists():
+            return {"pending": True, "run_id": run_id}
+        packet_dir = Path(packet)
+        items = []
+        for candidate_dir in sorted(packet_dir.glob("candidate-*")):
+            slot = candidate_dir.name.replace("candidate-", "")
+            entry: dict[str, Any] = {"slot": slot, "score": None}
+            result_path = candidate_dir / "result.json"
+            if result_path.exists():
+                try:
+                    entry["result"] = json.loads(result_path.read_text())
+                except json.JSONDecodeError:
+                    entry["result"] = None
+            verification = candidate_dir / "verification.json"
+            if verification.exists():
+                try:
+                    entry["verification"] = json.loads(verification.read_text())
+                except json.JSONDecodeError:
+                    entry["verification"] = None
+            items.append(entry)
+        return {"pending": False, "run_id": run_id, "candidates": items}
+
+    def verdict(self, run_id: str) -> dict:
+        judge = self.root / "runs" / run_id / "judge"
+        if not (judge / "freeze.json").exists():
+            return {"pending": True, "run_id": run_id}
+        verdict_text = (judge / "verdict.md").read_text() if (judge / "verdict.md").exists() else ""
+        scorecard = None
+        try:
+            scorecard = json.loads((judge / "scorecard.json").read_text())
+        except (FileNotFoundError, json.JSONDecodeError):
+            pass
+        return {"pending": False, "run_id": run_id, "verdict_markdown": verdict_text, "scorecard": scorecard}
+
+
+class ArenaRequestHandler(BaseHTTPRequestHandler):
+    server_version = "arena"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):  # no logs with identity/path leakage
+        return
+
+    @property
+    def app(self) -> ArenaApp:
+        return self.server.app  # type: ignore[attr-defined]
+
+    # ---- helpers ----
+    def _base_origin(self) -> str:
+        return f"http://{self.headers.get('Host', '')}"
+
+    def _check_host(self) -> None:
+        host = self.headers.get("Host", "")
+        expected = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        if self.app.host == "127.0.0.1":
+            expected.add(f"127.0.0.1:{self.server.server_port}")
+        if host not in expected:
+            raise ApiError(403, "HOST_DENIED", "host not allowed")
+
+    def _origin_allowed(self) -> bool:
+        origin = self.headers.get("Origin")
+        return origin is not None and origin == self._base_origin()
+
+    def _session(self):
+        cookie = self.headers.get("Cookie", "")
+        name = cookie_name(self.app.instance_id)
+        for part in cookie.split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == name and value:
+                try:
+                    return self.app.sessions.session_by_token(value)
+                except ExchangeError as exc:
+                    raise ApiError(exc.http_status, exc.error_code, str(exc))
+        raise ApiError(401, "NO_SESSION", "session required")
+
+    def _require_mutation(self):
+        session = self._session()
+        if not self._origin_allowed():
+            raise ApiError(403, "ORIGIN_DENIED", "origin denied")
+        try:
+            self.app.sessions.check_csrf(session.session_token, self.headers.get("X-CSRF-Token", ""))
+        except ExchangeError as exc:
+            raise ApiError(403, "CSRF_DENIED", str(exc))
+        return session
+
+    def _require_authorized(self, session, run_id: str) -> None:
+        try:
+            self.app.sessions.authorize_run(session.session_token, run_id)
+        except ExchangeError as exc:
+            raise ApiError(403, "RUN_UNAUTHORIZED", str(exc))
+
+    def _read_json(self) -> dict:
+        length = int(self.headers.get("Content-Length") or 0)
+        if length > MAX_BODY_BYTES:
+            raise ApiError(413, "BODY_TOO_LARGE", "request body too large")
+        raw = self.rfile.read(length) if length else b""
+        if not raw:
+            return {}
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise ApiError(400, "INVALID_JSON", "invalid JSON body")
+        if not isinstance(data, dict):
+            raise ApiError(400, "INVALID_JSON", "JSON body must be an object")
+        return data
+
+    def _send_json(self, status: int, payload: dict, headers: dict | None = None) -> None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8") if status != 204 else b""
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'",
+        )
+        for key, value in (headers or {}).items():
+            self.send_header(key, value)
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def _error(self, exc: ApiError) -> None:
+        self._send_json(
+            exc.status,
+            {"error_code": exc.code, "message": exc.message, "retryable": exc.retryable, "request_id": uuid.uuid4().hex},
+        )
+
+    def _route(self, method: str) -> None:
+        try:
+            self._check_host()
+            path = urlsplit(self.path).path
+            if method == "GET" and path == "/api/v1/health":
+                self._send_json(200, {"status": "ok"})
+                return
+            if method == "POST" and path == "/api/v1/session/exchange":
+                self._exchange()
+                return
+            if method == "POST" and path == "/api/v1/session/logout":
+                self._logout()
+                return
+            if method == "POST" and path == "/api/v1/runs":
+                session = self._require_mutation()
+                body = self._read_json()
+                status, payload = self.app.create_run(body, session)
+                self._send_json(status, payload)
+                return
+            if method == "GET" and path == "/api/v1/runs":
+                self._session()
+                self._send_json(200, self.app.list_runs())
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)", path)
+            if method == "GET" and match:
+                self._session()
+                self._send_json(200, status_run(self.app.root, match.group(1)))
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/events", path)
+            if method == "GET" and match:
+                self._session()
+                self._stream_events(match.group(1))
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/candidates", path)
+            if method == "GET" and match:
+                self._session()
+                self._send_json(200, self.app.candidates(match.group(1)))
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/verdict", path)
+            if method == "GET" and match:
+                self._session()
+                self._send_json(200, self.app.verdict(match.group(1)))
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/cancel", path)
+            if method == "POST" and match:
+                self._mutate_run(match.group(1), lambda body: cancel_run(self.app.root, match.group(1)), status=202)
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/slots/([A-D])/cancel", path)
+            if method == "POST" and match:
+                self._mutate_run(
+                    match.group(1),
+                    lambda body: cancel_slot(self.app.root, match.group(1), match.group(2)),
+                    status=202,
+                )
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/slots/([A-D])/replay", path)
+            if method == "POST" and match:
+                self._mutate_run(
+                    match.group(1),
+                    lambda body: replay_slot(self.app.root, match.group(1), match.group(2)),
+                    status=202,
+                )
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/reveal", path)
+            if method == "POST" and match:
+                def do_reveal(body):
+                    try:
+                        return reveal(self.app.root, match.group(1))
+                    except JudgePacketError as exc:
+                        raise ApiError(409, "REVEAL_REFUSED", str(exc))
+
+                self._mutate_run(match.group(1), do_reveal)
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/freeze", path)
+            if method == "POST" and match:
+                self._session()
+                raise ApiError(409, "FREEZE_CLI_ONLY", "freeze is CLI-only in Phase A")
+            if path.startswith("/api/v1/artifacts/"):
+                self._session()
+                raise ApiError(404, "ARTIFACT_NOT_FOUND", "artifact is not available")
+            raise ApiError(404, "NOT_FOUND", "path not found")
+        except ApiError as exc:
+            self._error(exc)
+        except Exception:
+            self._error(ApiError(500, "INTERNAL_ERROR", "internal error"))
+
+    def _mutate_run(self, run_id: str, action, *, status: int = 200) -> None:
+        session = self._require_mutation()
+        self._require_authorized(session, run_id)
+        body = self._read_json()
+        _check_version(self.app.root, run_id, body)
+        try:
+            payload = action(body)
+        except SlotError as exc:
+            raise ApiError(409, "STATE_CONFLICT", str(exc), retryable=False)
+        except (ConfigError, JudgePacketError) as exc:
+            raise ApiError(409, "STATE_CONFLICT", str(exc))
+        self._send_json(status, payload)
+
+    def _exchange(self) -> None:
+        body = self._read_json()
+        code = str(body.get("code") or "")
+        landing = str(body.get("landing_path") or "/")
+        try:
+            session, target = self.app.sessions.exchange(
+                code,
+                origin=self.headers.get("Origin", ""),
+                expected_origin=self._base_origin(),
+                landing_path=landing,
+            )
+        except ExchangeError as exc:
+            raise ApiError(exc.http_status, exc.error_code, str(exc))
+        header = cookie_header(self.app.instance_id, session.session_token)
+        self._send_json(
+            200,
+            {"landing_path": target, "csrf_token": session.csrf_token},
+            headers={"Set-Cookie": header},
+        )
+
+    def _logout(self) -> None:
+        session = self._require_mutation()
+        self.app.sessions.logout(session.session_token)
+        self._send_json(204, {})
+
+    def _stream_events(self, run_id: str) -> None:
+        run_dir = self.app.root / "runs" / run_id
+        if not (run_dir / "events.jsonl").exists():
+            raise ApiError(404, "NOT_FOUND", "run not found")
+        last_event_id = self.headers.get("Last-Event-ID")
+        try:
+            cursor = int(last_event_id) if last_event_id else 0
+        except ValueError:
+            raise ApiError(422, "INVALID_CURSOR", "invalid Last-Event-ID")
+        stream = run_dir / "events.jsonl"
+        telemetry_path = run_dir / "telemetry.jsonl"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        deadline = time.monotonic() + SSE_MAX_SECONDS
+        telemetry_seen = 0
+        try:
+            while time.monotonic() < deadline:
+                for record in replay_events(stream):
+                    if record.seq <= cursor:
+                        continue
+                    if record.event.get("visibility") != "public":
+                        continue
+                    data = json.dumps(
+                        {"seq": record.seq, "kind": record.event["kind"], "run_id": run_id,
+                         "slot": record.event.get("public_slot"), "payload": record.payload},
+                        ensure_ascii=False,
+                    )
+                    self.wfile.write(f"id: {record.seq}\nevent: public_state\ndata: {data}\n\n".encode())
+                    self.wfile.flush()
+                    cursor = record.seq
+                if telemetry_path.exists():
+                    lines = telemetry_path.read_text(errors="replace").splitlines()
+                    for line in lines[telemetry_seen:]:
+                        telemetry_seen += 1
+                        try:
+                            entry = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        self.wfile.write(
+                            f"event: telemetry\ndata: {json.dumps(entry, ensure_ascii=False)}\n\n".encode()
+                        )
+                        self.wfile.flush()
+                self.wfile.write(b": heartbeat\n\n")
+                self.wfile.flush()
+                manifest = _run_manifest(self.app.root, run_id)
+                if manifest.get("state") in TERMINAL_STATES:
+                    break
+                time.sleep(SSE_POLL_SECONDS)
+        except (BrokenPipeError, ConnectionResetError):
+            return
+
+    def do_GET(self):
+        self._route("GET")
+
+    def do_POST(self):
+        self._route("POST")
+
+    def do_PUT(self):
+        self._error(ApiError(405, "METHOD_NOT_ALLOWED", "method not allowed"))
+
+    def do_DELETE(self):
+        self._error(ApiError(405, "METHOD_NOT_ALLOWED", "method not allowed"))
+
+
+def create_server(root: str | Path, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("web is loopback-only; refusing non-loopback host")
+    app = ArenaApp(root, host=host, port=port)
+    server = ThreadingHTTPServer((host, port), ArenaRequestHandler)
+    server.app = app  # type: ignore[attr-defined]
+    server.daemon_threads = True
+    return server
+
+
+def issue_startup_url(server: ThreadingHTTPServer) -> str:
+    app: ArenaApp = server.app  # type: ignore[attr-defined]
+    port = server.server_port
+    return f"http://127.0.0.1:{port}/#code={app.startup_code}"
