@@ -92,7 +92,7 @@ web 仅 loopback（--host 默认 127.0.0.1，非 loopback 拒绝；port=0 自动
 | 端点 | 请求 | 成功 | 错误 |
 |---|---|---|---|
 | GET `/api/v1/runs/{id}/review` | — | 200 `{disputes[{group_ids,positions,materiality,resolution,unresolved_reason}],arbitration_versions,judge_reviews[{role,order_seed,veto,rationale}](脱敏),pending[{claim_id,kind(L3/L4),refs}]}` | 401/403/404 |
-| POST `/api/v1/runs/{id}/exports` | `{expected_version,key,delivery_id,version,format:word\|excel\|pdf}` | 202 `{export_id,format,path}` | 409 STATE_CONFLICT；422 UNSUPPORTED_FORMAT；EXPORT_REFUSED(overwrite/formula) private |
+| POST `/api/v1/runs/{id}/exports` | `{expected_version,key,delivery_id,version,format:word\|excel\|pdf}` | 202 `{export_id,format,path}` | 409 STATE_CONFLICT；422 UNSUPPORTED_FORMAT；404 NOT_FOUND（指定版本缺失）；422 INVALID_DELIVERY_ID；422 INVALID_VERSION；409 STREAM_CORRUPT（版本文件损坏）；EXPORT_REFUSED(overwrite/formula) private |
 | POST `/api/v1/runs/{id}/apply` | `{expected_version,key,mode:plan\|preview\|approve\|apply\|verify,plan_hash(approve/apply/verify),approve:{reason}(approve only)}` | plan/preview 200（preview 不写，与 /deliver 一致）；approve 202（审批绑定 repo+HEAD+plan_hash+result_hash+expires_at）；apply 202；verify 200 | 409 STATE_CONFLICT(dirty/head/unapproved/apply-failed)；422 INVALID_SCHEMA；幂等键 `apply:<run>:<step>:<plan_hash>` |
 - apply 仅允许揭盲终态；公开投影仅 plan_hash/HEAD/counts；approve/apply private→揭盲后投影。
 - **B-b 修订**：`review_depth=Deep` 不再 422 DEEP_UNSUPPORTED（Deep 在 strategy=review 下启用；web/app.py 行同步改 api-contract.md:33 表述）。
