@@ -1,0 +1,19 @@
+# Gate Matrix — Universal Agent Arena V1.5→V3.0
+
+| Gate | 内容 | 进入条件 | 通过标准 | 状态 |
+|---|---|---|---|---|
+| A01.1 | 基线 | origin/main 冻结 commit；独立 worktree + 单分支 | T00 记录真实数量/失败 | DONE（126 OK） |
+| A01.2 | RED 核查 + 细化计划 1 | A01.1 通过 | B01–B09 逐项 RED 复现或证伪；产出 traceability.md、preflight.md、T01–T32 文件级任务 | IN PROGRESS |
+| A01.3 (G0) | 独立预审 | A01.2 完成 | Architect/Security/QA 独立审阅；P0/P1 全部裁定关闭或改写方案；无未决方案问题 | PENDING |
+| G1 | 最小 PoC | G0 通过 | P01–P04 通过独立复核；架构地基（锁/hash/read boundary、集成方式）验证 | PENDING |
+| Gate A (A06) | Phase A 验收 | A02–A06 完成 | T00–T32 全绿；T31 Windows 无环境则 BLOCKED（不降标准）；clean install/rollback 通过；独立审阅无未关闭 P0/P1 | PENDING |
+| B-a / B-b | Review 1+1、HTTP Adapter、锚点、MD/CSV/XLSX/文本 PDF/Git/Test L1–L2、Evidence/Domain Judge、MD/JSON 交付、Winner/Fusion、Build 后验证；DOCX/L3–L4/ClaimGroup/Deep/panel/arbitration/预算/人工复核/导出/Build Apply | Gate A 通过 | 各阶段按 docs/implementation/full-program/02、03 验收矩阵 | PENDING |
+| C | 六策略/DAG/Task Pack/预算/Agent 管理 | B-b 通过 | 按 04-phase-c.md | PENDING |
+| D | 黄金集/Oracle Point ID/Track/试验/指标/排行/建议 | C 通过 | 按 05-phase-d.md | PENDING |
+| F | 集成/回归/安全/恢复/真实产品对比/终审 | D 通过 | 全模块 M01–M10、B01–09、R01–16 traceability；必选 P0/P1=0 | PENDING |
+
+## 不可降级项
+
+- T31（Windows 真机）：无 Windows 环境 → BLOCKED，其他 Gate 不因此放行 Windows 项。
+- 禁止为通过验收而修改真值、降级 P0/P1、伪造结果。
+- Gate A 前不得实施功能代码（PoC 除外）；G0/G1 为硬性前置。

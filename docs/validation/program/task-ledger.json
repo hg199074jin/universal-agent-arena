@@ -1,0 +1,23 @@
+{
+  "program": "universal-agent-arena-v1.5-to-v3",
+  "baseline_commit": "2a441d38d054b4cfac9c5445514cae7ab7e48e9b",
+  "branch": "feat/arena-v3-program",
+  "updated": "2026-12-03",
+  "entries": [
+    {"id": "READ-ALL", "title": "完整阅读全周期/Phase A/架构/评审文档、源码、测试、Schema、配置、Skill、历史报告", "status": "done", "stage": "A01", "evidence": "progress.md 前置阅读记录"},
+    {"id": "T00", "title": "基线复跑全部测试并记录实际结果", "status": "done", "stage": "A01", "result": "126 tests OK in 36.159s", "evidence": "本机执行输出，2026-12-03"},
+    {"id": "A01.2-B-RED", "title": "B01–B09 RED 核查（先复现再修复）", "status": "in_progress", "stage": "A01", "outputs": ["docs/validation/program/traceability.md", "docs/validation/program/preflight.md"]},
+    {"id": "G0", "title": "独立 Architect/Security/QA 预审，逐条裁定并关闭 P0/P1", "status": "pending", "stage": "A01"},
+    {"id": "P01", "title": "PoC 锁/hash/读边界（事件日志地基）", "status": "pending", "stage": "A01"},
+    {"id": "P02", "title": "PoC 注册/tombstone/intent/索引重建", "status": "pending", "stage": "A01"},
+    {"id": "P03", "title": "PoC 遥测/状态 reducer 分流", "status": "pending", "stage": "A01"},
+    {"id": "P04", "title": "PoC 一次性交换码 HTTP 握手", "status": "pending", "stage": "A01"},
+    {"id": "G1", "title": "PoC 独立复核门", "status": "pending", "stage": "A01"},
+    {"id": "A02", "title": "资格统一/配置优先级/模型三层/进程清理/稳定槽/限界", "status": "pending", "stage": "A02", "tests": "T01–T08"},
+    {"id": "A03", "title": "事件日志/不可变 artifact/catalog/锁/SQLite/遥测/恢复", "status": "pending", "stage": "A03", "tests": "T09–T16"},
+    {"id": "A04", "title": "单槽取消/重跑/API/SSE/认证", "status": "pending", "stage": "A04", "tests": "T17–T24"},
+    {"id": "A05", "title": "三个 Web 页面", "status": "pending", "stage": "A05", "tests": "T25–T28"},
+    {"id": "A06", "title": "自动化/安全/Mac/Windows/安装回滚/Gate A", "status": "pending", "stage": "A06", "tests": "T29–T32"},
+    {"id": "T33", "title": "Review/Deep/隔离/多格式/融合范围检查", "status": "deferred", "stage": "A06", "note": "明确 deferred/NOT_APPLICABLE，不声称通过未来功能"}
+  ]
+}
