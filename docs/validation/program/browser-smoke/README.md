@@ -69,3 +69,12 @@ node gateA_smoke.js
 ```
 
 一次性交换码与 Cookie 未记录、未入库；截图仅含本地合成数据（fake CLI 运行）。
+
+## 更新（2026-12-04，Gate F round-2）
+
+四个新页面（#evidence/#delivery/#agents/#packs）的浏览器 DOM smoke **本轮未执行**——
+Playwright 工具链在 Gate A 会话（2026-12-03）可用，当前会话环境不可用，如实记录。替代验证：
+协议级渲染 smoke（tests/unit/web/test_new_pages_smoke.py，真实 socket + 真实 Web 创建的
+session-authorized run）：SSE 命名事件（public_state/telemetry）wire 断言、/packs 与
+/agents 响应可绑定键、verdict payload（verdict_markdown + scorecard）字段断言——
+4 项全绿。浏览器 DOM 层待 Playwright 环境恢复后补测。

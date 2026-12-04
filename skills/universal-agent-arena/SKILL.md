@@ -16,7 +16,7 @@ Resolve `ARENA_ROOT` as the project root containing `scripts/arena.py` and `sche
 - task text or task file;
 - input path;
 - `workspace_type`: `Document` for non-Git material, `Build` for a clean Git repo;
-- `review_depth`: `Standard` or `Deep` (V2.5: `Deep` requires strategy `review` or `debate`);
+- `review_depth`: `Standard` or `Deep` (V2.5: `Deep` requires strategy `review`, `debate`, `team` or `hybrid`);
 - Quick (two workers) only when the user asks;
 - config path only when the user supplies a local config.
 
@@ -37,7 +37,7 @@ Ask only for missing items that change execution. Do not invent task scope or in
 
 - Single slot: `cancel <run_id> --slot <A-D>` stops only that worker (other slots keep running); `replay <run_id> --slot <A-D>` re-runs exactly that slot as a NEW attempt on the same task/input/config baseline, preserving the previous attempt. Replay is refused after verdict freeze or if the input/source baseline changed.
 - Diagnostics: `doctor` is read-only (registered runs, leftovers, catalog/index state); `doctor --rebuild-index` explicitly rebuilds the derived SQLite index from authoritative logs; `doctor --recover-run <run_id>` explicitly repairs a torn tail; `doctor --register-input <abs path>` / `--register-config` register authorized Web handles.
-- Web: `arena.py web --root <ARENA_ROOT>` prints a loopback URL whose fragment carries a one-time exchange code (60s, single use). The browser clears the fragment, exchanges it for an HttpOnly/SameSite=Strict session, and then uses the three pages (task/review/history). The Web calls the same Runner; it is never a second scheduler and never runs without an explicit CLI start.
+- Web: `arena.py web --root <ARENA_ROOT>` prints a loopback URL whose fragment carries a one-time exchange code (60s, single use). The browser clears the fragment, exchanges it for an HttpOnly/SameSite=Strict session, and then uses the seven pages (task/review/evidence/delivery/agents/packs/history). The Web calls the same Runner; it is never a second scheduler and never runs without an explicit CLI start.
 
 ## Hard Gates
 

@@ -465,6 +465,46 @@
       "status": "implemented",
       "sha": "78c113b",
       "evidence": "nav 7 targets, 7 templates w/ content markers, app.js routes wired; test_web_pages.py structural"
+    },
+    {
+      "id": "F08-SEC",
+      "phase": "F",
+      "title": "F08 security suite Tier1/Tier2 review",
+      "status": "implemented",
+      "sha": "pending",
+      "evidence": "70 security tests green; Tier2 strict isolation honestly NOT implemented (optional)"
+    },
+    {
+      "id": "F09-MATRIX",
+      "phase": "F",
+      "title": "F09 Mac/Windows matrix",
+      "status": "implemented",
+      "sha": "pending",
+      "evidence": "Mac: CLI full chain + Web HTTP + cross-surface chain; Windows BLOCKED honestly; browser DOM smoke not executed (Playwright unavailable) — protocol-level smoke substituted"
+    },
+    {
+      "id": "F11-INSTALL",
+      "phase": "F",
+      "title": "F11 install/rollback e2e",
+      "status": "implemented",
+      "sha": "pending",
+      "evidence": "test_install_rollback green; clean-machine claim corrected to temp-HOME simulation"
+    },
+    {
+      "id": "F12-COMPARE",
+      "phase": "F",
+      "title": "F12 direct vs V3 paired comparison",
+      "status": "implemented",
+      "sha": "pending",
+      "evidence": "measured arms (wall-clock seconds + honest cost_status); V1 arm skipTest BLOCKED; quality mapping BLOCKED honestly"
+    },
+    {
+      "id": "F13-R2",
+      "phase": "F",
+      "title": "F13 round-2 remediation: P0 SSE named events, P1-1 template order, P1-3 delivery fields, P1-4 packs loading, P1-5 honest F01, P1-6 measured F12, P1-7 docs, P1-8 Tier2 wording",
+      "status": "implemented",
+      "sha": "pending",
+      "evidence": "protocol smoke 4 green (real socket, session-authorized Web-created run); structure tests enhanced; re-review dispatched"
     }
   ],
   "tasks": []

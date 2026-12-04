@@ -41,7 +41,7 @@ canonical 路径统一（见 g0-closure.md P1-01）：`arena/runtime/*`、`arena
 - T01 `scripts/arena/eligibility.py`（新）：`worker_eligible(status, schema_valid, verification_status, cleanup_verified, integrity_ok, workspace_type, independent_acceptance)` → `{eligible, reasons[], verification}`。**三处判定全收口**：scheduler `WorkerResult.eligible` 属性删除（只留原始事实）、runner.py、results.py 全部改调它；Build 无独立验收 verification_status≠PASSED ⇒ 永不合格；缺字段保守默认（verification_status 缺省 NOT_VERIFIED、cleanup_verified 缺省 False）。RED：B01a/B01b（GREEN 后必须 false）。
 - T02 `scripts/arena/config.py`+`arena.py`：`resolve_config(explicit, env_var=ARENA_CONFIG, repo_local=root/config/agents.local.json)`，记录 `config_source`；显式无效 → ConfigError 退出码 2，不静默回退。RED：B02。
 - T03 `scripts/arena/preflight.py`：`run_model_preflight(config, repair=False)`；默认只读报告；`repair=True` 需锁+时间戳备份+原子写+回读校验； Magpie 永不触碰。RED：B03。
-- T04 `scripts/arena/model_evidence.py`（新）：attempt 记录 requested（配置/argv）、configured（preflight 报告）、observed（CLI 信封/回执，仅可关联时）；未知=null+reason；匿名投影剔除。RED：B04。
+- T04 `scripts/arena/runner.py（实现并入 runner；model_expectations 在 manifest 校验）`（新）：attempt 记录 requested（配置/argv）、configured（preflight 报告）、observed（CLI 信封/回执，仅可关联时）；未知=null+reason；匿名投影剔除。RED：B04。
 - T05 `scripts/arena/process.py`+`scheduler.py`：PID+启动身份双校验；心跳租约文件；残留扫描 `arena doctor --scan-leftovers`；日志 tail 只读 64KB+写入侧截断标记。RED：B05。
 - T06 既有（wait 超时不取消、状态恢复）——保持绿。
 - T07 `manifest.py`：创建时冻结 public slot（写入 manifest 与 progress-map，裁判包复用同一映射，裁判阅读顺序另行 shuffle）；Quick 轮换持久化到 run 记录。RED：B06。

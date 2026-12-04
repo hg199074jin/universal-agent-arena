@@ -88,7 +88,7 @@
 |---|---|---|
 | D-T01 | tests/integration/test_phase_d_golden.py | 人工修订后冻结 AI 评分不变（追加 decision） |
 | D-T02 | 同上 + tests/security/test_web_d_contracts.py | 未授权/未脱敏/AI 自评/未决/无 reason → 403/409/422 拒绝；非交互 confirm 被拒；oracle_reviewed_hash 不匹配 → 409 |
-| D-T03 | tests/unit/benchmark/test_split_integrity.py | 同项目/族跨 split → 409 SPLIT_LEAK_RISK；holdout 入 dev Track 被拒；worker 工作区无 oracle 泄漏负例（复用 _scan_for_oracle_leak） |
+| D-T03 | tests/unit/benchmark/test_golden_contracts.py（split 完整性用例集） | 同项目/族跨 split → 409 SPLIT_LEAK_RISK；holdout 入 dev Track 被拒；worker 工作区无 oracle 泄漏负例（复用 _scan_for_oracle_leak） |
 | D-T04 | tests/integration/test_phase_d_trials.py | seed/规则/环境冻结；失败 trial 完整保留（缺失失败不得剔除） |
 | D-T05 | tests/unit/benchmark/test_regression.py | 回归不改 oracle、不删失败样本；配对差异如实 |
 | D-T06 | tests/unit/benchmark/test_point_mapping.py | 多对多映射 confirmed/unresolved；严格匹配与待裁定并报；unresolved 不计 TP/独有贡献 |

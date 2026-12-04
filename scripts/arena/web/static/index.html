@@ -96,8 +96,6 @@
       </table>
     </section>
   </template>
-  <script src="/static/app.js" defer></script>
-</body>
 </html>
   <template id="evidence-template">
     <section aria-labelledby="evidence-heading">
@@ -130,8 +128,11 @@
   <template id="packs-template">
     <section aria-labelledby="packs-heading">
       <h2 id="packs-heading">Task Pack 目录</h2>
-      <p>Task Pack 注册与管理为 CLI-only 运维面（arena plan / arena packs），不在 Web 暴露写接口——保持最小攻击面。结构化字段的 schema 校验在 Python 模块层强制。</p>
-      <p class="cli-only-note">API：arena plan（预览/提交哈希）· arena packs（列出已注册 pack）</p>
-      <noscript>本页为说明页，无需 JavaScript。</noscript>
+      <p>pack 目录来自 GET /api/v1/packs（只读）。注册/结构校验见 CLI（arena plan / arena packs）；api-contract 冻结的 POST /api/v1/packs 导入端点为已冻结面。</p>
+      <button id="packs-load">加载 pack 目录</button>
+      <table id="packs-table" aria-live="polite"><thead><tr><th>pack_id</th><th>版本</th><th>dag_hash</th></tr></thead><tbody></tbody></table>
+      <noscript>本页需要 JavaScript；CLI 可用 arena packs。</noscript>
     </section>
   </template>
+  <script src="/static/app.js" defer></script>
+</body>

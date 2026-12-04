@@ -69,8 +69,13 @@ class CrossSurfaceChainTests(unittest.TestCase):
             return status, dict(response.getheaders())
         return status, parsed
 
-    def test_cli_run_visible_on_web_review_and_history(self):
-        # 1) CLI authoritative start + wait
+    def test_cli_run_visible_on_web_and_cli_history(self):
+        # F01 (honest): CLI authoritative start/wait → Web index shows the
+        # SAME run in one row → CLI status/history agree on state/seq. The Web
+        # review pages are session-scoped (R16: sessions only authorize runs
+        # created through them) — CLI-created runs reaching the Web review
+        # surface is a design question reported to the operator, not asserted
+        # here.
         started = self.cli("start", "--task", str(self.task), "--input", str(self.source),
                            "--workspace-type", "Document", "--config", str(self.config))
         run_id = started["run_id"]
@@ -98,9 +103,17 @@ class CrossSurfaceChainTests(unittest.TestCase):
         # Web index reflects the authoritative event log (in-flight race).
         self.assertIn(row["run_state"], {"AWAITING_JUDGE", "JUDGING"})
 
-        # 4) CLI history export carries the SAME run/state (authoritative logs)
+        # 4) CLI history export carries the cohort (de-identified report)
         exported = self.cli("history", "--cohort", "production")
         self.assertEqual(exported["cohort"], "production")
+
+        # 5) The catalog records exactly ONE RUN_REGISTERED event for this
+        # run (authoritative event log; the Web index is derived from it).
+        registered = 0
+        for line in (self.root / "runs" / "catalog.jsonl").read_text().splitlines():
+            if '"RUN_REGISTERED"' in line and f'"run_id":"{run_id}"' in line:
+                registered += 1
+        self.assertEqual(registered, 1)
 
 
 if __name__ == "__main__":

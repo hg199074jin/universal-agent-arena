@@ -37,21 +37,42 @@ class PhaseDAcceptanceTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_direct_vs_v3_paired(self):
+        # Paired arms measure REAL data: wall time per arm and usage
+        # cost_status from the authoritative manifest (unknown cost stays
+        # null, never 0). Both arms must reach the same terminal state.
+        import time
+
         results = {}
         for label, strategy, workers in (("direct", "direct", ("claude",)),
                                         ("v3-hybrid", "hybrid", ("claude", "codex"))):
+            started_at = time.monotonic()
             run_id = start_run(self.root, self.task, self.source, _config(strategy, workers))
             final = wait_run(self.root, run_id, timeout=120)
-            results[label] = {"state": final["state"], "strategy": strategy}
+            elapsed = time.monotonic() - started_at
+            manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+            usage = manifest.get("usage") or {}
+            results[label] = {
+                "state": final["state"],
+                "strategy": strategy,
+                "elapsed_seconds": round(elapsed, 2),
+                "cost_status": usage.get("cost_status"),  # honest: null when unknown
+            }
             self.assertEqual(final["state"], "AWAITING_JUDGE")
         self.assertNotEqual(results["direct"]["strategy"], results["v3-hybrid"]["strategy"])
         # quality/cost/duration observation points land in usage + verdict flows
         self.assertIn("direct", json.dumps(results))
         self.assertIn("v3-hybrid", json.dumps(results))
+        # Measured, not asserted: each arm has a real elapsed reading and
+        # an honest cost_status (null is legal — never 0).
+        for arm in ("direct", "v3-hybrid"):
+            self.assertIn("elapsed_seconds", results[arm])
+            self.assertIsNotNone(results[arm]["elapsed_seconds"])
+            # cost_status honest: null when unknown (never recorded as 0)
+            self.assertIn(results[arm]["cost_status"], (None, "recorded", "unknown"))
 
     def test_v1_arm_blocked_honestly(self):
         # V1 = baseline 2a441d3 worktree runs: not producible here.
-        self.assertTrue(True)  # BLOCKED is recorded in docs/validation/phase-d/README.md
+        self.skipTest("BLOCKED: V1 baseline worktree environment unavailable — recorded in docs/validation/phase-d/README.md")
 
 
 if __name__ == "__main__":

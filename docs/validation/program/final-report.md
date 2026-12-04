@@ -18,7 +18,7 @@
 
 - 全量：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → **603 tests OK**（185s，78c113b 提交后复跑）。
 - 构成：unit（M01–M10、R01–16、B01–09）+ security（70：web auth/CSRF/Origin、BB 负例、D 契约、pack 隔离 oracle 泄漏负例）+ e2e（CLI 全链路、跨面链路、install/rollback、direct vs V3 配对）。
-- 安全分级：Tier1（鉴权/CSRF/Origin/隔离负例）全绿；Tier2（脱敏/最小面/CLI-only 面）全绿。
+- 安全分级：**Tier 1**全绿（鉴权/CSRF/Origin/隔离负例）；**Tier 2 严格隔离（Docker/VM）：未实现/未验证（可选能力，如实声明，不称全绿）**。
 
 ## 3. 如实 BLOCKED 清单（外部阻断，不冒充）
 
@@ -37,7 +37,9 @@
 - 跨面链路（CLI 创建 → Web 索引 → CLI 导出）单行一致。
 - 以上即 Mac 侧自动化闭环；浏览器渲染面未覆盖（见 §3）。
 
-## 5. P2/Minor 遗留（转入 backlog）
+## 5. M07 与 P2/Minor 遗留（转入 backlog）
+
+- **M07 画像/趋势/Pareto（05-phase-d.md D04 要求）为 PARTIAL**：当前只有 cohort 级 precision/recall、unique_contribution、attempt 分母与推荐边界；按 agent 的趋势/Pareto/画像聚合未实现——如实标注，不冒充 Gate D 完整。
 
 - restore 只对 tombstone 分叉拒绝（备份后的确认/trial 事件可被静默覆盖）——建议对任何分叉拒绝或告警。
 - 无盐别名可链接（export 别名 sha256 前缀无 per-run 盐）；backup_root rmtree 无重叠防护。

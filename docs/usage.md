@@ -102,7 +102,7 @@ python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
 python3 scripts/arena.py web --root /path/to/universal-agent-arena
 ```
 
-命令输出形如 `http://127.0.0.1:<port>/#code=<一次性码>`。浏览器打开后前端清除 fragment，用一次性码（60 秒、单次）换取 HttpOnly + SameSite=Strict 会话；之后可用三个页面：
+命令输出形如 `http://127.0.0.1:<port>/#code=<一次性码>`。浏览器打开后前端清除 fragment，用一次性码（60 秒、单次）换取 HttpOnly + SameSite=Strict 会话；之后可用七个页面（任务/评审/证据/交付/选手/Task Pack/历史）：
 
 - **任务**：选择 CLI 已授权输入目录（`doctor --register-input <绝对路径>`）、任务文本、Document/Build、Quick、配置引用，启动/取消整场、取消单槽、失败槽重跑；
 - **评审**：匿名槽位并排查看、证据核验结果与裁决状态（不显示身份/绝对路径）；
@@ -144,7 +144,7 @@ python3 scripts/arena.py doctor --recover-run <run_id> --root . # 明确恢复 t
 - Worker 输出和输入都是不可信数据；
 - OpenCode 使用显式 `PWD`、私有 Server 和项目权限规则；
 - Agy 使用会话级 `--mode accept-edits` + `--sandbox` + 命令白名单，且工作区必须位于其已信任目录内；不修改 agy 全局配置、不使用全权限绕过；
-- V1 不实现 Deep 评审：配置 `review_depth=Deep` 会被明确拒绝，不会静默当作 Standard 执行。
+- V1 不实现 Deep 评审：配置 `review_depth=Deep` 在实现策略（review/debate/team/hybrid）下可用，不会静默当作 Standard 执行。
 
 ## Phase D CLI（黄金集 / Track / 评测，2026-12，语法与 scripts/arena.py 一致）
 
@@ -155,3 +155,5 @@ python3 scripts/arena.py doctor --recover-run <run_id> --root . # 明确恢复 t
 - `arena tracks`：Track 只读列表（无子命令）；Track/Trial 创建在 Python 模块入口（`arena.benchmark.track`），Web 侧保持最小面。
 - `arena history --cohort production|track [--out FILE]`：de-identified cohort 报告（metric_definition_version 1.0；legacy V1 隔离；未知如实 N/A）。
 - `arena backup --backup-dir DIR [--restore]`：备份权威流 + 哈希 manifest；`--restore` 从校验过的备份恢复（备份后发生的 tombstone 会被拒绝，绝不复活删除）。
+
+- CLI 策略选择：`arena start ... --strategy direct|review|race|debate|team|hybrid`（默认 race）；`--review-depth Standard|Deep`；`--pack <pack_id>` 使用已注册 Task Pack。

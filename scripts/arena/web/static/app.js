@@ -413,41 +413,57 @@ document.addEventListener("click", async (event) => {
 
 async function renderEvidence(app) {
   app.appendChild(clone("evidence-template"));
-  const form = document.getElementById("evidence-template").parentElement;
   document.querySelector("#evidence-load")?.addEventListener("click", async () => {
     const runId = document.querySelector('[name="run_id"]').value.trim();
     if (!runId) return;
     const list = document.getElementById("evidence-list");
     list.replaceChildren();
+    // Precheck distinguishes 401/403/404 from the live stream itself.
     try {
-    try {
-      const source = new EventSource(`/api/v1/runs/${encodeURIComponent(runId)}/events`);
-      source.onmessage = (message) => {
-        const event = JSON.parse(message.data);
-        const item = document.createElement("li");
-        item.textContent = `${event.seq} | ${event.kind} | ${(event.payload || {}).summary || ""}`;
-        list.appendChild(item);
-      };
-      source.onerror = () => {
-        list.replaceChildren(Object.assign(document.createElement("li"), { textContent: "event stream ended" }));
-        source.close();
-      };
+      await api(`/api/v1/runs/${encodeURIComponent(runId)}`);
     } catch (err) {
       list.replaceChildren(Object.assign(document.createElement("li"), { textContent: `${err.code}: ${err.message}` }));
+      return;
     }
-    }
+    // SSE stream sends NAMED events (public_state / telemetry) — plain
+    // onmessage never fires; listeners must match the event names.
+    const source = new EventSource(`/api/v1/runs/${encodeURIComponent(runId)}/events`);
+    const append = (text) => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      list.appendChild(item);  // append, never replaceChildren
+    };
+    source.addEventListener("public_state", (message) => {
+      const event = JSON.parse(message.data);
+      append(`${event.seq} | ${event.kind} | slot=${event.slot ?? "-"}`);
+    });
+    source.addEventListener("telemetry", (message) => {
+      append(`telemetry | ${JSON.stringify(message.data).slice(0, 120)}`);
+    });
+    source.onerror = () => {
+      append("event stream ended (in-flight or terminal state)");
+      source.close();
+    };
   });
 }
 
 async function renderDelivery(app) {
   app.appendChild(clone("delivery-template"));
+  const body = document.getElementById("delivery-body");
   document.querySelector("#delivery-load")?.addEventListener("click", async () => {
     const runId = document.querySelector('[name="run_id"]').value.trim();
     if (!runId) return;
-    const body = document.getElementById("delivery-body");
     try {
       const verdict = await api(`/api/v1/runs/${encodeURIComponent(runId)}/verdict`);
-      body.textContent = JSON.stringify({ verdict: verdict.verdict ?? verdict, scorecard_ready: !!verdict.scorecard_ready }, null, 2);
+      if (verdict.pending) {
+        body.textContent = "run 未冻结 — 尚无裁决/记分卡（CLI: arena freeze 后可读）";
+        return;
+      }
+      const lines = [];
+      lines.push(`verdict: ${(verdict.verdict_markdown || "(empty)").split("\n").slice(0, 8).join("\n")}`);
+      lines.push(`scorecard: ${verdict.scorecard ? JSON.stringify(verdict.scorecard) : "(none)"}`);
+      lines.push("deliver execute / export(word,excel,pdf) / build apply 见 CLI: arena deliver --help");
+      body.textContent = lines.join("\n");
     } catch (err) {
       body.textContent = `${err.code}: ${err.message}`;
     }
@@ -479,5 +495,33 @@ async function renderAgents(app) {
 }
 
 async function renderPacks(app) {
-  app.appendChild(clone("packs-template")); // informational page (CLI-managed surface)
+  app.appendChild(clone("packs-template"));
+  const tbody = document.querySelector("#packs-table tbody");
+  try {
+    const data = await api("/api/v1/packs");
+    for (const pack of data.packs || []) {
+      const row = document.createElement("tr");
+      for (const cell of [pack.pack_id, pack.version || "-", pack.dag_hash || "-"]) {
+        const td = document.createElement("td");
+        td.textContent = cell;
+        row.appendChild(td);
+      }
+      tbody.appendChild(row);
+    }
+    if (!tbody.children.length) {
+      const row = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 3;
+      td.textContent = "no packs registered";
+      row.appendChild(td);
+      tbody.appendChild(row);
+    }
+  } catch (err) {
+    const row = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 3;
+    td.textContent = `${err.code}: ${err.message}`;
+    row.appendChild(td);
+    tbody.appendChild(row);
+  }
 }

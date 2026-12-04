@@ -80,7 +80,7 @@ python3 scripts/arena.py start \
 
 ✅ 模型预检（preflight）：默认**只读校验**各 CLI 默认模型/思考强度并报告差异（不写全局文件，差异阻断启动）；用户明确授权后 `preflight --repair` 才执行加锁、备份、原子写与回读校验。可选按 `agents.<name>.model/effort` 在运行时显式传参。详见 [使用说明](docs/usage.md)。
 
-🚧 V1.5（Phase A）进行中：追加式事件日志（hash 链/伴生锁/恢复）、catalog 注册与墓碑、SQLite 派生索引重建、遥测分轨、Run/Attempt/BlindState 状态机、稳定匿名槽、单槽取消/重跑、一次性交换码认证、三页本地 Web 工作台、`doctor` 诊断。真实 Mac 四 CLI 复验与 Windows 真机项（本机无环境，BLOCKED）按 Gate A 记录。
+V3.0（Phase A–F）：追加式事件日志（hash 链/伴生锁/恢复）、catalog 注册与墓碑、SQLite 派生索引幂等重建、遥测分轨、Run/Attempt/BlindState 状态机、稳定匿名槽、单槽取消/重跑、一次性交换码认证、七页本地 Web 工作台（任务/评审/证据/交付/选手/Task Pack/历史）、六策略矩阵（direct/review/race/debate/team/hybrid）、Task Pack DAG、黄金集两步人工门禁、Track/试验、cohort 去重指标、de-identified 报告导出与备份恢复、`doctor` 诊断。真实 Mac CLI/HTTP 契约全链路通过；Windows 真机项（本机无环境）BLOCKED 如实记录。
 
 Linux、Orca 适配器暂缓。Track/Trial 黄金集、指标与报告导出（D 阶段）已实现。
 

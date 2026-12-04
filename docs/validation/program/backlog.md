@@ -71,3 +71,16 @@
 - HTTP adapter（BLOCKED 路径）：EXTERNAL_INTENT/RESULT 事件未发（仅成功审计行）；body usage 未采用；run_review 用 default_config() 预算；blind 事实（active_judge_unverified/judge_identity_sealed/operator_identity_visible）未记录；baseline_hash 恒 None —— 随真实授权或 B-b 处理。
 - BA01 加固：evidence/ 目录未进 RUNNER_OWNED_FILES 冲突检查；_copy_tree(exclude={'evidence'}) 仍为全深度排除；_walk_prepared 无敏感名过滤；ingest 超时抛错而非 unsupported(coverage)。
 - record_check 非原子重写 manifest-summary.json（checks.jsonl 为真实记录）；ingest DEFAULT_LIMITS['max_view_bytes']未用（执行用 anchors.MAX_VIEW_BYTES）；version.py 死循环已清理。
+
+## Gate F（2026-12-04，F13 终审 P2 清单）
+
+- restore 只对 tombstone 分叉拒绝（备份后的确认/trial 事件可被静默覆盖）——建议对任何分叉拒绝或显式告警。
+- 导出别名无盐可链接（sha256 前缀无 per-run 盐）；backup_root rmtree 无重叠防护。
+- agents 页读 default_config() 而非生效配置；restrictions 为硬编码常量。
+- show(version=None) 偏好旧确认；test_web_d_contracts 用例名与实际路径不符；test_web_pages.py `or True` 死断言已随本轮修复复核。
+- track.schema.json 未约束 split 取值集。
+- Web 历史索引对 CLI 创建的 run 需手工 doctor --rebuild-index（文档已写明）。
+- evidence 页英文错误文案；<noscript> 在 template 内永不显示的文案位置。
+- traceability.md 引用不存在的 scripts/arena/model_evidence.py；phase-d-plan.md 引用不存在的 test_split_integrity.py——文档漂移修正随本轮处理。
+- M07 画像/趋势/Pareto PARTIAL（见 final-report §5）。
+- F11 "clean 环境实测" 仅为临时 HOME 模拟。
