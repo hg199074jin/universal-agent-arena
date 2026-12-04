@@ -203,7 +203,7 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
         result_path = run.run_dir / "workers" / worker_id / "snapshot" / "result.json"
     if not result_path.exists():
         raise JudgePacketError("candidate result is unavailable")
-    result = json.loads(result_path.read_text())
+    result = json.loads(result_path.read_text(encoding="utf-8-sig"))  # tolerate BOM from Windows CLIs
     finding = next((item for item in result.get("findings", []) if item.get("finding_id") == finding_id), None)
     if finding is None:
         raise JudgePacketError("finding not found")

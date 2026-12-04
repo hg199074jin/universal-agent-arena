@@ -45,9 +45,11 @@ class OpenCodeAdapter(BaseAdapter):
             "--format",
             "json",
             "--auto",
+            # Always pass the resolved path: Windows CreateProcess only appends
+            # .exe, so a bare "opencode" never finds the npm .cmd shim.
+            "--opencode-bin",
+            self.command_for(config),
         ]
-        if config.agents.get(self.name) and config.agents[self.name].command:
-            argv.extend(["--opencode-bin", config.agents[self.name].command])
         argv.extend(self.model_args(config))
         return argv
 

@@ -138,6 +138,36 @@ class BuildWorkspaceTests(unittest.TestCase):
         self.assertFalse(verification["passed"])
 
 
+class WorkspaceAclTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows ACL regression")
+    def test_workspace_dirs_keep_acl_inheritance(self):
+        # mkdir(mode=0o700) writes an explicit DACL on Windows that excludes the
+        # current user and the Codex sandbox principals, so codex cannot write
+        # output/ or the runner cannot read back result.json.
+        from arena.workspaces import _private_mkdir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "arena-test"
+            _private_mkdir(root)
+            _private_mkdir(root / "output")
+            # icacls emits OEM/GBK bytes; compare as bytes to avoid decode errors.
+            proc = subprocess.run(["icacls", str(root / "output")], capture_output=True)
+            self.assertEqual(proc.returncode, 0)
+            output = proc.stdout.decode("mbcs", errors="replace")
+            self.assertIn("(I)", output, "workspace dir lost inherited ACEs")
+            user = os.environ.get("USERNAME", "")
+            self.assertIn(user, output, "current user missing from workspace ACL")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX permission bits only")
+    def test_workspace_dirs_are_private_on_posix(self):
+        from arena.workspaces import _private_mkdir
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "arena-test"
+            _private_mkdir(root)
+            self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
+
+
 if __name__ == "__main__":
     unittest.main()
 

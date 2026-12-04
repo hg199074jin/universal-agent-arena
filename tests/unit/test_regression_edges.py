@@ -90,6 +90,42 @@ class RegressionEdgeTests(unittest.TestCase):
         with self.assertRaises(IntegrityError):
             freeze_workspace(workspaces["claude"])
 
+    def test_worker_scoped_integrity_event_does_not_veto_other_workers(self):
+        run = create_run(self.root, task_sha256="d" * 64, workspace_type="Document")
+        snapshot = run.run_dir / "workers/claude/snapshot"
+        snapshot.mkdir(parents=True)
+        (snapshot / "result.json").write_text(json.dumps(valid_result()))
+        run.manifest["workers"]["claude"]["status"] = "SUCCESS"
+        run.manifest["integrity_events"] = [{"worker": "codex", "type": "FREEZE_FAILED", "detail": "denied"}]
+        run.save_manifest()
+        finalize_results(run, Path.cwd())
+        self.assertTrue(run.manifest["workers"]["claude"]["eligible"])
+
+    def test_run_scoped_integrity_event_still_vetoes_every_worker(self):
+        run = create_run(self.root, task_sha256="e" * 64, workspace_type="Document")
+        snapshot = run.run_dir / "workers/claude/snapshot"
+        snapshot.mkdir(parents=True)
+        (snapshot / "result.json").write_text(json.dumps(valid_result()))
+        run.manifest["workers"]["claude"]["status"] = "SUCCESS"
+        run.manifest["integrity_events"] = [{"type": "RUNNER_INTERRUPTED", "detail": "gone"}]
+        run.save_manifest()
+        finalize_results(run, Path.cwd())
+        self.assertFalse(run.manifest["workers"]["claude"]["eligible"])
+
+    def test_utf8_bom_result_file_is_accepted(self):
+        # Windows PowerShell's Set-Content writes UTF-8 with BOM; a JSON worker
+        # result must still parse on any platform.
+        run = create_run(self.root, task_sha256="f" * 64, workspace_type="Document")
+        snapshot = run.run_dir / "workers/claude/snapshot"
+        snapshot.mkdir(parents=True)
+        (snapshot / "result.json").write_bytes(b"\xef\xbb\xbf" + json.dumps(valid_result()).encode("utf-8"))
+        run.manifest["workers"]["claude"]["status"] = "SUCCESS"
+        run.save_manifest()
+        finalize_results(run, Path.cwd())
+        worker = run.manifest["workers"]["claude"]
+        self.assertTrue(worker["schema_valid"])
+        self.assertTrue(worker["eligible"])
+
     def test_failed_process_with_valid_json_is_not_eligible(self):
         run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
         snapshot = run.run_dir / "workers/claude/snapshot"

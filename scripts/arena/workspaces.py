@@ -224,18 +224,62 @@ def _verify_prepared(workspace: PreparedWorkspace) -> None:
         raise IntegrityError("worker-prepared inputs changed during run")
 
 
+def _grant_current_user(path: Path) -> None:
+    """Windows: add an explicit inheritable ACE for the invoking user.
+
+    ``tempfile.mkdtemp`` and ``mkdir(mode=...)`` write explicit DACLs that can
+    omit the current user and the Codex sandbox principals. Files then become
+    unreadable for whichever side did not create them: the codex worker cannot
+    write ``output/``, or the runner cannot read the worker's ``result.json``.
+    Granting the user with (OI)(CI) keeps every child inheriting readable access.
+    """
+    domain = os.environ.get("USERDOMAIN", "")
+    user = os.environ.get("USERNAME", "")
+    if not user:
+        return
+    principal = f"{domain}\\{user}" if domain else user
+    try:
+        subprocess.run(
+            ["icacls", str(path), "/grant:r", f"{principal}:(OI)(CI)F"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            timeout=15,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        pass  # best effort; a remaining ACL gap surfaces as a worker failure
+
+
+def _private_mkdir(path: Path, *, parents: bool = False, exist_ok: bool = False) -> None:
+    """Create a workspace directory without breaking Windows sandbox ACL inheritance.
+
+    On POSIX the 0o700 mode is enforced. On Windows ``mkdir(mode=...)`` writes an
+    explicit DACL (SYSTEM/Administrators/OWNER RIGHTS only, inheritance disabled),
+    which excludes sandbox principals and the current user. Inherit the parent
+    ACLs instead and add an explicit user grant so codex can write and the runner
+    can read back what codex wrote.
+    """
+    if os.name == "nt":
+        path.mkdir(parents=parents, exist_ok=exist_ok)
+        _grant_current_user(path)
+    else:
+        path.mkdir(parents=parents, exist_ok=exist_ok, mode=0o700)
+
+
 def _new_workspace_root(config: ArenaConfig) -> Path:
     configured = getattr(config, "workspace_root", None)
     if configured:
         base = Path(configured).expanduser()
         if not base.is_absolute():
             raise IntegrityError("configured workspace_root must be absolute")
-        base.mkdir(parents=True, exist_ok=True, mode=0o700)
+        _private_mkdir(base, parents=True, exist_ok=True)
         root = base / f"arena-{secrets.token_hex(8)}"
-        root.mkdir(mode=0o700)
+        _private_mkdir(root)
         return root
     root = Path(tempfile.mkdtemp(prefix="arena-"))
     root.chmod(0o700)
+    if os.name == "nt":
+        # mkdtemp writes a 0700-styled explicit DACL; restore readable inheritance.
+        _grant_current_user(root)
     return root
 
 
@@ -271,7 +315,7 @@ def prepare_document_workspaces(
             if not agent.enabled:
                 continue
             workspace = workspace_root / secrets.token_hex(6)
-            workspace.mkdir(mode=0o700)
+            _private_mkdir(workspace)
             input_dir = workspace / "input"
             input_dir.mkdir()
             for relative in manifest["files"]:
@@ -283,7 +327,7 @@ def prepare_document_workspaces(
             _write_readonly(workspace / "TASK.md", task_text)
             _write_opencode_config(workspace)
             _write_worker_schema(workspace)
-            (workspace / "output").mkdir(mode=0o700)
+            _private_mkdir(workspace / "output")
             prepared = _hash_prepared(workspace)
             archive_dir = _archive_worker_dir(run_dir, worker_id)
             workspaces[worker_id] = PreparedWorkspace(
@@ -376,7 +420,7 @@ def prepare_build_workspaces(
                 _write_readonly(workspace / "TASK.md", task_text)
                 _write_opencode_config(workspace)
                 _write_worker_schema(workspace)
-                (workspace / "output").mkdir(mode=0o700)
+                _private_mkdir(workspace / "output")
                 if config.bootstrap_argv:
                     env = build_workspace_env(config, workspace)
                     proc = _run_with_group_timeout(

@@ -92,6 +92,14 @@ python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
 
 单独检查不跑赛：`python3 scripts/arena.py preflight --config <config>`（Windows 用 `python`）。路径支持环境变量覆盖：`CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`OPENCODE_CONFIG_DIR`。
 
+## 排障：worker 失败或 BLOCKED 的常见原因
+
+- `BLOCKED / authentication_required`（agy）：headless 模式复用系统钥匙串里缓存的 OAuth 凭据，不会完成交互式登录。凭据过期后必须先在终端交互式运行一次 `agy` 完成登录，再重跑赛马；否则 worker 会在 60 秒认证超时后失败。
+- `FREEZE_FAILED` + 拒绝访问（codex，Windows）：Codex 的 Windows 沙箱以独立主体执行命令，工作目录若使用 `mkdir(mode=0o700)` 或 `tempfile.mkdtemp` 会产生排除该主体的显式 ACL。运行器已改为建目录时显式授予当前用户 `(OI)(CI)F` 并保留继承；若仍遇到，请确认工作目录未被外部工具改过 ACL。
+- `FAILED / no_final_message`、`WinError 2`（opencode，Windows）：`CreateProcess` 只补 `.exe`，裸命令名找不到 npm 的 `.cmd` 垫片。适配器现在总是传入解析后的可执行文件路径。
+- worker 报成功但 `schema_valid=false`：检查 `output/result.json` 是否存在、是否被 PowerShell 写成带 BOM 的 UTF-8（运行器已容忍 BOM），以及字段是否符合 `schemas/worker-result.schema.json`。
+- 单个 worker 冻结失败只影响该 worker；只有运行级完整性事件（setup 失败、运行器中断、取消、评审包失败）才会作废整场比赛。
+
 ## 输出与状态
 
 - 0 个有效候选：`FAILED_NO_VALID_CANDIDATE`，不进入正式评审；

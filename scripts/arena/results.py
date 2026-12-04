@@ -69,7 +69,8 @@ def parse_worker_result(
     candidate: Any = None
     if result_path.exists():
         try:
-            candidate = json.loads(result_path.read_text())
+            # utf-8-sig tolerates the BOM that Windows PowerShell Set-Content prepends.
+            candidate = json.loads(result_path.read_text(encoding="utf-8-sig"))
             parsed.parse_status = "file"
         except json.JSONDecodeError:
             parsed.file_error = "invalid_json"
@@ -139,7 +140,11 @@ def determine_quorum(valid_count: int, requested_count: int) -> dict[str, Any]:
 def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
     schema_path = Path(root) / "schemas" / "worker-result.schema.json"
     valid_count = 0
-    integrity_failed = bool(run.manifest.get("integrity_events"))
+    # Run-scoped integrity events (setup, interruption, cancel, judge packet) veto
+    # the whole race. Worker-scoped events (a single worker's freeze failure) only
+    # affect that worker, which is excluded through verification_status below.
+    integrity_events = run.manifest.get("integrity_events") or []
+    integrity_failed = any("worker" not in event for event in integrity_events)
     for worker_id, worker in run.manifest["workers"].items():
         parsed = parse_worker_result(run, worker_id, schema_path, str(worker.get("final_message") or ""))
         worker["parse_status"] = parsed.parse_status

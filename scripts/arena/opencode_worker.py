@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import os
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -36,6 +37,10 @@ def main() -> int:
 
     workspace = Path.cwd().resolve()
     os.environ["PWD"] = str(workspace)
+    binary = args.opencode_bin
+    if os.name == "nt" and binary and not Path(binary).suffix:
+        # Windows CreateProcess only appends .exe; resolve the npm .cmd shim explicitly.
+        binary = shutil.which(binary) or binary
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -43,7 +48,7 @@ def main() -> int:
     server_env = os.environ.copy()
     server_env["OPENCODE_PASSWORD"] = password
     server = subprocess.Popen(
-        [args.opencode_bin, "serve", "--hostname", "127.0.0.1", "--port", str(port)],
+        [binary, "serve", "--hostname", "127.0.0.1", "--port", str(port)],
         cwd=workspace,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
@@ -55,7 +60,7 @@ def main() -> int:
             print('{"type":"error","error":{"type":"unknown","message":"private server failed to start"}}')
             return 1
         argv = [
-            args.opencode_bin,
+            binary,
             "--server",
             f"http://127.0.0.1:{port}",
             "run",
