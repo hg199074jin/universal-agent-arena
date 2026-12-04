@@ -176,6 +176,15 @@ def create_trial(
     # P0-9: the trial must belong to the track's frozen case list.
     if case_id not in {ref["case_id"] for ref in track["case_refs"]}:
         raise TrialError(f"case {case_id!r} is not part of track {track_id}@{version}")
+    # frozen_comparable (reviewer P1-C): fingerprint drift against the track's
+    # frozen refs (rubric/oracle) also marks the trial non-comparable.
+    ref = next((r for r in track["case_refs"] if r["case_id"] == case_id), None)
+    frozen_drift = bool(
+        ref and (
+            rubric_hash != track.get("rubric_hash")
+            or oracle_version != ref.get("oracle_version")
+        )
+    )
     if status not in TRIAL_STATUSES:
         raise TrialError(f"status must be one of {sorted(TRIAL_STATUSES)}")
     trial = {
@@ -203,7 +212,7 @@ def create_trial(
         "pack_hash": pack_hash,
         "rubric_hash": rubric_hash,
         "oracle_version": oracle_version,
-        "frozen_comparable": (not seed_deviation),
+        "frozen_comparable": (not seed_deviation and not frozen_drift),
         "status": status,
         "failures": failures or [],
         "recorded_at": _now(),
@@ -324,8 +333,23 @@ def regression_gate(
             drifted.append(case_id)
     if drifted:
         raise TrackConflict(f"regression refuses oracle/input drift on existing cases: {drifted}")
+    # D-T05: trials must SURVIVE version bumps — failed trials are never dropped.
+    paired: dict[str, list[dict]] = {}
+    for version_key, track_ref in (("old", old_track), ("new", new_track)):
+        trials_dir = data_root(root) / "tracks" / track_id / version_key.replace("old", old_version).replace("new", new_version) / "trials"
+        if not trials_dir.is_dir():
+            continue
+        for path in sorted(trials_dir.glob("*.json")):
+            trial = json.loads(path.read_text())
+            paired.setdefault(trial.get("case_id", "?"), []).append(trial)
+    dropped_trials = []
+    for case_id, trials in paired.items():
+        statuses = {t.get("status") for t in trials}
+        if len(trials) < 2:
+            dropped_trials.append(case_id)
     return {
         "track_id": track_id, "old_version": old_version, "new_version": new_version,
         "covered": len(old_cases), "dropped": dropped, "drifted": drifted,
-        "passed": True,
+        "trial_cases": len(paired), "dropped_trials": sorted(set(dropped_trials)),
+        "passed": not (dropped or drifted),
     }

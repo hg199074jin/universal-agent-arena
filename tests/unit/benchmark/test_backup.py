@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from arena.benchmark.backup import BackupError, backup_root, export_report, restore_backup
-from arena.benchmark.golden import confirm, propose, _oracle_content_hash
+from arena.benchmark.golden import confirm, propose, tombstone, _oracle_content_hash
 from arena.benchmark.track import create_trial, create_track
 
 
@@ -71,3 +71,40 @@ class BackupTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Round3RedTests(unittest.TestCase):
+    """Round-3 review P0-1: restore must not resurrect later tombstones."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _seed_confirmed(self):
+        record = propose(self.root, case_id="case-x", version="1.0.0",
+                        input_hash="a" * 64, oracle_version="v1", split="dev",
+                        claim="oracle text")
+        confirm(self.root, case_id="case-x", version="1.0.0", redaction_confirmed=True,
+                authorization_ref="a", reason="r", oracle_reviewed_hash=_oracle_content_hash(record),
+                channel="cli_tty", actor="human", human_reviewer="op")
+
+    def test_restore_does_not_resurrect_later_tombstone(self):
+        self._seed_confirmed()
+        backup_dir = self.root / "backups" / "t1"
+        backup_root(self.root, backup_dir=backup_dir)
+        # tombstone AFTER the backup
+        tombstone(self.root, case_id="case-x", version="1.0.0",
+                  authorization_ref="a2", reason="obsolete")
+        # restore the older backup: must REFUSE (tombstone post-dates backup)
+        from arena.benchmark.backup import BackupError
+
+        with self.assertRaises(BackupError):
+            restore_backup(self.root, backup_dir=backup_dir)
+        # case-x stays unreadable
+        from arena.benchmark.golden import show, GoldenError
+
+        with self.assertRaises(GoldenError):
+            show(self.root, case_id="case-x")

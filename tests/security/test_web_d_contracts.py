@@ -161,6 +161,30 @@ class WebGoldenTests(unittest.TestCase):
         self.assertEqual(oracle["claim"], "pending oracle text")
 
 
+    def test_confirm_path_conflict_is_409(self):
+        # P1-F: the CONFIRM path itself must return 409 on a split conflict.
+        # Chain: propose(A dev) -> propose(B holdout, same project: passes at
+        # propose because A is unconfirmed) -> confirm(A) -> confirm(B) -> 409.
+        from arena.benchmark.golden import _oracle_content_hash
+
+        self._login()
+        status, _, _ = self._propose(split="dev", project_id="proj-1")
+        self.assertEqual(status, 201)
+        status, _, _ = self._propose(case_id="web-conflict-case", split="holdout", project_id="proj-1")
+        self.assertEqual(status, 201)
+        status, _, _ = self.request("POST", "/api/v1/golden-cases/web-case/confirm", {
+            "version": "1.0.0", "redaction_confirmed": True, "authorization_ref": "a",
+            "reason": "r", "oracle_reviewed_hash": _oracle_content_hash({"claim": "amounts tie"}),
+        })
+        self.assertEqual(status, 200)
+        status, body, _ = self.request("POST", "/api/v1/golden-cases/web-conflict-case/confirm", {
+            "version": "1.0.0", "redaction_confirmed": True, "authorization_ref": "a2",
+            "reason": "r2", "oracle_reviewed_hash": _oracle_content_hash({"claim": "amounts tie"}),
+        })
+        self.assertEqual(status, 409)
+        self.assertEqual(body.get("error_code"), "SPLIT_LEAK_RISK")
+
+
 if __name__ == "__main__":
     unittest.main()
 

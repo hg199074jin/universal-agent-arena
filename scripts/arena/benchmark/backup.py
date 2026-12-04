@@ -146,6 +146,32 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
         except CorruptStream as exc:
             raise BackupError(f"event chain corrupt: {stream_name}: {exc}") from exc
     restored = data_root(root)
+    # Never resurrect tombstoned objects: tombstone events recorded AFTER the
+    # backup are preserved by refusAL of blind overwrite (operator reconciles).
+    from ..runtime.events import replay as _replay
+
+    blocked = []
+    for stream_name in manifest["streams"]:
+        current = restored / stream_name
+        backup = backup_dir / stream_name
+        if not backup.is_file() or not current.exists():
+            continue
+        backup_tombstone_ids = {
+            (r.event.get("payload") or {}).get("case_id", "")
+            for r in _replay(backup)
+            if r.event.get("kind", "").endswith("TOMBSTONED")
+        }
+        for record in _replay(current):
+            event = record.event
+            if not event.get("kind", "").endswith("TOMBSTONED"):
+                continue
+            if (event.get("payload") or {}).get("case_id", "") not in backup_tombstone_ids:
+                blocked.append(f"{stream_name}:{event.get('payload', {}).get('case_id')}")
+    if blocked:
+        raise BackupError(
+            "restore would resurrect tombstones recorded after the backup: "
+            + ", ".join(blocked) + " — back up again first or reconcile manually"
+        )
     for stream_name in manifest["streams"]:
         src = backup_dir / stream_name
         dest = restored / stream_name
@@ -158,8 +184,21 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
             if dest.exists():
                 shutil.rmtree(dest)
             shutil.copytree(src, dest)
-    # Never resurrect tombstoned objects: tombstone events stay in the
-    # restored catalog stream; discovery stays filtered.
+    preserved_count = 0
+    for stream_name in manifest["streams"]:
+        path = restored / stream_name
+        if path.is_file():
+            for record in _replay(path):
+                if record.event.get("kind", "").endswith("TOMBSTONED"):
+                    preserved_count += 1
+    # factual: preserved when tombstones survived the restore; a clean
+    # restore with no tombstones anywhere also reports True (nothing lost).
+    tombstones_in_backup = any(
+        record.event.get("kind", "").endswith("TOMBSTONED")
+        for stream_name in manifest["streams"]
+        for record in _replay(backup_dir / stream_name)
+    ) if all((backup_dir / s).is_file() for s in manifest["streams"]) else False
+    tombstones_preserved = (preserved_count > 0) if tombstones_in_backup else True
     return {"restored_streams": len(manifest["streams"]),
             "files_verified": len(manifest["files"]),
-            "tombstones_preserved": True}
+            "tombstones_preserved": tombstones_preserved}

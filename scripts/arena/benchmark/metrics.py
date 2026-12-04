@@ -61,10 +61,9 @@ def _dedup_points(mappings: list[MappingInput]) -> dict[str, set[str]]:
 def precision_recall(mappings: list[MappingInput], *, verified_points: list[str] | None = None) -> dict:
     """TP/FP per candidate, deduplicated by frozen point; unresolved single-column.
 
-A mapping confirmed for exactly this candidate (unique point) is a TP; a mapping
-REJECTED for this candidate is an FP (the frozen FP unit is the mapping);
-points contested by multiple candidates without a human decision are
-'unresolved' and counted separately — never TP, never FP.
+TP/FP are deduplicated by (candidate, point): every confirmed mapping of a
+candidate to a point is a hit (deduped); every rejected mapping is an FP
+(deduped); unresolved mappings are listed separately — never TP, never FP.
 FN requires the full oracle point set (MetricsInput.verified_points): recall
 is N/A without it, never 0.
 """
@@ -76,18 +75,25 @@ is N/A without it, never 0.
     # TP per candidate: confirmed points UNIQUE to that candidate (dedup by
     # frozen point). Contested points (multiple confirmed candidates) are
     # ambiguous — counted unresolved, never TP, never FP.
-    # Per-candidate TP: every confirmed mapping is a hit for its candidate.
-    tp = sum(1 for m in mappings if m.human_status == "confirmed")
-    # FP: rejected mappings (frozen FP unit = mapping), dedup by point.
-    fp_points = {m.point_id for m in rejected}
-    fp = len(fp_points)
+    # TP deduped by (candidate, point): one candidate's duplicateclaim on the
+    # same point counts ONCE (05:22 去重 by point per candidate).
+    tp_pairs = {(m.candidate, m.point_id) for m in mappings if m.human_status == "confirmed"}
+    tp = len(tp_pairs)
+    # FP deduped by (candidate, point) as well — same unit as TP.
+    fp_pairs = {(m.candidate, m.point_id) for m in rejected}
+    fp = len(fp_pairs)
     precision = (tp / (tp + fp)) if (tp + fp) else None
     if verified_points is None:
         recall = None  # FN needs the oracle point set; honest N/A, never invented
     else:
-        # FN at cohort level: oracle points nobody in this cohort confirmed.
-        confirmed_any = {m.point_id for m in mappings if m.human_status == "confirmed"}
-        fn = len(set(verified_points) - confirmed_any)
+        # FN per candidate: oracle points this candidate failed to confirm,
+        # summed across candidates (cohort level; per-candidate views use
+        # the same mapping inputs per candidate).
+        fn = sum(
+            len(set(verified_points) - {m.point_id for m in mappings
+                                       if m.human_status == "confirmed" and m.candidate == cand})
+            for cand in {m.candidate for m in mappings}
+        )
         recall = (tp / (tp + fn)) if (tp + fn) else None
     return {
         "precision": precision,
@@ -141,9 +147,11 @@ strategies are listed separately (Review/Team never count).
         return {"win_rate": None, "status": "no_decided_race"}
     wins = sum(1 for o in decided if o.get("outcome") == "win")
     ties = sum(1 for o in decided if o.get("outcome") == "tie")
+    partial_quorum = sum(1 for o in outcomes if not o.get("decided"))
     rate = (wins / len(decided)) if decided else None
     return {
         "win_rate": rate, "wins": wins, "ties": ties, "decided": len(decided),
+        "partial_quorum": partial_quorum,
         "status": "ok" if rate is not None else "no_decided_race",
     }
 

@@ -954,7 +954,11 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
     @staticmethod
     def _production_attempt_counts(root) -> list[dict]:
-        """Production cohort attempts from the run index (never the track stream)."""
+        """Production cohort attempts from the run index — REAL states only.
+
+A run that failed/was cancelled/tombstoned is never reported completed
+(D-T08 honest denominators); unmappable states stay 'unknown'.
+"""
         attempts = []
         path = Path(root) / "runs" / "catalog.jsonl"
         if path.is_file():
@@ -962,8 +966,22 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
             for record in _replay(path):
                 event = record.event
-                if event.get("kind") == "RUN_REGISTERED":
-                    attempts.append({"status": "completed"})
+                if event.get("kind") != "RUN_REGISTERED":
+                    continue
+                run_id = (event.get("payload") or {}).get("run_id", "")
+                status = "unknown"
+                manifest_path = Path(root) / "runs" / run_id / "manifest.json"
+                if manifest_path.is_file():
+                    try:
+                        state = json.loads(manifest_path.read_text()).get("run_state")
+                        status = {
+                            "COMPLETED": "completed", "AWAITING_JUDGE": "completed",
+                            "FAILED": "failed", "CANCELLED": "cancelled",
+                            "INTERRUPTED": "crashed",
+                        }.get(state, "unknown")
+                    except (OSError, json.JSONDecodeError):
+                        status = "unknown"
+                attempts.append({"status": status})
         return attempts
 
     @staticmethod
