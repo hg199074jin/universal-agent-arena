@@ -1,6 +1,6 @@
-# Phase D / V3.0 个人 Agent 评测实验室 — 文件级实施计划（rev2，计划评审 APPROVE_WITH_FIXES 已落实）
+# Phase D / V3.0 个人 Agent 评测实验室 — 文件级实施计划（rev2.1，rev2 复审 APPROVE_WITH_FIXES 的 F-1..F-6 已落实）
 
-分支 `feat/arena-v3-program`。基线：Gate C 终局 SHA 与套件数（R8 终核通过后填入：XXX，XXX OK）。依据 `docs/implementation/full-program/05-phase-d.md`（D01–D05 / D-T01–D-T13）。不做全网排行榜、训练模型、收费、共享私有数据；Production Race 与 Controlled Benchmark 严格区分；人工冻结真值为准，AI 自评不替代。
+分支 `feat/arena-v3-program`。基线：Gate C 终局 a5f929b，539 OK（R8 PASS-closure，gate-matrix.md:11 已登记）。依据 `docs/implementation/full-program/05-phase-d.md`（D01–D05 / D-T01–D-T13）。不做全网排行榜、训练模型、收费、共享私有数据；Production Race 与 Controlled Benchmark 严格区分；人工冻结真值为准，AI 自评不替代。
 
 ## 0. 现状与目标
 
@@ -16,17 +16,17 @@
 - provenance.human_reviewer 导出时脱敏（只留 id/alias，05:30）。
 
 ### 1.2 PointMapping（`schemas/point-mapping.schema.json`，新增）
-`mapping_id, trial_id, claim_id|claim_group_id, point_id, point_version, matcher_version, relation, rationale, confidence, human_status(confirmed|rejected|unresolved), decision_id`。
+`mapping_id, trial_id（生产 run 可空，用 run_id + 本场 ClaimGroup）, claim_id|claim_group_id, point_id, point_version, matcher_version, relation, rationale, confidence, human_status(confirmed|rejected|unresolved), decision_id`
 - 多对多映射人工确认（05:19）；严格匹配数与待裁定数**并报**；unresolved 不计 TP、不计独有贡献（歧义单列，D-T06）。
 
 ### 1.3 GoldenCase（`schemas/golden-case.schema.json`）
 `case_id, version, input_hash（= workspaces.content_input_hash 口径）, input_snapshot_ref（数据根下不可变 artifact，trial 可复现）, oracle_version, labels[]（追加不可变）, provenance, split(dev|holdout|cross_project), project_id|enterprise_id, task_family, time_bucket, near_duplicate_key, permissions, redaction_status`。
 - cross_project：跨来源验证的合成案例，flagged provenance（05:17 隔离维度）。
-- split 规则（05:17/D-T03）：**同 project_id 或同 task_family（时间窗内）强制同 split**；入库冲突 → 409 SPLIT_LEAK_RISK；禁止随机拆分；holdout case 不得进入 dev Track（Track 校验拒绝）；报告带 tier 标签（Tier2 未验证 → tier1_leak_risk）。
+- split 规则（05:17/D-T03）：**同 project_id 或同 task_family（时间窗 = 同一 calendar quarter）强制同 split；相同 near_duplicate_key → 强制同 split**；入库冲突 → 409 SPLIT_LEAK_RISK；禁止随机拆分；holdout case 不得进入 dev Track（Track 校验拒绝）；报告带 tier 标签（Tier2 未验证 → tier1_leak_risk）；cross_project 案例不进入 holdout 宣称。
 
 ### 1.4 Track（`schemas/track.schema.json`）
 `track_id, version, case_refs:[{case_id, version, input_hash, oracle_version}]（版本钉死）, rubric_hash（canonical 冻结）, acceptance_hash, trial_policy{frozen_rules, budget, seed}, limits`。
-- 冻结后不可变（编辑→新版本，hash 定义复用 planner canonical 口径）。
+- 冻结后不可变（编辑→新版本，hash 定义复用 planner canonical 口径）；`track_hash = sha256(canonical(track_id, version, case_refs, rubric_hash, acceptance_hash, trial_policy, limits))`；`oracle_version = sha256(canonical(sorted(point_id, case_version, point_content_hash)))`。
 
 ### 1.5 Trial（`schemas/trial.schema.json`）
 `trial_id, track_version, case_id, config_fingerprint, environment{os, arch, python, hardware_class}, run_id, seed, observed_model, observed_cli_version, provider, effort, permissions, pack_ref, pack_hash, rubric_hash, oracle_version, status, failures[]（schema: {phase, reason, worker_slot}——缺失失败不得剔除，D-T04/05）, tier`。
@@ -37,12 +37,15 @@
 ### 1.6 权威存储与 tombstone（rev2 唯一方案，C-1）
 - **权威真源 = 全局 catalog 事件流**（复用 `arena.runtime.events` 信封，`stream_id="catalog"`，visibility private，append-only + hash 链）+ **不可变版本化 artifacts**：`<root>/golden/{cases,oracle}/<id>/<version>/`、`<root>/tracks/<id>/<version>/`（0700/0600）。
 - `storage/projection.py` 仅派生投影（INDEX_SCHEMA_VERSION 1→2 + rebuild_index）；docs/ 与 git 内**只允许脱敏报告**（ADR-001/R15：不共享私有数据；production Race 与 controlled benchmark 数据隔离）。
-- catalog 事件：GOLDEN_CASE_IMPORTED/CONFIRMED/TOMBSTONED、TRACK_CREATED/TOMBSTONED、TRIAL_LINKED（幂等键 `trial:<trial_id>:<run_id>`，manifest 存 trial_ref，D-T09 可从权威流复算）、RUN_TOMBSTONED（沿用 catalog.py:159 携 registration_hash）。
+- catalog 事件：GOLDEN_CASE_IMPORTED/CONFIRMED/TOMBSTONED、TRACK_CREATED/TOMBSTONED、TRIAL_CREATED/TRIAL_TOMBSTONED（携记录 hash）、TRIAL_LINKED（幂等键 `trial:<trial_id>:<run_id>`）、RUN_TOMBSTONED（沿用 catalog.py:159 携 registration_hash）。TRIAL_LINKED 同时写 run 流（回链，供 D-T09 从权威流复算）与 catalog 流（按 track 发现）。
+- 生命周期：trial 记录不可变、**不物理删除**（删除 → TRIAL_TOMBSTONED）；run 被 RUN_TOMBSTONED 后其 trial 标 `run_missing`，保留在分母并在报告标记（spec:362 历史冻结引用缺失明确标记；与“失败试验不得剔除”一致）。
+- 落盘（rev2.1，F-5）：`<root>/tracks/<track_id>/<version>/track.json`（含 track_hash）、`.../trials/<trial_id>.json`（不可变）、`.../trials/<trial_id>/mappings.jsonl`（append-only）、`<root>/metrics/<metric_definition_version>.json`（快照）；重建/复算只读权威流与这些 artifacts。
 - 删除：被 Track 引用的黄金集 → 409 GOLDEN_REFERENCED，除非 authorization_ref+确认（Track 标 broken，已跑 trial 保留并标引用缺失）；备份 = 全部权威流 + 引用 artifacts + hash 清单；恢复校验 hash 链、不复活 tombstone；重建测试 = 重建后投影 ≡ 删除前投影减 tombstoned（D-T12）。
 
 ## 2. D01 黄金集（`scripts/arena/benchmark/{golden,oracle,feedback}.py`）
 
-- **两步门禁（rev2，D-T02）**：CLI/Web 均 propose（POST）→ confirm（POST `{redaction_confirmed, authorization_ref, oracle_version, reason, actor_type=human}`）；逐项检查：actor_type=human 且 reason 非空、provenance.source≠ai_self_eval、status≠unresolved、redaction_status=confirmed、authorization_ref 存在。错误：403 GOLDEN_UNAUTHORIZED / 409 GOLDEN_PENDING / 422 GOLDEN_ENTRY_REFUSED（沿用 api-contract 前缀与 handle 契约：Web 输入仅走已注册 handle）；人工无理由点击不得入库。
+- **两步门禁（rev2.1，D-T02）**：CLI/Web 均 propose（POST）→ confirm（POST `{redaction_confirmed, authorization_ref, oracle_version, oracle_reviewed_hash, reason}`）。**actor 不取自请求体**（自报字段不可信）：Web 仅接受经一次性码交换建立的交互会话；CLI `golden approve` 需 TTY + 显式 `--confirm --reason`，非交互（管道/Skill）→ 403 GOLDEN_UNAUTHORIZED；decision 记录 `channel`。逐项检查：actor=human 通道推导、reason 非空、provenance.source≠ai_self_eval、status≠unresolved、redaction_status=confirmed、authorization_ref 存在、oracle_reviewed_hash 与服务端当前 oracle_version 内容 hash 一致（不一致 → 409 GOLDEN_PENDING）。错误：403 GOLDEN_UNAUTHORIZED / 409 GOLDEN_PENDING / 422 GOLDEN_ENTRY_REFUSED（沿用 api-contract 前缀与 handle 契约）。人工无理由点击不得入库。
+- **人工查看 oracle（rev2.1）**：CLI `golden show <case_id> --version`（TTY）与 `GET /api/v1/golden-cases/{id}/oracle`（会话授权，写 ORACLE_VIEWED 审计事件；holdout 且 Tier2 未验证时带 tier1_leak_risk 标识）；确认前所见内容经 oracle_reviewed_hash 绑定。
 - 人工修订/补充/驳回 → 追加 decision（原冻结 AI 评分不变，D-T01）；四类（审计、合同、代码、文档）首批建议 5–10 典型+反例，数量不足如实标不足（05:19）。
 - 防泄漏分割（§1.3 规则 + D-T03）；pack `golden-cases/` 导入走同一门禁。
 - feedback：人工回流 →脱敏→版本/分割；AI 自评/未决不自动纳入。
@@ -73,7 +76,7 @@
 ## 6. D05 报告/备份/对照（`scripts/arena/benchmark/{reports,backup}.py`）
 
 - 报告导出（脱敏指标、证据来源及口径；human_reviewer 脱敏）；备份/删除/重建（tombstone，权威 hash 不变，索引语义一致，D-T12）。
-- 对照评测（D-T13）：fake CLI 合成部分（单 Agent、V1、V3 固定用例配对：质量/耗时/费用观测）；**真实模型与人工复核部分按 D30 授权**，操作员未确认的复核结果 → BLOCKED/PARTIAL，不伪造。
+- 对照评测（D-T13，rev2.1 臂定义）：单 Agent = strategy direct；V1 = 基线 `2a441d3` 旧版 worktree 产出的 run（legacy 格式只读接入）或明确标“V1 等效配置”且不宣称 V1；V3 = 六策略配置。fake CLI 下旧版臂不可产出 → 该臂 BLOCKED，不伪造；**真实模型与人工复核部分按 D30 授权**，操作员未确认的复核结果 → BLOCKED/PARTIAL。
 
 ## 7. API（沿用 A 契约，`api-contract.md` 增 Phase D 节）
 
@@ -84,7 +87,7 @@
 | D-T | 测试文件 | RED 断言（修复前失败） |
 |---|---|---|
 | D-T01 | tests/integration/test_phase_d_golden.py | 人工修订后冻结 AI 评分不变（追加 decision） |
-| D-T02 | 同上 + tests/security/test_web_d_contracts.py | 未授权/未脱敏/AI 自评/未决/无 reason → 403/422 拒绝；无 reason 点击入库被拒 |
+| D-T02 | 同上 + tests/security/test_web_d_contracts.py | 未授权/未脱敏/AI 自评/未决/无 reason → 403/409/422 拒绝；非交互 confirm 被拒；oracle_reviewed_hash 不匹配 → 409 |
 | D-T03 | tests/unit/benchmark/test_split_integrity.py | 同项目/族跨 split → 409 SPLIT_LEAK_RISK；holdout 入 dev Track 被拒；worker 工作区无 oracle 泄漏负例（复用 _scan_for_oracle_leak） |
 | D-T04 | tests/integration/test_phase_d_trials.py | seed/规则/环境冻结；失败 trial 完整保留（缺失失败不得剔除） |
 | D-T05 | tests/unit/benchmark/test_regression.py | 回归不改 oracle、不删失败样本；配对差异如实 |
@@ -102,7 +105,8 @@
 ## 9. 文件清单（rev2，I-1）
 
 新建：`schemas/{oracle-point,point-mapping,golden-case,track,trial}.schema.json`；`scripts/arena/benchmark/{__init__,golden,oracle,feedback,track,trials,regression,metrics,reports,backup}.py`；`tests/unit/benchmark/*`、`tests/integration/test_phase_d_{golden,trials,backup}.py`、`tests/security/test_web_d_contracts.py`、`tests/e2e/test_phase_d_acceptance.py`。
-修改：`scripts/arena/storage/{catalog,projection}.py`（catalog 流 + INDEX 2）、`scripts/arena/runtime/events.py`（catalog/TRIAL_LINKED kinds + REQUIRES_IDEMPOTENCY）、`scripts/arena/web/app.py`（Phase D 路由 + 授权）、`scripts/arena/web/static/{index.html,app.js,style.css}`（历史页 + 内嵌区块）、`scripts/arena.py`（CLI golden/tracks/history）、`docs/validation/api-contract.md`（Phase D 节）、`docs/validation/phase-d/README.md`、`tests/security/test_web_pages.py`（历史页结构）。
+修改：`scripts/arena/storage/{catalog,projection}.py`（catalog 流 + INDEX 2）、`scripts/arena/runtime/events.py`（catalog/TRIAL_*/ORACLE_VIEWED kinds + REQUIRES_IDEMPOTENCY）、`scripts/arena/manifest.py`（trial_ref）、`scripts/arena/web/app.py`（Phase D 路由 + 授权；会话授权复用 `sessions.grant_run`，auth.py 不需改）、`scripts/arena/web/static/{index.html,app.js,style.css}`（历史页 + 内嵌区块）、`scripts/arena.py`（CLI golden/tracks/history/approve/show）、`docs/validation/program/api-contract.md`（Phase D 节）、`docs/validation/phase-d/README.md`、`tests/security/test_web_pages.py`（历史页结构）。
+- API 命名统一 `/api/v1/golden-cases/{id}/tombstone`；报告导出拆 GET 列表 + POST 导出（CSRF 写操作）；备份/恢复 **CLI-only**，不开放 Web 命令接口（api-contract 静态边界）；phase-d 注记：Track/黄金集 Web 区块落任务/评审页内嵌（05:30“模板/历史内”的偏差，F 阶段 #/packs 落地后归位），Phase D Web 对 Track/黄金集只读、变更走 CLI。
 
 ## 10. 风险边界
 
