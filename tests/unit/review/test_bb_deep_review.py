@@ -37,8 +37,10 @@ class BaselineTests(unittest.TestCase):
     def test_single_shared_baseline_and_judge_review_binding(self):
         baseline = freeze_baseline(self.run_dir, candidate_hash="h1")
         reviews = [
-            judge_review(self.run_dir, role="rule", order_seed=1, candidate_hash="h1", scores={"accuracy": 90}),
-            judge_review(self.run_dir, role="evidence_domain", order_seed=2, candidate_hash="h1", scores={"accuracy": 85}),
+            judge_review(self.run_dir, role="rule", order_seed=1, candidate_hash="h1",
+                         scores={"accuracy": 90}, score_source="test_fixture"),
+            judge_review(self.run_dir, role="evidence_domain", order_seed=2, candidate_hash="h1",
+                         scores={"accuracy": 85}, score_source="test_fixture"),
         ]
         for review in reviews:
             self.assertEqual(review["baseline_hash"], baseline["baseline_hash"])

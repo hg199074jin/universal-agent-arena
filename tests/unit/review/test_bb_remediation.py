@@ -13,6 +13,13 @@ from arena.delivery.build_apply import (
     verify_apply,
 )
 from arena.review.deep import run_deep_review
+
+
+def _test_judge(*, role, candidate_hash, run_dir, baseline):
+    """Explicit test double: content-independent deterministic scores with
+    provenance — never used by production code paths."""
+    return {"scores": {"accuracy": 80, "evidence": 80},
+            "score_source": "test_fixture"}
 from arena.review.rule import run_rule_judge
 from arena.review.rubric import build_rubric
 
@@ -68,7 +75,7 @@ class DeepArbitrationTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_deep_review_writes_arbitration_artifacts(self):
-        report = run_deep_review(self.run_dir)
+        report = run_deep_review(self.run_dir, judge_evaluator=_test_judge)
         arbitration_dir = self.run_dir / "review" / "arbitration"
         self.assertTrue(arbitration_dir.exists())
         self.assertGreaterEqual(len(list(arbitration_dir.glob("*.json"))), 1)
@@ -160,7 +167,10 @@ class BudgetSemanticsTests(unittest.TestCase):
         # and record REVIEW_BUDGET_REACHED.
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
-            report = run_deep_review(run_dir, planned_logical_calls=1, hard_cap=1)
+            report = run_deep_review(
+                run_dir, planned_logical_calls=1, hard_cap=1,
+                judge_evaluator=_test_judge,
+            )
             self.assertTrue(report.incomplete)
             self.assertEqual(report.judges, [])
             events = [json.loads(line)["kind"] for line in (run_dir / "events.jsonl").read_text().splitlines()]

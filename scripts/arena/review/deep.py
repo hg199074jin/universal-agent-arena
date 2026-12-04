@@ -67,6 +67,7 @@ def run_deep_review(
     wall_clock_seconds: int = 1800,
     concurrency: int = 4,
     ledger: BudgetLedger | None = None,
+    judge_evaluator: Any = None,
 ) -> DeepReport:
     """Ordered Deep review; budgets come from config.deep (frozen caps)."""
     run_dir = Path(run_dir)
@@ -115,6 +116,13 @@ def run_deep_review(
     from .panel import select_panel
 
     ledger.record(logical_stage_calls=1)  # analysis
+    # R04: scores come ONLY from a real evaluator (production adapter or an
+    # explicitly injected test double). Without one the chain is INCOMPLETE —
+    # scores are never derived from judge order or fabricated.
+    if judge_evaluator is None:
+        report.incomplete = True
+        report.reason = "no real judge adapter configured - Deep review incomplete (scores are never fabricated)"
+        return report
     for role in select_panel({"judges": 4}, roles=roles):
         if ledger.budget_reached("logical_stage_calls") or ledger.wall_reached():
             _emit_budget_reached(run_dir, ledger)
@@ -128,21 +136,35 @@ def run_deep_review(
             report.incomplete = True
             report.reason = "budget reached before all judges scored"
             break
+        outcome = judge_evaluator(
+            role=role,
+            candidate_hash=corrected_hash,
+            run_dir=run_dir,
+            baseline=report.baseline,
+        ) or {}
         review = judge_review(
             run_dir,
             role=role,
             order_seed=len(report.judges) + 1,
             candidate_hash=corrected_hash,
-            scores={"accuracy": float(len(report.judges) * 10)},
+            scores=outcome.get("scores"),
+            score_source=outcome.get("score_source"),
+            evidence_refs=outcome.get("evidence_refs"),
+            rationale=outcome.get("rationale"),
+            veto=bool(outcome.get("veto", False)),
         )
         report.judges.append(review)
     for dispute in report.disputes:
         arbitrate(run_dir, dispute_id=dispute["dispute_id"], version=1)
 
     # Stage 9: blind synthesis (anonymous projection only).
+    scored = [j for j in report.judges if j.get("scores") is not None]
+    if not report.incomplete and len(scored) < len(report.judges):
+        report.incomplete = True
+        report.reason = "judge review missing scores from a real source"
     report.completed = not report.incomplete
     report.incomplete = not report.completed
-    report.reason = None if report.completed else "budget reached before judges completed"
+    report.reason = None if report.completed else (report.reason or "budget reached before judges completed")
     return report
 
 

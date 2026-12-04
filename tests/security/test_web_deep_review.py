@@ -558,7 +558,10 @@ class WebDeepRunTests(unittest.TestCase):
             for line in (self.root / "runs" / run_id / "events.jsonl").read_text().splitlines()
         ]
         kinds = [event["kind"] for event in events]
-        self.assertIn("DEEP_REVIEW_COMPLETED", kinds)
+        # Phase R R04 fail-closed: no real judge adapter is wired through the
+        # Web create path yet, so Deep records INCOMPLETE (never fabricated).
+        self.assertIn("DEEP_REVIEW_INCOMPLETE", kinds)
+        self.assertNotIn("DEEP_REVIEW_COMPLETED", kinds)
         self.assertEqual(kinds.count("BASELINE_FROZEN"), 1)
 
     def _exchange(self):

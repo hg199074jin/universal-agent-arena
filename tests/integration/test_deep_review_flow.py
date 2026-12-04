@@ -40,8 +40,14 @@ class DeepFlowTests(unittest.TestCase):
             for line in (self.root / "runs" / run_id / "events.jsonl").read_text().splitlines()
         ]
         kinds = [event["kind"] for event in events]
-        self.assertIn("DEEP_REVIEW_COMPLETED", kinds)
+        # Phase R R04 fail-closed: without a configured real judge adapter the
+        # Deep chain records INCOMPLETE, never fabricated completion.
+        self.assertIn("DEEP_REVIEW_INCOMPLETE", kinds)
+        self.assertNotIn("DEEP_REVIEW_COMPLETED", kinds)
         self.assertEqual(kinds.count("BASELINE_FROZEN"), 1)
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertFalse(manifest["review"]["deep"]["completed"])
+        self.assertIn("judge", manifest["review"]["deep"]["reason"].lower())
 
     def _judging_run(self, review_record, artifacts=False):
         run = create_run(

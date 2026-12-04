@@ -69,15 +69,24 @@ def judge_review(
     role: str,
     order_seed: int,
     candidate_hash: str,
-    scores: dict[str, float],
+    scores: dict[str, float] | None = None,
+    score_source: str | None = None,
     rubric_hash: str | None = None,
     veto: bool = False,
     evidence_refs: list[str] | None = None,
     rationale: str | None = None,
 ) -> dict:
-    """Record one judge's review of the (post-correction) candidate version."""
+    """Record one judge's review of the (post-correction) candidate version.
+
+    Scores are ONLY accepted together with an explicit source (deterministic
+    check, real adapter response or human review; test doubles must say
+    "test_fixture"). Missing scores stay None — never invented, never derived
+    from call order (Phase R R04).
+    """
     run_dir = Path(run_dir)
     baseline = json.loads((run_dir / "review" / "baseline" / "baseline.json").read_text())
+    if scores is not None and not score_source:
+        raise ValueError("scores require an explicit score_source — order is never a score")
     review = {
         "role": role,
         "rubric_hash": rubric_hash,
@@ -85,6 +94,8 @@ def judge_review(
         "candidate_hash": candidate_hash,
         "order_seed": order_seed,
         "scores": scores,
+        "score_source": score_source,
+        "verdict": "scored" if scores is not None else "unverified",
         "veto": veto,
         "evidence_refs": evidence_refs or [],
         "rationale": rationale,
@@ -101,6 +112,8 @@ def judge_review(
             "order_seed": order_seed,
             "candidate_hash": candidate_hash,
             "veto": veto,
+            "score_source": score_source,
+            "scores_available": scores is not None,
         },
         key=f"judge-review:{run_dir.name}:{role}:{order_seed}",
     )

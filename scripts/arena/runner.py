@@ -1339,17 +1339,27 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 run.manifest.setdefault("review", {})["deep"] = {
                     "completed": deep_report.completed,
                     "incomplete": deep_report.incomplete,
+                    "reason": deep_report.reason,
                     "arbitration_recorded": arbitration_dir.exists()
                     and bool(list(arbitration_dir.glob("*.json"))),
                 }
                 run.save_manifest()
-                lifecycle.append_run_event(
-                    run,
-                    "DEEP_REVIEW_COMPLETED",
-                    run.manifest["review"]["deep"],
-                    key=f"deep-completed:{run.manifest['run_id']}",
-                    visibility="private",
-                )
+                if deep_report.completed:
+                    lifecycle.append_run_event(
+                        run,
+                        "DEEP_REVIEW_COMPLETED",
+                        run.manifest["review"]["deep"],
+                        key=f"deep-completed:{run.manifest['run_id']}",
+                        visibility="private",
+                    )
+                else:
+                    lifecycle.append_run_event(
+                        run,
+                        "DEEP_REVIEW_INCOMPLETE",
+                        run.manifest["review"]["deep"],
+                        key=f"deep-incomplete:{run.manifest['run_id']}",
+                        visibility="private",
+                    )
         update_public_status(run, state="AWAITING_JUDGE")
     except Exception as exc:
         run.manifest["integrity_events"].append({"type": "JUDGE_PACKET_FAILED", "detail": str(exc)})
