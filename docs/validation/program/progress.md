@@ -173,3 +173,16 @@
 - D03 metrics（2c3b3d0，10 测试）：公式/N-A/cohort/推荐边界；另修 test_integrate_non_team_refused teardown 竞态。
 - D04/D05（b77bda0，5 测试）：历史指标端点+页面面板；报告脱敏+备份恢复。
 - 全量 577 OK。Gate D 独立评审派发中；PASS → 终局 PARTIAL → Phase F。
+
+## Gate D round-5 remediation（2026-12-04, 2f47024，D30 最后一轮授权）
+
+- D30 第 5 轮（也是最后一轮）修复：metrics 改为 cohort 级 point 去重（D1：recall 不再可超 1）；
+  restore 流名 fullmatch + is_relative_to 容器校验（D3）；tombstone 空版本拒绝（D2）；
+  confirm() 增加 holdout TOCTOU 守卫（D4：已被 dev Track 引用的 holdout 拒绝确认）；
+  show() 的 ORACLE_VIEWED 每次查看唯一键（I7）。
+- 新增测试：I6 trial 成员检查（foreign case → TrialError）、I7 两次查看两唯一键、
+  cohort 去重语义（test_metrics Round2ReviewTests）、tombstone 版本（test_backup Round3RedTests）。
+- RED-first 验证：5 个新测试在旧树 9d90f83 上 FAILED（1 failure + 4 errors）——修复承重。
+- 全量 601 OK（187s）。工作树干净。证据四组已发独立评审（agent_f5f5a267）。
+- 评审判定：待返回。若 PASS → Gate D 终局 PARTIAL（Windows/真实模型 BLOCKED）→ 执行 Gate F。
+  若 FAIL → D30 上限已用尽 → 按交接材料规则停止并产出交接文档。

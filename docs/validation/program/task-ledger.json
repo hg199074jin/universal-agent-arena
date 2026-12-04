@@ -426,6 +426,16 @@
       "red_commit": "9d90f83",
       "green_commit": "d437e1c",
       "evidence": "596 OK; RED-first tests for each defect (metrics semantics, pending show, tombstone block, holdout rejection, export masking, split 409); real history/export aggregation; dual-stream link; docs aligned"
+    },
+    {
+      "id": "D-REM-R5",
+      "phase": "D",
+      "title": "Gate D round-5 remediation (D30: last authorized round) — cohort-dedup metrics (recall<=1), restore streams containment, tombstone version validation, holdout TOCTOU guard in confirm, ORACLE_VIEWED unique keys; +I6/I7 tests",
+      "status": "implemented",
+      "sha": "2f47024",
+      "tests": "601 OK (596 + 5 new); RED-on-9d90f83 = FAILED (1 failure + 4 errors)",
+      "probes": "D1-D5 re-run on committed HEAD: all pass; D6/D7 covered by unit tests",
+      "red_first": "verified: new tests fail on old tree before fixes"
     }
   ],
   "tasks": []
