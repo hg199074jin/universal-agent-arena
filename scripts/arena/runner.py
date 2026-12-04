@@ -409,7 +409,11 @@ def wait_run(root: str | Path, run_id: str, timeout: int) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     while True:
         status = status_run(root, run_id)
-        if status["state"] in TERMINAL_STATES:
+        # N2 (round-3 review): the AUTHORITATIVE state ends the wait even when
+        # the compatibility view is stale (a producer that appended the
+        # terminal event but crashed before saving the manifest must not
+        # hang readers forever — the read path only flags, it never heals).
+        if status["state"] in TERMINAL_STATES or status.get("authoritative_state") in TERMINAL_STATES:
             return status
         if time.monotonic() >= deadline:
             return status
@@ -618,6 +622,12 @@ def refresh_run_state(run: Run) -> Run:
                 )
             except IdempotencyConflict:
                 pass
+    if derived in TERMINAL_STATES:
+        # N3 (round-3 review): recovery gates on the DERIVED state — a run
+        # whose authoritative state is terminal (producer finished; the view
+        # only lags) must never be flipped to INTERRUPTED, which would also
+        # rewrite load_catalog_facts business_complete.
+        return run
     if run.manifest.get("state") in {"RUNNING", "STARTING"} and not _runner_alive(run):
         _set_run_state(run, "INTERRUPTED", reason="runner_process_is_no_longer_alive")
     elif run.manifest.get("state") in {"RUNNING", "STARTING"}:
@@ -1428,6 +1438,8 @@ def run_existing(root: str | Path, run_id: str) -> None:
 
                 strategy_led = strategy_ledger(
                     strategy, run_config_for_ledger(run),
+                    planned_logical_calls=int(deep_config.get("planned_logical_calls", 11)),
+                    hard_cap=int(deep_config.get("hard_cap", 12)),
                     ledger_path=run.run_dir / "budget-ledger.json",
                 )
                 deep_report = run_deep_review(

@@ -353,17 +353,18 @@
       "title": "final-review",
       "priority": "P1/P2",
       "test_ids": "R-T50",
-      "code_status": "PENDING_INDEPENDENT_REVIEW",
-      "automated_status": "SUITE_GREEN_AWAITING_ROUND3",
+      "code_status": "PASS_AUTOMATED",
+      "automated_status": "SUITE_GREEN_702_OK",
       "real_env_status": "NOT_RUN",
-      "attempt": 1,
+      "attempt": 2,
       "commit": null,
       "evidence_refs": [
-        "final-report.md"
+        "final-report.md",
+        "red-evidence.md"
       ],
-      "reviewer": "independent-reviewer-round-3-pending",
+      "reviewer": "independent-reviewer-round-3-PASS",
       "blocker": null,
-      "next_action": "round-3 independent review after round-2 remediation"
+      "next_action": "round-3 PASS on round-2 scope; Important residuals N1-N4 + gap N5 closed with regression tests (negative-control verified); external BLOCKED items await operator authorization"
     }
   ]
 }

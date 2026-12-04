@@ -32,7 +32,7 @@
   test_version_artifact_is_immutable、test_hash_binds_verdict_and_reason。
 - **R09 Important**：账本错误中途留下部分计费；wall 时钟重置；生产绕过 ledger_path。
   修复：全验证后变更；wall_started_at 持久化保留；runner 传 ledger_path。
-  RED：test_partial_mutation_on_error_leaves_ledger_clean、test_wall_clock_survives_process_restart。
+  RED：test_partial_mutation_on_error_leaves_ledger_clean、test_wall_clock_is_shared_and_not_reset。
 - **R01 Important**：run_existing/cancel 读 manifest 状态（伪造可绕过）。修复：canonical_state。
 - **R12 Important**：comparison 缺 env 默认、/bin/true 硬编码。修复：ARENA_V1_BASELINE 默认 +
   agent_command 可注入。
@@ -81,9 +81,42 @@ integrity:  [{"detail": "manifest=VERIFYING authoritative=JUDGING", "type": "MAN
 把读进程内存里的陈旧整份副本落盘，覆盖 runner 刚写的新状态 → 后续写入全部落在陈旧基线上，
 run 无法推进（wait_run 永远等不到终态）。这是 R01 自身的实现缺陷，非测试 flake。
 
-修复：**读取路径零写入**——分歧只写 APPEND-ONLY 事件流（幂等 key），并暴露
-`status_run.authoritative_state`；manifest 仅由生产者写。
+修复：**读取路径对状态视图零写入**——分歧只写 APPEND-ONLY 事件流（幂等 key），
+并暴露 `status_run.authoritative_state`；状态视图的写入权归生产者；例外是确证的
+可观察事实（runner 已死、陈旧 lease），恢复路径仍保留其写权（final-report.md 同口径）。
 RED 回归：`test_read_path_never_writes_manifest`（断言 manifest 字节与 mtime 均不变），
 已做负控制验证（恢复旧写法即红）。
 
 修复后同一测试 6/6 通过（此前 4/10 失败）。
+
+## Gate R 整改轮 3（第三轮终审 PASS on 轮-2 范围 → 关闭其 Important 残留项）
+
+第三轮终审结论：轮-2 范围 PASS，无新 Critical；其 Important 残留 N1–N4 与
+证据缺口 N5 在启用真 V1 worktree 前必须关闭 —— 本轮全部关闭：
+
+- **N1 R12 身份验证**：路径相等不是身份。`comparison.py` 新增 `_git_head`
+  （观测 `git -C v1_root rev-parse HEAD`），v1_root 必须解析到本仓库 **且**
+  HEAD 以冻结基线 `2a441d3` 开头，否则 `BLOCKED_EXTERNAL`（reason 含观测 SHA）；
+  `_run_v1_arm` 执行前二次核验，回报的 `v1_sha` 是**观测**值而非硬编码；
+  env 派生 resolve() 补 OSError 防护。RED：test_sibling_checkout_of_this_repo_is_refused
+  （同仓库另一检出，HEAD=V3 程序头）、test_real_git_repo_with_wrong_head_is_refused
+  （真 git 仓库 HEAD 不符）——两者均回退 HEAD 检查变红（负控制验证）。
+- **N2 读侧存活**：`wait_run` 在 `authoritative_state` 终态时立即返回，即使
+  兼容视图陈旧（生产者 append 终态事件后、保存 manifest 前崩溃的窗口不再
+  永久挂起读者）。RED：test_wait_run_ends_on_authoritative_terminal。
+- **N3 恢复门控**：`refresh_run_state` 恢复分支以**派生状态**门控——权威终态
+  的 run 绝不被读侧翻成 INTERRUPTED（该翻转还会改写 business_complete）。
+  RED：test_refresh_never_flips_terminal_run_to_interrupted（负控制验证）。
+- **N4 oracle fail-closed**：`resolve_oracle_points` 不再吞掉所有异常——
+  CorruptStream 传播（与 events.py 口径一致），缺失流仍诚实返回 []；
+  evaluate 的 status 增加 `no_oracle`（有裁定但无 oracle 集合），不再误报
+  no_verdicts。RED：test_corrupt_golden_stream_propagates。
+- **N5 I1 回归齿**：`test_over_cap_usage_keeps_event_and_record` 断言
+  budget-ledger.json 存在且 reached 落盘；同时 `_record_locked` 在抛
+  BudgetError **前**持久化 reached 标记（reached 是持久观察事实；被拒收费
+  不改计数——测试断言 count=0 + reached 含该指标）。负控制验证：删除落盘即红。
+- Minor：arena.py history 帮助文本修正（oracle 缺省从 golden 解析）。
+
+复跑：全量 702 OK（3 连绿；轮-3 期间两次 1-failure 偶发，11 次复跑
+[全量 3 + integration 4 + e2e 4 + cli_compat 4] 均无法复现，与本仓库已记载
+的 e2e 负载型 flake 特征一致，如实登记）。

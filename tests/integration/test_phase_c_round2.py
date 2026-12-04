@@ -619,3 +619,15 @@ class DeepReviewEntryTests(_Case):
         self.assertIn("STRATEGY_BUDGET_REACHED", {e.get("kind") for e in events})
         usage_records = [json.loads(l) for l in (run_dir / "usage.jsonl").read_text().splitlines() if l.strip()]
         self.assertEqual(len(usage_records), 1)
+        # N5 (round-3 review): the run-scoped shared ledger MUST exist after
+        # _record_run_usage — deleting ledger_path in production would pass
+        # this test without it (I1 had no regression teeth).
+        self.assertTrue(
+            (run_dir / "budget-ledger.json").is_file(),
+            "_record_run_usage did not write the run-scoped budget ledger",
+        )
+        ledger_payload = json.loads((run_dir / "budget-ledger.json").read_text())
+        # The rejected charge never mutates the count; the OBSERVED fact that
+        # the cap was reached must survive (N5: the book exists after over-cap).
+        self.assertEqual(ledger_payload["logical_stage_calls"], 0)
+        self.assertIn("logical_stage_calls", ledger_payload["reached"])

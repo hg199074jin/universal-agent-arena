@@ -61,11 +61,19 @@ def load_mappings(root: Path) -> list[dict]:
 
 def resolve_oracle_points(root: Path) -> list[str]:
     """Frozen oracle point set derived from confirmed golden cases (the SINGLE
-    resolution used by both CLI history and Web /history/metrics — R11 C3)."""
+    resolution used by both CLI history and Web /history/metrics — R11 C3).
+
+    N4 (round-3 review): a MISSING stream honestly means "no oracle" ([]), but
+    a CORRUPT stream must never be silently mistaken for it — that would
+    quietly disable false-positive accounting. CorruptStream propagates.
+    """
+    from ..runtime.events import CorruptStream
     from .golden import confirmed_oracle_points
 
     try:
         return confirmed_oracle_points(Path(root))
+    except CorruptStream:
+        raise
     except Exception:
         return []
 
@@ -158,7 +166,14 @@ def evaluate(
         "precision": (tp / (tp + fp)) if (tp + fp) else None,
         "recall": recall,
         "fn": fn,
-        "status": "ok" if tp or fp else "no_verdicts",
+        # N4 (round-3 review): "no_verdicts" must only claim when NO verdict
+        # exists — confirmed mappings without an oracle set (tp=fp=0) are a
+        # truth-coverage situation, not a missing-adjudication one.
+        "status": (
+            "ok" if (tp or fp)
+            else "no_oracle" if has_verdicts
+            else "no_verdicts"
+        ),
         "unique_contribution": contribution,
         "statuses_present": sorted({m.get("status") for m in active}),
     }

@@ -22,7 +22,7 @@
 |---|---|---|
 | 1 | FAIL | R10 映射未折叠 active projection；R11 Web 未接入统一聚合；R15 app.js TDZ；R06 预算键读错；R08 仲裁可被覆盖；R09 部分计费/墙钟/绕过；R01 伪造可绕过；R12 缺 env 默认 |
 | 2 | FAIL | C1 `Path("")` 把 V3 当 V1 执行；C2 重复测试类静默吞掉 2 项；C3 Web/CLI 指标分叉且无 oracle 时 confirmed 被算 FP；I1 用量账本丢失；I2 单调钟/int/部分变更；I3 伪造仍可绕过；I4 测试自证 |
-| 3 | 进行中 | — |
+| 3 | PASS（轮-2 范围） | 8 项轮-2 发现全部确认修复、无新 Critical；残留 Important N1–N4 + 证据缺口 N5 → 本轮全部关闭（见下） |
 
 ## 实测发现的关键缺陷（非评审发现，由现场取证定位）
 
@@ -59,10 +59,31 @@
 | R19 真实验收准备 | PASS（准备） | 外部项结构化登记；内部缺口按 INCOMPLETE_INTERNAL 实现 |
 | R20 终审 | 本报告 | 全量回归 + 台账统一 |
 
+## 轮-3 终审残留项关闭（2026-12-05）
+
+第三轮终审 PASS（轮-2 范围）后，其 Important 残留全部关闭（提交见下表）：
+
+- **N1**：V1 身份验证从路径相等升级为**观测 git HEAD == 冻结基线 2a441d3**
+  （同仓库任何其他检出都会被路径检查放行）；回报 v1_sha 为观测值；env 派生
+  resolve 补 OSError 防护。回归测试含真 git 仓库负控制。
+- **N2**：wait_run 在权威终态即返回（生产者 append 后崩溃的视图陈旧窗口
+  不再挂死读者）。
+- **N3**：恢复以派生状态门控，权威终态 run 不被读侧翻成 INTERRUPTED。
+- **N4**：oracle 解析 CorruptStream fail-closed；evaluate status 增
+  no_oracle（有裁定无 oracle 集合时不再误报 no_verdicts）。
+- **N5**：账本回归齿补上（断言 budget-ledger.json 存在 + reached 落盘），
+  并修复超 cap 不落盘 reached 的真实缺口（持久化先于异常抛出）。
+
+Minor（M2 tmp 名冲突 / M3 web 死代码 / M5 重复适配器 / M6 捕获面 / M7 文档
+口径）登记为后续工单，非 Gate R 阻塞；O1–O3（_run 恢复身份、cohort 标签语义、
+trend_buckets 无调用者）为既有问题，超出本次提交范围。
+
 ## 回归
 
 - `PYTHONPATH=scripts python3 -m unittest discover -s tests -t .`
-  → **694 项：0 失败、2 项结构化 skip**（V1 worktree 未提供 / 其他外部）。
+  → **702 项：0 失败、2 项结构化 skip**（V1 worktree 未提供 / 其他外部）。
+  轮-3 期间出现两次 1-failure 偶发，11 次复跑均无法复现（如实登记）。
+- `python3 -m compileall -q scripts tests` OK；`node --check app.js` OK。
 - `python3 -m compileall -q scripts tests` OK；`node --check app.js` OK。
 - 修复过程中定位并消除一个生产级竞态（见上节），此前 CLI 兼容 e2e 失败率 4/10，
   修复后 6/6 + 3/3 全部通过。
@@ -75,12 +96,16 @@
 - Windows V3 真机、真实模型 probe、人工核对、V1 worktree 对照：外部 BLOCKED，未冒充。
 - 历史评审记录保留，未改写；P0/P1 未降级。
 
-## Gate R 结论（截至 65e5945）
+## Gate R 结论（轮-3 终审 PASS + 残留项关闭）
 
-- 内部缺陷：两轮独立终审共 6 Critical + 13 Important 全部修复，并另发现修复 1 个
-  生产级读路径竞态；每项均有可复现回归测试（部分经负控制验证有鉴别力）。
-- 全量回归 694 OK / 0 fail / 2 structured skip。
-- **第三轮独立终审进行中**：在其给出 PASS 前，Gate R 保持
-  `CODE COMPLETE — PENDING ROUND-3 INDEPENDENT REVIEW`，不宣告 PASS。
-- 外部阻断不变：Windows V3 真机、真实模型 probe、人工核对、V1 worktree 对照
-  均为 BLOCKED_EXTERNAL，未冒充、未降标准。
+- 三轮独立终审：轮 1 FAIL（3C+9I）、轮 2 FAIL（3C+4I+关键竞态）、**轮 3
+  PASS（轮-2 范围，无新 Critical）**。
+- 轮-3 残留 Important N1–N4 与证据缺口 N5 全部关闭，每项带可复现回归测试
+  （N1/N3/N5 经负控制验证）。
+- 全量回归 702 OK / 0 fail / 2 structured skip；轮-3 期间 2 次偶发失败
+  11 次复跑无法复现，如实登记。
+- 第二轮修复中定位并消除 1 个生产级读路径竞态（读侧写 manifest 覆盖生产者
+  新状态），回归测试 test_read_path_never_writes_manifest 负控制验证。
+- **代码面 Gate R：PASS**。外部阻断不变：Windows V3 真机、真实模型 probe、
+  人工核对、V1 worktree 对照均为 BLOCKED_EXTERNAL，未冒充、未降标准——
+  这些需操作员授权/真机执行，不属于代码整改可关闭范围。

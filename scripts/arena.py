@@ -121,7 +121,7 @@ def build_parser() -> argparse.ArgumentParser:
     history_parser.add_argument("--out", default=None)
     history_parser.add_argument("--root", default=".")
     history_parser.add_argument("--oracle-points", default=None,
-                               help="frozen oracle point set (comma-separated); without it recall is honestly N/A")
+                               help="frozen oracle point set (comma-separated); when omitted it is resolved from confirmed golden cases (recall honestly N/A when none exist)")
     backup_parser = subparsers.add_parser("backup", help="Back up and restore the authoritative benchmark streams")
     backup_parser.add_argument("--backup-dir", required=True)
     backup_parser.add_argument("--root", default=".")

@@ -116,6 +116,11 @@ class BudgetLedger:
         if overflow:
             for metric in overflow:
                 self._reached.add(metric)
+            # N5 (round-3 review): "reached" is a durable OBSERVED fact —
+            # _record_run_usage emits the over-cap event off it, so the book
+            # must survive the exception. Persist before raising; the
+            # validation above guarantees no metric was mutated.
+            self._persist_locked()
             first = overflow[0]
             raise BudgetError(f"{first} would exceed the cap {self.metric_caps[first]}")
         for metric, amount in amounts.items():
