@@ -21,3 +21,12 @@
 - 单 Agent（direct）与 V3（六策略）固定用例配对：质量/耗时/费用观测——由 tests/e2e/test_phase_d_acceptance.py 承载（合成夹具）。
 - V1 臂（基线 2a441d3 旧 worktree）：本环境不可产出 → **BLOCKED**（不伪造）。
 - 真实模型与人工复核：操作员未确认 → **BLOCKED/PARTIAL**（D30：不以 AI 自评冒充）。
+
+## Gate D 评审历程（2026-12-04 实况）
+
+- round-1 FAIL（10 P0 + 7 P1）→ 9d90f83；round-2 FAIL（静默补丁轮）→ d437e1c；
+  round-3/4 → 45f68ea；round-5（D30 最后一轮）→ 2f47024 + closure 2297c39。
+- 终局口径（metrics TP/FP/FN，metric_definition_version 1.0）：cohort 级按
+  point 去重——TP=任一候选确认的 point（每个 point 计一次）；FP=被拒 point；
+  FN=确认集合之外的 verified oracle point；recall 分母=verified oracle points，
+  恒 ≤1。无 verified_points 时 recall=N/A。

@@ -176,13 +176,24 @@
 
 ## Gate D round-5 remediation（2026-12-04, 2f47024，D30 最后一轮授权）
 
-- D30 第 5 轮（也是最后一轮）修复：metrics 改为 cohort 级 point 去重（D1：recall 不再可超 1）；
-  restore 流名 fullmatch + is_relative_to 容器校验（D3）；tombstone 空版本拒绝（D2）；
-  confirm() 增加 holdout TOCTOU 守卫（D4：已被 dev Track 引用的 holdout 拒绝确认）；
-  show() 的 ORACLE_VIEWED 每次查看唯一键（I7）。
-- 新增测试：I6 trial 成员检查（foreign case → TrialError）、I7 两次查看两唯一键、
-  cohort 去重语义（test_metrics Round2ReviewTests）、tombstone 版本（test_backup Round3RedTests）。
-- RED-first 验证：5 个新测试在旧树 9d90f83 上 FAILED（1 failure + 4 errors）——修复承重。
-- 全量 601 OK（187s）。工作树干净。证据四组已发独立评审（agent_f5f5a267）。
-- 评审判定：待返回。若 PASS → Gate D 终局 PARTIAL（Windows/真实模型 BLOCKED）→ 执行 Gate F。
-  若 FAIL → D30 上限已用尽 → 按交接材料规则停止并产出交接文档。
+- 修复：metrics cohort 级 point 去重（D1：recall 不再可超 1）；restore 流名
+  fullmatch + is_relative_to 容器校验（D3）；tombstone 空版本拒绝（D2）；
+  confirm() holdout TOCTOU 守卫（D4）；ORACLE_VIEWED 唯一键（I7）。
+- 测试口径（诚实更正）：round-5 代码提交实际新增用例为 I6 trial 成员、
+  I7 oracle-viewed 两处；cohort 去重用例为既有用例改写断言；旧树
+  9d90f83 上 FAILED（1 failure + 4 errors）证明承重部分成立。
+- 全量 601 OK（187s）。
+
+## Gate D round-5 closure（2026-12-04, 2297c39）——评审四项放行条件
+
+- N1：Web tombstone 空/未知版本与未确认案例 → 422 GOLDEN_TOMBSTONE_REFUSED
+  （不再 500）；新增 Web 用例在旧树 2f47064 上 RED（逐条 FAIL）。
+- N2：补 holdout TOCTOU（confirm 侧）与 tombstone 版本两条用例；两测试在
+  2f47024 已绿（守卫代码即在该提交）——属新增回归网而非承重证明，如实区分。
+- I6：导出脱敏可证明化——别名==sha256(id)[:12]，原始 id 不出现在报告与落盘文件。
+- M1：导出排除 tombstone 后的确认事件（删除案例对指标贡献为零）。
+- 顺手项：restore 流名校验前置（不再先 replay 再校验）；tombstone 引用按
+  (case_id, version) 精确比对；HistoryMetricsTests 继承重复执行消除（8 个
+  重复用例删除）；metrics/golden 文档漂移修正；api-contract 与 CLI help 更正。
+- 全量 597 OK（183s；605 − 8 重复执行 + 净增 1 用例 = 597，与预期一致）。
+- 工作树干净。证据四组将按同一格式再发（含 N1 RED 逐条输出）。

@@ -56,17 +56,23 @@
 | P1-5 | schemas/worker-result.schema.json 1.0 兼容 anchor_id；test_ba_remediation |
 | (a)-(e) | tests/integration/test_build_run.py + tests/unit/test_ba_remediation.py；全部通过 |
 
-## Gate D round-5 remediation（2f47024 / docs commit d2cd19f）
+## Gate D round-5 remediation + closure（2f47024 / 2297c39）
 
-- git 状态：HEAD 2f47024，工作树干净（提交后验证）。
-- 全量回归：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → **Ran 601 tests in 187.181s — OK**（提交后复跑）。
-- RED-on-old-tree：git worktree @9d90f83 + 覆盖两个 round-5 测试文件 → **FAILED (failures=1, errors=4)**（新测试在旧码上失败=修复承重）；worktree 已删。
-- 探针（提交后新鲜复跑）：
-  - D1 cohort point 去重：p1(A×2+B)+p2(A) → precision 1.0 / recall 1.0 / tp 2；recall 分母=verified oracle points，不再可超 1。
-  - D2 tombstone 空版本 → GoldenError "tombstone requires the case version"。
-  - D3 manifest 流名逃逸 → BackupError "unsafe stream name in manifest: '../evil.jsonl'"（fullmatch+is_relative_to）。
-  - D4 holdout TOCTOU → GoldenEntryRefused "referenced by track t-dev — remove the reference before confirming a holdout case"。
-  - D5 trial 成员 → TrialError "case 'not-in-track' is not part of track t-m@1.0.0"。
-  - D6 ORACLE_VIEWED 唯一键：两次查看→两个不同 idempotency_key（unit test 断言）。
-  - D7 export 脱敏：reviewer id → sha256 前缀别名；oracle 文本不在序列化报告内（unit test 断言）。
-- 路由证据：主开发 magpie/group/free-first（单 Agent）；独立评审 agent_f5f5a267（模型隔离）。
+- git：HEAD 2297c39（代码 2f47024 + closure 2297c39），工作树干净。
+- 全量回归：`discover -s tests -t .` → **Ran 597 tests in 183.754s — OK**
+  （605 − 8 个继承重复执行 + 1 净增 = 597）。
+- RED-on-old-tree（逐条，如实区分承重与回归网）：
+  - N1（Web tombstone 422）：test_tombstone_client_errors_are_422_not_500
+    在 2f47024 旧树上 **FAIL**（空版本/未知版本落 500）——closure 修复承重。
+  - N2：test_holdout_confirm_refused_when_referenced_by_track 与
+    test_tombstone_refuses_empty_version 在 2f47024 上已绿（守卫代码即在该
+    提交内）——新增回归网，非承重证明，如实标注。
+  - round-5 代码提交（vs 9d90f83）：FAILED（1 failure + 4 errors），
+    覆盖 cohort 去重、tombstone 版本、TOCTOU、oracle-viewed 唯一性。
+- 探针（提交后新鲜复跑）：D1 recall ≤1 ✓；D2 GoldenError ✓；D3 BackupError ✓
+  D4 GoldenEntryRefused（信息已改为"re-verify the split"，Track 不可变）✓；
+  D5 TrialError ✓；D6 唯一键单测 ✓；D7 别名==sha256(id)[:12]+文件断言 ✓；
+  M1 tombstone 案例导出贡献归零 ✓。
+- 路由证据：主开发 magpie/group/free-first（单 Agent）；独立评审
+  agent_f5f5a267（magpie/group/reviewer，同家族不同模型——评审已声明未达
+  "不同模型家族"偏好，如实记录）。
