@@ -207,3 +207,14 @@
 - 全量 597 OK（c8786ca，提交后复跑）。工作树干净。
 - 等评审对 c8786ca 出判定：PASS → Gate D 终局 PARTIAL → 自动 Gate F；
   FAIL → D30 上限已用尽 → 交接材料。
+
+## Gate F 执行中（2026-12-04，78c113b）
+
+- F01 跨面链路 e2e（CLI start/wait → Web 评审面一行 → CLI history 导出同 run/state）。
+- F02–F06：全量回归 603 OK（提交后复跑）；五阶段既有套件全绿。
+- F07：索引重建幂等断言（重建 3 次内容一致、无重复行）；catalog 并发锁既有测试绿。
+- F08：security 70 项（Tier1/Tier2）绿。
+- F09：Mac 实测范围 = 真实 CLI 进程全链路 + Web HTTP 契约 + 跨面链路；Windows/渲染 BLOCKED。
+- F10：七页 UI（+evidence/delivery/agents/packs）+ 结构测试（每页内容标记非 loading-only）。
+- F11/F12：install/rollback 与 direct vs V3 配对 e2e 既有绿（V1 臂 BLOCKED 如实）。
+- F13：独立终审派发中（agent_8e9e5835）；final-report.md / release.md 起草为 draft。

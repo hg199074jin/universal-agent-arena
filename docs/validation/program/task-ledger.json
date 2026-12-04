@@ -441,6 +441,30 @@
         "items": "N1 Web tombstone 422 (RED-proven), N2 TOCTOU+tombstone-version tests, I6 provable masking, M1 tombstone excluded from export, restore validation-first, 8 dup web tests deduped",
         "full_suite": "597 OK (605 - 8 dups + 1 net new)"
       }
+    },
+    {
+      "id": "F-REG",
+      "phase": "F",
+      "title": "F01-F06 phase regression (603 OK) + cross-surface chain e2e",
+      "status": "implemented",
+      "sha": "78c113b",
+      "evidence": "full suite 603 OK committed-HEAD re-run; CLI start→wait→Web review one-row→CLI history chain"
+    },
+    {
+      "id": "F07",
+      "phase": "F",
+      "title": "Fault injection: idempotent index rebuild + concurrent write",
+      "status": "implemented",
+      "sha": "78c113b",
+      "evidence": "test_rebuild_is_idempotent (3x rebuild identical, no dup rows); catalog lock tests green"
+    },
+    {
+      "id": "F10",
+      "phase": "F",
+      "title": "Seven-page UI: evidence/delivery/agents/packs + structure tests",
+      "status": "implemented",
+      "sha": "78c113b",
+      "evidence": "nav 7 targets, 7 templates w/ content markers, app.js routes wired; test_web_pages.py structural"
     }
   ],
   "tasks": []
