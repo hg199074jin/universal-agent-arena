@@ -551,6 +551,53 @@ class PersistenceTests(unittest.TestCase):
         self.assertIn("persist", (report.reason or "").lower())
         self.assertFalse((self.run_dir / "review" / "challenges").exists())
 
+    def test_each_persistence_guard_is_independently_load_bearing(self):
+        # Round-4 closure review: prove each guard separately (a single-guard
+        # revert must not stay green because the other guard masks it).
+        from unittest import mock
+
+        import arena.review.deep as deep_module
+
+        evaluator = RoleAwareEvaluator(
+            challenges=[{"claim": POSITIONS[0], "counter_evidence_refs": ["A1"],
+                         "reason": "r", "suggestion": "s", "unresolved_reason": None}],
+            correction={"action": "withdraw", "withdrawn_claims": [POSITIONS[1]],
+                        "new_claims": [], "rationale": "x"},
+        )
+        real_writer = deep_module._write_record
+        for only in ("challenges", "correction"):
+            with self.subTest(scope=only):
+                root = Path(self.tmp.name) / only
+                root.mkdir()
+                run_dir = _seed_run(root)
+
+                def failing(path, payload, _only=only):
+                    if _only in Path(path).parts:
+                        raise OSError(f"simulated {_only} failure")
+                    return real_writer(path, payload)
+
+                with mock.patch.object(deep_module, "_write_record", failing):
+                    report = run_deep_review(run_dir, judge_evaluator=evaluator)
+                self.assertFalse(report.completed, f"{only} persistence failure must not complete")
+                self.assertIn("persist", (report.reason or "").lower())
+
+    def test_unmatched_challenges_are_attributed_per_dispute(self):
+        # CR-004: a challenge that matches one position must NOT appear in that
+        # dispute's unmatched list, while an orphan appears in every dispute.
+        evaluator = RoleAwareEvaluator(challenges=[
+            {"claim": POSITIONS[0], "counter_evidence_refs": ["A1"],
+             "reason": "matches", "suggestion": "s", "unresolved_reason": None},
+            {"claim": "an orphan claim", "counter_evidence_refs": ["A2"],
+             "reason": "orphan", "suggestion": "s", "unresolved_reason": None},
+        ])
+        report = run_deep_review(self.run_dir, judge_evaluator=evaluator)
+        by_position = {d["positions"][0]: d for d in report.disputes}
+        own = by_position[POSITIONS[0]]
+        other = by_position[POSITIONS[1]]
+        self.assertEqual({u["claim"] for u in own["unmatched_challenges"]}, {"an orphan claim"})
+        self.assertEqual({u["claim"] for u in other["unmatched_challenges"]},
+                         {"an orphan claim", POSITIONS[0]})
+
     def test_web_review_payload_shows_persisted_challenges(self):
         import threading
         from arena.web.app import create_server
@@ -644,6 +691,24 @@ class EvidenceContextTests(unittest.TestCase):
         self.assertEqual(csv_anchor["locator"], {"row": 7, "column": "B"})
         self.assertEqual(csv_anchor["excerpt"], "165.00")
 
+    def test_numeric_excerpt_is_also_bounded(self):
+        # CR-001 follow-up: a real JSON NUMBER (not a numeric-looking string)
+        # must be bounded by the same 400-char limit.
+        from arena.review.evaluators import EXCERPT_CHARS, build_evidence_context
+
+        (self.run_dir / "evidence" / "anchors.json").write_text(json.dumps({
+            "A": {"anchor_id": "A", "locator_type": "csv",
+                  "locator_payload": {"row": 2, "column": "C"},
+                  "excerpt_or_value": int("9" * 500)},
+            "B": {"anchor_id": "B", "locator_type": "csv",
+                  "locator_payload": {"row": 3, "column": "D"},
+                  "excerpt_or_value": 165},
+        }))
+        context = build_evidence_context(self.run_dir)
+        by_id = {a["anchor_id"]: a for a in context["anchors"]}
+        self.assertEqual(len(by_id["A"]["excerpt"]), EXCERPT_CHARS)
+        self.assertEqual(by_id["B"]["excerpt"], "165")
+
     def test_payload_carries_evidence_context_without_candidate_identity(self):
         from arena.review.evaluators import HttpJudgeEvaluator
 
@@ -734,6 +799,31 @@ class RunnerProductionChainTests(unittest.TestCase):
         for path in judge_files:
             self.assertIsNone(json.loads(path.read_text()).get("scores"),
                               "no judge may carry scores from a failed adapter")
+
+
+class ArbitrationCountRobustnessTests(unittest.TestCase):
+    """CR-005: unreadable / non-object arbitration artifacts never break the
+    manifest summary (and are never counted as resolved)."""
+
+    def test_non_object_and_malformed_artifacts_are_not_resolved(self):
+        from arena.runner import _count_resolved_arbitrations
+
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            bodies = {
+                "a.json": '{"resolution": "accepted"}',
+                "b.json": '{"resolution": "unresolved"}',
+                "c.json": "{not json",
+                "d.json": "[]",
+                "e.json": "null",
+                "f.json": '"a string"',
+                "g.json": "3",
+            }
+            for name, body in bodies.items():
+                (directory / name).write_text(body)
+            # Invalid UTF-8 raises UnicodeDecodeError (a ValueError, not OSError).
+            (directory / "h.json").write_bytes(b"\xff\xfe")
+            self.assertEqual(_count_resolved_arbitrations(directory), 1)
 
 
 if __name__ == "__main__":

@@ -230,7 +230,9 @@ def _excerpt(anchor: Any) -> str | None:
         if isinstance(value, str) and value.strip():
             return value.strip()[:EXCERPT_CHARS]
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            return str(value)
+            # A numeric cell value is grounding too — but the SAME bound applies
+            # (round-4 review: an unbounded 500-digit excerpt leaked through).
+            return str(value)[:EXCERPT_CHARS]
     return None
 
 

@@ -652,10 +652,17 @@ def _count_resolved_arbitrations(arbitration_dir) -> int:
     resolved = 0
     for path in directory.glob("*.json"):
         try:
-            resolution = json.loads(path.read_text()).get("resolution")
-        except (OSError, json.JSONDecodeError):
+            record = json.loads(path.read_text())
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            # UnicodeDecodeError is a ValueError, NOT an OSError: without it a
+            # single invalid-UTF-8 artifact would abort finalization.
             continue
-        if (resolution or "unresolved") != "unresolved":
+        # Valid JSON that is not an OBJECT ([] / null / "x" / 3) carries no
+        # verdict — counted as not resolved, never an AttributeError out of the
+        # finalization path.
+        if not isinstance(record, dict):
+            continue
+        if (record.get("resolution") or "unresolved") != "unresolved":
             resolved += 1
     return resolved
 

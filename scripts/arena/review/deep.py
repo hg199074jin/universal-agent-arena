@@ -445,11 +445,16 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
         batches[challenger_id] = [c for c in (outcome.get("challenges") or []) if isinstance(c, dict)]
     for dispute in report.disputes:
         entries = []
+        unmatched: list[dict] = []
         for challenger_id, batch in batches.items():
             raised = []
             for challenge in batch:
-                target = _match_challenge(challenge, dispute["positions"])
-                if target is None:
+                # Match ONCE per (challenge, dispute); the same verdict decides
+                # both the entry and the unmatched list (no duplicate scan).
+                if _match_challenge(challenge, dispute["positions"]) is None:
+                    unmatched.append({"challenger": challenger_id,
+                                      "claim": challenge.get("claim"),
+                                      "reason": challenge.get("reason")})
                     continue
                 raised.append(challenge)
             if not raised:
@@ -476,15 +481,9 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
                     "unresolved_reason": challenge.get("unresolved_reason"),
                 })
         dispute["challenges"] = entries
-        # M3: a challenge that names no listed position is recorded, never dropped
-        # — attached to the dispute it was evaluated against (round-4 review: the
-        # list was built once and copied verbatim into every dispute).
-        dispute["unmatched_challenges"] = [
-            {"challenger": challenger_id, "claim": challenge.get("claim"),
-             "reason": challenge.get("reason")}
-            for challenger_id, batch in batches.items() for challenge in batch
-            if _match_challenge(challenge, dispute["positions"]) is None
-        ]
+        # M3/CR-004: a challenge naming no listed position is recorded against the
+        # dispute it was evaluated for — never copied across disputes.
+        dispute["unmatched_challenges"] = unmatched
         if len(batches) == 2:
             dispute["challenge_status"] = "generated"
             dispute["challenge_reason"] = None
