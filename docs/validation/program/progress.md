@@ -197,3 +197,13 @@
   重复用例删除）；metrics/golden 文档漂移修正；api-contract 与 CLI help 更正。
 - 全量 597 OK（183s；605 − 8 重复执行 + 净增 1 用例 = 597，与预期一致）。
 - 工作树干净。证据四组将按同一格式再发（含 N1 RED 逐条输出）。
+
+## Gate D round-5 closure 补充（c8786ca）
+
+- 评审四项放行条件全部完成：N1 Web 422 映射（RED 证明）、N2 两条新测试+
+  记录诚实更正、I6 可证明脱敏、M1 导出排除 tombstone + restore 校验前置。
+- TOCTOU 守卫按评审 Minor 意见精确化：refs.jsonl 携带 split；仅 dev-track
+  引用 holdout 触发拒绝（holdout/cross_project 引用属合法评测）。
+- 全量 597 OK（c8786ca，提交后复跑）。工作树干净。
+- 等评审对 c8786ca 出判定：PASS → Gate D 终局 PARTIAL → 自动 Gate F；
+  FAIL → D30 上限已用尽 → 交接材料。
