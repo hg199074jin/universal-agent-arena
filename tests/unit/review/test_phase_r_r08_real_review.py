@@ -827,6 +827,9 @@ class ArbitrationCountRobustnessTests(unittest.TestCase):
             # ValueError (CPython int-string conversion limit), not
             # JSONDecodeError — the invariant must survive that too.
             (directory / "i.json").write_text('{"resolution": ' + "1" * 5000 + "}")
+            # Deeply nested JSON raises RecursionError (RuntimeError, not
+            # ValueError) — it must not abort finalization either.
+            (directory / "l.json").write_text("[" * 50000 + "0" + "]" * 50000)
             # Only explicit decided verdicts count: an unknown string or a number
             # is NOT a resolution the summary may claim.
             (directory / "j.json").write_text('{"resolution": "bogus"}')
@@ -844,6 +847,10 @@ class ArbitrationCountRobustnessTests(unittest.TestCase):
             ('{"resolution": "bogus"}', 0),
             ('{"resolution": 123}', 0),
             ('{"resolution": null}', 0),
+            # Unhashable values must not raise TypeError from frozenset membership.
+            ('{"resolution": []}', 0),
+            ('{"resolution": {}}', 0),
+            ('{"resolution": [1, 2]}', 0),
             ('{}', 0),
         ):
             with self.subTest(body=body):

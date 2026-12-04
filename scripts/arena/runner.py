@@ -656,11 +656,15 @@ def _count_resolved_arbitrations(arbitration_dir) -> int:
     for path in directory.glob("*.json"):
         try:
             record = json.loads(path.read_text())
-        except (OSError, ValueError):
-            # UnicodeDecodeError, json.JSONDecodeError AND the plain ValueError
-            # raised by CPython's integer-string conversion limit (a >=4300 digit
-            # literal) are all ValueError/OSError — one clause covers every
-            # unreadable artifact; none may abort finalization.
+        except (OSError, ValueError, RecursionError):
+            # Every unreadable-artifact class, named explicitly:
+            #  OSError             - I/O failure
+            #  ValueError          - json.JSONDecodeError, UnicodeDecodeError and
+            #                        the plain ValueError from CPython's
+            #                        integer-string limit (>=4300 digit literal)
+            #  RecursionError      - deeply nested JSON (RuntimeError subclass,
+            #                        NOT a ValueError: must be named)
+            # None of them may abort finalization.
             continue
         # Valid JSON that is not an OBJECT ([] / null / "x" / 3) carries no
         # verdict — counted as not resolved, never an AttributeError out of the
@@ -668,8 +672,11 @@ def _count_resolved_arbitrations(arbitration_dir) -> int:
         if not isinstance(record, dict):
             continue
         # Only the explicit decided verdicts count; anything else ("bogus", 123,
-        # missing) is not a resolution this summary may claim.
-        if record.get("resolution") in RESOLVED_ARBITRATION_STATUSES:
+        # [] / {} , missing) is not a resolution this summary may claim. The
+        # isinstance guard matters: membership on a frozenset raises TypeError
+        # for unhashable values, so a list/dict resolution must not reach it.
+        resolution = record.get("resolution")
+        if isinstance(resolution, str) and resolution in RESOLVED_ARBITRATION_STATUSES:
             resolved += 1
     return resolved
 
