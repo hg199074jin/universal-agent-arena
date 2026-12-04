@@ -141,3 +141,9 @@
 - 整改 b94ed01（532 OK）：Web plan_hash 回归修复（pack_ref 前置、404 先于重算）；_plans_impl root + config 同源（CLI==Web 哈希端到端）；UI 去 hidden 去重 + 字段映射 + plan_hash 透传；runner 波次键、节点富集、用量先结算、TERMINAL_STATES 集成态、integrate 守卫；resolve_pack 路径校验；escalation 0600+fsync；dead ternary 清理。
 - 新测试：web plan-hash 流（201/404/409）、CLI==Web 哈希、路径穿越负例、integrate 守卫、positive debate Deep e2e、hybrid ranking_allowed 断言。
 - 全量 532 OK。第五轮复审派新评审 agent（后台）；PASS → Gate C 终局 → Phase D。
+
+## Gate C round-4 FAIL remediation (ec1ed4e, 535 OK) — 待 R6 复审
+
+- R5 复审（新评审 agent）：R3 缺陷全 CLOSED；新发现 2 P1（review_depth 真实入口、over-cap 用量）+ Minors。
+- 整改 ec1ed4e（535 OK）：review_depth 归一 pre-validate（CLI/Web Deep 入口通，plan_hash 一致）；超 cap 保 STRATEGY_BUDGET_REACHED+USAGE_RECORDED；content_input_hash str 归一（CLI 根因）；web review_depth 参数恢复；plans config_ref；plan_hash 格式校验；previewPlanHash 重置；escalation 终态；死代码清理。
+- R6 复审回派中；PASS → Gate C 终局（PARTIAL）→ 按 D30 进入 Phase D。

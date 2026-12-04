@@ -336,6 +336,15 @@
       "red_commit": null,
       "green_commit": "b94ed01",
       "evidence": "532 OK; web plan-hash 404/409 + CLI==Web hash, UI dup/hidden fixes, runner wave key/hybrid grouping/usage settle/terminal states, integrate guards, pack_ref traversal guard, debate positive e2e"
+    },
+    {
+      "id": "C-REM-R5",
+      "phase": "C",
+      "title": "Gate C round-4 FAIL remediation (2 new P1 + minors)",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "ec1ed4e",
+      "evidence": "535 OK; review_depth normalized pre-validate (CLI/Web deep entry), over-cap keeps EN+usage, content_input_hash str coercion, web review_depth restored, plans config_ref, plan_hash format, previewPlanHash reset"
     }
   ],
   "tasks": []

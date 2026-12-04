@@ -82,3 +82,10 @@
 - 按 D30（同一问题两败换方法与评审 agent）：直接进入第四轮整改（方法改变：逐项根因核验 + 语义顺序修正），并换新评审 agent 做第五轮复审。
 - 整改 `b94ed01`（532 OK）：pack_ref 前置解析 + 404 先于重算；_plans_impl root/config 同源（CLI==Web 哈希 e2e）；UI 去 hidden/去重/字段映射/plan_hash 透传；run_wave 按 node_id、节点富集 agent_ref+baseline_group、用量先结算、TERMINAL_STATES 补集成态、integrate 守卫；SIMPLE_NAME+包含校验；escalation 0600+fsync。
 - 第五轮复审已派新评审 agent；PASS → Gate C 终局 → 按 D30 自动进入 Phase D。
+
+## D35 — Gate C 第五轮复审 FAIL（新 2 P1）→ 第五轮整改（2026-12-04）
+
+- R5 复审：R3 全部缺陷 CLOSED；静态深审新发现 2 P1：review_depth 未归一致 debate+Deep 真实入口恒败且 Deep plan_hash 失配；_record_run_usage 超 hard_cap 静默丢事件与用量。
+- 整改 `ec1ed4e`（535 OK）：review_depth 归一至私有 config 副本后 validate；CLI resolve 后应用 --review-depth；ledger.record 超 cap 容错（reached 标记先行）；content_input_hash str→Path（CLI 入口根因）；web start_run review_depth 参数恢复（R4 误删）；plans config_ref；plan_hash 格式+包含校验；previewPlanHash 重置；escalation 终态补 INTEGRATION_REJECTED；死三元/未用 import 清理。
+- 新测试：CLI debate+Deep e2e、CLI hybrid plan_hash==Web、over-cap 用量保事件+记录。全量 535 OK。
+- R6 复审已回派同一评审 agent；PASS → Gate C 终局（PARTIAL）→ Phase D。
