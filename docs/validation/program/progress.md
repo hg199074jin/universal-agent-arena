@@ -228,3 +228,12 @@
   F12 改用 load_usage 真实聚合 usage.jsonl；smoke 全部走 fake CLI config（config_ref +
   ARENA_CONFIG 隔离 + 终态断言）；packs 绑定 pack_hash；SSE patch try/finally 恢复。
 - 交付文档统一至诚实口径（609/skipped=1、direct-vs-V3 质量映射 BLOCKED、交付 CLI-only 取舍）。
+
+## Gate F round-3 定稿（2026-12-04，302c736 + 084fa83）
+
+- round-2 复审 6 P1 全部关闭：HTML 良构（唯一 </html> 于 </body> 后、结构断言）；F01 CLI status 跨面断言（状态空间一致 + run_id 同）；
+  F12 cost_status 改 load_usage 真实聚合 usage.jsonl（unknown→["unknown"]）；smoke 安全边界（fake config config_ref +
+  ARENA_CONFIG 隔离 + 终态断言，SSE patch try/finally）；packs pack_hash 绑定；交付文档统一。
+- P1-3 交付页：接只读交付预览（POST /deliver mode=preview → claims_preview 决策主张列表，
+  冻结端点只读）；execute/export/apply 保持 CLI-only（设计取舍已交操作员 D43，不 unilateral 改设计）。
+- 全量 610 OK（189s，skipped=1 = V1 臂 BLOCKED）。复审判发。

@@ -161,3 +161,13 @@
   如实记录未执行（Playwright 本会话不可用），browser-smoke/README 已注明。
 - 设计取舍交用户：Web 会话能否读 CLI 创建的 run（R16 现状：仅会话创建的 run）；
   POST /api/v1/packs 是否保留在 Web 面（api-contract 已冻结）。不自动 merge main。
+
+## D44（2026-12-04）Gate F round-3：round-2 复审 6 P1 全闭，P1-3 以只读面闭合
+
+- round-3（302c736 + 084fa83）：HTML 良构断言；F01 CLI status 跨面一致；F12 load_usage 真实
+  cost_status；smoke 安全边界（fake CLI、ARENA_CONFIG 隔离、终态断言）；packs pack_hash；
+  交付文档统一至 610/skipped=1 口径。
+- P1-3：交付页接只读交付预览（claims_preview，冻结端点 mode=preview）；写动作
+  （deliver execute/export/apply）保持 CLI-only——设计取舍交操作员，未 unilateral 改动。
+- 浏览器 DOM smoke 仍如实未执行（Playwright 不可用）；协议级 smoke 覆盖 wire payload。
+- 复审待返回；Gate F 维持 FAIL→整改→复审循环至 PASS 或 D30 上限。
