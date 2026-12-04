@@ -101,6 +101,20 @@ class ArenaConfig:
     )
     export: dict[str, Any] = field(default_factory=lambda: {"max_file_ratio": 3})
     apply: dict[str, Any] = field(default_factory=lambda: {"approval_ttl_hours": 24})
+    # Phase C: per-strategy budgets (observed facts vs hard caps; unknown
+    # cost is never coerced to 0 — see strategy/budget.py + usage records).
+    strategy_budget: dict[str, Any] = field(
+        default_factory=lambda: {
+            "direct": {"logical_calls": 2, "duration_seconds": 3600},
+            "review": {"logical_calls": 16, "duration_seconds": 5400},
+            "race": {"logical_calls": 8, "duration_seconds": 3600},
+            "debate": {"logical_calls": 12, "duration_seconds": 5400},
+            "team": {"logical_calls": 24, "duration_seconds": 7200},
+            "hybrid": {"logical_calls": 16, "duration_seconds": 5400},
+        }
+    )
+    # Phase C: capability probing before executing workers.
+    capability_probe: bool = True
     # BA03: judge-only HTTP API adapter; endpoint/model/provider from config,
     # credentials ONLY from env (never workspace env, never logs).
     http_api: dict[str, Any] | None = None
@@ -174,8 +188,8 @@ class ArenaConfig:
             raise ConfigError("workspace_type must be Document or Build")
         if self.review_depth not in {"Standard", "Deep"}:
             raise ConfigError("review_depth must be Standard or Deep")
-        if self.review_depth == "Deep" and self.strategy != "review":
-            raise ConfigError("Deep review requires strategy=review")
+        if self.review_depth == "Deep" and self.strategy not in {"review", "debate"}:
+            raise ConfigError("Deep review requires strategy=review or debate")
         if not isinstance(self.deep, dict):
             raise ConfigError("deep must be an object")
         for name in ("top_k", "planned_logical_calls", "hard_cap", "wall_clock_seconds", "concurrency"):
@@ -188,8 +202,8 @@ class ArenaConfig:
             raise ConfigError("export.max_file_ratio must be positive")
         if not isinstance(self.apply, dict) or not isinstance(self.apply.get("approval_ttl_hours"), (int, float)) or isinstance(self.apply["approval_ttl_hours"], bool) or self.apply["approval_ttl_hours"] <= 0:
             raise ConfigError("apply.approval_ttl_hours must be positive")
-        if self.strategy not in {"race", "review"}:
-            raise ConfigError("strategy must be race or review")
+        if self.strategy not in {"direct", "review", "race", "debate", "team", "hybrid"}:
+            raise ConfigError("strategy must be direct, review, race, debate, team or hybrid")
         if not isinstance(self.review, dict):
             raise ConfigError("review must be an object")
         for name in ("max_judge_requests", "max_tool_rounds"):
@@ -292,6 +306,8 @@ class ArenaConfig:
             "deep": self.deep,
             "export": self.export,
             "apply": self.apply,
+            "strategy_budget": self.strategy_budget,
+            "capability_probe": self.capability_probe,
             "http_api": self.http_api,
             "model_expectations": self.model_expectations,
         }

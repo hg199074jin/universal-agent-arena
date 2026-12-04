@@ -147,19 +147,45 @@ def parse_worker_result(
     return parsed
 
 
-def determine_quorum(valid_count: int, requested_count: int) -> dict[str, Any]:
+def determine_quorum(
+    valid_count: int,
+    requested_count: int,
+    *,
+    strategy: str = "race",
+    integration_ok: bool | None = None,
+) -> dict[str, Any]:
+    """Strategy-aware quorum (C-T02/C-T03):
+    - direct: 1/1 valid -> READY_FOR_VERIFICATION, never "degraded", ranking forbidden.
+    - team: heterogeneous subtasks are never ranked; integration acceptance first.
+    - hybrid: ranking only among same-baseline candidate groups.
+    - review/race/debate keep the standard quorum shape."""
     if valid_count == 0:
         status = "FAILED_NO_VALID_CANDIDATE"
+        ranking_allowed = False
+    elif strategy == "direct" and valid_count >= 1:
+        status = "READY_FOR_VERIFICATION"
+        ranking_allowed = False
     elif valid_count == 1:
         status = "DEGRADED_SINGLE_CANDIDATE"
+        ranking_allowed = False
     else:
         status = "READY_FOR_JUDGE"
+        ranking_allowed = True
+    if strategy == "team":
+        ranking_allowed = False
+        integration_ok = bool(integration_ok) if integration_ok is not None else None
+        if integration_ok is None:
+            status = "AWAITING_INTEGRATION"
+        elif not integration_ok:
+            status = "INTEGRATION_REJECTED"
     return {
         "status": status,
         "valid_count": valid_count,
         "requested_count": requested_count,
         "partial_quorum": valid_count < requested_count,
-        "ranking_allowed": valid_count >= 2,
+        "ranking_allowed": ranking_allowed,
+        "integration_ok": integration_ok,
+        "strategy": strategy,
     }
 
 

@@ -79,8 +79,8 @@ def start_run(
     config.validate()
     if review_depth not in (None, "Standard", "Deep"):
         raise ConfigError("review_depth must be Standard or Deep")
-    if review_depth == "Deep" and (config.strategy != "review" or not config.deep):
-        raise ConfigError("Deep review requires strategy=review (config gate)")
+    if review_depth == "Deep" and config.strategy not in {"review", "debate"}:
+        raise ConfigError("Deep review requires strategy=review or debate (config gate)")
     if config.model_expectations and preflight_report is None:
         # CLI-only callers may skip the CLI-level preflight; never start without one.
         from .preflight import run_model_preflight
@@ -1146,7 +1146,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
         except Exception:
             deep_config = {}
         strategy = run.manifest.get("strategy") or "race"
-        if strategy == "review":
+        if strategy in {"review", "debate"}:
             from .review import run_review
 
             report = run_review(run.run_dir, root, strategy=strategy)

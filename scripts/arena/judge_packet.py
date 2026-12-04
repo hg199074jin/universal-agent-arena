@@ -166,7 +166,7 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
     review = run.manifest.get("review") or {}
     if strategy == "review" and not review.get("completed"):
         raise JudgePacketError("REVIEW_INCOMPLETE: review strategy requires completed Rule+Evidence review before freeze")
-    if run.manifest.get("review_depth") == "Deep" and strategy == "review":
+    if run.manifest.get("review_depth") == "Deep" and strategy in {"review", "debate"}:
         if not review.get("deep", {}).get("completed"):
             raise JudgePacketError("REVIEW_INCOMPLETE: Deep review did not complete before freeze")
         deep_dir = run.run_dir / "review" / "arbitration"

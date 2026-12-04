@@ -127,6 +127,10 @@ def create_run(
             }
             for worker_id in worker_ids
         },
+        # Phase C: strategy + plan fingerprint + versioned escalations.
+        "strategy": "race",
+        "execution_plan": None,
+        "escalations": [],
         "timings": {},
         "artifacts": {},
         "integrity_events": [],

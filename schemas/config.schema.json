@@ -139,8 +139,12 @@
     "strategy": {
       "type": "string",
       "enum": [
+        "direct",
+        "review",
         "race",
-        "review"
+        "debate",
+        "team",
+        "hybrid"
       ]
     },
     "review": {
@@ -217,6 +221,12 @@
     },
     "apply": {
       "type": "object"
+    },
+    "strategy_budget": {
+      "type": "object"
+    },
+    "capability_probe": {
+      "type": "boolean"
     }
   }
 }

@@ -142,7 +142,7 @@ class ArenaApp:
         if body.get("strategy") in {"race", "review"} and config.strategy != body["strategy"]:
             # A web run request may choose the run strategy; Deep requires review.
             config.strategy = body["strategy"]
-        if body.get("review_depth") == "Deep" and config.strategy != "review":
+        if body.get("review_depth") == "Deep" and config.strategy not in {"review", "debate"}:
             # Deep is gated on the EFFECTIVE strategy (request override or the
             # referenced config), never on the request body alone.
             raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review requires strategy=review")

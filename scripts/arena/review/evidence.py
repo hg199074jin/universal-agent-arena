@@ -20,8 +20,9 @@ def _load_json(path: Path) -> Any:
 
 
 def review_required(strategy: str) -> bool:
-    """R11a: under strategy=review, review completion is a freeze precondition."""
-    return strategy == "review"
+    """R11a: strategy=review (and debate, which reuses the same chain) requires
+    completed Rule + Evidence review before verdict freeze."""
+    return strategy in {"review", "debate"}
 
 
 def run_evidence_judge(run_dir: Path, *, max_tool_rounds: int = 8) -> dict[str, Any]:
