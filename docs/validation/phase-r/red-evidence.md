@@ -196,3 +196,16 @@ RED 回归：`test_read_path_never_writes_manifest`（断言 manifest 字节与 
   实际只破坏了 challenger 阶段）。
 
 复跑：**740 OK / 0 fail / 2 structured skip**。负控制：CR-001/CR-002(双守卫)/CR-003 全部验证有判别力。
+
+## Gate R 终局：五轮独立评审全部 PASS（绑定 5b570b7）
+
+- 轮 1 FAIL（3C+9I）→ 修复
+- 轮 2 FAIL（3C+4I+关键竞态）→ 修复（含读路径写 manifest 竞态）
+- 轮 3 PASS（轮-2 范围）；残留 N1–N5 关闭
+- 完成度审计：R-T02/R-T18/R-T04/R-T26–29/R-T42 证据缺口全部补齐
+- 轮 4（I1–I5）+ CR-001–005 闭环评审（两轮 FAIL → 逐项修复）
+- CR-005 不变量全类闭合：OSError / ValueError（含 int-string 上限、无效 UTF-8）
+  / RecursionError（5 万层嵌套）/ TypeError（unhashable resolution 值）全部
+  有测试覆盖；arbitration_resolved 仅计 {accepted, rejected, amended}。
+- 最终 SHA `5b570b7`：全量 745 OK / 0 fail / 2 structured skip；
+  独立终审 PASS（无 Critical / Important / Minor 残留）。

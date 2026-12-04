@@ -354,17 +354,17 @@
       "priority": "P1/P2",
       "test_ids": "R-T50",
       "code_status": "PASS_AUTOMATED",
-      "automated_status": "SUITE_GREEN_736_OK",
+      "automated_status": "SUITE_GREEN_745_OK_FINAL_SHA",
       "real_env_status": "NOT_RUN",
-      "attempt": 4,
-      "commit": "5c2cb0e",
+      "attempt": 5,
+      "commit": "5b570b7",
       "evidence_refs": [
         "final-report.md",
         "red-evidence.md"
       ],
-      "reviewer": "independent-reviewer-round-3-PASS + completion-audit-vs-50-item-matrix",
+      "reviewer": "independent-reviewer-CR001-005-closure-PASS",
       "blocker": null,
-      "next_action": "Round-4 FAIL -> I1-I5 closed (736 OK); re-review of closure commit pending"
+      "next_action": "Gate R CODE PASS bound to 5b570b7; external real probes BLOCKED_EXTERNAL (operator authorization required)"
     }
   ]
 }
