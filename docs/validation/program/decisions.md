@@ -135,3 +135,12 @@
   - dual-stream TRIAL_LINKED；restore hash 链校验；
   - schemas/CLI tracks/history/backup/restore/api-contract（按实际路由修正）/D-T13 e2e/README 对齐。
 - 第三轮 diff-only 复审回派（评审已两次抓到静默失败，本轮每项均有 RED 证据）。
+
+## D42（2026-12-04）Gate D 终局：PARTIAL（代码门禁 PASS @ c8786ca）
+
+- 独立评审 agent_f5f5a267 对 round-5 closure 的 c8786ca 判定 **PASS（代码级）**：
+  N1/N2/I6/restore 前置四项放行条件全部关闭，无遗留 Critical/Important。
+- 终局按项目惯例记为 **PARTIAL**，阻断项仅限外部项：Windows 真机（无）、
+  真实模型费用观测（无 API 额度）、D-T13 人工复核（人工项不自证）。
+- 评审残留 Minor 清单（除已顺手修复外）转入 Gate F backlog（见 gate-f-plan.md）。
+- 立即按 D30 自动推进 Gate F（F01–F13），不等待人工确认。
