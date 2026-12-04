@@ -148,13 +148,13 @@
 - 整改 ec1ed4e（535 OK）：review_depth 归一 pre-validate（CLI/Web Deep 入口通，plan_hash 一致）；超 cap 保 STRATEGY_BUDGET_REACHED+USAGE_RECORDED；content_input_hash str 归一（CLI 根因）；web review_depth 参数恢复；plans config_ref；plan_hash 格式校验；previewPlanHash 重置；escalation 终态；死代码清理。
 - R6 复审回派中；PASS → Gate C 终局（PARTIAL）→ 按 D30 进入 Phase D。
 
-## Gate C round-6 FAIL remediation (bbcfb5f, 544 OK) — 待 R8 diff-only 复核
+## Gate C round-7 FAIL remediation (a5f929b, 539 OK) — 待 R8 终核
 
 - R6 复审（范围极窄 FAIL）：R5 缺陷全 CLOSED；唯一 P1 = UI plan_hash 提交顺序回归（R5 补丁自身引入）。
 - 整改 bbcfb5f（544 OK）：JS 一次性消费顺序修正 + 变更监听 + 预览 config_ref；escalate 终态同步；测试 env 保 PATH；no-config debate+Deep 判别变体；结构测试 RED→GREEN 验证。
 - R7 diff-only 快速复核回派中；PASS → Gate C 终局（PARTIAL）→ Phase D。
 
-## Gate C round-7 复审（范围极窄）→ round-7 整改（测试安全 P1）
+## Gate C round-7 复审（范围极窄）→ round-7 整改（测试安全 P1，已推送 a5f929b）
 
 - R7 diff-only：产品代码 0 P0/P1（P1-REG-1 CLOSED）；唯一阻断 = 测试安全 P1-TEST-1：no-config debate 变体在此类机器上会真实拉起 Claude Code/Codex 进程（非幂等、遗留后台 runner，违反 D18/D30 受控授权）。pgrep 取证本机无遗留进程。
 - 整改：no-config 变体改为「配置文件声明 race/Standard + fake agents，CLI 覆盖 debate+Deep」（判别性保留：R4 树 execution_plan=None 必败）；两处 CLI e2e env 去除 ARENA_CONFIG 并保 PATH；test_web_pages 重构 mixin（去 5 项重复执行）+ __main__ 移文件尾。

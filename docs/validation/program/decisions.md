@@ -96,3 +96,9 @@
 - 整改 `bbcfb5f`（544 OK）：一次性消费移到 payload 之后；input/change 监听失效陈旧预览；预览体带 config_ref；web escalate 终态补 INTEGRATION_REJECTED；CLI e2e env 保 PATH；补判别性 no-config debate+Deep 变体；文档口径修正。
 - 结构测试 RED（ec1ed4e）→ GREEN（bbcfb5f）已验证；全量两连绿。
 - R7 diff-only 快速复核已回派；PASS → Gate C 终局（PARTIAL）→ Phase D。
+
+## D37 — Gate C 第七轮 diff-only FAIL（测试安全 1 P1）→ 第七轮整改（2026-12-04）
+
+- R7 diff-only：产品代码 0 P0/P1（P1-REG-1 CLOSED）；唯一阻断 = 我新增的 no-config debate 变体会在装有真实 CLI 的机器上实际拉起真实模型进程（违反 D18/D30）。pgrep 取证本机无遗留。
+- 整改 `a5f929b`（539 OK）：变体改为「配置文件 race/Standard + fake agents，CLI 覆盖 debate+Deep」（判别性保留）；测试 env 去 ARENA_CONFIG 保 PATH；mixin 重构（去 5 项重复执行，544→539 账目吻合）；__main__ 移尾；文档措辞。
+- R8 diff-only 最终复核已回派；PASS → Gate C 终局（PARTIAL）→ Phase D。

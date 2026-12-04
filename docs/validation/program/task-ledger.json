@@ -354,6 +354,15 @@
       "red_commit": "ec1ed4e",
       "green_commit": "bbcfb5f",
       "evidence": "544 OK; structural UI test RED on ec1ed4e then GREEN (read-before-reset, change listeners, config_ref), escalate terminal sync, PATH-preserving test env, no-config debate+Deep variant"
+    },
+    {
+      "id": "C-REM-R7",
+      "phase": "C",
+      "title": "Gate C round-6 FAIL remediation (test-safety P1)",
+      "status": "implemented",
+      "red_commit": "bbcfb5f",
+      "green_commit": "a5f929b",
+      "evidence": "539 OK (dedup arithmetic); no-config variant replaced by in-file race/Standard + CLI overrides (no real CLI spawns; pgrep clean pre/post); mixin restructure; env hygiene"
     }
   ],
   "tasks": []
