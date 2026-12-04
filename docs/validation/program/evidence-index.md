@@ -81,8 +81,19 @@
 
 - round-2（a58b181）：全量 609 OK（386s，skipped=1 = V1 臂 BLOCKED）；协议 smoke 4/4（round-2 版）；
   复审 FAIL（6 P1）→ round-3 整改。
-- round-3（302c736 + 084fa83）：全量 **611 OK（189s，skipped=1）**；HTML 良构断言；
+- round-3（302c736 + 084fa83）：全量 611 OK（189s，skipped=1）；F05 性能测试加入后 614 OK（193s）；HTML 良构断言；
   F01 CLI status 跨面；F12 load_usage 真实 cost_status；smoke 安全边界（fake config +
   ARENA_CONFIG 隔离 + 终态）；交付只读预览；packs pack_hash 绑定（结构断言）。复审
   判定代码面 PASS（0 P0/0 P1）→ Gate F 终局 PARTIAL（外部 BLOCKED + 设计问题待裁定）。
 - 浏览器 DOM smoke：如实未执行（Playwright 不可用）；协议级替代已验证 wire payload。
+
+## Phase F 第 5 项：性能检查（F05，2026-12-04，本机 darwin arm64）
+
+- 命令：`PYTHONPATH=scripts python3 -m unittest tests.e2e.test_performance_checks -v`
+- 实测（温度无关的回归基线，非微基准）：
+  - 事件追加 500 条（hash 链 + fsync 持久化）：**2.465s ≈ 203 条/s**（fsync 主导，属设计内耐久成本）；
+  - 事件回放 500 条（全链校验）：**0.007s**；
+  - SQLite 索引重建 30 runs：**0.084s**；
+  - 指标聚合 2000 mappings：**0.001s**。
+- 回归上限（测试断言）：append < 30s/500、replay < 5s/500、rebuild < 30s/30 runs、metrics < 2s/2000。
+- 结论：无性能阻断项；事件追加为 fsync 持久化成本（设计取舍），回放/重建/聚合均为毫秒级。
