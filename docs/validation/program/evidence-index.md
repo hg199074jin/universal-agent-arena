@@ -55,3 +55,18 @@
 | P1-4 | delivery/version.py 自动 supersede；synthesis.py v<N> 文件+validate+DELIVERY_VALIDATED；tests/unit/delivery + test_ba_remediation |
 | P1-5 | schemas/worker-result.schema.json 1.0 兼容 anchor_id；test_ba_remediation |
 | (a)-(e) | tests/integration/test_build_run.py + tests/unit/test_ba_remediation.py；全部通过 |
+
+## Gate D round-5 remediation（2f47024 / docs commit d2cd19f）
+
+- git 状态：HEAD 2f47024，工作树干净（提交后验证）。
+- 全量回归：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → **Ran 601 tests in 187.181s — OK**（提交后复跑）。
+- RED-on-old-tree：git worktree @9d90f83 + 覆盖两个 round-5 测试文件 → **FAILED (failures=1, errors=4)**（新测试在旧码上失败=修复承重）；worktree 已删。
+- 探针（提交后新鲜复跑）：
+  - D1 cohort point 去重：p1(A×2+B)+p2(A) → precision 1.0 / recall 1.0 / tp 2；recall 分母=verified oracle points，不再可超 1。
+  - D2 tombstone 空版本 → GoldenError "tombstone requires the case version"。
+  - D3 manifest 流名逃逸 → BackupError "unsafe stream name in manifest: '../evil.jsonl'"（fullmatch+is_relative_to）。
+  - D4 holdout TOCTOU → GoldenEntryRefused "referenced by track t-dev — remove the reference before confirming a holdout case"。
+  - D5 trial 成员 → TrialError "case 'not-in-track' is not part of track t-m@1.0.0"。
+  - D6 ORACLE_VIEWED 唯一键：两次查看→两个不同 idempotency_key（unit test 断言）。
+  - D7 export 脱敏：reviewer id → sha256 前缀别名；oracle 文本不在序列化报告内（unit test 断言）。
+- 路由证据：主开发 magpie/group/free-first（单 Agent）；独立评审 agent_f5f5a267（模型隔离）。
