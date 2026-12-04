@@ -425,6 +425,12 @@ async function renderEvidence(app) {
       list.replaceChildren(Object.assign(document.createElement("li"), { textContent: `${err.code}: ${err.message}` }));
       return;
     }
+    // append must be declared BEFORE any use (temporal dead zone fix):
+    const append = (text) => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      list.appendChild(item);  // append, never replaceChildren
+    };
     // R15 three-pane: claims -> anchors -> checks/decisions. Fetch the
     // claim graph once, then stream events for live updates.
     let claimsPane = null;
@@ -444,11 +450,6 @@ async function renderEvidence(app) {
     // SSE stream sends NAMED events (public_state / telemetry) — plain
     // onmessage never fires; listeners must match the event names.
     const source = new EventSource(`/api/v1/runs/${encodeURIComponent(runId)}/events`);
-    const append = (text) => {
-      const item = document.createElement("li");
-      item.textContent = text;
-      list.appendChild(item);  // append, never replaceChildren
-    };
     source.addEventListener("public_state", (message) => {
       const event = JSON.parse(message.data);
       append(`${event.seq} | ${event.kind} | slot=${event.slot ?? "-"}`);

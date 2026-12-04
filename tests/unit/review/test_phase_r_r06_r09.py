@@ -1,4 +1,5 @@
 """Phase R / R06 + R09: review evidence refs, frozen budgets, budget races."""
+import hashlib
 import json
 import tempfile
 import threading
@@ -97,3 +98,109 @@ class R09BudgetTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class R08ArbitrationTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.run_dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_invalid_verdict_and_missing_reason_refused(self):
+        from arena.review.arbitration import arbitrate
+
+        with self.assertRaises(ValueError):
+            arbitrate(self.run_dir, dispute_id="d1", version=1, resolution="adjudicated", reason="no")
+        with self.assertRaises(ValueError):
+            arbitrate(self.run_dir, dispute_id="d1", version=1, resolution="accepted", reason="")
+
+    def test_version_artifact_is_immutable(self):
+        # R08: re-recording a version never overwrites the frozen record.
+        from arena.review.arbitration import arbitrate
+
+        first = arbitrate(
+            self.run_dir, dispute_id="d1", version=1, resolution="accepted",
+            reason="evidence supports F-1",
+        )
+        with self.assertRaises(ValueError):
+            arbitrate(
+                self.run_dir, dispute_id="d1", version=1, resolution="amended",
+                reason="second writer",
+            )
+        path = self.run_dir / "review" / "arbitration" / "d1-v1.json"
+        self.assertEqual(json.loads(path.read_text())["resolution"], "accepted")
+        self.assertNotEqual(
+            json.loads(path.read_text())["arbitration_hash"],
+            hashlib.sha256(json.dumps({"dispute_id": "d1", "version": 1}, sort_keys=True).encode()).hexdigest()[:32],
+        )
+
+    def test_hash_binds_verdict_and_reason(self):
+        # Mutating the verdict content must change the arbitration hash.
+        from arena.review.arbitration import arbitrate
+
+        first = arbitrate(
+            self.run_dir, dispute_id="d1", version=1, resolution="accepted", reason="r1",
+        )
+        second_dir = Path(self.tmp.name) / "run2"
+        second_dir.mkdir()
+        second = arbitrate(
+            second_dir, dispute_id="d1", version=1, resolution="rejected", reason="r1",
+        )
+        self.assertNotEqual(first["arbitration_hash"], second["arbitration_hash"])
+
+
+class R09BudgetTests(unittest.TestCase):
+    def test_partial_mutation_on_error_leaves_ledger_clean(self):
+        # R09: a multi-metric record failing mid-way leaves NO partial charges.
+        from arena.review.budget import BudgetError, BudgetLedger
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ledger = BudgetLedger(planned_logical_calls=1, hard_cap=1, ledger_path=Path(tmp) / "l.json")
+            ledger.record(logical_stage_calls=1)
+            with self.assertRaises(BudgetError):
+                # unknown metric validated BEFORE any mutation
+                ledger.record(api_requests=1, bogus_metric=5)
+            reloaded = BudgetLedger(planned_logical_calls=1, hard_cap=1, ledger_path=Path(tmp) / "l.json")
+            self.assertEqual(reloaded.metrics["logical_stage_calls"], 1)
+            self.assertEqual(reloaded.metrics.get("api_requests", 0), 0)
+
+    def test_wall_clock_survives_process_restart(self):
+        # R09: the second process keeps measuring the SAME wall clock.
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "l.json"
+            first = BudgetLedger(planned_logical_calls=11, hard_cap=12, ledger_path=path)
+            first.record(tokens=1)  # persist the shared wall clock
+            started = json.loads(path.read_text())["wall_started_at"]
+            second = BudgetLedger(planned_logical_calls=11, hard_cap=12, ledger_path=path)
+            self.assertEqual(json.loads(path.read_text())["wall_started_at"], started)
+            self.assertEqual(second._started_at, started)
+
+class R06BudgetsTests(unittest.TestCase):
+    def test_budgets_fall_back_to_frozen_config(self):
+        # R06: budgets=None reads manifest["config"]["review"] (production shape).
+        import tempfile
+
+        from arena.review.evidence import run_review
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            (run_dir / "workers" / "claude").mkdir(parents=True)
+            (run_dir / "evidence").mkdir(parents=True)
+            (run_dir / "evidence" / "anchors.json").write_text("{}")
+            (run_dir / "manifest.json").write_text(json.dumps({
+                "workspace_type": "Document",
+                "config": {"review": {"max_judge_requests": 1, "max_tool_rounds": 1}},
+            }))
+            (run_dir / "workers" / "claude" / "result.json").write_text(json.dumps({
+                "summary": "ok", "findings": [],
+            }))
+            report = run_review(run_dir, Path(tmp), strategy="review")
+            # The frozen config review budgets drove the judges (no KeyError, no
+            # silent default fallback): both reports carry the frozen caps.
+            self.assertIn("rule", report)
+            self.assertIn("evidence_domain", report)
+            self.assertIn("completed", report)

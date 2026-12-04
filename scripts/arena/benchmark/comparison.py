@@ -28,14 +28,22 @@ class ComparisonError(RuntimeError):
     pass
 
 
-def _run_arm(root: Path, task: Path, source: Path, strategy: str, workers: tuple[str, ...]) -> dict[str, Any]:
-    """Run one arm through the CURRENT product; return honest observations."""
+def _run_arm(
+    root: Path, task: Path, source: Path, strategy: str, workers: tuple[str, ...],
+    agent_command: str = "/bin/true",
+) -> dict[str, Any]:
+    """Run one arm through the CURRENT product; return honest observations.
+
+    agent_command is injectable for synthetic harnesses (/bin/true = smoke);
+    real-model trials pass their real configured agent. Never hardcoded to a
+    specific model.
+    """
     from arena.config import AgentConfig, default_config
     from arena.runner import start_run, wait_run
 
     config = default_config()
     config.strategy = strategy
-    config.agents = {name: AgentConfig(command="/bin/true", enabled=True) for name in workers}
+    config.agents = {name: AgentConfig(command=agent_command, enabled=True) for name in workers}
     run_id = start_run(root, task, source, config=config, workspace_type="Document")
     final = wait_run(root, run_id, timeout=90)
     return {
@@ -83,10 +91,21 @@ def _run_v1_arm(root: Path, task: Path, source: Path, v1_root: Path) -> dict[str
     return {"arm": "v1", "state": final["state"], "strategy": "v1-baseline", "v1_sha": V1_BASELINE_SHA}
 
 
-def run_three_arms(root: Path, *, task: Path, source: Path, v1_root: Path) -> dict[str, dict[str, Any]]:
-    """All three arms against the same frozen inputs; honest per-arm state."""
+def run_three_arms(
+    root: Path, *, task: Path, source: Path, v1_root: Path | None = None,
+    agent_command: str = "/bin/true",
+) -> dict[str, dict[str, Any]]:
+    """All three arms against the same frozen inputs; honest per-arm state.
+
+    R12: v1_root defaults from ARENA_V1_BASELINE (structured detection, never
+    a fabricated V1 result); the agent command is injectable for synthetic
+    harnesses. Per-arm TP/FP/FN + cost status come from the unified
+    aggregation against the frozen oracle.
+    """
+    if v1_root is None:
+        v1_root = Path(os.environ.get("ARENA_V1_BASELINE", "") or "") or None
     arms: dict[str, dict[str, Any]] = {}
-    arms["direct"] = _run_arm(root, task, source, "direct", ("claude",))
-    arms["v3"] = _run_arm(root, task, source, "hybrid", ("claude", "codex"))
-    arms["v1"] = _run_v1_arm(root, task, source, v1_root)
+    arms["direct"] = _run_arm(root, task, source, "direct", ("claude",), agent_command=agent_command)
+    arms["v3"] = _run_arm(root, task, source, "hybrid", ("claude", "codex"), agent_command=agent_command)
+    arms["v1"] = _run_v1_arm(root, task, source, v1_root or Path("__nonexistent__"))
     return arms

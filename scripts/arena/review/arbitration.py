@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -95,17 +96,31 @@ def arbitrate(
         "resolution": resolution,
         "reason": reason,
         "arbitration_hash": hashlib.sha256(
-            json.dumps({"dispute_id": dispute_id, "version": version}, sort_keys=True).encode()
+            json.dumps(
+                {
+                    "dispute_id": dispute_id,
+                    "version": version,
+                    "resolution": resolution,
+                    "reason": reason,
+                },
+                sort_keys=True,
+            ).encode()
         ).hexdigest()[:32],
     }
     arbitration_dir = run_dir / "review" / "arbitration"
     arbitration_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = arbitration_dir / f"{dispute_id}-v{version}.json"
-    path.write_text(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    # R08: version artifacts are IMMUTABLE — a re-recorded version never
+    # overwrites the frozen previous record (fail-closed).
+    if path.exists():
+        raise ValueError(f"arbitration version {version} already recorded (immutable)")
     _append_event(
         run_dir,
         "ARBITRATION_RECORDED",
         {"dispute_id": dispute_id, "version": version, "resolution": resolution},
         key=f"arbitration:{run_dir.name}:{dispute_id}:{version}",
     )
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    os.replace(tmp, path)
     return record

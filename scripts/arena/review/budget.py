@@ -73,6 +73,10 @@ class BudgetLedger:
                     self.metrics[metric] = data[metric]
             for metric in data.get("reached") or []:
                 self._reached.add(metric)
+            # R09: the wall clock is SHARED — a persisted start time survives
+            # reloads (never reset by the second process's first charge).
+            if isinstance(data.get("wall_started_at"), (int, float)):
+                self._started_at = data["wall_started_at"]
 
     def _persist_locked(self) -> None:
         """R09: durable shared view — atomic os.replace, 0600, no torn reads."""
@@ -94,6 +98,8 @@ class BudgetLedger:
             self._record_locked(**amounts)
 
     def _record_locked(self, **amounts: int) -> None:
+        # R09: validate EVERY metric before mutating ANY — a mid-loop
+        # BudgetError must never leave partial charges on the ledger.
         for metric, amount in amounts.items():
             if metric not in self.metrics:
                 raise BudgetError(f"unknown metric: {metric}")
@@ -103,6 +109,7 @@ class BudgetLedger:
             if cap is not None and self.metrics[metric] + amount > cap:
                 self._reached.add(metric)
                 raise BudgetError(f"{metric} would exceed the cap {cap}")
+        for metric, amount in amounts.items():
             self.metrics[metric] += amount
         if self.metrics["logical_stage_calls"] >= self.planned_logical_calls:
             self._reached.add("logical_stage_calls")

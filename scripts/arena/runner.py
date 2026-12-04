@@ -418,7 +418,11 @@ def wait_run(root: str | Path, run_id: str, timeout: int) -> dict[str, Any]:
 
 def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
     run = refresh_run_state(load_run(root, run_id))
-    if run.manifest.get("state") in TERMINAL_STATES:
+    # R01: authority is the event stream — a forged manifest terminal state must
+    # not bypass the cancel guard (reviewer Important-4).
+    from .runtime.lifecycle import canonical_state
+
+    if canonical_state(run) in TERMINAL_STATES or run.manifest.get("state") in TERMINAL_STATES:
         return run.public_status()
     from .runtime import lifecycle
 
@@ -600,20 +604,24 @@ def refresh_run_state(run: Run) -> Run:
             })
             run.save_manifest()
         # Audit trail on the authoritative stream (best-effort, idempotent —
-        # concurrent readers may race on the same key).
+        # concurrent readers may race on the same key). R01: a legacy run
+        # WITHOUT an event stream never gets events fabricated for it
+        # (reviewer Important-4).
+        from .runtime import lifecycle
         from .runtime.events import IdempotencyConflict, append as append_event
 
-        try:
-            append_event(
-                run.run_dir / "events.jsonl",
-                "MANIFEST_STATE_MISMATCH",
-                {"detail": detail},
-                idempotency_key=f"manifest-mismatch:{run.manifest['run_id']}:{manifest_run_state}->{derived}",
-                run_id=run.manifest["run_id"],
-                visibility="private",
-            )
-        except IdempotencyConflict:
-            pass
+        if lifecycle.has_event_stream(run):
+            try:
+                append_event(
+                    run.run_dir / "events.jsonl",
+                    "MANIFEST_STATE_MISMATCH",
+                    {"detail": detail},
+                    idempotency_key=f"manifest-mismatch:{run.manifest['run_id']}:{manifest_run_state}->{derived}",
+                    run_id=run.manifest["run_id"],
+                    visibility="private",
+                )
+            except IdempotencyConflict:
+                pass
     if run.manifest.get("state") in {"RUNNING", "STARTING"} and not _runner_alive(run):
         _set_run_state(run, "INTERRUPTED", reason="runner_process_is_no_longer_alive")
     elif run.manifest.get("state") in {"RUNNING", "STARTING"}:
@@ -1013,7 +1021,11 @@ def run_existing(root: str | Path, run_id: str) -> None:
     terminal_worker_states = {
         "SUCCESS", "FAILED", "BLOCKED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "PARTIAL",
     }
-    canonical = run.manifest.get("run_state")
+    # R01: authority is the event stream — a forged manifest run_state must
+    # not bypass the terminal guard (reviewer Important-4).
+    from .runtime.lifecycle import canonical_state
+
+    canonical = canonical_state(run)
     if run.manifest.get("state") in TERMINAL_STATES or canonical in {
         "COMPLETED", "BLOCKED", "FAILED", "CANCELLED", "INTERRUPTED",
     }:
@@ -1403,7 +1415,10 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     deep_config = {}
                 from .strategy.budget import strategy_ledger
 
-                strategy_led = strategy_ledger(strategy, run_config_for_ledger(run))
+                strategy_led = strategy_ledger(
+                    strategy, run_config_for_ledger(run),
+                    ledger_path=run.run_dir / "budget-ledger.json",
+                )
                 deep_report = run_deep_review(
                     run.run_dir,
                     ledger=strategy_led,

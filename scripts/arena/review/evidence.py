@@ -101,16 +101,25 @@ def run_review(run_dir: Path, root: Path, *, strategy: str = "race", rubric: dic
     run_dir = Path(run_dir)
     # R06: budgets come from the FROZEN RUN config, never a fresh default —
     # a run configured with tighter caps must not silently get defaults.
+    # Production writes review budgets under manifest["config"]["review"];
+    # manifest["review_budgets"] is accepted for direct test callers. Missing
+    # keys merge from config defaults (never a bare KeyError).
     if budgets is None:
         try:
             manifest = json.loads((run_dir / "manifest.json").read_text())
-            budgets = manifest.get("review_budgets")
+            budgets = manifest.get("review_budgets") or (
+                (manifest.get("config") or {}).get("review")
+            )
         except (OSError, json.JSONDecodeError):
             budgets = None
     from ..config import default_config
 
     config = default_config()
-    effective_budgets = budgets if budgets else config.review
+    defaults = config.review
+    effective_budgets = {
+        key: (budgets.get(key, defaults[key]) if isinstance(budgets, dict) else defaults[key])
+        for key in defaults
+    }
     rubric = rubric or _default_rubric(run_dir)
 
     rule_report = run_rule_judge(run_dir, rubric, max_judge_requests=int(effective_budgets["max_judge_requests"]))

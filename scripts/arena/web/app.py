@@ -1101,25 +1101,22 @@ A run that failed/was cancelled/tombstoned is never reported completed
     def _history_metrics_impl(self, session):
         """GET /history/metrics: cohort-split snapshots aggregated from the
         authoritative catalog + trial streams (unknowns stay visible)."""
-        import arena.benchmark.golden as golden
-        import arena.benchmark.metrics as metrics
-        from ..runtime.events import replay as _replay
+        # R11: Web history/metrics consumes the SAME aggregation core as
+        # CLI history (single authority — never hand-filled inputs).
+        import arena.benchmark.aggregation as aggregation
 
         root = self.app.root
         cohorts = []
-        # production = production Race runs (run catalog); track = controlled
-        # trials (tracks-catalog). Never the same stream for both.
         production_attempts = self._production_attempt_counts(root)
         track_attempts = self._track_attempt_counts(root)
         for cohort_name, attempts in (("production", production_attempts), ("track", track_attempts)):
             verified_points = self._confirmed_verified_points(root)
-            snapshot = metrics.snapshot(metrics.MetricsInput(
-                cohort=cohort_name, eligible_attempts=len(attempts), attempts=attempts,
-                verified_points=verified_points,
-            ))
-            snapshot["confirmed_golden_cases"] = len(verified_points)
-            cohorts.append(snapshot)
-        return {"cohorts": cohorts, "metric_definition_version": metrics.METRIC_DEFINITION_VERSION}
+            evaluation = aggregation.evaluate(
+                root, oracle_points=verified_points or None, cohort=cohort_name,
+            )
+            evaluation["confirmed_golden_cases"] = len(verified_points or [])
+            cohorts.append(evaluation)
+        return {"cohorts": cohorts, "metric_definition_version": aggregation.METRIC_DEFINITION_VERSION}
 
     def _golden_propose_impl(self, session, body: dict):
         """POST /golden-cases: propose (pending) — Web interactive session only."""

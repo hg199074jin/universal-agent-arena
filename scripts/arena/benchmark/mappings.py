@@ -237,17 +237,25 @@ def supersede_mapping(
     return payload
 
 
-def _lookup(root: Path, mapping_id: str) -> dict | None:
-    """Latest state of one mapping (active projection)."""
+def _active_projection(root: Path) -> list[dict]:
+    """Latest payload per mapping_id (active projection)."""
     from ..runtime.events import replay
 
-    latest = None
+    latest: dict[str, dict] = {}
     for record in replay(mappings_stream(root)):
         payload = record.payload
-        if payload.get("mapping_id") != mapping_id:
-            continue
-        latest = payload
-    return latest
+        mapping_id = payload.get("mapping_id")
+        if mapping_id:
+            latest[mapping_id] = payload
+    return list(latest.values())
+
+
+def _lookup(root: Path, mapping_id: str) -> dict | None:
+    """Latest state of one mapping (active projection)."""
+    for payload in _active_projection(root):
+        if payload.get("mapping_id") == mapping_id:
+            return payload
+    return None
 
 
 def list_mappings(
@@ -257,12 +265,14 @@ def list_mappings(
     trial: str | None = None,
     holdout: bool | None = None,
 ) -> list[dict]:
-    """Active projection of mappings (confirmed unless a status filter)."""
-    from ..runtime.events import replay
+    """Active projection of mappings (confirmed unless a status filter).
 
+    R10: collapses the append-only stream to the LATEST payload per
+    mapping_id first — a confirmed mapping never lingers in the pending
+    table (stale lower-version payloads never resurface).
+    """
     out: list[dict] = []
-    for record in replay(mappings_stream(root)):
-        payload = record.payload
+    for payload in _active_projection(root):
         if status is not None and payload.get("status") != status:
             continue
         if trial is not None and payload.get("trial") != trial:

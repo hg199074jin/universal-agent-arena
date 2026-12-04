@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any
 
 COMPLETE_EVAL_STATUSES = {"completed", "COMPLETED"}
+METRIC_DEFINITION_VERSION = "1.0"
 PENDING_EVAL_STATUSES = {"awaiting_judge", "AWAITING_JUDGE", "pending"}
 
 
@@ -100,8 +101,12 @@ def evaluate(
     outside_confirmed = confirmed_points - oracle
     fp = len(rejected_points | outside_confirmed | false_claims)
     # FN = oracle − TP, per COMPLETE evaluation only: without the frozen
-    # oracle set recall is honestly N/A (never 0).
-    if oracle_points is None:
+    # oracle set recall is honestly N/A (never 0); a pending-only evaluation
+    # (no confirmed/rejected verdicts) is incomplete — recall is N/A too.
+    has_verdicts = any(
+        m.get("status") in {"confirmed", "rejected"} for m in active
+    )
+    if oracle_points is None or not has_verdicts:
         recall = None
         fn = None
     else:
@@ -142,19 +147,20 @@ def evaluate(
 
 
 def trend_buckets(facts: list[dict], mappings: list[dict]) -> list[dict]:
-    """Real trend bucketing: only rows carrying every dimension bucket."""
+    """Real trend bucketing: only rows carrying EVERY dimension (a missing
+    dimension never mixes buckets — and never crashes sorting on None)."""
     buckets: dict[tuple, list[dict]] = {}
     for fact in facts:
-        if fact.get("config_fingerprint") is None:
-            continue  # a missing dimension never mixes buckets
         key = (
-            fact["config_fingerprint"],
+            fact.get("config_fingerprint"),
             fact.get("task_family"),
             fact.get("race_type"),
             fact.get("rule_version"),
             fact.get("track_version"),
             fact.get("week"),
         )
+        if any(dim is None for dim in key):
+            continue  # a missing dimension never mixes buckets
         buckets.setdefault(key, []).append(fact)
     return [
         {

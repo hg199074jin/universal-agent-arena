@@ -576,7 +576,15 @@ def main(argv=None) -> int:
             if args.oracle_points else None
         )
         evaluation = _aggregation.evaluate(Path(args.root), oracle_points=oracle_points, cohort=args.cohort)
-        print(json.dumps(evaluation, ensure_ascii=False))
+        payload = json.dumps(evaluation, ensure_ascii=False, indent=2)
+        if args.out:
+            # R11: --out writes the de-identified report to a file (never ignored).
+            out_path = Path(args.out)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_text(payload + "\n")
+            print(json.dumps({"cohort": args.cohort, "out": str(out_path), "tp": evaluation["tp"]}, ensure_ascii=False))
+        else:
+            print(payload)
         return 0
 
     if args.command == "backup":

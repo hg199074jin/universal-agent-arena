@@ -1,4 +1,5 @@
 """Phase R / R10-R12: persistent mappings, unified aggregation, three-arm."""
+import json
 import os
 import subprocess
 import sys
@@ -7,6 +8,7 @@ import unittest
 from pathlib import Path
 
 from arena.benchmark.aggregation import evaluate, load_catalog_facts, trend_buckets
+from arena.benchmark.mappings import list_mappings
 from arena.benchmark.mappings import (
     confirm_mapping,
     list_pending_review,
@@ -104,6 +106,27 @@ class R10MappingTests(unittest.TestCase):
         self.assertNotEqual(first["mapping_id"], second["mapping_id"])
         self.assertEqual(len(list_pending_review(self.root)), 2)
 
+    def test_confirmed_mapping_leaves_pending_table(self):
+        # R10 regression (reviewer Critical-1): a confirmed mapping must NEVER
+        # linger in the pending-review table — the active projection collapses
+        # to the latest payload per mapping_id.
+        mapping = self._propose()
+        self._confirm(mapping["mapping_id"])
+        self.assertEqual(list_pending_review(self.root), [])
+        self.assertEqual(
+            [m["status"] for m in list_mappings(self.root)], ["confirmed"],
+        )
+
+    def test_superseded_leaves_confirmed_view(self):
+        mapping = self._propose()
+        self._confirm(mapping["mapping_id"])
+        supersede_mapping(
+            self.root, mapping_id=mapping["mapping_id"], reason="v2",
+            reviewer="a", channel="tty",
+        )
+        self.assertEqual(list_mappings(self.root, status="confirmed"), [])
+        self.assertEqual(list_pending_review(self.root), [])
+
 
 class R11AggregationTests(unittest.TestCase):
     def setUp(self):
@@ -114,8 +137,13 @@ class R11AggregationTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_trend_requires_all_dimensions(self):
-        # R11: a fact row missing config_fingerprint never lands in a bucket.
-        self.assertEqual(trend_buckets([{"state": "COMPLETED"}], []), [])
+        # R11: a fact row missing ANY of the six dimensions never lands in a
+        # bucket (missing config_fingerprint, family, race_type, rule/track
+        # version, or week).
+        rows = [{"state": "COMPLETED"}]  # no dimensions at all
+        self.assertEqual(trend_buckets(rows, []), [])
+        partial = [{"config_fingerprint": "f", "state": "COMPLETED"}]  # family missing
+        self.assertEqual(trend_buckets(partial, []), [])
 
     def test_oracle_required_for_recall(self):
         # Without the frozen oracle set recall is honestly N/A — never 0.
@@ -164,6 +192,23 @@ class R12ThreeArmTests(unittest.TestCase):
         )
         output = proc.stdout + proc.stderr
         self.assertIn("BLOCKED: ARENA_V1_BASELINE worktree not provided", output)
+
+
+    def test_cli_history_out_writes_report(self):
+        # R11: arena history --out writes the report (never silently ignored).
+        import subprocess
+        import sys
+
+        proc = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parents[3] / "scripts" / "arena.py"),
+             "history", "--cohort", "production", "--root", str(self.tmp.name), "--out", str(Path(self.tmp.name) / "report.json")],
+            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
+            env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads((Path(self.tmp.name) / "report.json").read_text())
+        self.assertEqual(payload["cohort"], "production")
+
 
 
 if __name__ == "__main__":

@@ -105,13 +105,13 @@
       "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
       "attempt": 2,
-      "commit": "00e83d8",
+      "commit": null,
       "evidence_refs": [
         "tests/unit/review/test_phase_r_r06_r09.py"
       ],
       "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "frozen review budgets + nested findings refs (RED-first)"
+      "next_action": "Gate R remediation round-1: config.review fallback merged"
     },
     {
       "task_id": "R07",
@@ -141,13 +141,13 @@
       "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
       "attempt": 2,
-      "commit": "00e83d8",
+      "commit": null,
       "evidence_refs": [
         "tests/unit/review/test_phase_r_r06_r09.py"
       ],
       "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "arbitration verdicts restricted + honest unresolved without chief"
+      "next_action": "Gate R remediation round-1: hash binds verdict+reason, version immutable"
     },
     {
       "task_id": "R09",
@@ -159,13 +159,13 @@
       "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
       "attempt": 2,
-      "commit": "00e83d8",
+      "commit": null,
       "evidence_refs": [
         "tests/unit/review/test_phase_r_r06_r09.py"
       ],
       "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "shared atomic ledger; R-T23 concurrency red-passed"
+      "next_action": "Gate R remediation round-1: validate-before-mutate, wall persist, production ledger_path"
     },
     {
       "task_id": "R10",
@@ -353,17 +353,17 @@
       "title": "final-review",
       "priority": "P1/P2",
       "test_ids": "R-T50",
-      "code_status": "PASS",
-      "automated_status": "NOT_RUN",
+      "code_status": "PENDING_INDEPENDENT_REVIEW",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
       "attempt": 1,
       "commit": null,
       "evidence_refs": [
         "final-report.md"
       ],
-      "reviewer": "main-agent",
+      "reviewer": "independent-reviewer-round-2-pending",
       "blocker": null,
-      "next_action": "Gate R6 closed; branch awaits user merge decision"
+      "next_action": "independent re-review after remediation round-1"
     }
   ]
 }
