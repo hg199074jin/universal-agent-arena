@@ -191,22 +191,56 @@ VALIDATORS = {
 
 # A usable answer must carry at least this much structure for the role — an
 # empty object is NOT a legitimate "nothing to say" (that is {"challenges": []}).
-REQUIRED_KEYS = {
-    "judge": ("scores",),
-    "challenger": ("challenges",),
-    "correction": ("action",),
-    "chief": ("resolutions",),
+# Presence alone is not enough: the value must have the role's TYPE (and, for
+# correction, a known action) — "challenges": null or "action": "bogus" is a
+# schema error, never a legitimate empty verdict.
+REQUIRED_TYPES = {
+    "judge": {"scores": dict},
+    "challenger": {"challenges": list},
+    "correction": {"action": str},
+    "chief": {"resolutions": list},
 }
+CORRECTION_ACTIONS = {"withdraw", "revise", "lower_confidence", "none"}
+
+
+def _schema_error(kind: str, data: dict) -> str | None:
+    """Why this answer is unusable for the role, or None when it is usable."""
+    for key, expected in REQUIRED_TYPES[kind].items():
+        if key not in data:
+            return f"missing {key!r}"
+        if not isinstance(data[key], expected):
+            return f"{key!r} must be {expected.__name__}, got {type(data[key]).__name__}"
+    if kind == "correction" and data["action"] not in CORRECTION_ACTIONS:
+        return f"action {data['action']!r} is not one of {sorted(CORRECTION_ACTIONS)}"
+    return None
 
 
 def _excerpt(anchor: Any) -> str | None:
+    """Bounded excerpt from the PRODUCTION anchor schema.
+
+    evidence/anchors.py stores ``excerpt_or_value`` (any JSON value: a string, a
+    number, a cell value) next to ``locator_payload``/``locator_type`` — the
+    older ``excerpt``/``text`` spellings are accepted for legacy fixtures, but
+    the production field is always tried first.
+    """
     if not isinstance(anchor, dict):
         return None
-    for key in ("excerpt", "text", "quote", "snippet"):
+    for key in ("excerpt_or_value", "excerpt", "text", "quote", "snippet"):
         value = anchor.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()[:EXCERPT_CHARS]
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return str(value)
     return None
+
+
+def _locator(anchor: Any) -> Any:
+    """The production locator payload, falling back to the legacy key."""
+    if not isinstance(anchor, dict):
+        return None
+    if "locator_payload" in anchor:
+        return anchor.get("locator_payload")
+    return anchor.get("locator")
 
 
 def build_evidence_context(run_dir: Path | None, *, first_round_refs: set[str] | None = None,
@@ -252,7 +286,8 @@ def build_evidence_context(run_dir: Path | None, *, first_round_refs: set[str] |
             anchor = anchors[anchor_id]
             context["anchors"].append({
                 "anchor_id": anchor_id,
-                "locator": anchor.get("locator") if isinstance(anchor, dict) else None,
+                "locator": _locator(anchor),
+                "locator_type": anchor.get("locator_type") if isinstance(anchor, dict) else None,
                 "file_id": anchor.get("file_id") if isinstance(anchor, dict) else None,
                 "excerpt": _excerpt(anchor),
             })
@@ -310,13 +345,12 @@ class HttpJudgeEvaluator:
                 f"{kind} adapter returned status {status}: {getattr(envelope, 'reason', None)}"
             )
         data = _parse_json_object(getattr(envelope, "final_message", "") or "")
-        if not data or any(key not in data for key in REQUIRED_KEYS[kind]):
+        problem = _schema_error(kind, data) if data else "not a JSON object"
+        if problem is not None:
             # I1/I2: an unusable answer is a FAILED role — never an empty
             # verdict, never "no challenge", never a completed review.
             preview = (getattr(envelope, "final_message", "") or "")[:120].replace(chr(10), " ")
-            raise EvaluatorOutputError(
-                f"{kind} output was unusable (not a JSON object with {REQUIRED_KEYS[kind]}): {preview!r}"
-            )
+            raise EvaluatorOutputError(f"{kind} output was unusable ({problem}): {preview!r}")
         return validate(data)
 
 

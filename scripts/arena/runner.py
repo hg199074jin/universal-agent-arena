@@ -635,6 +635,31 @@ def refresh_run_state(run: Run) -> Run:
     return run
 
 
+
+def _count_resolved_arbitrations(arbitration_dir) -> int:
+    """Resolved-verdict count for the manifest summary.
+
+    Round-4 review: an unreadable arbitration file used to raise out of the
+    finalization path (turning the run into JUDGE_PACKET_FAILED instead of an
+    honest incomplete review). Unreadable files are counted as NOT resolved —
+    the summary never claims a verdict it could not read.
+    """
+    from pathlib import Path as _Path
+
+    directory = _Path(arbitration_dir)
+    if not directory.is_dir():
+        return 0
+    resolved = 0
+    for path in directory.glob("*.json"):
+        try:
+            resolution = json.loads(path.read_text()).get("resolution")
+        except (OSError, json.JSONDecodeError):
+            continue
+        if (resolution or "unresolved") != "unresolved":
+            resolved += 1
+    return resolved
+
+
 def _reset_attempt_model_evidence(worker: dict) -> None:
     """A new attempt starts with fresh attempt-scoped evidence (GA-005/T04)."""
     worker["model"] = None
@@ -1475,13 +1500,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     # M10: "recorded arbitrations" alone claimed completion when every
                     # verdict was an unresolved placeholder — resolved verdicts are
                     # counted separately so operators can tell them apart.
-                    "arbitration_resolved": sum(
-                        1
-                        for path in arbitration_dir.glob("*.json")
-                        if path.is_file()
-                        and (json.loads(path.read_text()).get("resolution") or "unresolved")
-                        != "unresolved"
-                    ) if arbitration_dir.is_dir() else 0,
+                    "arbitration_resolved": _count_resolved_arbitrations(arbitration_dir),
                 }
                 run.save_manifest()
                 if deep_report.completed:

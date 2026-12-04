@@ -445,13 +445,11 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
         batches[challenger_id] = [c for c in (outcome.get("challenges") or []) if isinstance(c, dict)]
     for dispute in report.disputes:
         entries = []
-        unmatched: list[dict] = []
         for challenger_id, batch in batches.items():
             raised = []
             for challenge in batch:
                 target = _match_challenge(challenge, dispute["positions"])
                 if target is None:
-                    unmatched.append(challenge)
                     continue
                 raised.append(challenge)
             if not raised:
@@ -478,10 +476,14 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
                     "unresolved_reason": challenge.get("unresolved_reason"),
                 })
         dispute["challenges"] = entries
-        # M3: a challenge that names no listed position is recorded, never dropped.
+        # M3: a challenge that names no listed position is recorded, never dropped
+        # — attached to the dispute it was evaluated against (round-4 review: the
+        # list was built once and copied verbatim into every dispute).
         dispute["unmatched_challenges"] = [
-            {"challenger": cid, "claim": c.get("claim"), "reason": c.get("reason")}
-            for cid, batch in batches.items() for c in unmatched if c in batch
+            {"challenger": challenger_id, "claim": challenge.get("claim"),
+             "reason": challenge.get("reason")}
+            for challenger_id, batch in batches.items() for challenge in batch
+            if _match_challenge(challenge, dispute["positions"]) is None
         ]
         if len(batches) == 2:
             dispute["challenge_status"] = "generated"
@@ -511,10 +513,14 @@ def _persist_challenge_records(run_dir, report) -> None:
         payload["record_hash"] = _record_hash({k: v for k, v in payload.items() if k != "record_hash"})
         try:
             _write_record(run_dir / "review" / "challenges" / f"{dispute['dispute_id']}.json", payload)
-        except OSError:
-            # Persistence failure must never fabricate or lose the review; the
-            # in-memory report still carries the data for this process.
-            continue
+        except OSError as exc:
+            # Round-4 review: a persistence failure is NOT a completed review —
+            # a later reader (the Web payload) would see no challenges at all.
+            report.incomplete = True
+            report.reason = (
+                f"review records could not be persisted ({exc.__class__.__name__}: {str(exc)[:120]})"
+                " - Deep review incomplete"
+            )
 
 
 def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_evaluator=None, *,
@@ -548,15 +554,15 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         # No real correction adapter: no new evidence can be proposed — the
         # refusal is explicit (never a fabricated correction).
         correction["rejected_reason"] = "CORRECTION_NO_NEW_EVIDENCE"
-        _persist_correction(run_dir, correction)
+        _persist_correction(run_dir, correction, report)
         return correction
     if report.incomplete:
         correction["rejected_reason"] = "CORRECTION_SKIPPED_PANEL_INCOMPLETE"
-        _persist_correction(run_dir, correction)
+        _persist_correction(run_dir, correction, report)
         return correction
     if not _charge_or_stop(run_dir, report, ledger, stage="the consolidated correction"):
         correction["rejected_reason"] = "CORRECTION_BUDGET_REACHED"
-        _persist_correction(run_dir, correction)
+        _persist_correction(run_dir, correction, report)
         return correction
     positions = [p for dispute in report.disputes for p in dispute["positions"]]
     try:
@@ -573,7 +579,7 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         report.incomplete = True
         report.reason = f"correction produced no usable output: {str(exc)[:200]}"
         correction["rejected_reason"] = "CORRECTION_ADAPTER_FAILED"
-        _persist_correction(run_dir, correction)
+        _persist_correction(run_dir, correction, report)
         return correction
     action = outcome.get("action")
     if action not in {"withdraw", "revise", "lower_confidence", "none"}:
@@ -605,7 +611,7 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
     if not withdrawn and not correction["accepted_new_claims"]:
         correction["action"] = "none"
         correction["rejected_reason"] = "CORRECTION_NO_NEW_EVIDENCE"
-        _persist_correction(run_dir, correction)
+        _persist_correction(run_dir, correction, report)
         return correction
     correction["action"] = action if action != "none" else ("withdraw" if withdrawn else "revise")
     correction["withdrawn_claims"] = withdrawn
@@ -635,17 +641,24 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         run_id=run_dir.name,
     )
     correction["rejected_reason"] = None
-    _persist_correction(run_dir, correction)
+    _persist_correction(run_dir, correction, report)
     return correction
 
 
-def _persist_correction(run_dir: Path, correction: dict) -> None:
+def _persist_correction(run_dir: Path, correction: dict, report: DeepReport | None = None) -> None:
     payload = dict(correction)
     payload["record_hash"] = _record_hash(payload)
     try:
         _write_record(Path(run_dir) / "review" / "correction" / "correction.json", payload)
-    except OSError:
-        pass
+    except OSError as exc:
+        # Same rule as challenges: an unpersisted correction means the review is
+        # not complete (the record a reader depends on is missing).
+        if report is not None:
+            report.incomplete = True
+            report.reason = (
+                f"correction record could not be persisted ({exc.__class__.__name__}: {str(exc)[:120]})"
+                " - Deep review incomplete"
+            )
 
 
 def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors) -> None:

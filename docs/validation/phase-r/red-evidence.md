@@ -168,3 +168,31 @@ RED 回归：`test_read_path_never_writes_manifest`（断言 manifest 字节与 
 负控制验证：移除 EvaluatorOutputError 守卫→I1/I2 测试红；移除 create_run 实例写守卫→I4 测试红；移除落盘调用→I3 测试红。
 
 复跑：**736 OK / 0 fail / 2 structured skip**。
+
+## Gate R 整改轮 4b（轮 4 闭环评审 FAIL → CR-001–005 关闭）
+
+轮 4 闭环评审（无 Critical）判 FAIL，3 Important + 2 Minor，全部为**我在轮 4 自检中漏掉**的真实缺陷：
+
+- **CR-001 生产锚点 schema 不匹配**：`build_anchor_dictionary` 存 `locator_payload`/`excerpt_or_value`，
+  我读 `locator`/`excerpt` → 生产锚点全部空白，I5 实际未闭合。修复：`_excerpt` 优先
+  `excerpt_or_value`（字符串或数值→字符串，400 字符上界）；`_locator` 优先 `locator_payload`
+  并输出 `locator_type`。RED：用真实 `build_anchor_dictionary` 输出的
+  `test_production_anchor_schema_yields_locator_and_bounded_excerpt`；负控制回退旧键即红。
+- **CR-002 持久化失败被吞**：`_persist_challenge_records`/`_persist_correction` 捕获 OSError
+  后继续，`completed=True` 而磁盘无记录（复现：completed True / challenges 目录不存在 /
+  correction 文件不存在 / CORRECTION_RECORDED 已发）。修复：两处都置 `report.incomplete=True`
+  + 真实原因（`_persist_correction` 新增 report 参数）。RED：
+  `test_persistence_failure_marks_deep_incomplete`（mock `_write_record` 抛 OSError）；
+  负控制需同时回退两处守卫才变红（只退一处另一处仍守）。
+- **CR-003 仅检查键存在**：`{"challenges": null}`→[]、`{"action":"bogus"}`→none、
+  `{"resolutions": null}`→[] 且 `completed=True`（已复现）。修复：`REQUIRED_TYPES` +
+  `CORRECTION_ACTIONS` + `_schema_error`，类型/枚举错误抛 `EvaluatorOutputError`；
+  结构完好的 `{"challenges": []}` / `{"action":"none"}` 仍是合法空答案。RED：
+  `test_wrong_typed_required_keys_fail_closed_not_coerced`（6 子例）；负控制即 6 红。
+- **CR-004/005**：unmatched 挑战改为按 dispute 计算（不再全局复制）；runner 新增
+  `_count_resolved_arbitrations`（吞 OSError/JSONDecodeError，不可读计为未解决，
+  不再让畸形仲裁文件把 finalization 打成 JUDGE_PACKET_FAILED）。
+- 测试补强：新增 `test_unparseable_chief_failure_is_exercised`（此前那个"chief"用例
+  实际只破坏了 challenger 阶段）。
+
+复跑：**740 OK / 0 fail / 2 structured skip**。负控制：CR-001/CR-002(双守卫)/CR-003 全部验证有判别力。

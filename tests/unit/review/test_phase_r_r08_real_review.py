@@ -436,6 +436,41 @@ class UnusableModelOutputTests(unittest.TestCase):
             self.assertEqual(dispute["challenge_status"], "generated")
             self.assertTrue(all(c["claim"] is None for c in dispute["challenges"]))
 
+    def test_wrong_typed_required_keys_fail_closed_not_coerced(self):
+        # Round-4 review: presence-only checks let {"challenges": null} become a
+        # legitimate empty list, {"action": "bogus"} become none and
+        # {"resolutions": null} become "no verdicts" — all with Deep COMPLETED.
+        cases = {
+            "challenges_null": {"challenger": '{"challenges": null}'},
+            "challenges_string": {"challenger": '{"challenges": "none"}'},
+            "action_bogus": {"correction": '{"action": "bogus"}'},
+            "action_null": {"correction": '{"action": null}'},
+            "resolutions_null": {"chief": '{"resolutions": null}'},
+            "scores_null": {"judge": '{"scores": null}'},
+        }
+        for name, texts in cases.items():
+            with self.subTest(case=name):
+                root = Path(self.tmp.name) / name
+                root.mkdir()
+                run_dir = _seed_run(root)
+                report = run_deep_review(run_dir, judge_evaluator=self._evaluator(texts=texts))
+                self.assertFalse(report.completed, f"{name} completed against a schema error")
+                self.assertTrue(report.incomplete)
+                self.assertIn("unusable", (report.reason or "").lower())
+
+    def test_unparseable_chief_failure_is_exercised(self):
+        # The earlier chief test only broke the challenger stage; this breaks the
+        # CHIEF stage itself (valid judge/challenger/correction, unusable chief).
+        report = run_deep_review(
+            self.run_dir,
+            judge_evaluator=self._evaluator(texts={"chief": "I refuse to answer"}),
+        )
+        self.assertFalse(report.completed)
+        self.assertIn("chief", (report.reason or "").lower())
+        for record in _arbitrations(self.run_dir).values():
+            self.assertEqual(record["resolution"], "unresolved")
+            self.assertIn("failed", record["reason"].lower())
+
     def test_judge_evidence_refs_are_verified_against_anchors(self):
         # M6: judge refs get the same verification as challenger/chief refs.
         def judge(*, role, candidate_hash, run_dir, baseline):
@@ -491,6 +526,30 @@ class PersistenceTests(unittest.TestCase):
         # The frozen dispute record itself is append-only and untouched.
         for path in (self.run_dir / "review" / "disputes").glob("*.json"):
             self.assertEqual(json.loads(path.read_text())["challenges"], [])
+
+    def test_persistence_failure_marks_deep_incomplete(self):
+        # Round-4 review: silently swallowing a persistence OSError allowed
+        # completed=True while the records a reader depends on were absent.
+        from unittest import mock
+
+        import arena.review.deep as deep_module
+
+        evaluator = RoleAwareEvaluator(
+            challenges=[{"claim": POSITIONS[0], "counter_evidence_refs": ["A1"],
+                         "reason": "A1 contradicts", "suggestion": "lower", "unresolved_reason": None}],
+            correction={"action": "withdraw", "withdrawn_claims": [POSITIONS[1]],
+                        "new_claims": [], "rationale": "F-2 unsupported"},
+        )
+
+        def boom(path, payload):
+            raise OSError("disk full (simulated)")
+
+        with mock.patch.object(deep_module, "_write_record", boom):
+            report = run_deep_review(self.run_dir, judge_evaluator=evaluator)
+        self.assertFalse(report.completed, "a review whose records were not persisted is not complete")
+        self.assertTrue(report.incomplete)
+        self.assertIn("persist", (report.reason or "").lower())
+        self.assertFalse((self.run_dir / "review" / "challenges").exists())
 
     def test_web_review_payload_shows_persisted_challenges(self):
         import threading
@@ -552,6 +611,38 @@ class EvidenceContextTests(unittest.TestCase):
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def test_production_anchor_schema_yields_locator_and_bounded_excerpt(self):
+        # Round-4 review: build_evidence_context read legacy keys (locator /
+        # excerpt) while evidence/anchors.py stores locator_payload /
+        # excerpt_or_value — every production anchor arrived blank, so I5 was
+        # not actually closed. This uses the REAL builder output.
+        from arena.evidence.anchors import build_anchor_dictionary
+        from arena.review.evaluators import EXCERPT_CHARS, build_evidence_context
+
+        long_text = "x" * (EXCERPT_CHARS * 2)
+        anchors = build_anchor_dictionary(
+            [
+                {"file_id": "f1", "locator_type": "text",
+                 "locator_payload": {"page": 3, "line": 12},
+                 "source_hash": "s" * 32, "excerpt_or_value": long_text},
+                {"file_id": "f1", "locator_type": "csv",
+                 "locator_payload": {"row": 7, "column": "B"},
+                 "source_hash": "s" * 32, "excerpt_or_value": "165.00"},
+            ],
+            input_snapshot_id="snap-1",
+            extractor_version="1.0",
+        )
+        (self.run_dir / "evidence" / "anchors.json").write_text(json.dumps(anchors))
+        context = build_evidence_context(self.run_dir)
+        self.assertEqual(len(context["anchors"]), 2)
+        by_type = {a["locator_type"]: a for a in context["anchors"]}
+        text_anchor = by_type["text"]
+        self.assertEqual(text_anchor["locator"], {"page": 3, "line": 12})
+        self.assertEqual(len(text_anchor["excerpt"]), EXCERPT_CHARS, "excerpt must be bounded")
+        csv_anchor = by_type["csv"]
+        self.assertEqual(csv_anchor["locator"], {"row": 7, "column": "B"})
+        self.assertEqual(csv_anchor["excerpt"], "165.00")
 
     def test_payload_carries_evidence_context_without_candidate_identity(self):
         from arena.review.evaluators import HttpJudgeEvaluator
