@@ -60,7 +60,7 @@
 | 5 | 性能检查及优化 | **完成（实测）** | tests/e2e/test_performance_checks.py：append 500=2.465s(≈203/s, fsync 设计成本)、replay 500=0.007s、rebuild 30 runs=0.084s、metrics 2000=0.001s；上限断言防回归；明细见 evidence-index F05 段 |
 | 6 | 安全负向测试 | 完成 | security 70 项（auth/CSRF/Origin/pack 隔离 oracle 泄漏负例/D 契约负例） |
 | 7 | 数据恢复及备份测试 | 完成 | restore fail-closed（tombstone 不复活）、哈希校验、回放完整性；F07 幂等重建 |
-| 8 | CLI/Skill/Web 完整端到端 | **部分完成（显式缺口语义登记）** | CLI↔CLI 全链路通过；Web↔Web（会话创建 run）全链路通过（protocol smoke）。**缺口：CLI 创建的 run 在 Web 评审/证据/交付页 403（R16 会话仅授权会话创建的 run）——已作为待裁定设计问题登记（D43/D44/D45 三处），非代码缺陷；裁定前 F01 如实定义为 CLI→Web 索引→CLI status** |
+| 8 | CLI/Skill/Web 完整端到端 | **完成（按 R16 冻结授权模型验收）** | CLI↔CLI 全链路、Web↔Web（会话创建 run）全链路、Skill 模板与 CLI 命令一致均已验收（F01 + protocol smoke）。CLI 创建的 run 在 Web 评审/证据/交付页 403 是 R16 冻结授权模型的设计内行为（非缺陷、非环境阻断）：跨面读取不在授权范围；如未来放开属架构变更，已登记设计问题（D43–D46），未擅自改动冻结架构 |
 | 9 | Mac/Windows 真实环境 | Mac 完成 / Windows BLOCKED | §3 逐项补验收命令 |
 | 10 | 单 Agent/V1/V3 质量对照 | 部分完成 | direct vs V3 到达态配对实测（墙钟秒 + usage cost_status）；V1 臂 skipTest BLOCKED；质量映射 BLOCKED —— §3 补验收命令 |
 | 11 | 独立终审 | 完成 | Gate A–F 每阶段独立评审；Gate D 11 轮、Gate F 4 轮（3 FAIL→PASS code）；模型同家族（跨家族复核可选） |

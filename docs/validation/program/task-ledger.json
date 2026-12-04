@@ -513,6 +513,22 @@
       "status": "implemented",
       "sha": "2499495",
       "evidence": "round-3 review PARTIAL (code PASS); final P2s closed: packs pack_hash binding asserted, docs 611, usage seven-page, README V1-only"
+    },
+    {
+      "id": "M07",
+      "phase": "F",
+      "title": "Agent capability profiles + private leaderboard + track-record trend (RED->GREEN)",
+      "status": "implemented",
+      "sha": "018d9d8",
+      "evidence": "test_metrics.M07AgentProfileTests 4 green (RED first: ImportError); snapshot/export carry agent_profiles+leaderboard; trend via MetricsInput.track_events"
+    },
+    {
+      "id": "F-P2-BATCH",
+      "phase": "F",
+      "title": "All 8 Gate F backlog P2 items fixed + tested",
+      "status": "implemented",
+      "sha": "018d9d8",
+      "evidence": "agents effective config; restore any-divergence refusal; per-report alias salt; backup overlap guard; show newest-version; track schema split enum; EventSource auto-reconnect; SSE TTL save/restore; 621 OK"
     }
   ],
   "tasks": []

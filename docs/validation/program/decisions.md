@@ -181,3 +181,12 @@
   结论标 V1-only；phase-d README 质量映射 BLOCKED 口径；backlog 登记。
 - 程序完成（D30 目标）：Phase A→F 全执行，五阶段门禁链收敛（Gate D 终局 c8786ca PARTIAL；
   Gate F 终局 PARTIAL）。不自动 merge main；推送仅 sanitized（既有约定）。
+
+## D46（2026-12-04）Phase F 第 8 项按冻结 R16 模型归位；M07 与 P2 完成
+
+- M07（018d9d8）：agent_profiles / private_leaderboard / track_record_trend 实现并 RED→GREEN；
+  snapshot/导出携带 profiles+leaderboard。
+- P2 八项全部修复并回归（621 OK）：agents 生效配置、restore 任意分叉拒绝、导出 per-report 盐、
+  backup 重叠拒绝、show 最新版本、track schema split enum、EventSource 自动重连、SSE TTL 保存恢复。
+- 第 8 项：CLI 创建的 run 在 Web 评审面 403 属 R16 **冻结授权模型**（Phase A 规格），非缺口；
+  按"不改变已冻结架构与安全约束"执行，跨面放开将作为未来架构变更另行评审。
