@@ -97,3 +97,16 @@
   - 指标聚合 2000 mappings：**0.001s**。
 - 回归上限（测试断言）：append < 30s/500、replay < 5s/500、rebuild < 30s/30 runs、metrics < 2s/2000。
 - 结论：无性能阻断项；事件追加为 fsync 持久化成本（设计取舍），回放/重建/聚合均为毫秒级。
+
+## Phase F 补全：M07 画像/排行榜/趋势 + P2 批次（018d9d8，2026-12-04）
+
+- M07（RED→GREEN）：`agent_profiles`（per-agent 去重 confirmed/rejected、precision、attempts 分解）、
+  `private_leaderboard`（min_attempts 门控；insufficient_sample 不排名）、`track_record_trend`
+  （ISO 周桶、混合 race_type 警告、<5 decided 小桶不显著）；snapshot 自动携带 profiles+leaderboard。
+  用例：tests/unit/benchmark/test_metrics.py::M07AgentProfileTests（4）。
+- P2 八项修复与用例：agents 生效配置（test_new_pages_smoke 仍绿）；restore 任意分叉拒绝
+  （test_restore_refuses_any_post_backup_divergence）；导出 per-report 盐（masking 用例断言
+  sha256(salt+id) 且两次导出盐不同）；backup 重叠拒绝（test_backup_dir_overlap_refused）；
+  show 最新版本（test_show_prefers_newest_version）；track.schema split enum；evidence 自动重连
+  （结构断言无 source.close()）；SSE TTL save/restore。
+- 全量：**621 OK（192s，skipped=1）**。

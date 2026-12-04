@@ -74,15 +74,15 @@
 
 ## Gate F（2026-12-04，F13 终审 + round-2/3 P2 清单）
 
-- evidence 页 onerror 后关闭流，无自动重连/Last-Event-ID 续读（网络抖动需手工重开）。
-- smoke SSE_MAX_SECONDS 恢复为硬编码 60（应保存原值）。
-- agents 页读 default_config 而非生效配置（既有 P2）。
+- evidence 页 onerror 后关闭流，无自动重连/Last-Event-ID 续读（网络抖动需手工重开）。——**已修复 018d9d8（不关闭，浏览器自动 Last-Event-ID 续读）**
+- smoke SSE_MAX_SECONDS 恢复为硬编码 60（应保存原值）。——**已修复 018d9d8（保存/恢复原值）**
+- agents 页读 default_config 而非生效配置（既有 P2）。——**已修复 018d9d8**
 
-- restore 只对 tombstone 分叉拒绝（备份后的确认/trial 事件可被静默覆盖）——建议对任何分叉拒绝或显式告警。
-- 导出别名无盐可链接（sha256 前缀无 per-run 盐）；backup_root rmtree 无重叠防护。
-- agents 页读 default_config() 而非生效配置；restrictions 为硬编码常量。
-- show(version=None) 偏好旧确认；test_web_d_contracts 用例名与实际路径不符；test_web_pages.py `or True` 死断言已随本轮修复复核。
-- track.schema.json 未约束 split 取值集。
+- restore 只对 tombstone 分叉拒绝（备份后的确认/trial 事件可被静默覆盖）——建议对任何分叉拒绝或显式告警。——**已修复 018d9d8（任意分叉拒绝）**
+- 导出别名无盐可链接（sha256 前缀无 per-run 盐）；backup_root rmtree 无重叠防护。——**已修复 018d9d8（per-report 盐 + 重叠拒绝）**
+- agents 页读 default_config() 而非生效配置；restrictions 为硬编码常量。——**已修复 018d9d8（读取生效配置；restrictions 保留为 UI 安全说明）**
+- show(version=None) 偏好旧确认；test_web_d_contracts 用例名与实际路径不符；test_web_pages.py `or True` 死断言已随本轮修复复核。——**show 已修复 018d9d8（最新事件优先）**
+- track.schema.json 未约束 split 取值集。——**已修复 018d9d8（enum）**
 - Web 历史索引对 CLI 创建的 run 需手工 doctor --rebuild-index（文档已写明）。
 - evidence 页英文错误文案；<noscript> 在 template 内永不显示的文案位置。
 - traceability.md 引用不存在的 scripts/arena/model_evidence.py；phase-d-plan.md 引用不存在的 test_split_integrity.py——文档漂移修正随本轮处理。

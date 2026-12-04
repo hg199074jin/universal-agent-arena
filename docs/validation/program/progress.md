@@ -237,3 +237,11 @@
 - P1-3 交付页：接只读交付预览（POST /deliver mode=preview → claims_preview 决策主张列表，
   冻结端点只读）；execute/export/apply 保持 CLI-only（设计取舍已交操作员 D43，不 unilateral 改设计）。
 - 全量 611 OK（189s，skipped=1 = V1 臂 BLOCKED）。复核通过后补 F05 性能检查（614 OK，193s）。
+
+## Phase F 补全：M07 + P2 集中修复（018d9d8，2026-12-04）
+
+- M07 RED→GREEN：agent_profiles / private_leaderboard / track_record_trend + snapshot 携带；
+  4 用例先红（ImportError）后绿。
+- P2 八项：agents 生效配置、restore 任意分叉拒绝、导出 per-report 盐、backup 重叠拒绝、
+  show 最新版本、track schema split enum、EventSource 自动重连、SSE TTL 保存恢复；各配用例。
+- 全量 621 OK（192s，skipped=1）。Gate F 交付矩阵第 3 行更新为完成。

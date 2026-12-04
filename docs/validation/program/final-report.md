@@ -16,7 +16,7 @@
 
 ## 2. 测试规模（提交后复跑）
 
-- 全量：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → round-3 HEAD（084fa83）实测 611 OK；F05 性能测试加入后（2026-12-04）实测 **614 tests OK（skipped=1）**（193s）。
+- 全量：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → round-3 HEAD（084fa83）实测 611 OK；F05（614）；M07+P2（018d9d8）实测 **621 tests OK（skipped=1）**（192s）。
 - 构成：unit（M01–M10、R01–16、B01–09、web 结构+协议 smoke）+ security（70）+ e2e（CLI 全链路、跨面链路、install/rollback、direct vs V3 配对）。
 - 安全分级：Tier1（鉴权/CSRF/Origin/隔离负例）全绿；**Tier 2 严格隔离（Docker/VM）：未实现/未验证（可选能力，如实声明，不称全绿）**。
 
@@ -40,7 +40,7 @@
 
 ## 5. M07 与 P2/Minor 遗留（转入 backlog.md Gate F 段）
 
-- **M07 画像/趋势/Pareto（05-phase-d.md D04 要求）为 PARTIAL**：只有 cohort 级指标与推荐边界；按 agent 的趋势/Pareto/画像聚合未实现——如实标注。
+- **M07 画像/排行榜/趋势（05-phase-d.md D04 要求）：已完成（018d9d8）**——`agent_profiles()`（每 agent 去重 TP/FP、precision、attempt 分解）、`private_leaderboard()`（样本量门控、insufficient_sample 不排名）、`track_record_trend()`（ISO 周桶、混合 race_type 不合并、小桶不显著）；snapshot/导出自动携带 agent_profiles + leaderboard；趋势通过 `MetricsInput.track_events` 输入。RED→GREEN 4 用例。
 - 交付执行（deliver execute/export/apply）为 CLI-only 设计取舍（已交操作员，D43），Web 交付页呈现 verdict/scorecard 与导出指针。
 - Web 会话读 CLI 创建的 run（R16 授权模型）为设计问题（交操作员）；packs 页已加载目录事实。
 - restore 只对 tombstone 分叉拒绝；导出别名无盐；agents 页读 default_config；F11 clean 环境为临时 HOME 模拟等——详见 backlog.md。
@@ -53,9 +53,9 @@
 
 | # | Phase F 要求 | 状态 | 证据 / 遗留 |
 |---|---|---|---|
-| 1 | 全部功能跨模块集成 | 完成 | 614 tests OK；F01 跨面链路；M01–M10 traceability（traceability.md） |
-| 2 | 所有阶段全量回归 | 完成 | `discover -s tests -t .` 614 OK（skipped=1 = V1 臂 BLOCKED） |
-| 3 | 累计非阻断问题集中修复 | 部分完成 | Gate D/F 评审 P2 已修复项见 decisions D43–D45；**未修复 P2 已登记 backlog.md Gate F 段（8 项）**——含 packs hash 列（已修）、agents 页读 default_config、restore 分叉范围、导出别名无盐等 |
+| 1 | 全部功能跨模块集成 | 完成 | 621 tests OK；F01 跨面链路；M01–M10 traceability（traceability.md） |
+| 2 | 所有阶段全量回归 | 完成 | `discover -s tests -t .` 621 OK（skipped=1 = V1 臂 BLOCKED） |
+| 3 | 累计非阻断问题集中修复 | **完成（018d9d8）** | Gate F 段 8 项 P2 全部修复并测试：agents 页读生效配置（resolve_config）；restore 拒绝任何备份后分叉（非仅 tombstone）；导出别名 per-report 盐（防跨报告链接）；backup_dir 与数据根重叠拒绝；show(version=None) 最新事件优先；track.schema split enum；evidence 页 EventSource 自动重连（Last-Event-ID）；smoke SSE TTL 保存/恢复 |
 | 4 | Web 交互/易用性 | 完成（诚实降级） | 七页 + evidence 预检/错误追加 + delivery 只读预览；**写交付 CLI-only（D43 设计取舍，待操作员裁定）** |
 | 5 | 性能检查及优化 | **完成（实测）** | tests/e2e/test_performance_checks.py：append 500=2.465s(≈203/s, fsync 设计成本)、replay 500=0.007s、rebuild 30 runs=0.084s、metrics 2000=0.001s；上限断言防回归；明细见 evidence-index F05 段 |
 | 6 | 安全负向测试 | 完成 | security 70 项（auth/CSRF/Origin/pack 隔离 oracle 泄漏负例/D 契约负例） |
@@ -68,4 +68,4 @@
 
 **待操作员裁定（3 项）**：① Web 会话读 CLI 创建的 run（R16）；② `POST /api/v1/packs` Web 面去留；③ Web 交付写动作是否 CLI-only。裁定前不属代码缺陷、不阻碍已交付证据链。
 
-**未修复 P2（backlog.md Gate F 段，发布前修正）**：agents 页读 default_config（非生效配置）；restore 仅拒 tombstone 分叉（备份后确认/trial 可被覆盖）；导出别名无盐可链接；backup_root rmtree 无重叠防护；show(version=None) 偏好旧确认；track.schema.json 未约束 split；evidence 页无 Last-Event-ID 续读；smoke SSE_MAX_SECONDS 硬编码恢复 60。
+**P2 状态（018d9d8）**：Gate F 段 8 项全部修复并回归测试通过（621 OK）——详见 §7 第 3 行与 backlog.md 已修复标注。
