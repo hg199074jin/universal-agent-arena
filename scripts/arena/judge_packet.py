@@ -164,7 +164,7 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
     # BB02 R11b: Deep adds the completed-deep + arbitration precondition.
     strategy = run.manifest.get("strategy") or "race"
     review = run.manifest.get("review") or {}
-    if strategy == "review" and not review.get("completed"):
+    if strategy in {"review", "debate"} and not review.get("completed"):
         raise JudgePacketError("REVIEW_INCOMPLETE: review strategy requires completed Rule+Evidence review before freeze")
     if run.manifest.get("review_depth") == "Deep" and strategy in {"review", "debate"}:
         if not review.get("deep", {}).get("completed"):

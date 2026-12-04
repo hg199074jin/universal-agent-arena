@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena usage record",
+  "type": "object",
+  "required": [
+    "run_id",
+    "strategy",
+    "scope",
+    "attempt_id",
+    "tokens_status",
+    "cost_status",
+    "billing_mode"
+  ],
+  "properties": {
+    "run_id": {
+      "type": "string"
+    },
+    "strategy": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "string"
+    },
+    "attempt_id": {
+      "type": "string"
+    },
+    "logical_stage_calls": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "api_requests": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "cli_invocations": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "turns_actual": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "turns_estimated": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tokens_actual": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tokens_estimated": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "tokens_status": {
+      "type": "string",
+      "enum": [
+        "actual",
+        "estimated",
+        "unknown"
+      ]
+    },
+    "cost_actual_usd": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cost_estimate_usd": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "cost_status": {
+      "type": "string",
+      "enum": [
+        "actual",
+        "estimated",
+        "unknown"
+      ]
+    },
+    "billing_mode": {
+      "type": "string",
+      "enum": [
+        "subscription",
+        "api_metered",
+        "local_cli",
+        "unknown"
+      ]
+    },
+    "duration_seconds": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "concurrency": {
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "controllability": {
+      "type": "string"
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}

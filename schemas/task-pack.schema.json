@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena task pack",
+  "type": "object",
+  "required": [
+    "id",
+    "version",
+    "min_core_version",
+    "workspace_type",
+    "roles",
+    "rubric"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "version": {
+      "type": "string"
+    },
+    "min_core_version": {
+      "type": "string"
+    },
+    "workspace_type": {
+      "type": "string",
+      "enum": [
+        "Document",
+        "Build"
+      ]
+    },
+    "roles": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "rubric": {
+      "type": "string"
+    },
+    "evidence_rules": {
+      "type": "string"
+    },
+    "assertions": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "permissions": {
+      "type": "object"
+    },
+    "acceptance_refs": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "license": {
+      "type": "string"
+    },
+    "hash": {
+      "type": "string"
+    }
+  }
+}

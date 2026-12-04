@@ -66,16 +66,18 @@ def run_deep_review(
     hard_cap: int = 12,
     wall_clock_seconds: int = 1800,
     concurrency: int = 4,
+    ledger: BudgetLedger | None = None,
 ) -> DeepReport:
     """Ordered Deep review; budgets come from config.deep (frozen caps)."""
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
-    ledger = BudgetLedger(
-        planned_logical_calls=planned_logical_calls,
-        hard_cap=hard_cap,
-        wall_clock_seconds=wall_clock_seconds,
-        concurrency=concurrency,
-    )
+    if ledger is None:
+        ledger = BudgetLedger(
+            planned_logical_calls=planned_logical_calls,
+            hard_cap=hard_cap,
+            wall_clock_seconds=wall_clock_seconds,
+            concurrency=concurrency,
+        )
     report = DeepReport()
 
     # Stage 1: independent analysis -> dispute positions (no JudgeReview yet).

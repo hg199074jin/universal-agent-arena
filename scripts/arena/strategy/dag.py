@@ -47,13 +47,19 @@ def validate_dag(nodes: list[dict[str, Any]], *, max_concurrency: int = 4) -> No
         raise DagError(DAG_ERRORS["CONCURRENCY_EXCEEDED"], "max_concurrency must be >= 1")
 
 
-def ranking_allowed(strategy: str, *, baseline_groups: dict[str, str] | None = None) -> bool:
-    """Team never ranks heterogeneous subtasks; hybrid ranks only within a
-    baseline group with >= 2 valid candidates (gate.py enforces bounds)."""
+def ranking_allowed(strategy: str, *, candidates: list[dict[str, Any]] | None = None) -> bool:
+    """Team never ranks heterogeneous subtasks; hybrid ranks only when >= 2
+    valid candidates share the same (task_ref, baseline_group)."""
     if strategy == "team":
         return False
     if strategy == "hybrid":
-        return baseline_groups is not None and len(baseline_groups) >= 2
+        if not candidates:
+            return False
+        shared = {
+            (c.get("task_ref"), c.get("baseline_group") or c.get("node_id"))
+            for c in candidates
+        }
+        return any(sum(1 for x in candidates if (x.get("task_ref"), x.get("baseline_group") or x.get("node_id")) == group) >= 2 for group in shared)
     return strategy in {"review", "race", "debate"}
 
 

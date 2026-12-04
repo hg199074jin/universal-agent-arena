@@ -62,5 +62,22 @@
     </section>
   </template>
   <script src="/static/app.js" defer></script>
+  <section id="phase-c">
+    <h2>Phase C / V2.5</h2>
+    <label>Strategy
+      <select id="strategy-select">
+        <option value="direct">direct</option>
+        <option value="review">review</option>
+        <option value="race" selected>race</option>
+        <option value="debate">debate</option>
+        <option value="team">team</option>
+        <option value="hybrid">hybrid</option>
+      </select>
+    </label>
+    <button id="plan-preview-btn">Preview frozen plan</button>
+    <pre id="plan-preview"></pre>
+    <button id="usage-btn">Run usage (unknown cost visible)</button>
+    <pre id="usage-panel"></pre>
+  </section>
 </body>
 </html>

@@ -255,7 +255,11 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
     if lifecycle_ok:
         lifecycle.transition_if(run, "RUNNING", "CANDIDATES_FROZEN", reason="results_frozen")
         lifecycle.transition_if(run, "CANDIDATES_FROZEN", "VERIFYING", reason="eligibility_computed")
-    quorum = determine_quorum(valid_count, len(run.manifest["workers"]))
+    quorum = determine_quorum(
+        valid_count,
+        len(run.manifest["workers"]),
+        strategy=str(run.manifest.get("strategy") or "race"),
+    )
     run.manifest["quorum"] = quorum
     run.manifest["state"] = "RESULTS_FROZEN"
     run.save_manifest()

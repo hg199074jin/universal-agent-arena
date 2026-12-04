@@ -6,6 +6,7 @@ sanitized projections of the judge packet, never private run metadata.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import secrets
@@ -139,13 +140,31 @@ class ArenaApp:
                 raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
         resolved = resolve_config(config_path, root=self.root)
         config = resolved.config
-        if body.get("strategy") in {"race", "review"} and config.strategy != body["strategy"]:
-            # A web run request may choose the run strategy; Deep requires review.
-            config.strategy = body["strategy"]
-        if body.get("review_depth") == "Deep" and config.strategy not in {"review", "debate"}:
+        requested_strategy = body.get("strategy")
+        if requested_strategy in {"direct", "review", "race", "debate", "team", "hybrid"} and config.strategy != requested_strategy:
+            # A web run request may choose the run strategy.
+            config.strategy = requested_strategy
+        if body.get("plan_hash"):
+            # Reuse a frozen plan: 404 when missing, 409 on content mismatch.
+            plan_path = Path(self.root) / "plans" / f"{body['plan_hash']}.json"
+            if not plan_path.is_file():
+                raise ApiError(404, "PLAN_NOT_FOUND", "no persisted plan matches plan_hash")
+            try:
+                persisted = json.loads(plan_path.read_text())
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ApiError(409, "STREAM_CORRUPT", f"plan unreadable: {exc}")
+            if (
+                persisted.get("plan_hash") != body["plan_hash"]
+                or persisted.get("strategy") != requested_strategy
+                or persisted.get("review_depth") != body.get("review_depth", "Standard")
+            ):
+                raise ApiError(409, "PLAN_MISMATCH", "plan_hash does not match the requested run parameters")
+        if body.get("review_depth") == "Deep" and config.strategy not in {"review", "debate", "team", "hybrid"}:
             # Deep is gated on the EFFECTIVE strategy (request override or the
             # referenced config), never on the request body alone.
-            raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review requires strategy=review")
+            raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review requires strategy=review, debate, team or hybrid")
+        if body.get("review_depth") == "Standard" and config.strategy == "debate":
+            raise ApiError(422, "DEEP_UNSUPPORTED", "debate strategy requires review_depth=Deep")
         preflight_report = None
         if config.model_expectations:
             try:
@@ -453,6 +472,12 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 self._require_authorized(session, match.group(1))
                 self._send_json(200, self._review_payload(self.app.root, match.group(1)))
                 return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/usage", path)
+            if method == "GET" and match:
+                session = self._session()
+                self._require_authorized(session, match.group(1))
+                self._send_json(200, self._usage_payload(self.app.root, match.group(1)))
+                return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/verify", path)
             if method == "POST" and match:
                 self._mutate_run(match.group(1), self._verify_action(match.group(1)), status=200)
@@ -520,6 +545,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/escalate", path)
             if method == "POST" and match:
                 session = self._require_mutation()
+                self._require_authorized(session, match.group(1))
                 body = self._read_json()
                 _check_version(self.app.root, match.group(1), body)
                 status, payload = self._escalate_impl(self.app.root, match.group(1), body)
@@ -725,6 +751,19 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         record.pop("target_head", None)
         return 202, record
 
+    def _usage_payload(self, root, run_id: str) -> dict:
+        """Run usage (actual/estimated/unknown honestly visible, C-T11)."""
+        from ..runtime.usage import load_usage
+
+        run_dir = Path(root) / "runs" / run_id
+        records = load_usage(run_dir)
+        unknown_cost = [r for r in records if r.get("cost_status") == "unknown"]
+        return {
+            "records": records,
+            "unknown_cost_records": len(unknown_cost),
+            "note": "unknown costs are visible as null + warnings — never recorded as 0",
+        }
+
     def _plans_impl(self, root, body: dict):
         """POST /plans: preview a frozen execution plan (public-safe)."""
         from ..strategy.planner import PlanError, build_execution_plan
@@ -860,12 +899,13 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         from ..strategy.escalation import EscalationError, record_escalation
 
         manifest_path = Path(root) / "runs" / run_id / "manifest.json"
+        if not manifest_path.exists():
+            raise ApiError(404, "NOT_FOUND", "run not found")
         manifest = {}
-        if manifest_path.exists():
-            try:
-                manifest = json.loads(manifest_path.read_text())
-            except (OSError, json.JSONDecodeError):
-                manifest = {}
+        try:
+            manifest = json.loads(manifest_path.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            raise ApiError(409, "STREAM_CORRUPT", f"run manifest unreadable: {exc}")
         if manifest.get("run_state") in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED"}:
             raise ApiError(409, "STATE_CONFLICT", "escalation refused: run is terminal")
         try:
@@ -887,7 +927,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 Path(root) / "runs" / run_id / "events.jsonl",
                 "ESCALATION_REJECTED",
                 {"reason": str(exc)[:200], "trigger": body.get("trigger")},
-                idempotency_key=f"escalation-rejected:{run_id}:{str(exc)[:40]}",
+                idempotency_key=f"escalation-rejected:{run_id}:{body.get('trigger')}:{hashlib.sha256(str(exc).encode()).hexdigest()[:16]}",
                 stream_id=run_id,
                 run_id=run_id,
             )

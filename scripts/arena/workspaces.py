@@ -570,3 +570,27 @@ def verify_candidate(workspace: PreparedWorkspace, config: ArenaConfig) -> dict[
         return {"status": "ERROR", "passed": False, "reason": str(exc)}
     finally:
         shutil.rmtree(verification_root, ignore_errors=True)
+
+
+def content_input_hash(input_path: Path, *, workspace_type: str = "Document") -> str:
+    import json as _json
+    import hashlib as _hashlib
+    """C-T01: content-only input hash — identical inputs at different paths
+    produce the same hash. Document: canonical sorted (rel_path, sha256)
+    over the input tree (paths excluded from the hash itself); Build: the
+    git HEAD + tree hash. Never the absolute local path."""
+    if workspace_type == "Build" and (input_path / ".git").exists():
+        head = subprocess.run(
+            ["git", "-C", str(input_path), "rev-parse", "HEAD"],
+            capture_output=True, text=True, check=False,
+        ).stdout.strip()
+        tree = subprocess.run(
+            ["git", "-C", str(input_path), "rev-parse", "HEAD^{tree}"],
+            capture_output=True, text=True, check=False,
+        ).stdout.strip()
+        return _hashlib.sha256(f"{head}:{tree}".encode()).hexdigest()
+    entries = []
+    for path in sorted(input_path.rglob("*")):
+        if path.is_file():
+            entries.append((str(path.relative_to(input_path)), _hashlib.sha256(path.read_bytes()).hexdigest()))
+    return _hashlib.sha256(_json.dumps(entries, sort_keys=True).encode()).hexdigest()

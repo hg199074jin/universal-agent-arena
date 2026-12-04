@@ -26,6 +26,8 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--config")
     start.add_argument("--workspace-type", choices=["Document", "Build"])
     start.add_argument("--review-depth", choices=["Standard", "Deep"])
+    start.add_argument("--strategy", choices=["direct", "review", "race", "debate", "team", "hybrid"], default="race")
+    start.add_argument("--plan-hash", default=None)
     start.add_argument("--quick", action="store_true")
     start.add_argument("--rotation", type=int, default=0)
     start.add_argument("--allow-dirty", action="store_true")
@@ -142,6 +144,9 @@ def main(argv=None) -> int:
     if args.command == "start":
         resolved = resolve_config(args.config, root=args.root)
         config = resolved.config
+        # Phase C: strategy override from the CLI (validated by argparse choices).
+        if args.strategy != "race":
+            config.strategy = args.strategy
         preflight_report = None
         if config.model_expectations:
             try:
@@ -393,10 +398,9 @@ def main(argv=None) -> int:
         from arena.workspaces import document_manifest
 
         task_text = Path(args.task).read_text()
-        if args.workspace_type == "Document":
-            input_hash = document_manifest(Path(args.input)).manifest_sha256() if hasattr(document_manifest(Path(args.input)), "manifest_sha256") else hashlib.sha256(str(Path(args.input).resolve()).encode()).hexdigest()
-        else:
-            input_hash = hashlib.sha256(str(Path(args.input).resolve()).encode()).hexdigest()
+        from arena.workspaces import content_input_hash
+
+        input_hash = content_input_hash(Path(args.input), workspace_type=args.workspace_type)
         try:
             plan = build_execution_plan(
                 task_text=task_text,

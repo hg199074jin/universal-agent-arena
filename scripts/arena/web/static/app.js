@@ -314,3 +314,21 @@ boot().catch((err) => {
   const app = document.getElementById("app");
   app.replaceChildren(el("p", `初始化失败：${err.message}`, { class: "error" }));
 });
+
+// Phase C: strategy selector + plan preview + usage panel.
+document.getElementById("plan-preview-btn")?.addEventListener("click", async () => {
+  const strategy = document.getElementById("strategy-select")?.value || "race";
+  const response = await fetch("/api/v1/plans", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ task_text: document.getElementById("task")?.value || "", input_hash: "", workspace_type: "Document", strategy, review_depth: "Standard" }),
+  });
+  const plan = await response.json();
+  document.getElementById("plan-preview").textContent = JSON.stringify({ plan_hash: plan.plan_hash, policy_hash: plan.policy_hash }, null, 2);
+});
+document.getElementById("usage-btn")?.addEventListener("click", async () => {
+  const runId = prompt("run id:");
+  if (!runId) return;
+  const response = await fetch(`/api/v1/runs/${runId}/usage`);
+  document.getElementById("usage-panel").textContent = JSON.stringify(await response.json(), null, 2);
+});

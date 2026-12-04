@@ -64,14 +64,44 @@ class ImportSafetyTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def _payload(self, files):
-        # JSON maps cannot carry raw bytes; text values are utf-8 in tests.
-        return json.dumps({name: raw.decode() for name, raw in files.items()}).encode()
+        # JSON maps carry text; encode str values, pass bytes through.
+        return json.dumps({name: (raw.decode() if isinstance(raw, bytes) else raw) for name, raw in files.items()}).encode()
 
     def test_zip_slip_and_executables_refused(self):
         with self.assertRaises(PackError):
             import_pack(self.root, pack_id="p", version="1.0.0", source_ref="s", authorization_ref="a", pack_bytes=self._payload({"../evil.md": b"x"}))
         with self.assertRaises(PackError):
             import_pack(self.root, pack_id="p", version="1.0.0", source_ref="s", authorization_ref="a", pack_bytes=self._payload({"script.sh": b"x"}))
+
+    def test_fullmatch_rejects_traversal_ids(self):
+        files = {
+            "pack.yaml": json.dumps({"id": "p", "version": "1.0.0", "min_core_version": "1.5.0", "workspace_type": "Document", "roles": ["a"], "rubric": "r"}).encode(),
+        }
+        for bad_id in ("a/../../evil", "../p", "a:b"):
+            with self.assertRaises(PackError):
+                import_pack(self.root, pack_id=bad_id, version="1.0.0", source_ref="s", authorization_ref="a", pack_bytes=self._payload(files))
+
+    def test_duplicate_version_is_immutable(self):
+        files = {
+            "pack.yaml": json.dumps({"id": "p-dup", "version": "1.0.0", "min_core_version": "1.5.0", "workspace_type": "Document", "roles": ["a"], "rubric": "r"}).encode(),
+        }
+        first = import_pack(self.root, pack_id="p-dup", version="1.0.0", source_ref="s", authorization_ref="a", pack_bytes=self._payload(files))
+        with self.assertRaises(PackError):
+            import_pack(self.root, pack_id="p-dup", version="1.0.0", source_ref="s", authorization_ref="a", pack_bytes=self._payload(files))
+        self.assertEqual(first.name, "1.0.0")
+
+    def test_malformed_pack_yaml_rejected_before_any_write(self):
+        files = {
+            "pack.yaml": '{"id": "p", "version": "1.0.0", "min_core_version": "1.5.0", "workspace_type": "Document", "roles": ["a"], "rubric": "r"}\n--extra',
+            "task.md": "task",
+        }
+        with self.assertRaises(PackError):
+            import_pack(self.root, pack_id="p-fail", version="1.0.0", source_ref="s", authorization_ref="a", pack_bytes=self._payload(files))
+        self.assertFalse((self.root / "packs" / "p-fail").exists())
+
+    def test_empty_rubric_rejected(self):
+        with self.assertRaises(PackError):
+            validate_pack({"id": "p", "version": "1.0.0", "min_core_version": "1.5.0", "workspace_type": "Document", "roles": ["a"], "rubric": "  "}, Path("/nonexistent"))
 
     def test_valid_external_import_requires_authorization_for_network(self):
         files = {

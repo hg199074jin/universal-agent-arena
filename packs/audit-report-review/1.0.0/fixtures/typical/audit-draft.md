@@ -1,2 +1,2 @@
-# audit-report-review typical fixture
-Seeded synthetic content for Review a synthetic audit report draft: verify conclusions against the frozen evidence snapshot.
+# Typical fixture: audit-report-review
+Audit draft conclusion: 'receivables fully collectible'. Ledger shows 12% overdue >90 days. Conclusion disagrees with evidence.

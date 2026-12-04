@@ -7,7 +7,7 @@ from pathlib import Path
 from arena.runtime.usage import load_usage, record_usage
 from arena.strategy.budget import StrategyBudgetError, check_strategy_budget, strategy_ledger
 from arena.strategy.escalation import EscalationError, record_escalation
-from arena.review.budget import BudgetError
+from arena.review.budget import BudgetError, BudgetLedger
 
 
 class UsageLedgerTests(unittest.TestCase):
@@ -57,7 +57,7 @@ class StrategyBudgetTests(unittest.TestCase):
         from arena.config import default_config
 
         ledger = strategy_ledger("debate", default_config())
-        self.assertIsInstance(ledger, BudgetLedgerAuthority()) if False else None
+        self.assertIsInstance(ledger, BudgetLedger)
         self.assertEqual(ledger.hard_cap, 13)  # 12 planned + 1 headroom
         for _ in range(13):
             ledger.record(logical_stage_calls=1)

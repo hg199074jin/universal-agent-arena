@@ -79,8 +79,10 @@ def start_run(
     config.validate()
     if review_depth not in (None, "Standard", "Deep"):
         raise ConfigError("review_depth must be Standard or Deep")
-    if review_depth == "Deep" and config.strategy not in {"review", "debate"}:
-        raise ConfigError("Deep review requires strategy=review or debate (config gate)")
+    if review_depth == "Deep" and config.strategy not in {"review", "debate", "team", "hybrid"}:
+        raise ConfigError("Deep review requires strategy=review, debate, team or hybrid (config gate)")
+    if review_depth == "Standard" and config.strategy == "debate":
+        raise ConfigError("debate strategy requires review_depth=Deep")
     if config.model_expectations and preflight_report is None:
         # CLI-only callers may skip the CLI-level preflight; never start without one.
         from .preflight import run_model_preflight
@@ -148,6 +150,29 @@ def start_run(
         run.manifest["workers"][worker_id]["model_evidence"] = copy.deepcopy(evidence)
     # BA03: review strategy is frozen with the run (race keeps Gate A semantics).
     run.manifest["strategy"] = run_config.strategy
+    # Phase C (C-T01): freeze the execution plan fingerprint with the run.
+    from .strategy.planner import build_execution_plan
+    from .workspaces import content_input_hash
+
+    try:
+        execution_plan = build_execution_plan(
+            task_text=task_text,
+            input_hash=content_input_hash(input_path, workspace_type=workspace_type or run_config.workspace_type),
+            workspace_type=workspace_type or run_config.workspace_type,
+            race_type=run_config.race_type,
+            review_depth=run_config.review_depth,
+            strategy=run_config.strategy,
+            permissions={},
+            limits={},
+            risk=None,
+        )
+    except Exception:  # planning must never block a run start
+        execution_plan = None
+    run.manifest["execution_plan"] = (
+        {"plan_hash": execution_plan["plan_hash"], "policy_hash": execution_plan["policy_hash"]}
+        if execution_plan
+        else None
+    )
     from .runtime import lifecycle
 
     lifecycle.transition_run(run, "PREFLIGHT", reason="config_validated")
@@ -216,7 +241,9 @@ def start_run(
     if not runtime["workers"]:
         from .results import determine_quorum
 
-        run.manifest["quorum"] = determine_quorum(0, len(run.manifest["workers"]))
+        run.manifest["quorum"] = determine_quorum(
+            0, len(run.manifest["workers"]), strategy=str(run.manifest.get("strategy") or "race")
+        )
         run.manifest["state"] = "FAILED"
         try:
             lifecycle.transition_run(run, "BLOCKED", reason="no_eligible_workers")

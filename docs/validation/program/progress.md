@@ -108,3 +108,17 @@
 - C04 (459949c): web /plans /packs /agents /escalate + CLI plan/packs/escalate + Skill + api-contract + phase-c evidence.
 - C01b (0919b85): DAG wave scheduling + failure propagation.
 - Full suite 493 OK (was 455). Gate C review next.
+
+
+## Gate C round-1 FAIL remediation (all P0/P1 addressed) — 504 OK
+
+- P0-1 loader: fullmatch（无 traversal）、内存全量校验先于写入、版本不可变（重复导入拒绝）、大小写不敏感扩展名、rubric 非空、id/version 一致性。
+- P0-2 /escalate：run 授权前置（403）、缺 run NOT_FOUND/STREAM_CORRUPT；C 端点 auth 负例矩阵（session/Origin/CSRF/跨会话）。
+- P0-3 内容哈希：workspaces.content_input_hash（Document 树内容、Build git HEAD+tree）；CLI plan + start_run + Web 同源；不同路径同内容 → 同 plan_hash（e2e 实测）。
+- P1-1 start_run 冻结 execution_plan；Web plan_hash 复用（404/409）；六策略全链路（config/runner/web）。
+- P1-2 quorum 传 strategy（direct 1/1 不降级、team 不排名）；矩阵修正（team/hybrid 接受 Deep、debate 拒 Standard）；judge_packet R11a 覆盖 debate；deep 接受共享 ledger；hybrid 同基准排名边界修正。
+- P1-3 manifest['escalations'] 追加；拒绝键含 trigger+哈希；死断言清除。
+- P1-4 strategy/taskpacks.py 注入（oracle 隔离负例）；fixtures/checklist 真实化；导入安全测试 11 项。
+- P1-5 UI 策略选择器+计划预览+用量面板；/usage 端点；CLI --strategy。
+- P1-6 六策略真实 e2e（race/direct/review/team/hybrid 实跑 + debate 矩阵）；业务类四选手对比（claude/codex/agy/opencode）；内容哈希跨路径一致。
+- schemas: task-pack + usage-record；Suite 504 OK。

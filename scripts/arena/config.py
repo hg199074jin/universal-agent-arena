@@ -188,8 +188,10 @@ class ArenaConfig:
             raise ConfigError("workspace_type must be Document or Build")
         if self.review_depth not in {"Standard", "Deep"}:
             raise ConfigError("review_depth must be Standard or Deep")
-        if self.review_depth == "Deep" and self.strategy not in {"review", "debate"}:
-            raise ConfigError("Deep review requires strategy=review or debate")
+        if self.review_depth == "Deep" and self.strategy not in {"review", "debate", "team", "hybrid"}:
+            raise ConfigError("Deep review requires strategy=review, debate, team or hybrid")
+        if self.review_depth == "Standard" and self.strategy == "debate":
+            raise ConfigError("debate strategy requires review_depth=Deep")
         if not isinstance(self.deep, dict):
             raise ConfigError("deep must be an object")
         for name in ("top_k", "planned_logical_calls", "hard_cap", "wall_clock_seconds", "concurrency"):

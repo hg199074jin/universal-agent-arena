@@ -1,2 +1,2 @@
-# code-arch-security-review typical fixture
-Seeded synthetic content for Review a synthetic module for architecture and security weaknesses.
+# Typical fixture: code-arch-security-review
+login() compares plaintext口令 against stored hash; no rate limit on attempts.

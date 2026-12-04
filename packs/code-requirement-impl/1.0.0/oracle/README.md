@@ -1,1 +1,2 @@
-# Sealed oracle data — isolated from worker prompts (Tier2 only)
+# Sealed oracle area
+Reserved for operator oracle data (Phase D); isolated from worker prompts.

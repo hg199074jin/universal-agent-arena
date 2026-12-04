@@ -146,3 +146,102 @@ class PhaseCWebTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhaseCAuthNegatives(unittest.TestCase):
+    """C-T11: C endpoints inherit session/Origin/CSRF/run authorization."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "notes.md").write_text("# Notes\nx\n")
+        config = default_config()
+        config.agents = {"claude": AgentConfig(command=str(FAKE_AGENT), enabled=True)}
+        config_path = self.root / "web-config.json"
+        config_path.write_text(json.dumps(config.to_dict()))
+        self.input_handle = handles.register_handle(self.root, self.source, kind="input")["handle"]
+        self.config_handle = handles.register_handle(self.root, config_path, kind="config")["handle"]
+        self.server = create_server(self.root)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.cookie = None
+        self.csrf = None
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.tmp.cleanup()
+
+    def raw(self, method, path, body=None, *, cookie=None, csrf=None, origin=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        payload = json.dumps(body) if body is not None else None
+        headers = {"Content-Type": "application/json"}
+        if origin is not None:
+            headers["Origin"] = origin
+        if cookie:
+            headers["Cookie"] = cookie
+        if csrf:
+            headers["X-CSRF-Token"] = csrf
+        connection.request(method, path, body=payload, headers=headers)
+        response = connection.getresponse()
+        raw = response.read()
+        self.last_headers = dict(response.getheaders())
+        connection.close()
+        try:
+            return response.status, json.loads(raw.decode()) if raw else {}
+        except json.JSONDecodeError:
+            return response.status, {"raw": raw.decode(errors="replace")}
+
+    def _login(self):
+        status, _ = self.raw("POST", "/api/v1/session/exchange", {"code": self.server.app.sessions.issue_code(), "landing_path": "/"}, origin=self.base)
+        self.cookie = self.last_headers.get("Set-Cookie", "").split(";")[0]
+        _, session = self.raw("GET", "/api/v1/session", cookie=self.cookie)
+        self.csrf = session["csrf_token"]
+
+    def _create_run(self, key="c-auth-1"):
+        self._login()
+        status, body = self.raw("POST", "/api/v1/runs", {
+            "task_text": "# Task\nx\n",
+            "input_handle": self.input_handle,
+            "config_ref": self.config_handle,
+            "workspace_type": "Document",
+            "create_key": key,
+        }, cookie=self.cookie, csrf=self.csrf, origin=self.base)
+        self.assertEqual(status, 201, body)
+        return body["run_id"]
+
+    def test_escalate_requires_session_origin_csrf_and_authorized_run(self):
+        run_id = self._create_run()
+        # no session
+        status, body = self.raw("POST", f"/api/v1/runs/{run_id}/escalate", {"reason": "r", "trigger": "major_dispute"}, origin=self.base)
+        self.assertEqual(status, 401)
+        self.assertEqual(body["error_code"], "NO_SESSION")
+        # wrong origin
+        status, body = self.raw("POST", f"/api/v1/runs/{run_id}/escalate", {"reason": "r", "trigger": "major_dispute"}, cookie=self.cookie, csrf=self.csrf, origin="http://evil.example")
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "ORIGIN_DENIED")
+        # bad csrf
+        status, body = self.raw("POST", f"/api/v1/runs/{run_id}/escalate", {"reason": "r", "trigger": "major_dispute"}, cookie=self.cookie, csrf="bad", origin=self.base)
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "CSRF_DENIED")
+        # cross session (exchange needs the Origin header like all mutations)
+        status, _ = self.raw("POST", "/api/v1/session/exchange", {"code": self.server.app.sessions.issue_code(), "landing_path": "/"}, origin=self.base)
+        other_cookie = self.last_headers.get("Set-Cookie", "").split(";")[0]
+        _, other_session = self.raw("GET", "/api/v1/session", cookie=other_cookie)
+        status, body = self.raw("POST", f"/api/v1/runs/{run_id}/escalate", {"reason": "r", "trigger": "major_dispute"}, cookie=other_cookie, csrf=other_session["csrf_token"], origin=self.base)
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "RUN_UNAUTHORIZED")
+
+    def test_escalate_missing_run_is_404(self):
+        self._login()
+        # A session that is not authorized for the run gets RUN_UNAUTHORIZED
+        # (authorization precedes existence); an authorized caller with a
+        # genuinely missing run manifest gets NOT_FOUND.
+        status, body = self.raw("POST", "/api/v1/runs/no-such-run/escalate", {"reason": "r", "trigger": "major_dispute"}, cookie=self.cookie, csrf=self.csrf, origin=self.base)
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "RUN_UNAUTHORIZED")

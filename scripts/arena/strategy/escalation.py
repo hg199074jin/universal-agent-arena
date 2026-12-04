@@ -66,7 +66,26 @@ def record_escalation(
     target.mkdir(parents=True, exist_ok=True, mode=0o700)
     (target / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
     _emit_escalated(run_dir, record)
+    _persist_manifest_summary(Path(run_dir) / "manifest.json", record)
     return record
+
+
+def _persist_manifest_summary(manifest_path: Path, record: dict[str, Any]) -> None:
+    """manifest['escalations'] grows append-only (frozen candidates untouched)."""
+    try:
+        manifest = json.loads(manifest_path.read_text())
+        if isinstance(manifest, dict):
+            escalations = manifest.setdefault("escalations", [])
+            escalations.append(
+                {
+                    "version": record["version"],
+                    "trigger": record["trigger"],
+                    "reason": str(record["reason"])[:200],
+                }
+            )
+            manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+    except (OSError, json.JSONDecodeError):
+        pass  # the versioned record under escalations/ is the source of truth
 
 
 def _emit_escalated(run_dir: Path, record: dict[str, Any]) -> None:

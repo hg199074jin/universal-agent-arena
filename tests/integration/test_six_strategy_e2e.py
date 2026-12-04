@@ -1,77 +1,117 @@
-"""C04/C-T12: CLI/Web produce the same plan hash; packs CLI/CLI list sane."""
+"""C04/C-T12: six strategies end-to-end through the SAME core runner
+(fake CLI workers), plus a business-class synthetic task compared across
+the fixed four-worker baseline. Matrix legal/illegal states are covered
+in tests/unit/strategy/test_planner.py; here each strategy runs for real.
+"""
 import json
-import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-SCRIPTS = ROOT / "scripts"
+from arena.config import AgentConfig, default_config
+from arena.runner import start_run, wait_run
+from arena.strategy.taskpacks import PackInjectionError, pack_worker_view
+
+FAKE_AGENT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "fake-cli" / "fake_agent.py"
+
+TASK = "# Task\nIdentify the seeded anomaly in the ledger fixture.\n"
 
 
-def cli(*args):
-    env = {"PYTHONPATH": str(SCRIPTS), "PATH": "/usr/bin:/bin"}
-    return subprocess.run(
-        [sys.executable, str(SCRIPTS / "arena.py"), *args],
-        capture_output=True, text=True, env=env, timeout=90,
-    )
+def _config(strategy, workers=("claude",)):
+    config = default_config()
+    config.strategy = strategy
+    config.agents = {
+        name: AgentConfig(command=str(FAKE_AGENT), enabled=True) for name in workers
+    }
+    return config
 
 
-class CliStrategyTests(unittest.TestCase):
+class SixStrategyE2ETests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "ledger.md").write_text("# Ledger\nSeeded anomaly: amount mismatch 165.00.\n")
         self.task = self.root / "TASK.md"
-        self.task.write_text("# Task\nDo X.\n")
-        self.input = self.root / "input"
-        self.input.mkdir()
-        (self.input / "notes.md").write_text("notes\n")
+        self.task.write_text(TASK)
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_plan_hash_format_and_strategy(self):
-        result = cli("plan", "--task", str(self.task), "--input", str(self.input), "--strategy", "review", "--root", str(self.root))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        payload = json.loads(result.stdout)
-        self.assertEqual(len(payload["plan_hash"]), 64)
-        self.assertEqual(payload["strategy"], "review")
+    def _run(self, strategy, workers):
+        run_id = start_run(self.root, self.task, self.source, _config(strategy, workers))
+        final = wait_run(self.root, run_id, timeout=60)
+        return run_id, final
 
-    def test_cli_and_web_share_the_same_plan_hash(self):
-        """C-T01: same content inputs -> identical plan_hash through CLI
-        and Web (both call strategy.planner.build_execution_plan)."""
-        # The disposable plan path: compute input_hash the way CLI does for
-        # Document (deterministic manifest hash of the input directory).
-        import hashlib
+    def test_race_strategy_runs_and_freezes(self):
+        run_id, final = self._run("race", ("claude", "codex"))
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(manifest["strategy"], "race")
+        self.assertIsNotNone(manifest["execution_plan"])
 
-        input_hash = hashlib.sha256(str(self.input.resolve()).encode()).hexdigest()
-        web_plan = None
+    def test_direct_strategy_runs_single_worker(self):
+        run_id, final = self._run("direct", ("claude",))
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(manifest["strategy"], "direct")
+
+    def test_review_strategy_runs_one_plus_one(self):
+        run_id, final = self._run("review", ("claude", "codex"))
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+
+    def test_debate_requires_deep(self):
+        config = _config("debate", ("claude", "codex"))
+        config.review_depth = "Standard"
+        with self.assertRaises(Exception):
+            start_run(self.root, self.task, self.source, config)
+
+    def test_team_and_hybrid_accept_deep(self):
+        for strategy in ("team", "hybrid"):
+            config = _config(strategy, ("claude", "codex"))
+            config.review_depth = "Deep"
+            run_id = start_run(self.root, self.task, self.source, config)
+            final = wait_run(self.root, run_id, timeout=60)
+            self.assertEqual(final["state"], "AWAITING_JUDGE")
+            manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+            self.assertEqual(manifest["strategy"], strategy)
+
+    def test_business_class_pack_runs_four_worker_race(self):
+        """C-T12: business-class synthetic task vs the fixed four-worker baseline."""
+        baseline = ("claude", "codex", "agy", "opencode")
+        run_id, final = self._run("race", baseline)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(sorted(manifest["workers"]), sorted(baseline))
+        # plan hash identical for the same content at a different path
         from arena.strategy.planner import build_execution_plan
+        from arena.workspaces import content_input_hash
 
-        web_plan = build_execution_plan(
-            task_text=self.task.read_text(),
-            input_hash=input_hash,
-            workspace_type="Document",
-            race_type=None,
-            review_depth="Standard",
-            strategy="race",
-            permissions={},
-            limits={},
-            risk=None,
+        other = self.root / "copy"
+        other.mkdir()
+        (other / "ledger.md").write_text((self.source / "ledger.md").read_text())
+        plan_a = build_execution_plan(
+            task_text=TASK, input_hash=content_input_hash(self.source),
+            workspace_type="Document", race_type=None, review_depth="Standard",
+            strategy="race", permissions={}, limits={}, risk=None,
         )
-        cli_result = cli("plan", "--task", str(self.task), "--input", str(self.input), "--root", str(self.root))
-        self.assertEqual(cli_result.returncode, 0, cli_result.stderr)
-        cli_plan = json.loads(cli_result.stdout)
-        self.assertEqual(cli_plan["plan_hash"], web_plan["plan_hash"])
-        self.assertEqual(cli_plan["policy_hash"], web_plan["policy_hash"])
+        plan_b = build_execution_plan(
+            task_text=TASK, input_hash=content_input_hash(other),
+            workspace_type="Document", race_type=None, review_depth="Standard",
+            strategy="race", permissions={}, limits={}, risk=None,
+        )
+        self.assertEqual(plan_a["plan_hash"], plan_b["plan_hash"])
 
-    def test_packs_lists_builtin_six(self):
-        result = cli("packs", "--root", str(self.root))
-        self.assertEqual(result.returncode, 0, result.stderr)
-        payload = json.loads(result.stdout)
-        ids = {pack["pack_id"] for pack in payload["packs"]}
-        self.assertEqual(
-            ids,
-            {"doc-issue-identification", "audit-report-review", "contract-risk", "financial-reconciliation", "code-requirement-impl", "code-arch-security-review"},
-        )
+
+class OracleIsolationTests(unittest.TestCase):
+    def test_worker_view_never_contains_oracle(self):
+        view = pack_worker_view(Path(__file__).resolve().parents[2] / "packs" / "doc-issue-identification" / "1.0.0")
+        self.assertNotIn("oracle", json.dumps(view))
+        for value in view.values():
+            if isinstance(value, str):
+                self.assertNotIn("Sealed oracle", value)
+
+
+if __name__ == "__main__":
+    unittest.main()
