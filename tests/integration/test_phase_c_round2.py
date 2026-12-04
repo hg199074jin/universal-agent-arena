@@ -354,3 +354,133 @@ class LoaderPermissionGuardTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WebPlanHashFlowTests(WebPackAndPlanTests):
+    """Round-4 (P0-1/P0-2): /plans via input_handle, /runs plan_hash reuse
+    (404 unknown, 409 mismatch, 201 matching) — and CLI/Web hash equality."""
+
+    def _plan_via_web(self, **overrides):
+        status, plan, _ = self._request("POST", "/api/v1/plans", {
+            "task_text": TASK,
+            "input_handle": self.input_handle,
+            "config_ref": self.config_handle,
+            "workspace_type": "Document",
+            "strategy": "race",
+            "review_depth": "Standard",
+            **overrides,
+        })
+        self.assertEqual(status, 201, plan)
+        return plan
+
+    def test_plans_via_input_handle_matches_cli_hash(self):
+        self._login()
+        web_plan = self._plan_via_web()
+        import subprocess
+        import sys
+
+        cli = subprocess.run(
+            [sys.executable, str(CLI), "plan", "--task", str(self.task), "--input", str(self.source),
+             "--strategy", "race", "--root", str(self.root)],
+            capture_output=True, text=True, timeout=60,
+            env={"PYTHONPATH": "scripts"},
+        )
+        self.assertEqual(cli.returncode, 0, cli.stderr or cli.stdout)
+        cli_plan = json.loads(cli.stdout)
+        self.assertEqual(cli_plan["plan_hash"], web_plan["plan_hash"])
+        self.assertEqual(cli_plan["policy_hash"], web_plan["policy_hash"])
+
+    def test_runs_reuse_matching_plan_hash(self):
+        self._login()
+        plan = self._plan_via_web()
+        status, body, _ = self._request("POST", "/api/v1/runs", {
+            "task_text": TASK,
+            "input_handle": self.input_handle,
+            "config_ref": self.config_handle,
+            "workspace_type": "Document",
+            "strategy": "race",
+            "review_depth": "Standard",
+            "pack_ref": None,
+            "plan_hash": plan["plan_hash"],
+            "create_key": "web-plan-reuse",
+        })
+        self.assertEqual(status, 201, body)
+        manifest = json.loads((self.root / "runs" / body["run_id"] / "manifest.json").read_text())
+        self.assertEqual(manifest["execution_plan"]["plan_hash"], plan["plan_hash"])
+
+    def test_runs_reject_unknown_plan_hash(self):
+        self._login()
+        status, body, _ = self._request("POST", "/api/v1/runs", {
+            "task_text": TASK,
+            "input_handle": self.input_handle,
+            "config_ref": self.config_handle,
+            "workspace_type": "Document",
+            "strategy": "race",
+            "review_depth": "Standard",
+            "plan_hash": "0" * 64,
+            "create_key": "web-plan-404",
+        })
+        self.assertEqual(status, 404)
+        self.assertEqual(body.get("error_code"), "PLAN_NOT_FOUND")
+
+    def test_runs_reject_mismatched_plan_hash(self):
+        self._login()
+        plan = self._plan_via_web()
+        status, body, _ = self._request("POST", "/api/v1/runs", {
+            "task_text": "# Different task\n",
+            "input_handle": self.input_handle,
+            "config_ref": self.config_handle,
+            "workspace_type": "Document",
+            "strategy": "race",
+            "review_depth": "Standard",
+            "plan_hash": plan["plan_hash"],
+            "create_key": "web-plan-409",
+        })
+        self.assertEqual(status, 409)
+        self.assertEqual(body.get("error_code"), "PLAN_MISMATCH")
+
+
+class ResolvePackTraversalTests(_Case):
+    """Round-4 (P1-3): pack_ref path segments must be simple names."""
+
+    def test_traversal_pack_id_refused(self):
+        from arena.strategy.taskpacks import resolve_pack
+
+        with self.assertRaises(PackInjectionError):
+            resolve_pack(self.root, "../etc")
+
+    def test_traversal_pack_version_refused(self):
+        from arena.strategy.taskpacks import resolve_pack
+
+        with self.assertRaises(PackInjectionError):
+            resolve_pack(self.root, "financial-reconciliation@../etc")
+
+    def test_valid_pack_still_resolves(self):
+        from arena.strategy.taskpacks import resolve_pack
+
+        pack_dir, doc = resolve_pack(self.root, "financial-reconciliation")
+        self.assertEqual(pack_dir.name, "1.0.0")
+
+
+class IntegrateGuardTests(_Case):
+    """Round-4 (P1-2): integrate refuses already-decided / non-pending runs."""
+
+    def _cli(self, *args):
+        return subprocess.run(
+            [sys.executable, str(CLI), *args, "--root", str(self.root)],
+            capture_output=True, text=True, timeout=120,
+        )
+
+    def test_double_integrate_refused(self):
+        run_id = start_run(self.root, self.task, self.source, _config("team", ("claude",)))
+        wait_run(self.root, run_id, timeout=60)
+        first = self._cli("integrate", run_id, "--decision", "accept", "--reason", "ok")
+        self.assertEqual(first.returncode, 0, first.stderr or first.stdout)
+        second = self._cli("integrate", run_id, "--decision", "reject", "--reason", "again")
+        self.assertEqual(second.returncode, 2)
+        self.assertIn("already decided", second.stdout)
+
+    def test_integrate_non_team_refused(self):
+        run_id = start_run(self.root, self.task, self.source, _config("race", ("claude",)))
+        result = self._cli("integrate", run_id, "--decision", "accept", "--reason", "x")
+        self.assertEqual(result.returncode, 2)

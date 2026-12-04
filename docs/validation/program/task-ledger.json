@@ -318,9 +318,7 @@
       "red_commit": null,
       "green_commit": "d236db3",
       "evidence": "504 OK; traversal/immutable loader, escalate auth, content hash, wiring batch, six e2e"
-    }
-  ],
-  "tasks": [
+    },
     {
       "id": "C-REM-R2",
       "phase": "C",
@@ -330,5 +328,6 @@
       "green_commit": "444c8c4",
       "evidence": "519 OK; plan-hash recompute (CLI/Web), R11b narrowed, team integration gate + CLI integrate, usage emission, pack injection end-to-end, UI in routed template"
     }
-  ]
+  ],
+  "tasks": []
 }

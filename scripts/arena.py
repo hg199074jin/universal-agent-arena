@@ -515,9 +515,18 @@ def main(argv=None) -> int:
         if run.manifest.get("strategy") != "team":
             print(json.dumps({"error": "integration decision applies to team runs only"}, ensure_ascii=False))
             return 2
+        if run.manifest.get("team_integration_ok") is not None:
+            print(json.dumps({"error": "integration already decided for this run"}, ensure_ascii=False))
+            return 2
+        if not run.manifest.get("awaiting_integration") and run.manifest.get("state") not in {"AWAITING_INTEGRATION", "VERIFYING"}:
+            print(json.dumps({"error": "run is not awaiting integration"}, ensure_ascii=False))
+            return 2
         accepted = args.decision == "accept"
         run.manifest["team_integration_ok"] = accepted
         run.manifest["awaiting_integration"] = False
+        from arena.results import finalize_results
+
+        quorum = finalize_results(run, args.root)
         _lifecycle.append_run_event(
             run,
             "TEAM_INTEGRATION_DECIDED",
@@ -529,6 +538,7 @@ def main(argv=None) -> int:
             _judge_packet.build_judge_packet(run, args.root)
             _runner.update_public_status(run, state="AWAITING_JUDGE")
         else:
+            run.manifest["run_state"] = "INTEGRATION_REJECTED"
             _runner.update_public_status(run, state="INTEGRATION_REJECTED")
         print(json.dumps({"run_id": args.run_id, "integration": args.decision}, ensure_ascii=False))
         return 0

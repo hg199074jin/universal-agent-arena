@@ -144,6 +144,14 @@ class ArenaApp:
         if requested_strategy in {"direct", "review", "race", "debate", "team", "hybrid"} and config.strategy != requested_strategy:
             # A web run request may choose the run strategy.
             config.strategy = requested_strategy
+        pack_ref = body.get("pack_ref") or body.get("pack")
+        if pack_ref:
+            from ..strategy.taskpacks import PackInjectionError, resolve_pack
+
+            try:
+                resolve_pack(self.root, str(pack_ref))
+            except PackInjectionError as exc:
+                raise ApiError(404, "PACK_NOT_FOUND", str(exc))
         if body.get("plan_hash"):
             # Reuse a frozen plan: recompute the canonical hash from THIS
             # request and compare — a supplied hash for different task/input/
@@ -153,6 +161,9 @@ class ArenaApp:
             from arena.strategy.planner import build_execution_plan as _build_plan
             from arena.workspaces import content_input_hash as _content_hash
 
+            persisted = Path(self.root) / "plans" / f"{body['plan_hash']}.json"
+            if not persisted.is_file():
+                raise ApiError(404, "PLAN_NOT_FOUND", "frozen plan is not persisted for reuse")
             try:
                 expected_plan = _build_plan(
                     task_text=task_text,
@@ -177,14 +188,6 @@ class ArenaApp:
             raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review requires strategy=review, debate, team or hybrid")
         if body.get("review_depth") == "Standard" and config.strategy == "debate":
             raise ApiError(422, "DEEP_UNSUPPORTED", "debate strategy requires review_depth=Deep")
-        pack_ref = body.get("pack_ref") or body.get("pack")
-        if pack_ref:
-            from ..strategy.taskpacks import PackInjectionError, resolve_pack
-
-            try:
-                resolve_pack(self.root, str(pack_ref))
-            except PackInjectionError as exc:
-                raise ApiError(404, "PACK_NOT_FOUND", str(exc))
         preflight_report = None
         if config.model_expectations:
             try:
@@ -795,16 +798,19 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         if not input_hash and body.get("input_handle"):
             # Content hash computed server-side from the authorized handle.
             try:
-                entry = resolve_handle(self.root, body["input_handle"])
+                entry = resolve_handle(root, body["input_handle"])
                 from ..workspaces import content_input_hash
 
                 input_hash = content_input_hash(Path(entry["path"]), workspace_type=workspace_type)
             except HandleError as exc:
                 raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
         pack_ref = body.get("pack_ref") or body.get("pack")
-        race_type = body.get("race_type")
+        # Same defaults as CLI `arena plan` / POST /runs: config-sourced
+        # race_type + strategy_budget keep one hash across all three surfaces.
+        resolved = resolve_config(None, root=root)
+        race_type = body.get("race_type") or resolved.config.race_type
         review_depth = body.get("review_depth", "Standard")
-        strategy = body.get("strategy") or "race"
+        strategy = body.get("strategy") or resolved.config.strategy
         try:
             plan = build_execution_plan(
                 task_text=task_text or "",
@@ -817,7 +823,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 limits=body.get("limits") or {},
                 risk=body.get("risk"),
                 pack_ref=pack_ref,
-                strategy_budget=body.get("strategy_budget") or {},
+                strategy_budget=getattr(resolved.config, "strategy_budget", {}),
             )
         except PlanError as exc:
             raise ApiError(422, "INVALID_PLAN", str(exc))

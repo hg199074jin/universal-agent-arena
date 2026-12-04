@@ -69,6 +69,13 @@ def resolve_pack(root: Path, pack_ref: str) -> tuple[Path, dict]:
     if not isinstance(pack_ref, str) or not pack_ref.strip():
         raise PackInjectionError("pack_ref must be '<pack_id>[@<version>]'")
     pack_id, _, version = pack_ref.strip().partition("@")
+    # User-controlled path segments must be simple names (no traversal).
+    from ..taskpacks.loader import SIMPLE_NAME
+
+    if not SIMPLE_NAME.fullmatch(pack_id):
+        raise PackInjectionError(f"invalid pack id: {pack_id!r}")
+    if version and not SIMPLE_NAME.fullmatch(version):
+        raise PackInjectionError(f"invalid pack version: {version!r}")
     repo_packs = Path(__file__).resolve().parents[3] / "packs"
     for base, source in ((Path(root) / "packs", "runtime"), (repo_packs, "builtin")):
         pack_dir = base / pack_id
@@ -83,6 +90,8 @@ def resolve_pack(root: Path, pack_ref: str) -> tuple[Path, dict]:
             if not versions:
                 continue
             candidate = versions[-1]
+        if not candidate.resolve().is_relative_to(base.resolve()):
+            raise PackInjectionError(f"pack path escapes its base: {pack_ref!r}")
         try:
             doc = __import__("json").loads((candidate / "pack.yaml").read_text())
             validate_pack(doc, candidate, source=source)

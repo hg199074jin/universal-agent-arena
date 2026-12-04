@@ -78,6 +78,27 @@ class SixStrategyE2ETests(unittest.TestCase):
         manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
         self.assertEqual(manifest["strategy"], "hybrid")
 
+    def test_debate_accepts_deep_and_freezes(self):
+        # debate reuses the Deep chain; two workers cross-examine, then the
+        # run reaches the judge (positive Deep debate E2E).
+        config = _config("debate", ("claude", "codex"))
+        config.review_depth = "Deep"
+        run_id = start_run(self.root, self.task, self.source, config)
+        final = wait_run(self.root, run_id, timeout=120)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(manifest["strategy"], "debate")
+
+    def test_hybrid_ranking_allowed_with_same_baseline(self):
+        config = _config("hybrid", ("claude", "codex"))
+        config.review_depth = "Deep"
+        run_id = start_run(self.root, self.task, self.source, config)
+        final = wait_run(self.root, run_id, timeout=120)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        quorum = manifest.get("quorum") or {}
+        self.assertTrue(quorum.get("ranking_allowed"))
+
     def test_team_accepts_deep_then_waits_for_integration(self):
         # team runs stop at the operator integration gate: heterogeneous
         # subtasks are never auto-judged (C-T06).

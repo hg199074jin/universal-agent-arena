@@ -35,7 +35,10 @@ ADAPTERS: dict[str, type[BaseAdapter]] = {
     "agy": AgyAdapter,
     "opencode": OpenCodeAdapter,
 }
-TERMINAL_STATES = {"COMPLETED", "FAILED", "PARTIAL", "CANCELLED", "INTERRUPTED", "AWAITING_JUDGE"}
+TERMINAL_STATES = {
+    "COMPLETED", "FAILED", "PARTIAL", "CANCELLED", "INTERRUPTED", "AWAITING_JUDGE",
+    "AWAITING_INTEGRATION", "INTEGRATION_REJECTED",
+}
 
 # GA-003: production attempt outcomes MUST pass the canonical attempt machine.
 _ATTEMPT_STATE_BY_STATUS = {
@@ -171,6 +174,24 @@ def start_run(
         )
     except Exception:  # planning must never block a run start
         execution_plan = None
+    if execution_plan and run_config.strategy in {"team", "hybrid"}:
+        # DAG enrichment: one node per enabled worker (agent_ref binds the
+        # worker), same baseline_group so hybrid candidates stay comparable
+        # and wave mapping resolves at execution time.
+        enabled_ids = [wid for wid, agent in run_config.agents.items() if getattr(agent, "enabled", False)]
+        if enabled_ids:
+            nodes = [
+                {
+                    "node_id": f"n{index}",
+                    "role": "worker",
+                    "task_ref": "default",
+                    "dependencies": [],
+                    "agent_ref": worker_id,
+                    "baseline_group": "baseline",
+                }
+                for index, worker_id in enumerate(enabled_ids, start=1)
+            ]
+            execution_plan["nodes"] = nodes
     # Full plan (incl. nodes) is frozen: team/hybrid execution needs the DAG,
     # while plan_hash/policy_hash keep the canonical fingerprint intact.
     run.manifest["execution_plan"] = execution_plan
@@ -1110,7 +1131,9 @@ def run_existing(root: str | Path, run_id: str) -> None:
             all_results = []
 
             def run_wave(node):
-                wave = wave_specs.get(node.get("agent_ref") or node["node_id"], [])
+                # wave_specs is keyed by node_id (worker -> node map built above);
+                # agent_ref must never be used as the lookup key here.
+                wave = wave_specs.get(node["node_id"], [])
                 if not wave:
                     return {"ok": True, "status": "READY"}
                 wave_outcomes = _Scheduler(config.max_concurrency).run(
@@ -1296,10 +1319,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     deep_config = {}
                 from .strategy.budget import strategy_ledger
 
-                strategy_led = strategy_ledger(
-                    strategy,
-                    config_from_dict(run.manifest["config"]) if False else run_config_for_ledger(run),
-                )
+                strategy_led = strategy_ledger(strategy, run_config_for_ledger(run))
                 deep_report = run_deep_review(
                     run.run_dir,
                     ledger=strategy_led,
@@ -1344,12 +1364,15 @@ def run_config_for_ledger(run):
 
 def _record_run_usage(run, root, strategy: str) -> None:
     """C-T07: one usage record per run finalization (observed facts only;
-    unknown tokens/cost stay null + warnings, never 0)."""
+    unknown tokens/cost stay null + warnings, never 0). Observed call counts
+    are settled on the run's ledger BEFORE the budget-reached check."""
     try:
         from .runtime.usage import record_usage
-        from .strategy.budget import strategy_ledger
+        from .strategy.budget import check_strategy_budget, strategy_ledger
 
         ledger = strategy_ledger(strategy, run_config_for_ledger(run))
+        observed_calls = len(run.manifest.get("workers") or {})
+        ledger.record(logical_stage_calls=observed_calls)
         if ledger.budget_reached("logical_stage_calls"):
             from .runtime.events import append as append_event
 
@@ -1367,7 +1390,7 @@ def _record_run_usage(run, root, strategy: str) -> None:
             strategy=strategy,
             scope="run",
             attempt_id="finalize",
-            cli_invocations=len(run.manifest.get("workers") or {}),
+            cli_invocations=observed_calls,
             duration_seconds=None,
             concurrency=run.manifest.get("config", {}).get("max_concurrency"),
         )

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -85,7 +86,12 @@ def _persist_manifest_summary(manifest_path: Path, record: dict[str, Any]) -> No
             )
             # Atomic manifest write: readers never observe a half-written file.
             tmp_path = manifest_path.with_name(manifest_path.name + ".tmp")
-            tmp_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+            with tmp_path.open("w", encoding="utf-8") as handle:
+                json.dump(manifest, handle, indent=2, sort_keys=True, ensure_ascii=False)
+                handle.write("\n")
+                handle.flush()
+                os.fsync(handle.fileno())
+            tmp_path.chmod(0o600)
             tmp_path.replace(manifest_path)
     except (OSError, json.JSONDecodeError):
         pass  # the versioned record under escalations/ is the source of truth

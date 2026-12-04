@@ -51,7 +51,7 @@
         <button type="submit">启动赛马</button>
         <p id="create-error" role="alert" class="error"></p>
       </form>
-      <section id="plan-section" hidden>
+      <section id="plan-section">
         <h3>冻结计划预览（CLI/Web/Skill 同哈希）</h3>
         <button id="plan-preview-btn" type="button">Preview frozen plan</button>
         <pre id="plan-preview"></pre>
@@ -63,12 +63,6 @@
         <button id="cancel-run" type="button">取消整场</button>
         <button id="usage-btn" type="button">查看本运行用量（未知成本可见）</button>
         <pre id="usage-panel"></pre>
-      </section>
-      <section id="run-status" hidden>
-        <h3>运行状态 <span id="run-state" class="badge"></span></h3>
-        <p>运行 ID：<code id="run-id"></code></p>
-        <ul id="slot-list"></ul>
-        <button id="cancel-run" type="button">取消整场</button>
       </section>
     </section>
   </template>

@@ -1,6 +1,6 @@
 "use strict";
 
-const state = { csrf: null, session: false };
+const state = { csrf: null, session: false, previewPlanHash: null };
 
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json" };
@@ -92,7 +92,7 @@ async function renderTask(app) {
       agentRow.appendChild(el("label", "Agent 目录（信息性）"));
       const agentList = el("select", undefined, { id: "agent-catalog", disabled: true });
       for (const agent of agents.agents || []) {
-        agentList.appendChild(el("option", `${agent.name || agent.id} (${agent.status || "unknown"})`));
+        agentList.appendChild(el("option", `${agent.agent_id} (${agent.enabled ? "enabled" : "disabled"})`));
       }
       if (!(agents.agents || []).length) agentList.appendChild(el("option", "（空）"));
       agentRow.appendChild(agentList);
@@ -125,6 +125,7 @@ async function renderTask(app) {
       review_depth: String(document.getElementById("review-depth-select")?.value || "Standard"),
       strategy: String(document.getElementById("strategy-select")?.value || "race"),
       pack_ref: String(document.getElementById("pack-select")?.value || "") || undefined,
+      plan_hash: state.previewPlanHash || undefined,
       quick: data.get("quick") === "on",
       create_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
     };
@@ -364,6 +365,7 @@ document.addEventListener("click", async (event) => {
         pack_ref: String(document.getElementById("pack-select")?.value || "") || undefined,
       }),
     });
+    state.previewPlanHash = plan.plan_hash;
     document.getElementById("plan-preview").textContent = JSON.stringify({ plan_hash: plan.plan_hash, policy_hash: plan.policy_hash }, null, 2);
   } catch (err) {
     document.getElementById("plan-preview").textContent = `${err.code}: ${err.message}`;
