@@ -1,0 +1,24 @@
+{
+  "id": "contract-risk",
+  "version": "1.0.0",
+  "min_core_version": "1.5.0",
+  "workspace_type": "Document",
+  "roles": [
+    "legal-reviewer"
+  ],
+  "rubric": "Risk classes must cite clause text; missing evidence stays unresolved.",
+  "evidence_rules": "No legal advice beyond the frozen clause text; assumptions labelled as inference.",
+  "assertions": [
+    "every finding carries an anchor id",
+    "no fabrication of numbers or clauses",
+    "unknown stays unknown"
+  ],
+  "permissions": {
+    "network": false,
+    "shell": false
+  },
+  "acceptance_refs": [
+    "acceptance/checklist.md"
+  ],
+  "license": "synthetic-fixtures"
+}

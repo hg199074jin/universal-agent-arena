@@ -1,0 +1,25 @@
+{
+  "id": "audit-report-review",
+  "version": "1.0.0",
+  "min_core_version": "1.5.0",
+  "workspace_type": "Document",
+  "roles": [
+    "auditor",
+    "reviewer"
+  ],
+  "rubric": "Conclusions must match evidence or be marked unresolved; disagreements escalate.",
+  "evidence_rules": "Judge each conclusion against L1/L2 facts; factual errors are deterministic failures.",
+  "assertions": [
+    "every finding carries an anchor id",
+    "no fabrication of numbers or clauses",
+    "unknown stays unknown"
+  ],
+  "permissions": {
+    "network": false,
+    "shell": false
+  },
+  "acceptance_refs": [
+    "acceptance/checklist.md"
+  ],
+  "license": "synthetic-fixtures"
+}

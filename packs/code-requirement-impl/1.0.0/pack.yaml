@@ -1,0 +1,25 @@
+{
+  "id": "code-requirement-impl",
+  "version": "1.0.0",
+  "min_core_version": "1.5.0",
+  "workspace_type": "Build",
+  "roles": [
+    "developer",
+    "verifier"
+  ],
+  "rubric": "Acceptance tests from the spec must pass; scope creep rejected.",
+  "evidence_rules": "Changes must match the frozen spec; verification runs the spec's acceptance commands.",
+  "assertions": [
+    "every finding carries an anchor id",
+    "no fabrication of numbers or clauses",
+    "unknown stays unknown"
+  ],
+  "permissions": {
+    "network": false,
+    "shell": false
+  },
+  "acceptance_refs": [
+    "acceptance/checklist.md"
+  ],
+  "license": "synthetic-fixtures"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "financial-reconciliation",
+  "version": "1.0.0",
+  "min_core_version": "1.5.0",
+  "workspace_type": "Document",
+  "roles": [
+    "accountant"
+  ],
+  "rubric": "Amount mismatches carry exact figures; rounding notes explicit.",
+  "evidence_rules": "Decimal comparisons use exact arithmetic; estimates never presented as facts.",
+  "assertions": [
+    "every finding carries an anchor id",
+    "no fabrication of numbers or clauses",
+    "unknown stays unknown"
+  ],
+  "permissions": {
+    "network": false,
+    "shell": false
+  },
+  "acceptance_refs": [
+    "acceptance/checklist.md"
+  ],
+  "license": "synthetic-fixtures"
+}

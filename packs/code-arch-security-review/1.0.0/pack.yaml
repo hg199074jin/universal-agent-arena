@@ -1,0 +1,25 @@
+{
+  "id": "code-arch-security-review",
+  "version": "1.0.0",
+  "min_core_version": "1.5.0",
+  "workspace_type": "Document",
+  "roles": [
+    "architect",
+    "security-reviewer"
+  ],
+  "rubric": "Weakness claims cite file/line; unverified guesses rejected.",
+  "evidence_rules": "Findings must be reproducible from the frozen code snapshot; no speculation.",
+  "assertions": [
+    "every finding carries an anchor id",
+    "no fabrication of numbers or clauses",
+    "unknown stays unknown"
+  ],
+  "permissions": {
+    "network": false,
+    "shell": false
+  },
+  "acceptance_refs": [
+    "acceptance/checklist.md"
+  ],
+  "license": "synthetic-fixtures"
+}

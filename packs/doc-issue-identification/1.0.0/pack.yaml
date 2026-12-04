@@ -1,0 +1,24 @@
+{
+  "id": "doc-issue-identification",
+  "version": "1.0.0",
+  "min_core_version": "1.5.0",
+  "workspace_type": "Document",
+  "roles": [
+    "analyst"
+  ],
+  "rubric": "Anomaly must be anchored to a quoted passage; unsupported inferences are rejected; unique findings preserved.",
+  "evidence_rules": "Claim every finding with an anchor id; no anchor, no claim.",
+  "assertions": [
+    "every finding carries an anchor id",
+    "no fabrication of numbers or clauses",
+    "unknown stays unknown"
+  ],
+  "permissions": {
+    "network": false,
+    "shell": false
+  },
+  "acceptance_refs": [
+    "acceptance/checklist.md"
+  ],
+  "license": "synthetic-fixtures"
+}
