@@ -134,3 +134,10 @@
   - 附带修真实 bug：CLI plan resolved 未定义与 race_type 不同源；fake agent 双信封形状（argv 判别）。
   - P2s：loader permissions 类型守卫、escalation manifest 原子写、ESCALATION_REJECTED key 绑请求归一化原因、README 措辞。
 - 新测试 tests/integration/test_phase_c_round2.py（14 项）+ six-strategy e2e team/hybrid 断言更新；Suite 519 OK。
+
+## Gate C round-3 FAIL remediation (b94ed01, 532 OK) — 待 R5 复审
+
+- R3 复审 FAIL（2 P0 + 3 P1，含我 round-2 补丁引入的 UnboundLocalError 回归）。按 D30 换方法（逐项根因核验）与评审 agent 进入第四轮。
+- 整改 b94ed01（532 OK）：Web plan_hash 回归修复（pack_ref 前置、404 先于重算）；_plans_impl root + config 同源（CLI==Web 哈希端到端）；UI 去 hidden 去重 + 字段映射 + plan_hash 透传；runner 波次键、节点富集、用量先结算、TERMINAL_STATES 集成态、integrate 守卫；resolve_pack 路径校验；escalation 0600+fsync；dead ternary 清理。
+- 新测试：web plan-hash 流（201/404/409）、CLI==Web 哈希、路径穿越负例、integrate 守卫、positive debate Deep e2e、hybrid ranking_allowed 断言。
+- 全量 532 OK。第五轮复审派新评审 agent（后台）；PASS → Gate C 终局 → Phase D。

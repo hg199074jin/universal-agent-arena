@@ -327,6 +327,15 @@
       "red_commit": null,
       "green_commit": "444c8c4",
       "evidence": "519 OK; plan-hash recompute (CLI/Web), R11b narrowed, team integration gate + CLI integrate, usage emission, pack injection end-to-end, UI in routed template"
+    },
+    {
+      "id": "C-REM-R4",
+      "phase": "C",
+      "title": "Gate C round-3 FAIL remediation (2 P0 + 3 P1)",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "b94ed01",
+      "evidence": "532 OK; web plan-hash 404/409 + CLI==Web hash, UI dup/hidden fixes, runner wave key/hybrid grouping/usage settle/terminal states, integrate guards, pack_ref traversal guard, debate positive e2e"
     }
   ],
   "tasks": []

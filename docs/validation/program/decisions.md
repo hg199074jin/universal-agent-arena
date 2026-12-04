@@ -75,3 +75,10 @@
 - 附带修复：CLI `plan` 命令 resolved 未定义/race_type 不同源（真实 bug）；runner 波次 `WorkerResult` 属性访问；manifest 冻结完整 plan（含 nodes）；fake agent 双信封形状。
 - P2s：loader permissions 类型守卫、escalation manifest 原子写、ESCALATION_REJECTED key 绑请求归一化原因、README 状态措辞。
 - 复审 SendMessage 至 agent_52568e18（第三轮）；PASS 闭环后记录 Gate C 终局并按 D30 自动进入 Phase D。
+
+## D34 — Gate C 第三轮复审 FAIL → 第四轮整改（2026-12-04）
+
+- Round-3 复审 FAIL：2 P0（Web plan_hash UnboundLocalError、_plans_impl self.root + 哈希不同源）+ 3 P1（UI 重复 ID/隐藏按钮、runner 波次键/混合分组/用量结算/wait 挂起 + integrate 无守卫、resolve_pack 路径穿越）。
+- 按 D30（同一问题两败换方法与评审 agent）：直接进入第四轮整改（方法改变：逐项根因核验 + 语义顺序修正），并换新评审 agent 做第五轮复审。
+- 整改 `b94ed01`（532 OK）：pack_ref 前置解析 + 404 先于重算；_plans_impl root/config 同源（CLI==Web 哈希 e2e）；UI 去 hidden/去重/字段映射/plan_hash 透传；run_wave 按 node_id、节点富集 agent_ref+baseline_group、用量先结算、TERMINAL_STATES 补集成态、integrate 守卫；SIMPLE_NAME+包含校验；escalation 0600+fsync。
+- 第五轮复审已派新评审 agent；PASS → Gate C 终局 → 按 D30 自动进入 Phase D。
