@@ -55,10 +55,17 @@ alias; evidence provenance + metric_definition_version travel with it.
     if catalog.is_file():
         from ..runtime.events import replay as _replay
 
+        tombstoned = {
+            (r.event.get("payload") or {}).get("case_id", "")
+            for r in _replay(catalog)
+            if r.event.get("kind", "").endswith("TOMBSTONED")
+        }
         for record in _replay(catalog):
             event = record.event
             if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
                 case = (event.get("payload") or {}).get("case") or {}
+                if (case.get("case_id")) in tombstoned:
+                    continue  # deleted cases never count toward metrics
                 mappings.append(MappingInput(
                     candidate=_mask_reviewer(case.get("human_reviewer")),
                     point_id=case.get("case_id"),
@@ -140,37 +147,43 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
     # restoring a corrupted chain that would resurrect tombstoned objects.
     from ..runtime.events import CorruptStream, replay as _replay
 
+    import re as _re
+
     for stream_name in manifest["streams"]:
+        # Validate EVERY stream name BEFORE any replay/copy (Minor: an unsafe
+        # name must never be read, replayed, or placed next to a lock file).
+        if not isinstance(stream_name, str) or not _re.fullmatch(r"[A-Za-z0-9._-]+\.jsonl", stream_name):
+            raise BackupError(f"unsafe stream name in manifest: {stream_name!r}")
         try:
             _replay(backup_dir / stream_name)
         except CorruptStream as exc:
             raise BackupError(f"event chain corrupt: {stream_name}: {exc}") from exc
     restored = data_root(root)
     # Never resurrect tombstoned objects: tombstone events recorded AFTER the
-    # backup are preserved by refusAL of blind overwrite (operator reconciles).
+    # backup are preserved by refusal of blind overwrite (operator reconciles).
     from ..runtime.events import replay as _replay
 
     blocked = []
-    import re as _re
 
     for stream_name in manifest["streams"]:
-        if not isinstance(stream_name, str) or not _re.fullmatch(r"[A-Za-z0-9._-]+\.jsonl", stream_name):
-            raise BackupError(f"unsafe stream name in manifest: {stream_name!r}")
         current = restored / stream_name
         backup = backup_dir / stream_name
         if not backup.is_file() or not current.exists():
             continue
-        backup_tombstone_ids = {
-            (r.event.get("payload") or {}).get("case_id", "")
+        backup_tombstone_refs = {
+            ((r.event.get("payload") or {}).get("case_id", ""),
+             (r.event.get("payload") or {}).get("version", ""))
             for r in _replay(backup)
             if r.event.get("kind", "").endswith("TOMBSTONED")
         }
         for record in _replay(current):
             event = record.event
+            payload = event.get("payload") or {}
             if not event.get("kind", "").endswith("TOMBSTONED"):
                 continue
-            if (event.get("payload") or {}).get("case_id", "") not in backup_tombstone_ids:
-                blocked.append(f"{stream_name}:{event.get('payload', {}).get('case_id')}")
+            ref = (payload.get("case_id", ""), payload.get("version", ""))
+            if ref not in backup_tombstone_refs:
+                blocked.append(f"{stream_name}:{ref[0]}@{ref[1]}")
     if blocked:
         raise BackupError(
             "restore would resurrect tombstones recorded after the backup: "

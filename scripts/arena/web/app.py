@@ -1109,6 +1109,10 @@ A run that failed/was cancelled/tombstoned is never reported completed
             )
         except golden.GoldenEntryRefused as exc:
             raise ApiError(409, "GOLDEN_REFERENCED", str(exc)) if "referenced" in str(exc) else ApiError(422, "GOLDEN_ENTRY_REFUSED", str(exc))
+        except golden.GoldenError as exc:
+            # Client errors (empty/unknown version, not-yet-confirmed case) —
+            # never a 500 (N1).
+            raise ApiError(422, "GOLDEN_TOMBSTONE_REFUSED", str(exc))
         return record
 
     def _agents_impl(self) -> dict:

@@ -11,7 +11,7 @@ from arena.benchmark.golden import _oracle_content_hash
 from arena.web.app import create_server
 
 
-class WebGoldenTests(unittest.TestCase):
+class WebHarness(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -77,6 +77,9 @@ class WebGoldenTests(unittest.TestCase):
             "project_id": project_id,
         })
 
+
+class WebGoldenTests(WebHarness):
+    """D01 Web contracts: propose/confirm/oracle/tombstone (session + CSRF)."""
     def test_propose_confirm_and_oracle_flow(self):
         self._login()
         status, body, _ = self._propose()
@@ -184,12 +187,27 @@ class WebGoldenTests(unittest.TestCase):
         self.assertEqual(status, 409)
         self.assertEqual(body.get("error_code"), "SPLIT_LEAK_RISK")
 
+    def test_tombstone_client_errors_are_422_not_500(self):
+        # N1: empty/unknown version and not-yet-confirmed cases are client
+        # errors — the handler must map them to 422, never a raw 500.
+        self._login()
+        status, record, _ = self._propose(claim="tombstone client error")
+        self.assertEqual(status, 201)
+        # Empty version -> 422 (client error), not 500.
+        status, body, _ = self.request("POST", "/api/v1/golden-cases/web-case/tombstone", {
+            "version": "", "authorization_ref": "a", "reason": "empty version",
+        })
+        self.assertEqual(status, 422)
+        self.assertEqual(body.get("error_code"), "GOLDEN_TOMBSTONE_REFUSED")
+        # Unknown version of a still-pending proposal -> 422, not 500.
+        status, body, _ = self.request("POST", "/api/v1/golden-cases/web-case/tombstone", {
+            "version": "9.9.9", "authorization_ref": "a", "reason": "unknown version",
+        })
+        self.assertEqual(status, 422)
+        self.assertEqual(body.get("error_code"), "GOLDEN_TOMBSTONE_REFUSED")
 
-if __name__ == "__main__":
-    unittest.main()
 
-
-class HistoryMetricsTests(WebGoldenTests):
+class HistoryMetricsTests(WebHarness):
     """D04: /history/metrics cohort-split with visible unknowns (session-gated)."""
 
     def test_history_metrics_requires_session(self):
@@ -204,3 +222,7 @@ class HistoryMetricsTests(WebGoldenTests):
         panel = body["cohorts"][0]["precision_recall"]
         self.assertIsNone(panel["precision"])
         self.assertIn("no_truth", panel["status"])
+
+
+if __name__ == "__main__":
+    unittest.main()

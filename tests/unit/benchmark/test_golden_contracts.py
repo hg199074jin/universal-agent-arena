@@ -191,6 +191,19 @@ class Round2ReviewTests(unittest.TestCase):
             show(self.root, case_id="case-t2")
 
 
+    def test_tombstone_refuses_empty_version(self):
+        # N2 round-5: a tombstone with an empty/unknown version must not
+        # silently succeed — it is a client error, refused explicitly.
+        record = propose(self.root, case_id="case-ev", version="1.0.0",
+                        input_hash="a" * 64, oracle_version="v1", split="dev",
+                        claim="tombstone version guard")
+        confirm(self.root, case_id="case-ev", version="1.0.0", redaction_confirmed=True,
+                authorization_ref="a", reason="r", oracle_reviewed_hash=_oracle_content_hash(record),
+                channel="cli_tty", actor="human", human_reviewer="op")
+        with self.assertRaises(GoldenError):
+            tombstone(self.root, case_id="case-ev", version="",
+                     authorization_ref="a", reason="empty version")
+
     def test_show_emits_unique_oracle_viewed_key(self):
         # I7: every audit view of the oracle emits ORACLE_VIEWED with a UNIQUE
         # idempotency key — repeated reads stay auditable, not deduped away.

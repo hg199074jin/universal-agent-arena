@@ -234,8 +234,9 @@ refused; the oracle hash must match the persisted current version.
                 ref = _json.loads(line)
                 if ref.get("case_id") == case_id and ref.get("version") == version:
                     raise GoldenEntryRefused(
-                        f"case {case_id}@{version} is referenced by track {ref.get('track_id')} — "
-                        "remove the reference before confirming a holdout case"
+                        f"case {case_id}@{version} is referenced by immutable track {ref.get('track_id')} "
+                        "(split={ref.get('split')}) — this case must not become confirmed; "
+                        "re-verify the split before entering the golden set"
                     )
 
     confirmed = dict(persisted)
@@ -416,12 +417,15 @@ with an empty/unknown version is refused (D2: it must not silently 'succeed').
     if not version:
         raise GoldenError("tombstone requires the case version")
     current = _persisted_case(root, case_id, version)
-    if current is None or not current.get("confirmed_once") and not _has_confirmed(root, case_id, version):
-        raise GoldenError(f"case {case_id}@{version} is not confirmed — nothing to tombstone")
+    # A tombstone needs at least an existing proposal; confirmed cases and
+    # mis-proposed PENDING cases may both be withdrawn (deletion is
+    # append-only either way — nothing is ever resurrected).
+    if current is None:
+        raise GoldenError(f"case {case_id}@{version} has no proposal — nothing to tombstone")
     refs = [json.loads(line) for line in (track_refs_root(root) / "refs.jsonl").read_text().splitlines() if line.strip()] if (track_refs_root(root) / "refs.jsonl").exists() else []
     for ref in refs:
         if ref.get("case_id") == case_id and ref.get("version") == version and not ref.get("broken"):
-            raise GoldenEntryRefused(f"case {case_id}@{version} is referenced by track {ref.get('track_id')} — delete the track reference first (409 GOLDEN_REFERENCED)")
+            raise GoldenEntryRefused(f"case {case_id}@{version} is referenced by immutable track {ref.get('track_id')} — re-verify the split before tombstoning (409 GOLDEN_REFERENCED)")
     append_event(
         catalog_stream_path(root),
         "GOLDEN_CASE_TOMBSTONED",

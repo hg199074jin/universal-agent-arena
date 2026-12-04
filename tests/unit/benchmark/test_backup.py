@@ -60,13 +60,42 @@ class BackupTests(unittest.TestCase):
 
 
     def test_export_masks_human_reviewer(self):
-        self._seed()
+        # I6: de-identification is PROVABLE — alias equals sha256(id)[:12],
+        # the raw reviewer id appears nowhere in the report or the file.
+        import hashlib
+
+        unique_reviewer = "reviewer-7f3a-ops-42"
+        record = propose(self.root, case_id="case-b", version="1.0.0",
+                        input_hash="a" * 64, oracle_version="v1", split="dev",
+                        claim="secret claim")
+        confirm(self.root, case_id="case-b", version="1.0.0", redaction_confirmed=True,
+                authorization_ref="auth", reason="r", oracle_reviewed_hash=_oracle_content_hash(record),
+                channel="cli_tty", actor="human", human_reviewer=unique_reviewer)
         report = export_report(self.root, cohort="track")
         serialized = json.dumps(report)
         rows = report["metrics"]["unique_contribution"]["rows"]
-        self.assertNotEqual(rows[0]["candidate"], "op")  # raw reviewer id never exported
-        self.assertTrue(len(rows[0]["candidate"]) != 2 or rows[0]["candidate"] == "unknown")  # alias is a hash prefix
+        expected_alias = hashlib.sha256(unique_reviewer.encode()).hexdigest()[:12]
+        self.assertEqual(rows[0]["candidate"], expected_alias)
+        self.assertNotIn(unique_reviewer, serialized)  # raw reviewer id never exported
         self.assertNotIn("secret claim", serialized)  # oracle text never exported
+        path = self.root / "benchmark" / "reports" / "report-track.json"
+        self.assertNotIn(unique_reviewer, path.read_text())
+
+    def test_export_excludes_tombstoned_case(self):
+        # M1: a tombstoned case must contribute nothing to the export —
+        # confirmation events past deletion never count toward metrics.
+        record = propose(self.root, case_id="case-t", version="1.0.0",
+                        input_hash="a" * 64, oracle_version="v1", split="dev",
+                        claim="will be deleted")
+        confirm(self.root, case_id="case-t", version="1.0.0", redaction_confirmed=True,
+                authorization_ref="a", reason="r", oracle_reviewed_hash=_oracle_content_hash(record),
+                channel="cli_tty", actor="human", human_reviewer="rev-t")
+        tombstone(self.root, case_id="case-t", version="1.0.0",
+                  authorization_ref="a2", reason="obsolete")
+        report = export_report(self.root, cohort="track")
+        rows = report["metrics"]["unique_contribution"]["rows"]
+        self.assertEqual(rows, [])  # deleted case contributes nothing
+        self.assertNotIn("will be deleted", json.dumps(report))
 
 
 if __name__ == "__main__":

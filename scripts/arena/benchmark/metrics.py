@@ -59,11 +59,10 @@ def _dedup_points(mappings: list[MappingInput]) -> dict[str, set[str]]:
 
 
 def precision_recall(mappings: list[MappingInput], *, verified_points: list[str] | None = None) -> dict:
-    """TP/FP per candidate, deduplicated by frozen point; unresolved single-column.
-
-TP/FP are deduplicated by (candidate, point): every confirmed mapping of a
-candidate to a point is a hit (deduped); every rejected mapping is an FP
-(deduped); unresolved mappings are listed separately — never TP, never FP.
+    """TP/FP deduplicated by frozen point (final cohort semantics, see
+    precision_recall): TP = confirmed points at COHORT level (a point confirmed
+    by anyone counts once); FP = rejected points; contested points are
+    unresolved. Cohort-level point dedup (spec 05:22).
 FN requires the full oracle point set (MetricsInput.verified_points): recall
 is N/A without it, never 0.
 """
@@ -99,9 +98,13 @@ is N/A without it, never 0.
 
 
 def unique_contribution(mappings: list[MappingInput]) -> dict:
-    """Per-candidate unique verified points over total verified points."""
+    """Per-candidate unique verified points over total (absolute + denominator shown).
+
+Final cohort semantics (metric_definition_version 1.0): a point confirmed by
+exactly one candidate is that candidate's unique contribution; points confirmed
+by multiple candidates are contested (shared, not unique to anyone).
+"""
     by_point = _dedup_points(mappings)
-    # Unique contribution = points ONLY this candidate verified (exclusivity).
     per_candidate: dict[str, int] = {}
     for point, cands in by_point.items():
         if len(cands) == 1:

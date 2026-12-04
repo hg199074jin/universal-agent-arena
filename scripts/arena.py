@@ -146,7 +146,7 @@ def build_parser() -> argparse.ArgumentParser:
     golden_approve.add_argument("--authorization-ref", required=True)
     golden_approve.add_argument("--reason", required=True)
     golden_approve.add_argument("--oracle-reviewed-hash", required=True)
-    golden_show = golden_sub.add_parser("show", help="Show a confirmed golden case")
+    golden_show = golden_sub.add_parser("show", help="Show a golden case (pending or confirmed; tombstoned refused)")
     golden_show.add_argument("--case-id", required=True)
     golden_show.add_argument("--version", default=None)
     golden_parser_tombstone = golden_sub.add_parser("tombstone", help="Tombstone a golden case (authorization + reason)")
