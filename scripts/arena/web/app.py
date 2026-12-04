@@ -564,11 +564,35 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 status, payload = self._packs_import_impl(self.app.root, body)
                 self._send_json(status, payload)
                 return
+            match = re.fullmatch(r"/api/v1/golden-cases", path)
+            if method == "POST" and match:
+                session = self._require_mutation()
+                body = self._read_json()
+                status, payload = self._golden_propose_impl(session, body)
+                self._send_json(status, payload)
+                return
+            match = re.fullmatch(r"/api/v1/golden-cases/([A-Za-z0-9._-]+)/confirm", path)
+            if method == "POST" and match:
+                session = self._require_mutation()
+                body = self._read_json()
+                self._send_json(200, self._golden_confirm_impl(session, match.group(1), body))
+                return
+            match = re.fullmatch(r"/api/v1/golden-cases/([A-Za-z0-9._-]+)/oracle", path)
+            if method == "GET" and match:
+                self._session()
+                self._send_json(200, self._golden_show_impl(match.group(1)))
+                return
+            match = re.fullmatch(r"/api/v1/golden-cases/([A-Za-z0-9._-]+)/tombstone", path)
+            if method == "POST" and match:
+                session = self._require_mutation()
+                body = self._read_json()
+                self._send_json(200, self._golden_tombstone_impl(session, match.group(1), body))
+                return
             match = re.fullmatch(r"/api/v1/agents", path)
             if method == "GET" and match:
-                    self._session()
-                    self._send_json(200, self._agents_impl())
-                    return
+                self._session()
+                self._send_json(200, self._agents_impl())
+                return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/escalate", path)
             if method == "POST" and match:
                 session = self._require_mutation()
@@ -922,6 +946,87 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             run_id=pack_id,
         )
         return 201, {"pack_id": pack_id, "version": version, "path": str(target.relative_to(root))}
+
+    def _golden_propose_impl(self, session, body: dict):
+        """POST /golden-cases: propose (pending) — Web interactive session only."""
+        import arena.benchmark.golden as golden
+
+        try:
+            record = golden.propose(
+                self.app.root,
+                case_id=str(body.get("case_id") or ""),
+                version=str(body.get("version") or ""),
+                input_hash=str(body.get("input_hash") or ""),
+                oracle_version=str(body.get("oracle_version") or ""),
+                split=str(body.get("split") or ""),
+                claim=str(body.get("claim") or ""),
+                project_id=body.get("project_id"),
+                task_family=body.get("task_family"),
+            )
+        except golden.GoldenError as exc:
+            code = "SPLIT_LEAK_RISK" if isinstance(exc, golden.GoldenLeakRisk) else "GOLDEN_ENTRY_REFUSED"
+            raise ApiError(409 if code == "SPLIT_LEAK_RISK" else 422, code, str(exc))
+        return 201, {"case_id": record["case_id"], "version": record["version"], "status": "pending"}
+
+    def _golden_confirm_impl(self, session, case_id: str, body: dict):
+        """POST /golden-cases/{id}/confirm — interactive session binds the reviewed oracle."""
+        import arena.benchmark.golden as golden
+
+        try:
+            confirmed = golden.confirm(
+                self.app.root,
+                case_id=case_id,
+                version=str(body.get("version") or ""),
+                redaction_confirmed=bool(body.get("redaction_confirmed")),
+                authorization_ref=str(body.get("authorization_ref") or ""),
+                reason=str(body.get("reason") or ""),
+                oracle_reviewed_hash=str(body.get("oracle_reviewed_hash") or ""),
+                channel="web_interactive",  # derived from the authenticated session, never the body
+                actor="human",
+                human_reviewer=getattr(session, "label", None) or "web-operator",
+            )
+        except golden.GoldenPending as exc:
+            raise ApiError(409, "GOLDEN_PENDING", str(exc))
+        except golden.GoldenEntryRefused as exc:
+            raise ApiError(422, "GOLDEN_ENTRY_REFUSED", str(exc))
+        return {"case_id": confirmed["case_id"], "version": confirmed["version"], "status": "confirmed"}
+
+    def _golden_show_impl(self, case_id: str):
+        """GET /golden-cases/{id}/oracle — session-visible oracle text (audit event)."""
+        import arena.benchmark.golden as golden
+
+        try:
+            record = golden.show(self.app.root, case_id=case_id)
+        except golden.GoldenError as exc:
+            raise ApiError(404, "NOT_FOUND", str(exc))
+        from ..runtime.events import append as _append_event
+
+        _append_event(
+            Path(self.app.root) / "benchmark" / "oracle-viewed.jsonl",
+            "ORACLE_VIEWED",
+            {"case_id": case_id, "version": record["version"]},
+            idempotency_key=f"oracle-viewed:{case_id}:{record['version']}",
+            stream_id="catalog",
+            run_id=case_id,
+            visibility="private",
+        )
+        return {"case_id": record["case_id"], "version": record["version"], "claim": record["claim"]}
+
+    def _golden_tombstone_impl(self, session, case_id: str, body: dict):
+        """POST /golden-cases/{id}/tombstone — authorization + reason required."""
+        import arena.benchmark.golden as golden
+
+        try:
+            record = golden.tombstone(
+                self.app.root,
+                case_id=case_id,
+                version=str(body.get("version") or ""),
+                authorization_ref=str(body.get("authorization_ref") or ""),
+                reason=str(body.get("reason") or ""),
+            )
+        except golden.GoldenEntryRefused as exc:
+            raise ApiError(409, "GOLDEN_REFERENCED", str(exc)) if "referenced" in str(exc) else ApiError(422, "GOLDEN_ENTRY_REFUSED", str(exc))
+        return record
 
     def _agents_impl(self) -> dict:
         """GET /agents: safe capability/config view — never secrets or private paths."""

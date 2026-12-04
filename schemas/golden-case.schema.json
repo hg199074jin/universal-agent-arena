@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena golden case",
+  "type": "object",
+  "required": ["case_id", "version", "input_hash", "oracle_version", "split", "project_id", "task_family", "permissions", "redaction_status"],
+  "properties": {
+    "case_id": {"type": "string"},
+    "version": {"type": "string"},
+    "input_hash": {"type": "string"},
+    "input_snapshot_ref": {"type": ["string", "null"]},
+    "oracle_version": {"type": "string"},
+    "labels": {"type": "array", "items": {"type": "string"}},
+    "provenance": {"type": "object"},
+    "split": {"type": "string", "enum": ["dev", "holdout", "cross_project"]},
+    "project_id": {"type": ["string", "null"]},
+    "enterprise_id": {"type": ["string", "null"]},
+    "task_family": {"type": ["string", "null"]},
+    "time_bucket": {"type": ["string", "null"]},
+    "near_duplicate_key": {"type": ["string", "null"]},
+    "permissions": {"type": "object"},
+    "redaction_status": {"type": "string", "enum": ["pending", "confirmed", "not_required"]}
+  }
+}

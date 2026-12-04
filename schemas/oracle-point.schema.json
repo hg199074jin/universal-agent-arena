@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena oracle point",
+  "type": "object",
+  "required": ["point_id", "case_version", "claim", "granularity", "required_evidence", "provenance"],
+  "properties": {
+    "point_id": {"type": "string"},
+    "case_version": {"type": "string"},
+    "claim": {"type": "string"},
+    "granularity": {"type": "string"},
+    "required_evidence": {"type": "array", "items": {"type": "string"}},
+    "acceptable_variants": {"type": "array", "items": {"type": "string"}},
+    "split_merge_rules": {"type": "string"},
+    "counterexamples": {"type": "array", "items": {"type": "string"}},
+    "partial_credit_policy": {"type": "string"},
+    "provenance": {
+      "type": "object",
+      "required": ["decision_id", "human_reviewer", "confirmed_at"],
+      "properties": {
+        "decision_id": {"type": "string"},
+        "human_reviewer": {"type": "string"},
+        "confirmed_at": {"type": "string"}
+      }
+    }
+  }
+}

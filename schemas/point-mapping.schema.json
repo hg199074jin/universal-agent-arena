@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena point mapping",
+  "type": "object",
+  "required": ["mapping_id", "point_id", "point_version", "matcher_version", "relation", "human_status"],
+  "properties": {
+    "mapping_id": {"type": "string"},
+    "trial_id": {"type": ["string", "null"]},
+    "claim_id": {"type": ["string", "null"]},
+    "claim_group_id": {"type": ["string", "null"]},
+    "point_id": {"type": "string"},
+    "point_version": {"type": "string"},
+    "matcher_version": {"type": "string"},
+    "relation": {"type": "string"},
+    "rationale": {"type": "string"},
+    "confidence": {"type": ["number", "null"]},
+    "human_status": {"type": "string", "enum": ["confirmed", "rejected", "unresolved"]},
+    "decision_id": {"type": ["string", "null"]}
+  }
+}

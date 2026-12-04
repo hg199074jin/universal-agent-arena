@@ -114,6 +114,34 @@ def build_parser() -> argparse.ArgumentParser:
     escalate_parser.add_argument("--trigger", choices=["major_dispute", "insufficient_coverage", "deterministic_failure", "not_acceptance"], default="major_dispute")
     escalate_parser.add_argument("--root", default=".")
 
+    golden_parser = subparsers.add_parser("golden", help="Golden-case lifecycle (propose/approve/show/tombstone)")
+    golden_parser.add_argument("--root", default=".")
+    golden_sub = golden_parser.add_subparsers(dest="golden_command", required=True)
+    golden_propose = golden_sub.add_parser("propose", help="Propose a golden case (pending)")
+    golden_propose.add_argument("--case-id", required=True)
+    golden_propose.add_argument("--version", required=True)
+    golden_propose.add_argument("--input-hash", required=True)
+    golden_propose.add_argument("--oracle-version", required=True)
+    golden_propose.add_argument("--split", required=True, choices=["dev", "holdout", "cross_project"])
+    golden_propose.add_argument("--claim", required=True)
+    golden_propose.add_argument("--project-id", default=None)
+    golden_propose.add_argument("--task-family", default=None)
+    golden_approve = golden_sub.add_parser("approve", help="Human-confirm a proposed golden case (TTY only)")
+    golden_approve.add_argument("--case-id", required=True)
+    golden_approve.add_argument("--version", required=True)
+    golden_approve.add_argument("--redaction-confirmed", action="store_true", required=True)
+    golden_approve.add_argument("--authorization-ref", required=True)
+    golden_approve.add_argument("--reason", required=True)
+    golden_approve.add_argument("--oracle-reviewed-hash", required=True)
+    golden_show = golden_sub.add_parser("show", help="Show a confirmed golden case")
+    golden_show.add_argument("--case-id", required=True)
+    golden_show.add_argument("--version", default=None)
+    golden_parser_tombstone = golden_sub.add_parser("tombstone", help="Tombstone a golden case (authorization + reason)")
+    golden_parser_tombstone.add_argument("--case-id", required=True)
+    golden_parser_tombstone.add_argument("--version", required=True)
+    golden_parser_tombstone.add_argument("--authorization-ref", required=True)
+    golden_parser_tombstone.add_argument("--reason", required=True)
+
     integrate_parser = subparsers.add_parser("integrate", help="Record the operator integration decision for a team run")
     integrate_parser.add_argument("run_id")
     integrate_parser.add_argument("--decision", choices=["accept", "reject"], required=True)
@@ -509,6 +537,51 @@ def main(argv=None) -> int:
             return 2
         print(json.dumps({"version": record["version"], "trigger": record["trigger"]}, ensure_ascii=False))
         return 0
+
+    if args.command == "golden":
+        import arena.benchmark.golden as _golden
+
+        root = Path(args.root)
+        try:
+            if args.golden_command == "propose":
+                record = _golden.propose(
+                    root,
+                    case_id=args.case_id, version=args.version, input_hash=args.input_hash,
+                    oracle_version=args.oracle_version, split=args.split, claim=args.claim,
+                    project_id=args.project_id, task_family=args.task_family,
+                )
+                print(json.dumps({"case_id": record["case_id"], "version": record["version"], "status": "pending"}, ensure_ascii=False))
+                return 0
+            if args.golden_command == "approve":
+                if not sys.stdin.isatty() or not sys.stdout.isatty():
+                    print(json.dumps({"error": "GOLDEN_UNAUTHORIZED", "detail": "approval requires an interactive TTY (no piped/Skill approvals)"}, ensure_ascii=False))
+                    return 2
+                confirmed = _golden.confirm(
+                    root,
+                    case_id=args.case_id, version=args.version,
+                    redaction_confirmed=args.redaction_confirmed,
+                    authorization_ref=args.authorization_ref, reason=args.reason,
+                    oracle_reviewed_hash=args.oracle_reviewed_hash,
+                    channel="cli_tty", actor="human", human_reviewer="operator",
+                )
+                print(json.dumps({"case_id": confirmed["case_id"], "version": confirmed["version"], "status": "confirmed"}, ensure_ascii=False))
+                return 0
+            if args.golden_command == "show":
+                record = _golden.show(root, case_id=args.case_id, version=args.version or None)
+                print(json.dumps({"case_id": record["case_id"], "version": record["version"], "oracle_version": record["oracle_version"], "claim": record["claim"]}, ensure_ascii=False))
+                return 0
+            record = _golden.tombstone(
+                root,
+                case_id=args.case_id, version=args.version,
+                authorization_ref=args.authorization_ref, reason=args.reason,
+            )
+            print(json.dumps(record, ensure_ascii=False))
+            return 0
+        except _golden.GoldenError as exc:
+            code = "SPLIT_LEAK_RISK" if isinstance(exc, _golden.GoldenLeakRisk) else (
+                "GOLDEN_PENDING" if isinstance(exc, _golden.GoldenPending) else "GOLDEN_ENTRY_REFUSED")
+            print(json.dumps({"error": code, "detail": str(exc)}, ensure_ascii=False))
+            return 2
 
     if args.command == "integrate":
         import arena.judge_packet as _judge_packet

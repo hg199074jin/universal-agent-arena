@@ -1,0 +1,102 @@
+"""D01 Web contracts: /golden-cases propose/confirm/oracle/tombstone
+(session + CSRF; channel-derived actor; oracle hash binding)."""
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from arena.benchmark.golden import _oracle_content_hash
+from arena.web.app import create_server
+
+
+class WebGoldenTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.server = create_server(self.root)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.cookie = None
+        self.csrf = None
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        payload = json.dumps(body) if body is not None else None
+        headers = {"Content-Type": "application/json", "Origin": self.base}
+        if self.cookie:
+            headers["Cookie"] = self.cookie
+        if self.csrf:
+            headers["X-CSRF-Token"] = self.csrf
+        connection.request(method, path, body=payload, headers=headers)
+        response = connection.getresponse()
+        raw = response.read()
+        last_headers = dict(response.getheaders())
+        connection.close()
+        try:
+            return response.status, json.loads(raw.decode()) if raw else {}, last_headers
+        except json.JSONDecodeError:
+            return response.status, {"raw": raw.decode(errors="replace")}, last_headers
+
+    def _login(self):
+        status, _, headers = self.request("POST", "/api/v1/session/exchange",
+                                          {"code": self.server.app.sessions.issue_code(), "landing_path": "/"})
+        self.assertEqual(status, 200)
+        self.cookie = headers.get("Set-Cookie", "").split(";")[0]
+        _, session, _ = self.request("GET", "/api/v1/session")
+        self.csrf = session["csrf_token"]
+
+    def _propose(self, claim="amounts tie", split="dev"):
+        return self.request("POST", "/api/v1/golden-cases", {
+            "case_id": "web-case", "version": "1.0.0", "input_hash": "a" * 64,
+            "oracle_version": "v1", "split": split, "claim": claim,
+        })
+
+    def test_propose_confirm_and_oracle_flow(self):
+        self._login()
+        status, body, _ = self._propose()
+        self.assertEqual(status, 201, body)
+        self.assertEqual(body["status"], "pending")
+
+        status, body, _ = self.request("POST", "/api/v1/golden-cases/web-case/confirm", {
+            "version": "1.0.0", "redaction_confirmed": True, "authorization_ref": "auth-1",
+            "reason": "web operator reviewed", "oracle_reviewed_hash": _oracle_content_hash({"claim": "amounts tie"}),
+        })
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["status"], "confirmed")
+
+        status, body, _ = self.request("GET", "/api/v1/golden-cases/web-case/oracle")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["claim"], "amounts tie")
+
+        status, body, _ = self.request("POST", "/api/v1/golden-cases/web-case/tombstone", {
+            "version": "1.0.0", "authorization_ref": "auth-2", "reason": "obsolete",
+        })
+        self.assertEqual(status, 200, body)
+
+    def test_reasonless_confirm_refused(self):
+        self._login()
+        self._propose()
+        status, body, _ = self.request("POST", "/api/v1/golden-cases/web-case/confirm", {
+            "version": "1.0.0", "redaction_confirmed": True, "authorization_ref": "auth-1",
+            "reason": "", "oracle_reviewed_hash": "0" * 64,
+        })
+        self.assertEqual(status, 422)
+        self.assertEqual(body.get("error_code"), "GOLDEN_ENTRY_REFUSED")
+
+    def test_unauthorized_session_refused(self):
+        status, body, _ = self._propose()
+        self.assertEqual(status, 401)
+
+
+if __name__ == "__main__":
+    unittest.main()
