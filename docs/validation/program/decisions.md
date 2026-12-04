@@ -102,3 +102,10 @@
 - R7 diff-only：产品代码 0 P0/P1（P1-REG-1 CLOSED）；唯一阻断 = 我新增的 no-config debate 变体会在装有真实 CLI 的机器上实际拉起真实模型进程（违反 D18/D30）。pgrep 取证本机无遗留。
 - 整改 `a5f929b`（539 OK）：变体改为「配置文件 race/Standard + fake agents，CLI 覆盖 debate+Deep」（判别性保留）；测试 env 去 ARENA_CONFIG 保 PATH；mixin 重构（去 5 项重复执行，544→539 账目吻合）；__main__ 移尾；文档措辞。
 - R8 diff-only 最终复核已回派；PASS → Gate C 终局（PARTIAL）→ Phase D。
+
+## D38 — Gate C 终局：PARTIAL（2026-12-04，独立评审 R8 PASS-closure）
+
+- R8 diff-only 终核：当前树 **0 P0 / 0 P1**；R3–R7 全部缺陷闭环（P0-1/P0-2、P1-1/2/3、NEW-P1-1/2、P1-REG-1、P1-TEST-1）；测试证据 539 OK（账目吻合：535+4）、pgrep 前后清洁。
+- **Gate C 终局 = PARTIAL**：代码级自动化部分全部闭环（C-T01–C-T12 的自动化断言、六策略真实-runner e2e、CLI/Web/Skill 同哈希、pack 注入与 oracle 隔离、预算/用量/升级、UI 计划绑定）。Windows 真机、真实模型 Deep 双模式实测、Mac Office 渲染实测按既定约束保持 **BLOCKED → Phase F**（人工核对集中 F，不以 AI 自评冒充）。
+- 评审模型路由：Gate C 复审运行于 magpie/group/reviewer，主开发为 magpie/group/free-first（ledger:48-49）——独立审核成立。
+- 按 D30 自动进入 Phase D：计划 rev2（落实评审 APPROVE_WITH_FIXES 的 C-1 + I-1..I-11）回派复审；通过后 RED→GREEN 实施。
