@@ -73,6 +73,7 @@ def start_run(
     allow_dirty: bool = False,
     preflight_report: dict | None = None,
     config_source: dict | None = None,
+    pack_ref: str | None = None,
 ) -> str:
     root = Path(root).resolve()
     config = config or default_config()
@@ -165,14 +166,14 @@ def start_run(
             permissions={},
             limits={},
             risk=None,
+            pack_ref=pack_ref,
+            strategy_budget=getattr(run_config, "strategy_budget", {}),
         )
     except Exception:  # planning must never block a run start
         execution_plan = None
-    run.manifest["execution_plan"] = (
-        {"plan_hash": execution_plan["plan_hash"], "policy_hash": execution_plan["policy_hash"]}
-        if execution_plan
-        else None
-    )
+    # Full plan (incl. nodes) is frozen: team/hybrid execution needs the DAG,
+    # while plan_hash/policy_hash keep the canonical fingerprint intact.
+    run.manifest["execution_plan"] = execution_plan
     from .runtime import lifecycle
 
     lifecycle.transition_run(run, "PREFLIGHT", reason="config_validated")
@@ -193,6 +194,22 @@ def start_run(
     from .evidence.ingest import ingest_snapshot
     from .evidence.workspace_evidence import place_evidence
 
+    # Phase C (C-T10): a selected pack is frozen with the run and injected
+    # into every prepared workspace; oracle/ and golden-cases/ never enter.
+    if pack_ref:
+        from .strategy.taskpacks import inject_pack_into_workspace, pack_worker_files, resolve_pack
+
+        pack_dir, pack_doc = resolve_pack(root, pack_ref)
+        pack_files = pack_worker_files(pack_dir)
+        run.manifest["pack"] = {
+            "pack_id": pack_doc.get("id"),
+            "version": pack_doc.get("version"),
+            "pack_hash": pack_doc.get("pack_hash"),
+            "source": pack_doc.get("source"),
+        }
+        for workspace in workspaces.values():
+            inject_pack_into_workspace(workspace.cwd, pack_files)
+        run.save_manifest()
     prepared_roots = [w.cwd / "input" if w.workspace_type == "Document" else w.cwd for w in workspaces.values()]
     snapshot = ingest_snapshot(run.run_dir, prepared_roots)
     for workspace in workspaces.values():
@@ -869,6 +886,8 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     quorum = finalize_results(run, root)
     if quorum["valid_count"] == 0:
         update_public_status(run, state="FAILED")
+    elif _team_integration_gate(run, quorum):
+        pass
     else:
         from .judge_packet import build_judge_packet
 
@@ -921,6 +940,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             pass
     runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
     config = config_from_dict(run.manifest["config"])
+    strategy = str(run.manifest.get("strategy") or "race")
     active_ids = [
         item["worker_id"]
         for item in runtime["workers"]
@@ -1055,9 +1075,74 @@ def run_existing(root: str | Path, run_id: str) -> None:
         run.save_manifest()
 
     try:
-        results = Scheduler(config.max_concurrency).run(
-            specs, on_update=on_update_with_telemetry, on_result=on_result
-        )
+        if strategy in {"team", "hybrid"} and run.manifest.get("execution_plan"):
+            # C-T04: DAG nodes execute in topological WAVES via the same
+            # core (no second Runner); failure propagates as
+            # SKIPPED_DEPENDENCY_FAILED; concurrency within a wave.
+            from .scheduler import Scheduler as _Scheduler
+            from .scheduler import run_node_waves as _run_node_waves
+
+            nodes = [
+                {
+                    "node_id": str(node.get("node_id")),
+                    "task_ref": str(node.get("task_ref") or node.get("node_id")),
+                    "dependencies": list(node.get("dependencies") or []),
+                    "agent_ref": node.get("agent_ref"),
+                }
+                for node in (
+                    run.manifest["execution_plan"].get("nodes")
+                    if isinstance(run.manifest["execution_plan"], dict)
+                    else []
+                )
+                if isinstance(run.manifest["execution_plan"], dict)
+            ]
+            if not nodes:
+                nodes = [{"node_id": "n1", "task_ref": "default", "dependencies": []}]
+            node_by_worker = {
+                str(node.get("agent_ref")): str(node.get("node_id"))
+                for node in nodes
+                if node.get("agent_ref")
+            }
+            wave_specs: dict[str, list] = {}
+            for spec in specs:
+                wave_specs.setdefault(node_by_worker.get(str(spec.worker_id), "n1"), []).append(spec)
+
+            all_results = []
+
+            def run_wave(node):
+                wave = wave_specs.get(node.get("agent_ref") or node["node_id"], [])
+                if not wave:
+                    return {"ok": True, "status": "READY"}
+                wave_outcomes = _Scheduler(config.max_concurrency).run(
+                    wave, on_update=on_update_with_telemetry, on_result=on_result
+                )
+                all_results.extend(wave_outcomes)
+
+                def _status_of(item):
+                    if isinstance(item, dict):
+                        return item.get("status")
+                    return getattr(item, "status", None)
+
+                return {
+                    "ok": all(_status_of(w) != "FAILED" for w in wave_outcomes),
+                    "status": "READY",
+                }
+
+            wave_results = _run_node_waves(
+                nodes, max_concurrency=config.max_concurrency, run_node=run_wave
+            )
+            results = all_results
+            if any(not wave.get("ok") for wave in wave_results.values()):
+                failed_nodes = [node_id for node_id, wave in wave_results.items() if not wave.get("ok")]
+                run.manifest["integrity_events"].append({"type": "DAG_WAVE_FAILED", "detail": failed_nodes})
+                run.save_manifest()
+                lifecycle.transition_if(run, "RUNNING", "FAILED", reason="dag_wave_failed")
+                update_public_status(run, state="FAILED")
+                return
+        else:
+            results = Scheduler(config.max_concurrency).run(
+                specs, on_update=on_update_with_telemetry, on_result=on_result
+            )
     except BaseException:
         _cleanup_worker_groups(run)
         raise
@@ -1163,6 +1248,9 @@ def run_existing(root: str | Path, run_id: str) -> None:
             lifecycle.transition_if(run, "VERIFYING", "FAILED", reason="no_valid_candidate")
             update_public_status(run, state="FAILED")
             return
+        _record_run_usage(run, root, str(run.manifest.get("strategy") or "race"))
+        if _team_integration_gate(run, quorum):
+            return
         # Legacy state must not report COMPLETED before verdict freeze/reveal;
         # quorum.partial_quorum carries degradation instead (wait/poll race removed).
         build_judge_packet(run, root)
@@ -1206,8 +1294,15 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     deep_config = _config_from_dict(run.manifest["config"]).deep or {}
                 except Exception:
                     deep_config = {}
+                from .strategy.budget import strategy_ledger
+
+                strategy_led = strategy_ledger(
+                    strategy,
+                    config_from_dict(run.manifest["config"]) if False else run_config_for_ledger(run),
+                )
                 deep_report = run_deep_review(
                     run.run_dir,
+                    ledger=strategy_led,
                     top_k=int(deep_config.get("top_k", 5)),
                     planned_logical_calls=int(deep_config.get("planned_logical_calls", 11)),
                     hard_cap=int(deep_config.get("hard_cap", 12)),
@@ -1233,3 +1328,72 @@ def run_existing(root: str | Path, run_id: str) -> None:
     except Exception as exc:
         run.manifest["integrity_events"].append({"type": "JUDGE_PACKET_FAILED", "detail": str(exc)})
         update_public_status(run, state="FAILED")
+
+
+def run_config_for_ledger(run):
+    """Resolve the run config for strategy-budget caps (single authority)."""
+    from .config import config_from_dict as _config_from_dict
+
+    try:
+        return _config_from_dict(run.manifest.get("config") or {})
+    except Exception:
+        from .config import default_config as _default
+
+        return _default()
+
+
+def _record_run_usage(run, root, strategy: str) -> None:
+    """C-T07: one usage record per run finalization (observed facts only;
+    unknown tokens/cost stay null + warnings, never 0)."""
+    try:
+        from .runtime.usage import record_usage
+        from .strategy.budget import strategy_ledger
+
+        ledger = strategy_ledger(strategy, run_config_for_ledger(run))
+        if ledger.budget_reached("logical_stage_calls"):
+            from .runtime.events import append as append_event
+
+            append_event(
+                run.run_dir / "events.jsonl",
+                "STRATEGY_BUDGET_REACHED",
+                {"strategy": strategy, "metric": "logical_stage_calls", "cap": ledger.hard_cap},
+                idempotency_key=f"budget:{run.manifest['run_id']}:{strategy}:logical_stage_calls:{ledger.hard_cap}",
+                stream_id=run.manifest["run_id"],
+                run_id=run.manifest["run_id"],
+            )
+        record_usage(
+            run.run_dir,
+            run_id=run.manifest["run_id"],
+            strategy=strategy,
+            scope="run",
+            attempt_id="finalize",
+            cli_invocations=len(run.manifest.get("workers") or {}),
+            duration_seconds=None,
+            concurrency=run.manifest.get("config", {}).get("max_concurrency"),
+        )
+    except Exception:
+        # Usage accounting must never fail a run; the absence is itself visible
+        # as a missing usage record in the audit.
+        return
+
+
+def _team_integration_gate(run, quorum: dict) -> bool:
+    """Team runs stop at AWAITING_INTEGRATION until an operator records the
+    integration decision (manifest['team_integration_ok']); heterogeneous
+    subtasks are never auto-judged. Returns True when the caller must stop."""
+    if run.manifest.get("strategy") != "team":
+        return False
+    if run.manifest.get("team_integration_ok") is not None:
+        return False
+    from .runtime import lifecycle
+
+    lifecycle.append_run_event(
+        run,
+        "TEAM_INTEGRATION_PENDING",
+        {"valid_count": quorum.get("valid_count"), "reason": "team subtasks await operator integration"},
+        key=f"team-integration-pending:{run.manifest['run_id']}",
+    )
+    run.manifest["awaiting_integration"] = True
+    run.save_manifest()
+    update_public_status(run, state="AWAITING_INTEGRATION")
+    return True

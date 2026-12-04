@@ -21,20 +21,73 @@
     "plan_hash"
   ],
   "properties": {
-    "version": {"type": "integer", "minimum": 1},
-    "task_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-    "input_hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-    "workspace_type": {"type": "string", "enum": ["Document", "Build"]},
-    "race_type": {"type": "string", "enum": ["Mission", "Track", null]},
-    "review_depth": {"type": "string", "enum": ["Standard", "Deep"]},
-    "strategy": {"type": "string", "enum": ["direct", "review", "race", "debate", "team", "hybrid"]},
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "task_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "input_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "workspace_type": {
+      "type": "string",
+      "enum": [
+        "Document",
+        "Build"
+      ]
+    },
+    "race_type": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "Mission",
+        "Track",
+        null
+      ]
+    },
+    "review_depth": {
+      "type": "string",
+      "enum": [
+        "Standard",
+        "Deep"
+      ]
+    },
+    "strategy": {
+      "type": "string",
+      "enum": [
+        "direct",
+        "review",
+        "race",
+        "debate",
+        "team",
+        "hybrid"
+      ]
+    },
     "execution_plan": {
       "type": "object",
-      "required": ["plan_hash", "policy_hash"],
+      "required": [
+        "plan_hash",
+        "policy_hash"
+      ],
       "properties": {
-        "plan_hash": {"type": "string"},
-        "policy_hash": {"type": "string"},
-        "pack_ref": {"type": ["string", "null"]}
+        "plan_hash": {
+          "type": "string"
+        },
+        "policy_hash": {
+          "type": "string"
+        },
+        "pack_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
       }
     },
     "nodes": {
@@ -42,51 +95,132 @@
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["node_id", "role", "task_ref"],
+        "required": [
+          "node_id",
+          "role",
+          "task_ref"
+        ],
         "properties": {
-          "node_id": {"type": "string"},
-          "role": {"type": "string"},
-          "task_ref": {"type": "string"},
+          "node_id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "task_ref": {
+            "type": "string"
+          },
           "dependencies": {
             "type": "array",
-            "items": {"type": "string"}
+            "items": {
+              "type": "string"
+            }
           },
-          "agent_ref": {"type": ["string", "null"]},
-          "acceptance_ref": {"type": ["string", "null"]},
+          "agent_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "acceptance_ref": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "budget": {
             "type": "object",
             "properties": {
-              "logical_stage_calls": {"type": ["integer", "null"]},
-              "tokens": {"type": ["integer", "null"]},
-              "duration_seconds": {"type": ["integer", "null"]},
-              "concurrency": {"type": ["integer", "null"]}
+              "logical_stage_calls": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "tokens": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "duration_seconds": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "concurrency": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
             }
           },
-          "baseline_group": {"type": ["string", "null"]}
+          "baseline_group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
         },
         "additionalProperties": false
       }
     },
-    "risk": {"type": ["string", "null"]},
+    "risk": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "permissions": {
       "type": "object",
       "properties": {
-        "network": {"type": "boolean"},
-        "shell": {"type": "boolean"},
-        "file_write": {"type": "boolean"}
+        "network": {
+          "type": "boolean"
+        },
+        "shell": {
+          "type": "boolean"
+        },
+        "file_write": {
+          "type": "boolean"
+        }
       }
     },
     "limits": {
       "type": "object",
       "properties": {
-        "max_concurrency": {"type": "integer"},
-        "max_total_budget_usd": {"type": ["number", "null"]},
-        "max_duration_seconds": {"type": ["integer", "null"]}
+        "max_concurrency": {
+          "type": "integer"
+        },
+        "max_total_budget_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "max_duration_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
       }
     },
-    "selection_reason": {"type": "string"},
-    "policy_hash": {"type": "string"},
-    "plan_hash": {"type": "string"},
-    "pack_ref": {"type": ["string", "null"]}
+    "selection_reason": {
+      "type": "string"
+    },
+    "policy_hash": {
+      "type": "string"
+    },
+    "plan_hash": {
+      "type": "string"
+    },
+    "pack_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
   }
 }

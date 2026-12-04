@@ -153,6 +153,7 @@ def determine_quorum(
     *,
     strategy: str = "race",
     integration_ok: bool | None = None,
+    candidate_groups: list[list[str]] | None = None,
 ) -> dict[str, Any]:
     """Strategy-aware quorum (C-T02/C-T03):
     - direct: 1/1 valid -> READY_FOR_VERIFICATION, never "degraded", ranking forbidden.
@@ -171,6 +172,11 @@ def determine_quorum(
     else:
         status = "READY_FOR_JUDGE"
         ranking_allowed = True
+    if strategy == "hybrid":
+        # Cross-baseline candidates are never compared: ranking needs >= 2
+        # valid candidates sharing one (task_ref, baseline_group) group.
+        groups = candidate_groups or []
+        ranking_allowed = any(len(group) >= 2 for group in groups)
     if strategy == "team":
         ranking_allowed = False
         integration_ok = bool(integration_ok) if integration_ok is not None else None
@@ -259,9 +265,30 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
         valid_count,
         len(run.manifest["workers"]),
         strategy=str(run.manifest.get("strategy") or "race"),
+        integration_ok=run.manifest.get("team_integration_ok") if run.manifest.get("strategy") == "team" else None,
+        candidate_groups=_candidate_baseline_groups(run),
     )
     run.manifest["quorum"] = quorum
     run.manifest["state"] = "RESULTS_FROZEN"
     run.save_manifest()
     run.save_public_status()
     return quorum
+
+
+def _candidate_baseline_groups(run: Run) -> list[list[str]]:
+    """Valid candidates grouped by their plan node's (task_ref, baseline_group)."""
+    plan = run.manifest.get("execution_plan")
+    nodes = plan.get("nodes") if isinstance(plan, dict) else None
+    if not nodes:
+        return []
+    node_by_agent = {str(node.get("agent_ref")): node for node in nodes if node.get("agent_ref")}
+    groups: dict[tuple, list[str]] = {}
+    for worker_id, worker in run.manifest["workers"].items():
+        if not worker.get("eligible"):
+            continue
+        node = node_by_agent.get(str(worker_id))
+        if not node:
+            continue
+        key = (str(node.get("task_ref")), str(node.get("baseline_group") or node.get("node_id")))
+        groups.setdefault(key, []).append(worker_id)
+    return [members for members in groups.values()]

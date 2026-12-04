@@ -1,0 +1,356 @@
+"""Gate C round-2 remediation tests (P1-A..P1-E + P2s).
+
+P1-A frozen plan validation (CLI --plan-hash recompute), CLI integrate.
+P1-B R11b narrowed to review/debate (team/hybrid Deep freeze not dead-ended).
+P1-C usage emission at finalization, hybrid same-baseline quorum groups.
+P1-D pack injection end-to-end (workspace pack/ + oracle exclusion + Web pack_ref).
+P1-E Web run creation carries strategy/review_depth/pack_ref.
+P2s loader permissions type guard.
+"""
+import json
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from arena.config import AgentConfig, default_config
+from arena.runner import start_run, wait_run
+from arena.results import determine_quorum
+from arena.strategy.taskpacks import PackInjectionError, pack_worker_view
+from arena.web import handles
+from arena.web.app import create_server
+
+ROOT = Path(__file__).resolve().parents[2]
+CLI = ROOT / "scripts" / "arena.py"
+FAKE = ROOT / "tests" / "fixtures" / "fake-cli" / "fake_agent.py"
+BUILTIN_PACK = ROOT / "packs" / "financial-reconciliation" / "1.0.0"
+
+TASK = "# Task\nReconcile the seeded ledger.\n"
+
+
+def _config(strategy="race", workers=("claude",)):
+    config = default_config()
+    config.strategy = strategy
+    config.agents = {name: AgentConfig(command=str(FAKE), enabled=True) for name in workers}
+    return config
+
+
+class _Case(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.source = self.root / "source"
+        self.source.mkdir()
+        (self.source / "ledger.md").write_text("# Ledger\nSeeded anomaly: amount mismatch 165.00.\n")
+        self.task = self.root / "TASK.md"
+        self.task.write_text(TASK)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+
+class PlanHashCliTests(_Case):
+    """P1-A: CLI --plan-hash read + canonical recompute validation."""
+
+    def _cli(self, *args):
+        return subprocess.run(
+            [sys.executable, str(CLI), *args, "--root", str(self.root)],
+            capture_output=True, text=True, timeout=120,
+        )
+
+    def test_mismatched_plan_hash_is_refused(self):
+        started = self._cli("start", "--task", str(self.task), "--input", str(self.source),
+                            "--strategy", "race", "--plan-hash", "0" * 64)
+        self.assertEqual(started.returncode, 2)
+        self.assertIn("PLAN_MISMATCH", started.stdout)
+        # no run finished for the refused start (no manifest.json under runs/)
+        self.assertEqual([], list((self.root / "runs").glob("*/manifest.json")))
+
+    def test_matching_plan_hash_starts_the_run(self):
+        from arena.config import resolve_config
+        from arena.strategy.planner import build_execution_plan
+        from arena.workspaces import content_input_hash
+
+        config_path = self.root / "race-config.json"
+        config_path.write_text(json.dumps(default_config().to_dict() | {
+            "agents": {"claude": {"command": str(FAKE), "enabled": True},
+                       "codex": {"command": str(FAKE), "enabled": True}},
+        }))
+
+        resolved = resolve_config(config_path, root=self.root)
+        expected = build_execution_plan(
+            task_text=TASK,
+            input_hash=content_input_hash(self.source, workspace_type="Document"),
+            workspace_type="Document",
+            race_type=resolved.config.race_type,
+            review_depth="Standard",
+            strategy="race",
+            permissions={},
+            limits={},
+            risk=None,
+            pack_ref=None,
+            strategy_budget=getattr(resolved.config, "strategy_budget", {}),
+        )
+        started = self._cli("start", "--task", str(self.task), "--input", str(self.source),
+                            "--config", str(config_path),
+                            "--strategy", "race", "--plan-hash", expected["plan_hash"])
+        self.assertEqual(started.returncode, 0, started.stderr or started.stdout)
+        final = wait_run(self.root, json.loads(started.stdout)["run_id"], timeout=180)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+
+    def test_plan_hash_bound_to_pack_ref(self):
+        # A plan frozen WITH a pack must not be reusable without it.
+        from arena.strategy.planner import build_execution_plan
+        from arena.workspaces import content_input_hash
+
+        with_pack = build_execution_plan(
+            task_text=TASK,
+            input_hash=content_input_hash(self.source, workspace_type="Document"),
+            workspace_type="Document",
+            race_type="Mission",
+            review_depth="Standard",
+            strategy="race",
+            permissions={},
+            limits={},
+            risk=None,
+            pack_ref="financial-reconciliation",
+            strategy_budget=default_config().strategy_budget,
+        )
+        without_pack = build_execution_plan(
+            task_text=TASK,
+            input_hash=content_input_hash(self.source, workspace_type="Document"),
+            workspace_type="Document",
+            race_type="Mission",
+            review_depth="Standard",
+            strategy="race",
+            permissions={},
+            limits={},
+            risk=None,
+            pack_ref=None,
+            strategy_budget=default_config().strategy_budget,
+        )
+        self.assertNotEqual(with_pack["plan_hash"], without_pack["plan_hash"])
+
+
+class TeamIntegrationCliTests(_Case):
+    """P1-A/P1-C: team runs stop at AWAITING_INTEGRATION; CLI integrate decides."""
+
+    def test_team_run_waits_for_integration_then_accepts(self):
+        run_id = start_run(self.root, self.task, self.source, _config("team", ("claude",)))
+        final = wait_run(self.root, run_id, timeout=60)
+        self.assertEqual(final["state"], "AWAITING_INTEGRATION")
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertIsNone(manifest.get("team_integration_ok"))
+        self.assertTrue(manifest.get("awaiting_integration"))
+
+        result = subprocess.run(
+            [sys.executable, str(CLI), "integrate", run_id, "--decision", "accept",
+             "--reason", "operator integrated the two subtasks", "--root", str(self.root)],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertEqual(json.loads(result.stdout)["integration"], "accept")
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertTrue(manifest["team_integration_ok"])
+        events = [json.loads(line) for line in (self.root / "runs" / run_id / "events.jsonl").read_text().splitlines() if line.strip()]
+        self.assertIn("TEAM_INTEGRATION_PENDING", {e.get("kind") for e in events})
+        self.assertIn("TEAM_INTEGRATION_DECIDED", {e.get("kind") for e in events})
+
+    def test_integrate_reject_marks_rejected(self):
+        run_id = start_run(self.root, self.task, self.source, _config("team", ("claude",)))
+        wait_run(self.root, run_id, timeout=60)
+        result = subprocess.run(
+            [sys.executable, str(CLI), "integrate", run_id, "--decision", "reject",
+             "--reason", "integration failed", "--root", str(self.root)],
+            capture_output=True, text=True, timeout=60,
+        )
+        self.assertEqual(result.returncode, 0)
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertFalse(manifest["team_integration_ok"])
+
+
+class HybridQuorumTests(_Case):
+    """P1-C: hybrid ranking only within one (task_ref, baseline_group)."""
+
+    def test_ranking_requires_two_same_group_candidates(self):
+        quorum = determine_quorum(
+            valid_count=3, requested_count=6, strategy="hybrid",
+            candidate_groups=[["w1", "w2"], ["w3"]],
+        )
+        self.assertTrue(quorum["ranking_allowed"])
+
+    def test_single_candidate_per_group_forbids_ranking(self):
+        quorum = determine_quorum(
+            valid_count=3, requested_count=3, strategy="hybrid",
+            candidate_groups=[["w1"], ["w2"], ["w3"]],
+        )
+        self.assertFalse(quorum["ranking_allowed"])
+
+
+class PackInjectionEndToEndTests(_Case):
+    """P1-D: --pack freezes + injects worker files; oracle never enters."""
+
+    def test_pack_injected_into_every_workspace(self):
+        config = _config("race", ("claude", "codex"))
+        config.workspace_root = str((self.root / "workspaces").resolve())
+        run_id = start_run(self.root, self.task, self.source, config, pack_ref="financial-reconciliation")
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(manifest["pack"]["pack_id"], "financial-reconciliation")
+        self.assertEqual(manifest["pack"]["source"], "builtin")
+        self.assertTrue(manifest["pack"]["pack_hash"])
+
+        # The pack is injected while the run is live (the runner cleans
+        # workspace dirs at the end, so presence is asserted before wait).
+        pack_workspaces = [d.parent for d in (self.root / "workspaces").glob("*/pack")] or [
+            d.parent for d in (self.root / "workspaces").rglob("pack") if d.is_dir()
+        ]
+        self.assertEqual(2, len(pack_workspaces))
+        for workspace in pack_workspaces:
+            injected = sorted(p.relative_to(workspace / "pack").as_posix() for p in (workspace / "pack").rglob("*") if p.is_file())
+            self.assertIn("worker-instructions.md", injected)
+            self.assertIn("RUBRIC.md", injected)
+            self.assertFalse(any("oracle" in part for part in injected))
+            self.assertFalse(any("golden-cases" in part for part in injected))
+        wait_run(self.root, run_id, timeout=90)
+
+    def test_unknown_pack_ref_refused(self):
+        with self.assertRaises(PackInjectionError):
+            start_run(self.root, self.task, self.source, _config("race", ("claude",)), pack_ref="no-such-pack")
+
+    def test_runtime_pack_resolves_after_import(self):
+        from arena.taskpacks.loader import import_pack
+
+        payload = {
+            "pack.yaml": json.dumps({
+                "id": "synthetic-pack", "version": "1.0.0", "min_core_version": "1.5.0",
+                "workspace_type": "Document", "roles": ["worker"],
+                "rubric": "seeded synthetic rubric", "evidence_rules": "numeric anchors",
+                "assertions": ["amounts tie"],
+            }),
+            "task-template.md": "# Synthetic task\n",
+            "worker-instructions.md": "Do the synthetic task.\n",
+        }
+        import_pack(self.root, pack_id="synthetic-pack", version="1.0.0",
+                    source_ref="test", authorization_ref="test-auth", pack_bytes=json.dumps(payload).encode())
+        run_id = start_run(self.root, self.task, self.source, _config("race", ("claude",)),
+                           pack_ref="synthetic-pack")
+        self.assertTrue(run_id)
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(manifest["pack"]["source"], "runtime")
+
+
+class WebPackAndPlanTests(_Case):
+    """P1-D/P1-E: Web run creation carries pack_ref/strategy; plan preview binds content."""
+
+    def setUp(self):
+        super().setUp()
+        self.config = default_config()
+        self.config.agents = {"claude": AgentConfig(command=str(FAKE), enabled=True)}
+        self.config.strategy = "race"
+        config_path = self.root / "web-config.json"
+        config_path.write_text(json.dumps(self.config.to_dict()))
+        self.input_handle = handles.register_handle(self.root, self.source, kind="input")["handle"]
+        self.config_handle = handles.register_handle(self.root, config_path, kind="config")["handle"]
+        self.server = create_server(self.root)
+        import threading
+
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self.cookie = None
+        self.csrf = None
+
+    def tearDown(self):
+        super().tearDown()
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+
+    def _request(self, method, path, body=None):
+        import http.client
+
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        payload = json.dumps(body) if body is not None else None
+        headers = {"Content-Type": "application/json", "Origin": f"http://127.0.0.1:{self.port}"}
+        if self.cookie:
+            headers["Cookie"] = self.cookie
+        if self.csrf:
+            headers["X-CSRF-Token"] = self.csrf
+        connection.request(method, path, body=payload, headers=headers)
+        response = connection.getresponse()
+        raw = response.read()
+        last_headers = dict(response.getheaders())
+        connection.close()
+        try:
+            return response.status, json.loads(raw.decode()) if raw else {}, last_headers
+        except json.JSONDecodeError:
+            return response.status, {"raw": raw.decode(errors="replace")}, last_headers
+
+    def _login(self):
+        status, _, headers = self._request("POST", "/api/v1/session/exchange",
+                                           {"code": self.server.app.sessions.issue_code(), "landing_path": "/"})
+        self.assertEqual(status, 200)
+        self.cookie = headers.get("Set-Cookie", "").split(";")[0]
+        _, session, _ = self._request("GET", "/api/v1/session")
+        self.csrf = session["csrf_token"]
+
+    def test_run_creation_with_pack_ref_strategy_and_depth(self):
+        self._login()
+        status, body, _ = self._request("POST", "/api/v1/runs", {
+            "task_text": TASK,
+            "input_handle": self.input_handle,
+            "config_ref": self.config_handle,
+            "workspace_type": "Document",
+            "strategy": "race",
+            "review_depth": "Standard",
+            "pack_ref": "financial-reconciliation",
+            "create_key": "web-pack-test",
+        })
+        self.assertEqual(status, 201, body)
+        manifest = json.loads((self.root / "runs" / body["run_id"] / "manifest.json").read_text())
+        self.assertEqual(manifest["strategy"], "race")
+        self.assertEqual(manifest["pack"]["pack_id"], "financial-reconciliation")
+
+    def test_unknown_pack_ref_is_404(self):
+        self._login()
+        status, body, _ = self._request("POST", "/api/v1/runs", {
+            "task_text": TASK,
+            "input_handle": self.input_handle,
+            "config_ref": self.config_handle,
+            "workspace_type": "Document",
+            "pack_ref": "no-such-pack",
+            "create_key": "web-pack-404",
+        })
+        self.assertEqual(status, 404)
+        self.assertEqual(body.get("error_code"), "PACK_NOT_FOUND")
+
+
+class LoaderPermissionGuardTests(unittest.TestCase):
+    """P2: permissions must be a JSON object, never a string/list."""
+
+    def test_permissions_string_raises_pack_error(self):
+        import arena.taskpacks.loader as loader
+
+        with self.assertRaises(loader.PackError):
+            loader.validate_pack(
+                {"id": "p", "version": "1.0.0", "min_core_version": "1.5.0",
+                 "workspace_type": "Document", "roles": ["worker"], "rubric": "r",
+                 "permissions": "network"},
+                Path("memory:p"), source="builtin",
+            )
+
+    def test_permissions_list_raises_pack_error(self):
+        import arena.taskpacks.loader as loader
+
+        with self.assertRaises(loader.PackError):
+            loader.validate_pack(
+                {"id": "p", "version": "1.0.0", "min_core_version": "1.5.0",
+                 "workspace_type": "Document", "roles": ["worker"], "rubric": "r",
+                 "permissions": ["network"]},
+                Path("memory:p"), source="builtin",
+            )
+
+
+if __name__ == "__main__":
+    unittest.main()

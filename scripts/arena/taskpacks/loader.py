@@ -73,7 +73,10 @@ def validate_pack(doc: dict[str, Any], pack_dir: Path, *, source: str = "builtin
         raise PackError("roles must be a non-empty list")
     if not isinstance(doc.get("rubric"), str) or not doc["rubric"].strip():
         raise PackError("rubric must be a non-empty string")
-    permitted = doc.get("permissions") or {}
+    permitted = doc.get("permissions")
+    if permitted is not None and not isinstance(permitted, dict):
+        raise PackError("permissions must be a JSON object")
+    permitted = permitted or {}
     if (permitted.get("network") or permitted.get("shell")) and source == "external" and not authorization_ref:
         raise PackError("external pack with network/shell permissions requires source + authorization")
     for template in (pack_dir / "output-templates").glob("*") if (pack_dir / "output-templates").exists() else []:

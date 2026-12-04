@@ -39,6 +39,7 @@ def build_execution_plan(
     pack_ref: str | None = None,
     nodes: list[dict[str, Any]] | None = None,
     selection_reason: str | None = None,
+    strategy_budget: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One canonical plan; canonical fields are hashed, ephemeral ones never."""
     if strategy not in STRATEGIES:
@@ -55,8 +56,10 @@ def build_execution_plan(
     if validation_error:
         raise PlanError(validation_error)
     task_hash = _sha256(task_text)
+    if selection_reason is None:
+        selection_reason = f"strategy={strategy}; review_depth={review_depth}"
     execution_part = [
-        "version",
+        1,
         task_hash,
         input_hash,
         workspace_type,
@@ -78,6 +81,7 @@ def build_execution_plan(
         permissions,
         limits,
         risk,
+        strategy_budget,
         pack_ref,
     ]
     policy_hash = _sha256(_canonical(policy_part))
@@ -95,7 +99,7 @@ def build_execution_plan(
         "risk": risk,
         "permissions": permissions,
         "limits": limits,
-        "selection_reason": selection_reason or f"strategy={strategy}; review_depth={review_depth}",
+        "selection_reason": selection_reason,
         "policy_hash": policy_hash,
         "plan_hash": plan_hash,
         "pack_ref": pack_ref,

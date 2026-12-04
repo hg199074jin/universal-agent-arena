@@ -85,6 +85,31 @@ async function renderTask(app) {
     if (!inputSelect.options.length) {
       error.textContent = "没有已授权输入目录。请先在命令行运行 doctor --register-input <路径>。";
     }
+    // Phase C (C-T04/T10): agent catalog + task packs for run creation.
+    try {
+      const agents = await api("/api/v1/agents");
+      const agentRow = el("div");
+      agentRow.appendChild(el("label", "Agent 目录（信息性）"));
+      const agentList = el("select", undefined, { id: "agent-catalog", disabled: true });
+      for (const agent of agents.agents || []) {
+        agentList.appendChild(el("option", `${agent.name || agent.id} (${agent.status || "unknown"})`));
+      }
+      if (!(agents.agents || []).length) agentList.appendChild(el("option", "（空）"));
+      agentRow.appendChild(agentList);
+      form.appendChild(agentRow);
+    } catch (err) { /* catalog is informational only */ }
+    try {
+      const packs = await api("/api/v1/packs");
+      const packSelect = document.getElementById("pack-select");
+      for (const pack of packs.packs || []) {
+        const option = el("option", `${pack.pack_id}@${pack.version} (${pack.workspace_type})`);
+        option.value = `${pack.pack_id}@${pack.version}`;
+        packSelect.appendChild(option);
+      }
+      if (!packSelect.options.length) {
+        error.textContent = "没有可用任务包，将以无包方式启动。";
+      }
+    } catch (err) { /* packs optional */ }
   } catch (err) {
     error.textContent = err.message;
   }
@@ -97,6 +122,9 @@ async function renderTask(app) {
       input_handle: String(data.get("input_handle") || ""),
       config_ref: String(data.get("config_ref") || "") || undefined,
       workspace_type: String(data.get("workspace_type") || "Document"),
+      review_depth: String(document.getElementById("review-depth-select")?.value || "Standard"),
+      strategy: String(document.getElementById("strategy-select")?.value || "race"),
+      pack_ref: String(document.getElementById("pack-select")?.value || "") || undefined,
       quick: data.get("quick") === "on",
       create_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
     };
@@ -315,20 +343,42 @@ boot().catch((err) => {
   app.replaceChildren(el("p", `初始化失败：${err.message}`, { class: "error" }));
 });
 
-// Phase C: strategy selector + plan preview + usage panel.
-document.getElementById("plan-preview-btn")?.addEventListener("click", async () => {
-  const strategy = document.getElementById("strategy-select")?.value || "race";
-  const response = await fetch("/api/v1/plans", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ task_text: document.getElementById("task")?.value || "", input_hash: "", workspace_type: "Document", strategy, review_depth: "Standard" }),
-  });
-  const plan = await response.json();
-  document.getElementById("plan-preview").textContent = JSON.stringify({ plan_hash: plan.plan_hash, policy_hash: plan.policy_hash }, null, 2);
+// Phase C: plan preview + usage panel — inside the routed task template,
+// authenticated through the shared api() helper (CSRF token + same-origin).
+document.addEventListener("click", async (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || target.id !== "plan-preview-btn") return;
+  const section = document.getElementById("plan-section");
+  section.hidden = false;
+  const form = document.getElementById("create-form");
+  const data = new FormData(form);
+  try {
+    const plan = await api("/api/v1/plans", {
+      method: "POST",
+      body: JSON.stringify({
+        task_text: String(data.get("task_text") || ""),
+        input_handle: String(data.get("input_handle") || ""),
+        workspace_type: String(data.get("workspace_type") || "Document"),
+        strategy: String(document.getElementById("strategy-select")?.value || "race"),
+        review_depth: String(document.getElementById("review-depth-select")?.value || "Standard"),
+        pack_ref: String(document.getElementById("pack-select")?.value || "") || undefined,
+      }),
+    });
+    document.getElementById("plan-preview").textContent = JSON.stringify({ plan_hash: plan.plan_hash, policy_hash: plan.policy_hash }, null, 2);
+  } catch (err) {
+    document.getElementById("plan-preview").textContent = `${err.code}: ${err.message}`;
+  }
 });
-document.getElementById("usage-btn")?.addEventListener("click", async () => {
-  const runId = prompt("run id:");
+
+document.addEventListener("click", async (event) => {
+  const target = event.target;
+  if (!(target instanceof HTMLElement) || target.id !== "usage-btn") return;
+  const runId = document.getElementById("run-id")?.textContent || sessionStorage.getItem("arena.last_run") || "";
   if (!runId) return;
-  const response = await fetch(`/api/v1/runs/${runId}/usage`);
-  document.getElementById("usage-panel").textContent = JSON.stringify(await response.json(), null, 2);
+  try {
+    const usage = await api(`/api/v1/runs/${runId}/usage`);
+    document.getElementById("usage-panel").textContent = JSON.stringify(usage, null, 2);
+  } catch (err) {
+    document.getElementById("usage-panel").textContent = `${err.code}: ${err.message}`;
+  }
 });

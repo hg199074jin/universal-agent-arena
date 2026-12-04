@@ -29,9 +29,41 @@
           <select name="workspace_type"><option>Document</option><option>Build</option></select>
         </label>
         <label><input type="checkbox" name="quick"> Quick（两名选手）</label>
+        <label>策略
+          <select name="strategy" id="strategy-select">
+            <option value="direct">direct</option>
+            <option value="review">review</option>
+            <option value="race" selected>race</option>
+            <option value="debate">debate</option>
+            <option value="team">team</option>
+            <option value="hybrid">hybrid</option>
+          </select>
+        </label>
+        <label>评审深度
+          <select name="review_depth" id="review-depth-select">
+            <option value="Standard" selected>Standard</option>
+            <option value="Deep">Deep</option>
+          </select>
+        </label>
+        <label>任务包（可选）
+          <select name="pack_ref" id="pack-select"><option value="">无</option></select>
+        </label>
         <button type="submit">启动赛马</button>
         <p id="create-error" role="alert" class="error"></p>
       </form>
+      <section id="plan-section" hidden>
+        <h3>冻结计划预览（CLI/Web/Skill 同哈希）</h3>
+        <button id="plan-preview-btn" type="button">Preview frozen plan</button>
+        <pre id="plan-preview"></pre>
+      </section>
+      <section id="run-status" hidden>
+        <h3>运行状态 <span id="run-state" class="badge"></span></h3>
+        <p>运行 ID：<code id="run-id"></code></p>
+        <ul id="slot-list"></ul>
+        <button id="cancel-run" type="button">取消整场</button>
+        <button id="usage-btn" type="button">查看本运行用量（未知成本可见）</button>
+        <pre id="usage-panel"></pre>
+      </section>
       <section id="run-status" hidden>
         <h3>运行状态 <span id="run-state" class="badge"></span></h3>
         <p>运行 ID：<code id="run-id"></code></p>
@@ -62,22 +94,5 @@
     </section>
   </template>
   <script src="/static/app.js" defer></script>
-  <section id="phase-c">
-    <h2>Phase C / V2.5</h2>
-    <label>Strategy
-      <select id="strategy-select">
-        <option value="direct">direct</option>
-        <option value="review">review</option>
-        <option value="race" selected>race</option>
-        <option value="debate">debate</option>
-        <option value="team">team</option>
-        <option value="hybrid">hybrid</option>
-      </select>
-    </label>
-    <button id="plan-preview-btn">Preview frozen plan</button>
-    <pre id="plan-preview"></pre>
-    <button id="usage-btn">Run usage (unknown cost visible)</button>
-    <pre id="usage-panel"></pre>
-  </section>
 </body>
 </html>

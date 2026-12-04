@@ -59,3 +59,75 @@ def _scan_for_oracle_leak(view: dict[str, Any]) -> list[str]:
             # "do not read oracle" is guidance, not a leak.
             leak_markers.append(key)
     return leak_markers
+
+
+def resolve_pack(root: Path, pack_ref: str) -> tuple[Path, dict]:
+    """Resolve '<pack_id>[@<version>]' against runtime (<root>/packs) then
+    built-in (<repo>/packs) packs; validate + freeze its hash."""
+    from ..taskpacks.loader import PackError, compute_pack_hash, validate_pack
+
+    if not isinstance(pack_ref, str) or not pack_ref.strip():
+        raise PackInjectionError("pack_ref must be '<pack_id>[@<version>]'")
+    pack_id, _, version = pack_ref.strip().partition("@")
+    repo_packs = Path(__file__).resolve().parents[3] / "packs"
+    for base, source in ((Path(root) / "packs", "runtime"), (repo_packs, "builtin")):
+        pack_dir = base / pack_id
+        if not pack_dir.is_dir():
+            continue
+        if version:
+            candidate = pack_dir / version
+            if not candidate.is_dir():
+                continue
+        else:
+            versions = sorted(d for d in pack_dir.iterdir() if d.is_dir() and (d / "pack.yaml").is_file())
+            if not versions:
+                continue
+            candidate = versions[-1]
+        try:
+            doc = __import__("json").loads((candidate / "pack.yaml").read_text())
+            validate_pack(doc, candidate, source=source)
+        except (PackError, ValueError, OSError) as exc:
+            raise PackInjectionError(f"pack {pack_ref} is not usable: {exc}") from exc
+        doc["pack_hash"] = compute_pack_hash(candidate)
+        doc["source"] = source
+        return candidate, doc
+    raise PackInjectionError(f"pack not found: {pack_ref}")
+
+
+def pack_worker_files(pack_dir: Path) -> dict[str, bytes]:
+    """Worker-visible pack files (contents). oracle/ and golden-cases/ are
+    NEVER included (sealed from worker workspaces)."""
+    pack_dir = Path(pack_dir)
+    view = pack_worker_view(pack_dir)
+    files: dict[str, bytes] = {}
+    for name in ("task-template.md", "worker-instructions.md"):
+        source = pack_dir / name
+        if source.is_file():
+            files[name] = source.read_bytes()
+    files["RUBRIC.md"] = (
+        f"# Rubric\n\n{view.get('rubric') or ''}\n\n# Evidence rules\n\n{view.get('evidence_rules') or ''}\n\n# Assertions\n\n"
+        + "\n".join(f"- {item}" for item in (view.get("assertions") or []))
+        + "\n"
+    ).encode()
+    for subdir in ("fixtures", "output-templates"):
+        base = pack_dir / subdir
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*")):
+            if path.is_file() and not any(part in ("oracle", "golden-cases", ".git") for part in path.relative_to(base).parts):
+                files[str(path.relative_to(pack_dir))] = path.read_bytes()
+    return files
+
+
+def inject_pack_into_workspace(workspace_root: Path, files: dict[str, bytes]) -> list[str]:
+    """Write the worker-visible pack files under <workspace>/pack/."""
+    written: list[str] = []
+    target_root = Path(workspace_root) / "pack"
+    for rel, raw in files.items():
+        destination = target_root / rel
+        if not destination.resolve().is_relative_to(target_root.resolve()):
+            raise PackInjectionError(f"pack file escapes the workspace: {rel}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(raw)
+        written.append(rel)
+    return written

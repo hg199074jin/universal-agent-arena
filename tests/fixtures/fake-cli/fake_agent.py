@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import os
+import sys
 import time
 from pathlib import Path
 
@@ -26,6 +27,15 @@ def main():
         result["tests"] = {"summary": "fake tests", "commands": ["python3 -m unittest"], "self_reported": True}
     Path("output/result.json").write_text(json.dumps(result) if os.environ.get("FAKE_INVALID") != "1" else {})
     Path("output/report.md").write_text("fake complete\n")
+    # The fake CLI speaks BOTH adapter shapes (chosen by argv[1]: claude
+    # uses "-p", codex uses "exec"). Real CLIs are unaffected.
+    if len(sys.argv) > 1 and sys.argv[1] == "exec":
+        print(json.dumps({
+            "type": "item.completed",
+            "item": {"type": "agent_message", "text": "fake complete"},
+        }))
+        print(json.dumps({"type": "turn.completed", "usage": {"total_tokens": 10}}))
+        return
     payload = {"is_error": False, "subtype": "success", "result": "fake complete"}
     model = os.environ.get("FAKE_MODEL")
     if model:

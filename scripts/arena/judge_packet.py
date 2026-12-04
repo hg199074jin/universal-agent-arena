@@ -181,7 +181,11 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
     baseline_hash = _baseline_hash(run)
     arbitration_hash = _latest_arbitration_hash(run)
     judge_reviews_hash = _judge_reviews_hash(run)
-    if run.manifest.get("review_depth") == "Deep":
+    if run.manifest.get("review_depth") == "Deep" and strategy in {"review", "debate"}:
+        # R11b binds the hashes the Deep review chain PRODUCES (baseline,
+        # arbitration, judge reviews). Team/Hybrid Deep runs freeze with their
+        # own bounds (strategy-aware quorum + gate.py) — binding hashes they
+        # never produce would deadlock their freeze.
         if not (baseline_hash and arbitration_hash and judge_reviews_hash):
             raise JudgePacketError("HASH_BINDING_INCOMPLETE: Deep verdict must bind baseline/arbitration/judge_review hashes")
     state_machine.validate_run_transition(canonical, "VERDICT_FROZEN")

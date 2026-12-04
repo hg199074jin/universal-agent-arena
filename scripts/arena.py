@@ -24,10 +24,11 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--task", required=True)
     start.add_argument("--input", required=True)
     start.add_argument("--config")
-    start.add_argument("--workspace-type", choices=["Document", "Build"])
-    start.add_argument("--review-depth", choices=["Standard", "Deep"])
+    start.add_argument("--workspace-type", choices=["Document", "Build"], default="Document")
+    start.add_argument("--review-depth", choices=["Standard", "Deep"], default="Standard")
     start.add_argument("--strategy", choices=["direct", "review", "race", "debate", "team", "hybrid"], default="race")
     start.add_argument("--plan-hash", default=None)
+    start.add_argument("--pack", default=None, help="task pack <id>[@<version>]")
     start.add_argument("--quick", action="store_true")
     start.add_argument("--rotation", type=int, default=0)
     start.add_argument("--allow-dirty", action="store_true")
@@ -101,6 +102,7 @@ def build_parser() -> argparse.ArgumentParser:
     plan_parser.add_argument("--strategy", default="race")
     plan_parser.add_argument("--review-depth", choices=["Standard", "Deep"], default="Standard")
     plan_parser.add_argument("--workspace-type", choices=["Document", "Build"], default="Document")
+    plan_parser.add_argument("--pack", default=None)
     plan_parser.add_argument("--root", default=".")
 
     packs_parser = subparsers.add_parser("packs", help="List built-in task packs")
@@ -111,6 +113,12 @@ def build_parser() -> argparse.ArgumentParser:
     escalate_parser.add_argument("--reason", required=True)
     escalate_parser.add_argument("--trigger", choices=["major_dispute", "insufficient_coverage", "deterministic_failure", "not_acceptance"], default="major_dispute")
     escalate_parser.add_argument("--root", default=".")
+
+    integrate_parser = subparsers.add_parser("integrate", help="Record the operator integration decision for a team run")
+    integrate_parser.add_argument("run_id")
+    integrate_parser.add_argument("--decision", choices=["accept", "reject"], required=True)
+    integrate_parser.add_argument("--reason", required=True)
+    integrate_parser.add_argument("--root", default=".")
 
     internal = subparsers.add_parser("_run", help=argparse.SUPPRESS)
     internal.add_argument("run_id")
@@ -154,6 +162,40 @@ def main(argv=None) -> int:
             except PreflightError as exc:
                 print(json.dumps({"error": str(exc), "model_preflight": exc.report}, ensure_ascii=False))
                 return 2
+        pack_ref = args.pack
+        if pack_ref:
+            import arena.strategy.taskpacks as _packs
+
+            try:
+                _packs.resolve_pack(args.root, pack_ref)
+            except _packs.PackInjectionError as exc:
+                print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+                return 2
+        if args.plan_hash:
+            # Frozen-plan reuse must bind the SAME task/input/parameters.
+            import arena.strategy.planner as _planner
+            import arena.workspaces as _workspaces
+
+            try:
+                expected = _planner.build_execution_plan(
+                    task_text=Path(args.task).read_text(),
+                    input_hash=_workspaces.content_input_hash(Path(args.input), workspace_type=args.workspace_type),
+                    workspace_type=args.workspace_type,
+                    race_type=config.race_type,
+                    review_depth=args.review_depth,
+                    strategy=config.strategy,
+                    permissions={},
+                    limits={},
+                    risk=None,
+                    pack_ref=pack_ref,
+                    strategy_budget=getattr(config, "strategy_budget", {}),
+                )
+            except _planner.PlanError as exc:
+                print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+                return 2
+            if expected["plan_hash"] != args.plan_hash:
+                print(json.dumps({"error": "PLAN_MISMATCH", "detail": "plan_hash does not match the requested task/input/parameters"}, ensure_ascii=False))
+                return 2
         run_id = start_run(
             args.root,
             args.task,
@@ -166,6 +208,7 @@ def main(argv=None) -> int:
             allow_dirty=args.allow_dirty,
             preflight_report=preflight_report,
             config_source={"source": resolved.source, "path": resolved.path},
+            pack_ref=pack_ref,
         )
         result = {"run_id": run_id, "status": status_run(args.root, run_id)}
         if preflight_report:
@@ -394,24 +437,27 @@ def main(argv=None) -> int:
         )
         return 0
     if args.command == "plan":
+        import arena.config as _cfg
         from arena.strategy.planner import PlanError, build_execution_plan
-        from arena.workspaces import document_manifest
-
-        task_text = Path(args.task).read_text()
         from arena.workspaces import content_input_hash
 
+        resolved = _cfg.resolve_config(None, root=args.root)
+        config = resolved.config
+        task_text = Path(args.task).read_text()
         input_hash = content_input_hash(Path(args.input), workspace_type=args.workspace_type)
         try:
             plan = build_execution_plan(
                 task_text=task_text,
                 input_hash=input_hash,
                 workspace_type=args.workspace_type,
-                race_type=None,
+                race_type=config.race_type,
                 review_depth=args.review_depth,
                 strategy=args.strategy,
                 permissions={},
                 limits={},
                 risk=None,
+                pack_ref=args.pack,
+                strategy_budget=getattr(config, "strategy_budget", {}),
             )
         except PlanError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
@@ -458,6 +504,33 @@ def main(argv=None) -> int:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
         print(json.dumps({"version": record["version"], "trigger": record["trigger"]}, ensure_ascii=False))
+        return 0
+
+    if args.command == "integrate":
+        import arena.judge_packet as _judge_packet
+        import arena.runner as _runner
+        import arena.runtime.lifecycle as _lifecycle
+
+        run = _runner.load_run(args.root, args.run_id)
+        if run.manifest.get("strategy") != "team":
+            print(json.dumps({"error": "integration decision applies to team runs only"}, ensure_ascii=False))
+            return 2
+        accepted = args.decision == "accept"
+        run.manifest["team_integration_ok"] = accepted
+        run.manifest["awaiting_integration"] = False
+        _lifecycle.append_run_event(
+            run,
+            "TEAM_INTEGRATION_DECIDED",
+            {"decision": args.decision, "reason": args.reason[:200]},
+            key=f"team-integration-decided:{run.manifest['run_id']}:{args.decision}",
+        )
+        run.save_manifest()
+        if accepted:
+            _judge_packet.build_judge_packet(run, args.root)
+            _runner.update_public_status(run, state="AWAITING_JUDGE")
+        else:
+            _runner.update_public_status(run, state="INTEGRATION_REJECTED")
+        print(json.dumps({"run_id": args.run_id, "integration": args.decision}, ensure_ascii=False))
         return 0
 
     if args.command == "decision":

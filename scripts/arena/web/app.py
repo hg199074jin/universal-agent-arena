@@ -145,26 +145,46 @@ class ArenaApp:
             # A web run request may choose the run strategy.
             config.strategy = requested_strategy
         if body.get("plan_hash"):
-            # Reuse a frozen plan: 404 when missing, 409 on content mismatch.
-            plan_path = Path(self.root) / "plans" / f"{body['plan_hash']}.json"
-            if not plan_path.is_file():
-                raise ApiError(404, "PLAN_NOT_FOUND", "no persisted plan matches plan_hash")
+            # Reuse a frozen plan: recompute the canonical hash from THIS
+            # request and compare — a supplied hash for different task/input/
+            # content is refused (C-T01 plan binding).
+            from hashlib import sha256
+            from arena.strategy.planner import PlanError as _PlanError
+            from arena.strategy.planner import build_execution_plan as _build_plan
+            from arena.workspaces import content_input_hash as _content_hash
+
             try:
-                persisted = json.loads(plan_path.read_text())
-            except (OSError, json.JSONDecodeError) as exc:
-                raise ApiError(409, "STREAM_CORRUPT", f"plan unreadable: {exc}")
-            if (
-                persisted.get("plan_hash") != body["plan_hash"]
-                or persisted.get("strategy") != requested_strategy
-                or persisted.get("review_depth") != body.get("review_depth", "Standard")
-            ):
-                raise ApiError(409, "PLAN_MISMATCH", "plan_hash does not match the requested run parameters")
+                expected_plan = _build_plan(
+                    task_text=task_text,
+                    input_hash=_content_hash(input_path, workspace_type=workspace_type),
+                    workspace_type=workspace_type,
+                    race_type=config.race_type,
+                    review_depth=body.get("review_depth", "Standard"),
+                    strategy=config.strategy,
+                    permissions=body.get("permissions") or {},
+                    limits=body.get("limits") or {},
+                    risk=body.get("risk"),
+                    pack_ref=pack_ref,
+                    strategy_budget=getattr(config, "strategy_budget", {}),
+                )
+            except _PlanError as exc:
+                raise ApiError(422, "INVALID_PLAN", str(exc))
+            if expected_plan["plan_hash"] != body["plan_hash"]:
+                raise ApiError(409, "PLAN_MISMATCH", "plan_hash does not match the requested task/input/parameters")
         if body.get("review_depth") == "Deep" and config.strategy not in {"review", "debate", "team", "hybrid"}:
             # Deep is gated on the EFFECTIVE strategy (request override or the
             # referenced config), never on the request body alone.
             raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review requires strategy=review, debate, team or hybrid")
         if body.get("review_depth") == "Standard" and config.strategy == "debate":
             raise ApiError(422, "DEEP_UNSUPPORTED", "debate strategy requires review_depth=Deep")
+        pack_ref = body.get("pack_ref") or body.get("pack")
+        if pack_ref:
+            from ..strategy.taskpacks import PackInjectionError, resolve_pack
+
+            try:
+                resolve_pack(self.root, str(pack_ref))
+            except PackInjectionError as exc:
+                raise ApiError(404, "PACK_NOT_FOUND", str(exc))
         preflight_report = None
         if config.model_expectations:
             try:
@@ -187,6 +207,7 @@ class ArenaApp:
                 rotation=int(body.get("rotation", 0) or 0),
                 preflight_report=preflight_report,
                 config_source={"source": resolved.source, "path": resolved.path},
+                pack_ref=pack_ref,
             )
         except ConfigError as exc:
             raise ApiError(422, "INVALID_CONFIG", str(exc))
@@ -769,8 +790,18 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         from ..strategy.planner import PlanError, build_execution_plan
 
         task_text = body.get("task_text")
-        input_hash = str(body.get("input_hash") or "")
         workspace_type = body.get("workspace_type", "Document")
+        input_hash = str(body.get("input_hash") or "")
+        if not input_hash and body.get("input_handle"):
+            # Content hash computed server-side from the authorized handle.
+            try:
+                entry = resolve_handle(self.root, body["input_handle"])
+                from ..workspaces import content_input_hash
+
+                input_hash = content_input_hash(Path(entry["path"]), workspace_type=workspace_type)
+            except HandleError as exc:
+                raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
+        pack_ref = body.get("pack_ref") or body.get("pack")
         race_type = body.get("race_type")
         review_depth = body.get("review_depth", "Standard")
         strategy = body.get("strategy") or "race"
@@ -785,6 +816,8 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 permissions=body.get("permissions") or {},
                 limits=body.get("limits") or {},
                 risk=body.get("risk"),
+                pack_ref=pack_ref,
+                strategy_budget=body.get("strategy_budget") or {},
             )
         except PlanError as exc:
             raise ApiError(422, "INVALID_PLAN", str(exc))
@@ -927,7 +960,12 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 Path(root) / "runs" / run_id / "events.jsonl",
                 "ESCALATION_REJECTED",
                 {"reason": str(exc)[:200], "trigger": body.get("trigger")},
-                idempotency_key=f"escalation-rejected:{run_id}:{body.get('trigger')}:{hashlib.sha256(str(exc).encode()).hexdigest()[:16]}",
+                # The key must bind the REQUEST (normalized reason), not the
+                # exception wording — the same request rejected twice is one event.
+                idempotency_key=(
+                    f"escalation-rejected:{run_id}:{body.get('trigger')}:"
+                    f"{hashlib.sha256((str(body.get('reason') or '') + '|' + str(body.get('trigger') or '')).encode()).hexdigest()[:16]}"
+                ),
                 stream_id=run_id,
                 run_id=run_id,
             )

@@ -67,15 +67,27 @@ class SixStrategyE2ETests(unittest.TestCase):
         with self.assertRaises(Exception):
             start_run(self.root, self.task, self.source, config)
 
-    def test_team_and_hybrid_accept_deep(self):
-        for strategy in ("team", "hybrid"):
-            config = _config(strategy, ("claude", "codex"))
-            config.review_depth = "Deep"
-            run_id = start_run(self.root, self.task, self.source, config)
-            final = wait_run(self.root, run_id, timeout=60)
-            self.assertEqual(final["state"], "AWAITING_JUDGE")
-            manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
-            self.assertEqual(manifest["strategy"], strategy)
+    def test_hybrid_accepts_deep_and_ranks(self):
+        # hybrid reaches the judge when >= 2 valid candidates share a
+        # (task_ref, baseline_group); single-candidate groups never rank.
+        config = _config("hybrid", ("claude", "codex"))
+        config.review_depth = "Deep"
+        run_id = start_run(self.root, self.task, self.source, config)
+        final = wait_run(self.root, run_id, timeout=60)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(manifest["strategy"], "hybrid")
+
+    def test_team_accepts_deep_then_waits_for_integration(self):
+        # team runs stop at the operator integration gate: heterogeneous
+        # subtasks are never auto-judged (C-T06).
+        config = _config("team", ("claude",))
+        config.review_depth = "Deep"
+        run_id = start_run(self.root, self.task, self.source, config)
+        final = wait_run(self.root, run_id, timeout=60)
+        self.assertEqual(final["state"], "AWAITING_INTEGRATION")
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(manifest["strategy"], "team")
 
     def test_business_class_pack_runs_four_worker_race(self):
         """C-T12: business-class synthetic task vs the fixed four-worker baseline."""
