@@ -218,10 +218,18 @@ class HistoryMetricsTests(WebHarness):
         self._login()
         status, body, _ = self.request("GET", "/api/v1/history/metrics")
         self.assertEqual(status, 200, body)
+        # R11: Web history/metrics consumes the SAME aggregation core as CLI
+        # history — one payload shape (tp/fp/pending/precision/recall), no
+        # legacy double-wrapping.
         self.assertEqual(body["cohorts"][0]["metric_definition_version"], "1.0")
-        panel = body["cohorts"][0]["precision_recall"]
-        self.assertIsNone(panel["precision"])
-        self.assertIn("no_truth", panel["status"])
+        cohort = body["cohorts"][0]
+        self.assertIn("tp", cohort)
+        self.assertIn("fp", cohort)
+        self.assertIn("pending", cohort)
+        self.assertIsNone(cohort["precision"])
+        self.assertIsNone(cohort["recall"])
+        # No mappings at all: honestly no verdicts (never invented truth).
+        self.assertIn("no_ver", cohort["status"])
 
 
 if __name__ == "__main__":
