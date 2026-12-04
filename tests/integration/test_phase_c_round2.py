@@ -520,21 +520,31 @@ class DeepReviewEntryTests(_Case):
         final = wait_run(self.root, run_id, timeout=180)
         self.assertEqual(final["state"], "AWAITING_JUDGE")
 
-    def test_cli_deep_debate_without_config_file(self):
-        # Discriminating variant: DEFAULT config + CLI overrides only —
-        # the R5 fix path (no in-file Deep declaration).
+    def test_cli_deep_debate_overrides_standard_race_config(self):
+        # Discriminating variant WITHOUT touching real CLIs: the config file
+        # declares race/Standard with fake agents (neither debate nor Deep
+        # in-file), so the Deep plan_hash can only come from the CLI overrides
+        # (R4 tree: execution_plan is None here -> the test fails there).
         import subprocess
 
+        config = default_config()  # race / Standard in-file
+        config.agents = {"claude": AgentConfig(command=str(FAKE), enabled=True),
+                         "codex": AgentConfig(command=str(FAKE), enabled=True)}
+        config_path = self.root / "standard-race-config.json"
+        config_path.write_text(json.dumps(config.to_dict()))
         result = subprocess.run(
             [sys.executable, str(CLI), "start", "--task", str(self.task), "--input", str(self.source),
-             "--strategy", "debate", "--review-depth", "Deep", "--root", str(self.root)],
+             "--config", str(config_path), "--strategy", "debate", "--review-depth", "Deep",
+             "--root", str(self.root)],
             capture_output=True, text=True, timeout=180,
-            env={**os.environ, "PYTHONPATH": "scripts"},
+            env={**{k: v for k, v in os.environ.items() if k != "ARENA_CONFIG"}, "PYTHONPATH": "scripts"},
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         run_id = json.loads(result.stdout)["run_id"]
         manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
         self.assertEqual(manifest["execution_plan"]["review_depth"], "Deep")
+        final = wait_run(self.root, run_id, timeout=180)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
 
     def test_cli_deep_hybrid_plan_hash_matches_web(self):
         from arena.strategy.planner import build_execution_plan
@@ -560,7 +570,7 @@ class DeepReviewEntryTests(_Case):
              "--review-depth", "Deep", "--plan-hash", expected["plan_hash"],
              "--root", str(self.root)],
             capture_output=True, text=True, timeout=180,
-            env={"PYTHONPATH": "scripts"},
+            env={**{k: v for k, v in os.environ.items() if k != "ARENA_CONFIG"}, "PYTHONPATH": "scripts"},
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         run_id = json.loads(result.stdout)["run_id"]

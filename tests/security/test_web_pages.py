@@ -10,7 +10,9 @@ from arena.web import handles
 from arena.web.app import create_server
 
 
-class WebPageTests(unittest.TestCase):
+class WebPageHarnessMixin:
+    """Shared local-server harness for the page tests."""
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
@@ -57,6 +59,10 @@ class WebPageTests(unittest.TestCase):
         self.assertEqual(status, 200)
         self.cookie = headers["Set-Cookie"].split(";")[0]
         self.csrf = json.loads(raw)["csrf_token"]
+
+
+class WebPageTests(WebPageHarnessMixin, unittest.TestCase):
+    """A05: three-page no-build workbench served safely (T25-T28 structure)."""
 
     def test_index_page_has_three_pages_and_no_third_party_resources(self):
         status, raw, headers = self.request("GET", "/")
@@ -108,11 +114,7 @@ class WebPageTests(unittest.TestCase):
             create_server(self.root, host="0.0.0.0")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
-class WebUiPlanBindingStructureTests(WebPageTests):
+class WebUiPlanBindingStructureTests(WebPageHarnessMixin, unittest.TestCase):
     """Round-6 (P1-REG-1): the UI must actually SUBMIT the previewed plan_hash
     (read before the one-shot reset) and invalidate previews on form change;
     the preview request must carry the same config_ref as the run submit."""
@@ -144,3 +146,7 @@ class WebUiPlanBindingStructureTests(WebPageTests):
         script = self._app_js()
         preview_block = script[script.find('id !== "plan-preview-btn"'):]
         self.assertIn("config_ref", preview_block[:1200])
+
+
+if __name__ == "__main__":
+    unittest.main()
