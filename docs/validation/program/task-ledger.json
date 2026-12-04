@@ -408,6 +408,15 @@
       "red_commit": null,
       "green_commit": "b77bda0",
       "evidence": "3 tests; sanitized export, hash-validated restore"
+    },
+    {
+      "id": "D-REM-R1",
+      "phase": "D",
+      "title": "Gate D round-1 FAIL remediation (10 P0 + 7 P1)",
+      "status": "implemented",
+      "red_commit": "b77bda0",
+      "green_commit": "9d90f83",
+      "evidence": "583 OK; metric semantics corrected, real history/export aggregation, dual-stream link, UI trap fixed, show pending view, track split+membership, schemas, CLI, api-contract, D-T13 e2e"
     }
   ],
   "tasks": []

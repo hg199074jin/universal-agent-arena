@@ -117,3 +117,9 @@
 - D03 metrics（2c3b3d0）：precision/recall point 去重（unresolved 单列）、独有贡献绝对数+分母、win rate 仅同类型可排名（非排名策略排除）、分母覆盖全部适用尝试、snapshot 带 metric_definition_version + cohort 分列 + legacy/小样本告警、推荐边界。
 - D04/D05（b77bda0）：/history/metrics 会话门禁 cohort 载荷；报告脱敏导出；备份/恢复 hash 校验、不复活 tombstone。
 - 全量 577 OK。Gate D 独立评审已派发；Windows/真实模型/渲染 BLOCKED → Phase F。
+
+## D40 — Gate D 首轮评审 FAIL → 第一轮整改（2026-12-04）
+
+- Gate D 评审 FAIL（10 P0 + 7 P1）：指标公式语义错误、/history/metrics 与 export_report 占位桩、UI 按钮入 hidden section（C 阶段陷阱复发）、confirm 未透传 provenance、link_trial_run 未写 run 流、缺 track/trial schema、缺 CLI/api-contract/D-T13 证据。
+- 整改 `9d90f83`（583 OK）：指标按评审语义修正；history/export 接真实权威流聚合；UI 按钮移出 hidden；confirm 复查 split/tombstone/已确认 + CLI/Web provenance 透传；show 支持 pending 预览 + tombstone 过滤 + ORACLE_VIEWED 唯一键；link_trial_run 双流 + events 幂等注册；restore hash 链 + 路径校验；track split 与 case 成员校验；schemas/CLI/api-contract/D-T13 e2e + phase-d README 全补齐。
+- 第二轮 diff-only 复审回派中；PASS → Gate D 终局（PARTIAL）→ Phase F。
