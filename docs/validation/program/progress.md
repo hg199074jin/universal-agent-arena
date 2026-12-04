@@ -159,3 +159,9 @@
 - R7 diff-only：产品代码 0 P0/P1（P1-REG-1 CLOSED）；唯一阻断 = 测试安全 P1-TEST-1：no-config debate 变体在此类机器上会真实拉起 Claude Code/Codex 进程（非幂等、遗留后台 runner，违反 D18/D30 受控授权）。pgrep 取证本机无遗留进程。
 - 整改：no-config 变体改为「配置文件声明 race/Standard + fake agents，CLI 覆盖 debate+Deep」（判别性保留：R4 树 execution_plan=None 必败）；两处 CLI e2e env 去除 ARENA_CONFIG 并保 PATH；test_web_pages 重构 mixin（去 5 项重复执行）+ __main__ 移文件尾。
 - 定向 4 项 OK；pgrep 运行前后均无真实 CLI 派生；全量回归后终局记录。
+
+## Gate C 终局 PARTIAL + Phase D 计划 rev2（2026-12-04）
+
+- R8 diff-only 终核 PASS-closure：当前树 0 P0/0 P1；Gate C 终局 PARTIAL（代码级闭环；Windows/真实模型 Deep 双模式/Mac Office 渲染实测 BLOCKED → Phase F）。评审路由：reviewer(magpie/group/reviewer)≠主开发(free-first)。
+- Phase D 计划 rev1 评审 APPROVE_WITH_FIXES（1 Critical C-1 + 11 Important）。rev2 已落实：C-1 权威存储唯一方案（catalog 事件流 + 版本化 artifacts，git 只存脱敏）；I-1 文件清单+验收矩阵；I-2 指标公式逐条（cohort 分列、metric_definition_version）；I-3 PointMapping 实体；I-4 版本/哈希冻结；I-5 config_fingerprint 定义；I-6 防泄漏字段+规则+负例；I-7 两步 confirm 门禁+错误码；I-8 trial 状态枚举+分母+TRIAL_LINKED；I-9 七页显式移交 Phase F；I-10 测试矩阵逐 D-T；I-11 tombstone 语义。
+- rev2 复审回派中；通过 → D01 RED→GREEN（先黄金集）。
