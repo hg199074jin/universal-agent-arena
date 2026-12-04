@@ -122,14 +122,14 @@
       "code_status": "PARTIAL",
       "automated_status": "PASS_AUTOMATED_ENGINEERING",
       "real_env_status": "NOT_RUN",
-      "attempt": 1,
-      "commit": null,
+      "attempt": 2,
+      "commit": "37b45e3",
       "evidence_refs": [
         "final-report.md"
       ],
       "reviewer": "main-agent",
       "blocker": "external execution pending operator authorization",
-      "next_action": "real authorized endpoint probe (external)"
+      "next_action": "Production chain wired: runner -> resolve_judge_evaluator(config.http_api) -> Deep judges/challengers/correction/chief; real endpoint probe BLOCKED_EXTERNAL (needs authorized endpoint/credential)"
     },
     {
       "task_id": "R08",
@@ -140,14 +140,14 @@
       "code_status": "PASS_AUTOMATED",
       "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 3,
-      "commit": "266fd48+",
+      "attempt": 2,
+      "commit": "37b45e3",
       "evidence_refs": [
         "tests/unit/review/test_phase_r_r06_r09.py"
       ],
       "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "round-2: hash binds verdict+reason; version immutable; whitespace reason refused"
+      "next_action": "Real stages implemented (two batch challengers w/ verified refs, correction withdraw/new-evidence rules, chief evidence arbitration w/ minority preservation); 15 RED->GREEN tests + 2 negative controls; real-model Deep probe BLOCKED_EXTERNAL"
     },
     {
       "task_id": "R09",
@@ -230,14 +230,14 @@
       "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 1,
-      "commit": "5584455",
+      "attempt": 2,
+      "commit": "37b45e3",
       "evidence_refs": [
         "final-report.md"
       ],
       "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "Gate R4 closed (ADR-R01)"
+      "next_action": "Scoped grant is READ-ONLY by default (ADR-R01); 7 negative tests (second session, write 403 RUN_READONLY, no widening, forged landing, replay, expiry, instance binding); negative-control verified"
     },
     {
       "task_id": "R14",
@@ -354,17 +354,17 @@
       "priority": "P1/P2",
       "test_ids": "R-T50",
       "code_status": "PASS_AUTOMATED",
-      "automated_status": "SUITE_GREEN_702_OK",
+      "automated_status": "SUITE_GREEN_726_OK",
       "real_env_status": "NOT_RUN",
-      "attempt": 2,
+      "attempt": 3,
       "commit": "5c2cb0e",
       "evidence_refs": [
         "final-report.md",
         "red-evidence.md"
       ],
-      "reviewer": "independent-reviewer-round-3-PASS",
+      "reviewer": "independent-reviewer-round-3-PASS + completion-audit-vs-50-item-matrix",
       "blocker": null,
-      "next_action": "round-3 PASS on round-2 scope; Important residuals N1-N4 + gap N5 closed with regression tests (negative-control verified); external BLOCKED items await operator authorization"
+      "next_action": "Round-3 PASS; residuals N1-N5 closed; completion audit closed R-T02/18/26/27/28/42 gaps; code Gate R PASS; external real probes BLOCKED (operator authorization)"
     }
   ]
 }

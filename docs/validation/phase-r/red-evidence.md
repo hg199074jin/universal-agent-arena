@@ -120,3 +120,36 @@ RED 回归：`test_read_path_never_writes_manifest`（断言 manifest 字节与 
 复跑：全量 702 OK（3 连绿；轮-3 期间两次 1-failure 偶发，11 次复跑
 [全量 3 + integration 4 + e2e 4 + cli_compat 4] 均无法复现，与本仓库已记载
 的 e2e 负载型 flake 特征一致，如实登记）。
+
+## 完成度审计（对照 08-acceptance-matrix 50 项逐项取证，2026-12-05）
+
+终审 PASS 后按验收矩阵逐项核对测试证据，发现**测试绿但验收项未满足**的真实缺口，
+全部 RED→GREEN 关闭（不以形式化测试冒充）：
+
+- **R-T27/R-T28/R-T26 真实智能评审（J02 未闭合的核心）**：Deep 的挑战/修正/仲裁阶段
+  是确定性脚手架——挑战只有两个编号占位，集中修正永远 `new_refs=[]`，仲裁永远
+  unresolved，且 **runner 从未传入 judge_evaluator（生产 Deep 永远 INCOMPLETE）**。
+  三轮评审均未抓到。RED：`tests/unit/review/test_phase_r_r08_real_review.py`
+  （首跑 11 项失败/错误，含 `No module named arena.review.evaluators`）。
+  GREEN 实现：`review/evaluators.py`（HttpJudgeEvaluator：judge/challenger/correction/
+  chief 同一协议，严格 JSON/schema fail-closed；`resolve_judge_evaluator` 从
+  `config.http_api` 构造，未配置/egress 未授权 → (None, reason)）；deep.py 两挑战者
+  各一次批量真实请求（refs 对冻结锚点核验、互不可见、每次调用记账）、集中修正
+  （撤回免新证据；新主张须新有效证据，`REF_NOT_NEW`/`REF_UNKNOWN` 拒绝；修订绑定
+  旧/新 hash，CORRECTION_RECORDED）、Chief 批量证据仲裁（匿名裁判输入、非投票、
+  证据支持的少数意见保留、无证据→unresolved，evidence_refs 绑定进 verdict hash）；
+  runner 接线并在 manifest 记录 `evaluator_source`。负控制：移除 Chief 证据守卫→
+  `test_chief_resolution_without_verifiable_evidence_is_unresolved` 红；移除新证据守卫→
+  `test_new_claim_requires_a_new_valid_ref` 红。runner 级：未配置→`evaluator_source=none:…`；
+  配置 loopback 不可达端点→真实接入、适配器失败如实 INCOMPLETE、无裁判携带分数。
+- **R-T42 scoped 授权只读**：scoped grant 原等同于全权（可 cancel/decide/reveal），违反
+  ADR-R01"默认最小读权限，明确批准写"。RED：`R13ScopedGrantNegativeTests`（7 项：
+  第二会话 403、写 403 RUN_READONLY、不扩权、伪造落地、重放 409、过期 401、实例绑定）。
+  GREEN：`Session.readonly_runs` + `_require_authorized` 按方法统一强制。负控制：
+  `readonly=True→False` 即红。
+- **R-T18 私有 oracle 不进 baseline**：补 `test_private_oracle_cannot_enter_baseline`。
+- **R-T04 manifest 删除 fail-closed**：补 `test_missing_manifest_fails_closed_never_fabricates`。
+- **R-T02 J01–J18 逐项证据**：`joint-review.md` 此前为存根（J02–J18 标 PENDING_REPRO
+  从未回写）——本轮逐项回填真实处置与测试。
+
+回归：**726 OK / 0 fail / 2 structured skip**。真实端到端模型 probe 仍 BLOCKED_EXTERNAL。

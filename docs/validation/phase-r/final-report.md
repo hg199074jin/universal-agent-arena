@@ -15,6 +15,8 @@
 | c98c682 / 4223f22 | CLI 兼容超时与报告口径 |
 | 266fd48 / 2b77668 | **Gate R 整改轮 1**（首轮独立终审 FAIL：3 Critical + 9 Important） |
 | 65e5945 | **Gate R 整改轮 2**（第二轮独立终审 FAIL：3 Critical + 4 Important；含一次性实测发现的关键竞态） |
+| 5c2cb0e / 5920c27 | **Gate R 整改轮 3**（第三轮独立终审 PASS on 轮-2 范围；残留 N1–N5 关闭） |
+| 37b45e3 | **完成度审计关闭**（对照 50 项验收矩阵：真实 Deep 阶段 + 生产链接线、scoped 授权只读、R-T18/R-T04/R-T02 证据） |
 
 ## 独立终审轮次（如实记录）
 
@@ -44,13 +46,13 @@
 | R04 真实评分（P0） | PASS_AUTOMATED | score_source 强制；无评估器 → INCOMPLETE；事件诚实 |
 | R05 独立基线 | PASS_AUTOMATED | 基线内容仅 task/input/rubric/extractor，候选派生被移除；篡改保护保留 |
 | R06 Review 1+1 | PASS_AUTOMATED | 冻结配置预算；嵌套 findings[].evidence_refs 核验 |
-| R07 HTTP 适配器 | PARTIAL（工程面 PASS，真实 probe 外部） | 协议适配/usage 分类/intent-result；真实端点需授权 |
-| R08 Deep 挑战/仲裁 | PASS_AUTOMATED | 裁定词受限（accepted/rejected/amended/unresolved+理由）；无首席 → 诚实 unresolved |
-| R09 预算账本 | PASS_AUTOMATED | 线程锁 + run 级共享文件账本（原子替换）；并发抢最后额度恰一赢家 |
+| R07 HTTP 适配器 | PASS_AUTOMATED（链路）+ 真实 probe BLOCKED_EXTERNAL | 协议适配/usage 分类/intent-result；**已接入 Deep 生产链**（runner→resolve_judge_evaluator）；真实端点需授权 |
+| R08 Deep 挑战/修正/仲裁 | PASS_AUTOMATED（协议级）+ 真实模型 BLOCKED_EXTERNAL | 两挑战者各一次批量真实请求（refs 核验、互不可见）；集中修正（撤回免新证据/新主张须新有效证据/旧新 hash 绑定）；Chief 证据仲裁（非投票、少数意见保留、无证据→unresolved）；无适配器 → 不伪造、INCOMPLETE |
+| R09 预算账本 | PASS_AUTOMATED | 线程锁 + run 级共享文件账本（原子替换）；并发抢最后额度恰一赢家；超 cap reached 落盘 |
 | R10 持久映射 | PASS_AUTOMATED | MAPPING_PROPOSED/CONFIRMED/REJECTED/SUPERSEDED 追加事件；复合 ID；pending 表 |
 | R11 统一聚合 | PASS_AUTOMATED | TP=confirmed∩冻结oracle；FN 完整评测；pending 单列；superseded 过滤；CLI/Web 同源 |
 | R12 三臂 | PASS_AUTOMATED（框架） | direct/V1 worktree/V3；结构化 env 探测替代无条件 skip；V1 回归如实报告 |
-| R13 跨端授权 | PASS_AUTOMATED | arena web --run 一次性作用域授权（ADR-R01） |
+| R13 跨端授权 | PASS_AUTOMATED | arena web --run 一次性作用域授权，**默认只读**（写 403 RUN_READONLY）；第二会话/重放/过期/跨实例/伪造落地全部拒绝（ADR-R01） |
 | R14 Pack 导入 | PASS_AUTOMATED | 硬禁用开关（操作员启用）；schema/hash 绑定既有 |
 | R15 证据三栏 | PASS_AUTOMATED | claims→anchors→checks payload + 前端栏 |
 | R16 Document 交付 | PASS_AUTOMATED | Web 只读 plan/preview 验证；执行走 CLI |
@@ -78,12 +80,32 @@ Minor（M2 tmp 名冲突 / M3 web 死代码 / M5 重复适配器 / M6 捕获面 
 口径）登记为后续工单，非 Gate R 阻塞；O1–O3（_run 恢复身份、cohort 标签语义、
 trend_buckets 无调用者）为既有问题，超出本次提交范围。
 
+## 完成度审计（对照 50 项验收矩阵逐项取证，2026-12-05）
+
+终审 PASS 后按 `08-acceptance-matrix.md` 逐项核对**测试证据**，发现"套件绿但验收项
+未满足"的真实缺口并全部关闭（不以形式化测试冒充）：
+
+- **真实智能评审未真正落地（R-T26/27/28，J02 核心）**：Deep 的挑战/修正/仲裁阶段是
+  确定性脚手架（挑战仅两个编号占位、修正永远 `new_refs=[]`、仲裁永远 unresolved），
+  且 **runner 从未把 judge_evaluator 接入 Deep——生产 Deep 永远 INCOMPLETE**。三轮独立
+  评审均未抓到。现已实现：`review/evaluators.py`（judge/challenger/correction/chief
+  同一真实协议，严格 schema fail-closed；从 `config.http_api` 解析，未配置→诚实 None）；
+  两挑战者各一次批量真实请求（refs 对冻结锚点核验、互不可见、逐调用记账）；集中修正
+  （撤回免新证据，新主张须新有效证据，旧/新 hash 绑定）；Chief 证据仲裁（匿名裁判、
+  非投票、保留证据支持的少数意见、无证据→unresolved）；runner 接线并记录
+  `evaluator_source`。RED 15 项，Chief 证据守卫与新证据守卫均经负控制验证。
+- **scoped 授权越权（R-T42）**：CLI 签发的 scoped grant 原等同全权（可 cancel/decide/
+  reveal），违反 ADR-R01"默认最小读权限，明确批准写"。现默认只读，7 项负例测试，
+  负控制验证。
+- **R-T18/R-T04**：补私有 oracle 不进 baseline、manifest 删除 fail-closed 测试。
+- **R-T02**：`joint-review.md` 此前为存根（J02–J18 标 PENDING_REPRO 从未回写），已逐项
+  回填真实处置与测试证据。
+
 ## 回归
 
 - `PYTHONPATH=scripts python3 -m unittest discover -s tests -t .`
-  → **702 项：0 失败、2 项结构化 skip**（V1 worktree 未提供 / 其他外部）。
+  → **726 项：0 失败、2 项结构化 skip**（V1 worktree 未提供 / 其他外部）。
   轮-3 期间出现两次 1-failure 偶发，11 次复跑均无法复现（如实登记）。
-- `python3 -m compileall -q scripts tests` OK；`node --check app.js` OK。
 - `python3 -m compileall -q scripts tests` OK；`node --check app.js` OK。
 - 修复过程中定位并消除一个生产级竞态（见上节），此前 CLI 兼容 e2e 失败率 4/10，
   修复后 6/6 + 3/3 全部通过。
@@ -102,10 +124,16 @@ trend_buckets 无调用者）为既有问题，超出本次提交范围。
   PASS（轮-2 范围，无新 Critical）**。
 - 轮-3 残留 Important N1–N4 与证据缺口 N5 全部关闭，每项带可复现回归测试
   （N1/N3/N5 经负控制验证）。
-- 全量回归 702 OK / 0 fail / 2 structured skip；轮-3 期间 2 次偶发失败
+- 全量回归 726 OK / 0 fail / 2 structured skip；轮-3 期间 2 次偶发失败
   11 次复跑无法复现，如实登记。
 - 第二轮修复中定位并消除 1 个生产级读路径竞态（读侧写 manifest 覆盖生产者
   新状态），回归测试 test_read_path_never_writes_manifest 负控制验证。
-- **代码面 Gate R：PASS**。外部阻断不变：Windows V3 真机、真实模型 probe、
-  人工核对、V1 worktree 对照均为 BLOCKED_EXTERNAL，未冒充、未降标准——
-  这些需操作员授权/真机执行，不属于代码整改可关闭范围。
+- 终审后的完成度审计按 50 项验收矩阵逐项取证，额外关闭：真实智能评审阶段
+  （挑战/修正/Chief）与 Deep 生产链接线、scoped 授权只读、R-T18/R-T04 证据、
+  R-T02 台账回写——这些是三轮评审未抓到而验收矩阵明确要求的项目。
+- **代码面 Gate R：PASS（自动化/协议级）**。外部阻断不变且**必须如实区分**：
+  真实模型 Deep probe（链路已接通，需授权端点/凭据）、Windows V3 真机、
+  浏览器实机 run、人工核对、V1 worktree 对照均为 BLOCKED_EXTERNAL，未冒充、
+  未降标准——这些需操作员授权/真机执行，不属于代码整改可关闭范围。
+  按 08-acceptance-matrix 门禁：R6 的 "Gate R CODE PASS" 成立；原 Gate F
+  必选真实项全部通过前 **不得宣告 FULL PASS**。

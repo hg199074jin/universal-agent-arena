@@ -2,6 +2,11 @@
 
 ## BLOCKED_EXTERNAL（需操作员授权/真机执行，代码整改不可关闭）
 
+- **真实模型 Deep 评审 probe（R-T26–29 真实项）**：生产链已接通（runner →
+  `resolve_judge_evaluator(config.http_api)` → 裁判/挑战者/修正/Chief），协议级与
+  runner 级测试均绿；但真实端点与凭据未授权（需 `config.http_api` 的 endpoint_env /
+  api_key_env 指向已授权端点；外部 egress 需 `allow_external_egress=true` 明确授权）。
+  未做真实模型 probe，不以合成 evaluator 冒充。
 - R07 真实 HTTP 端点 probe（协议适配已自动化；真实端点未授权）。
 - R12 V1 worktree 对照臂（ARENA_V1_BASELINE 未提供；身份检查已就位，
   提供冻结 worktree 即可执行——HEAD 必须以 2a441d3 开头）。
