@@ -74,3 +74,19 @@ PYTHONPATH=scripts python3 -m unittest discover -s tests   # macOS 用 python3
 
 - `config/agents.local.json`：本机四 CLI 的模型/强度与 `model_expectations`，已 gitignore，**不应进仓库**。
 - 相关设计：模型预检（`preflight.py` + `model_expectations`）见 `c21fa6d` 与 `docs/usage.md` 的"模型与思考强度"一节，Mac 侧如无本地配置文件可不启用。
+
+## 七、`feat/arena-v3-program` 现状核查（2026-12-04 核对）
+
+已逐项检查该分支源码：**五个缺陷一个都没修**。其中第 3、4、5 条**在 macOS 上同样会犯**，升级分支必须采纳；第 1、2 条只在 Windows 触发。
+
+| # | v3 分支位置 | 现状 | 建议改法 |
+|---|---|---|---|
+| 1 | `workspaces.py:233/235/237-238/274/286/379` | 仍是 `mkdir(mode=0o700)` 与 `mkdtemp` | 抽 `_private_mkdir()`：`os.name=="nt"` 时 `mkdir()` 不带 mode 并 `icacls /grant:r USER:(OI)(CI)F`；POSIX 保持 `mode=0o700`。`mkdtemp` 之后在 nt 下补授权 |
+| 2 | `adapters/opencode.py:50`（仅 `config.agents[...].command` 存在时才传 `--opencode-bin`）；`opencode_worker.py:34` 默认 `"opencode"` | 裸名启动，Windows `WinError 2` | 适配器始终传 `self.command_for(config)`；worker 内在 `os.name=="nt"` 时 `shutil.which()` 兜底 |
+| 3 | `adapters/agy.py:82-92`（**macOS 也犯**） | 认证错误在信封 `error` 字段，只看 `response` → 误判 FAILED；且 `denied` 一律 BLOCKED | 把 `error`/`finished_reason` 并入关键词检测 → `BLOCKED/authentication_required`；`denied` 且 `raw_status=="SUCCESS"` 时判 `SUCCESS` + `permission_denied_recovered` |
+| 4 | `results.py:211`（**macOS 也犯**） | `integrity_failed = bool(manifest["integrity_events"])`，单个 worker 冻结失败连坐全场 | 改为仅 run-scoped 否决：`any("worker" not in e for e in events)`；worker 级失败已由 `verification_status` 单独排除 |
+| 5 | `results.py` 解析 `result.json` 处、`judge_packet.py` 读取候选结果处（**macOS 也犯**） | 无 BOM 容忍 | 读取改 `encoding="utf-8-sig"` |
+
+**给 v3 的推荐顺序**：先 `git merge origin/main`（拿到本批修复与规划文档），若 `runner.py`/`results.py` 冲突过大，则保留 v3 的结构、按上表把语义逐条手工移植——**不要因为冲突回退这五条**，它们都有真机复现证据。
+
+v3 分支新增的 `adapters/http_api.py`、`runner.py` 的 1138 行改造与本批修复无冲突点（本批只动结果解析、目录创建、进程启动参数三处边角）。
