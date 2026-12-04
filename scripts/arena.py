@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -91,6 +92,23 @@ def build_parser() -> argparse.ArgumentParser:
     decision.add_argument("--reason", required=True)
     decision.add_argument("--base-version", type=int, default=None)
     decision.add_argument("--root", default=".")
+
+    plan_parser = subparsers.add_parser("plan", help="Preview the frozen execution plan (same hash CLI/Web/Skill)")
+    plan_parser.add_argument("--task", required=True)
+    plan_parser.add_argument("--input", required=True)
+    plan_parser.add_argument("--strategy", default="race")
+    plan_parser.add_argument("--review-depth", choices=["Standard", "Deep"], default="Standard")
+    plan_parser.add_argument("--workspace-type", choices=["Document", "Build"], default="Document")
+    plan_parser.add_argument("--root", default=".")
+
+    packs_parser = subparsers.add_parser("packs", help="List built-in task packs")
+    packs_parser.add_argument("--root", default=".")
+
+    escalate_parser = subparsers.add_parser("escalate", help="Record a versioned run escalation")
+    escalate_parser.add_argument("run_id")
+    escalate_parser.add_argument("--reason", required=True)
+    escalate_parser.add_argument("--trigger", choices=["major_dispute", "insufficient_coverage", "deterministic_failure", "not_acceptance"], default="major_dispute")
+    escalate_parser.add_argument("--root", default=".")
 
     internal = subparsers.add_parser("_run", help=argparse.SUPPRESS)
     internal.add_argument("run_id")
@@ -370,6 +388,74 @@ def main(argv=None) -> int:
             )
         )
         return 0
+    if args.command == "plan":
+        from arena.strategy.planner import PlanError, build_execution_plan
+        from arena.workspaces import document_manifest
+
+        task_text = Path(args.task).read_text()
+        if args.workspace_type == "Document":
+            input_hash = document_manifest(Path(args.input)).manifest_sha256() if hasattr(document_manifest(Path(args.input)), "manifest_sha256") else hashlib.sha256(str(Path(args.input).resolve()).encode()).hexdigest()
+        else:
+            input_hash = hashlib.sha256(str(Path(args.input).resolve()).encode()).hexdigest()
+        try:
+            plan = build_execution_plan(
+                task_text=task_text,
+                input_hash=input_hash,
+                workspace_type=args.workspace_type,
+                race_type=None,
+                review_depth=args.review_depth,
+                strategy=args.strategy,
+                permissions={},
+                limits={},
+                risk=None,
+            )
+        except PlanError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        print(json.dumps({"plan_hash": plan["plan_hash"], "policy_hash": plan["policy_hash"], "strategy": plan["strategy"]}, ensure_ascii=False))
+        return 0
+
+    if args.command == "packs":
+        from arena.taskpacks.loader import compute_pack_hash
+
+        repo_root = Path(__file__).resolve().parents[1]
+        packs = []
+        for pack_dir in sorted((repo_root / "packs").iterdir()):
+            for version_dir in sorted(pack_dir.iterdir()):
+                doc_path = version_dir / "pack.yaml"
+                if doc_path.is_file():
+                    packs.append({
+                        "pack_id": json.loads(doc_path.read_text()).get("id"),
+                        "version": json.loads(doc_path.read_text()).get("version"),
+                        "pack_hash": compute_pack_hash(version_dir),
+                    })
+        print(json.dumps({"packs": packs}, ensure_ascii=False))
+        return 0
+
+    if args.command == "escalate":
+        from arena.strategy.escalation import EscalationError, record_escalation
+
+        manifest_path = Path(args.root) / "runs" / args.run_id / "manifest.json"
+        manifest = {}
+        if manifest_path.exists():
+            try:
+                manifest = json.loads(manifest_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                manifest = {}
+        try:
+            record = record_escalation(
+                Path(args.root) / "runs" / args.run_id,
+                run_id=args.run_id,
+                reason=args.reason,
+                trigger=args.trigger,
+                run_state=manifest.get("run_state"),
+            )
+        except EscalationError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        print(json.dumps({"version": record["version"], "trigger": record["trigger"]}, ensure_ascii=False))
+        return 0
+
     if args.command == "decision":
         from arena.delivery.version import DecisionError, RunContext, create_decision
 

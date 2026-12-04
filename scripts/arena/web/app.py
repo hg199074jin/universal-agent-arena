@@ -494,6 +494,37 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 status, payload = self._export_impl(self.app.root, match.group(1), body)
                 self._send_json(status, payload)
                 return
+            match = re.fullmatch(r"/api/v1/plans", path)
+            if method == "POST" and match:
+                session = self._require_mutation()
+                body = self._read_json()
+                status, payload = self._plans_impl(self.app.root, body)
+                self._send_json(status, payload)
+                return
+            match = re.fullmatch(r"/api/v1/packs", path)
+            if method == "GET" and match:
+                session = self._session()
+                self._send_json(200, self._packs_impl(self.app.root))
+                return
+            if method == "POST" and match:
+                session = self._require_mutation()
+                body = self._read_json()
+                status, payload = self._packs_import_impl(self.app.root, body)
+                self._send_json(status, payload)
+                return
+            match = re.fullmatch(r"/api/v1/agents", path)
+            if method == "GET" and match:
+                    self._session()
+                    self._send_json(200, self._agents_impl())
+                    return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/escalate", path)
+            if method == "POST" and match:
+                session = self._require_mutation()
+                body = self._read_json()
+                _check_version(self.app.root, match.group(1), body)
+                status, payload = self._escalate_impl(self.app.root, match.group(1), body)
+                self._send_json(status, payload)
+                return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/apply", path)
             if method == "POST" and match:
                 session = self._require_mutation()
@@ -693,6 +724,139 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         record.pop("git_common_dir", None)
         record.pop("target_head", None)
         return 202, record
+
+    def _plans_impl(self, root, body: dict):
+        """POST /plans: preview a frozen execution plan (public-safe)."""
+        from ..strategy.planner import PlanError, build_execution_plan
+
+        task_text = body.get("task_text")
+        input_hash = str(body.get("input_hash") or "")
+        workspace_type = body.get("workspace_type", "Document")
+        race_type = body.get("race_type")
+        review_depth = body.get("review_depth", "Standard")
+        strategy = body.get("strategy") or "race"
+        try:
+            plan = build_execution_plan(
+                task_text=task_text or "",
+                input_hash=input_hash,
+                workspace_type=workspace_type,
+                race_type=race_type,
+                review_depth=review_depth,
+                strategy=strategy,
+                permissions=body.get("permissions") or {},
+                limits=body.get("limits") or {},
+                risk=body.get("risk"),
+            )
+        except PlanError as exc:
+            raise ApiError(422, "INVALID_PLAN", str(exc))
+        plans_dir = Path(root) / "plans"
+        plans_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        plan_path = plans_dir / f"{plan['plan_hash']}.json"
+        self._persist_json(plan_path, plan)
+        return 201, {"plan_hash": plan["plan_hash"], "policy_hash": plan["policy_hash"]}
+
+    def _packs_impl(self, root) -> dict:
+        """GET /packs: built-in + runtime packs only (safe fields)."""
+        from ..taskpacks.loader import compute_pack_hash
+
+        packs = []
+        for base in (Path(root) / "packs", Path(__file__).resolve().parents[3] / "packs"):
+            if not base.is_dir():
+                continue
+            for pack_dir in sorted(base.iterdir()):
+                if not pack_dir.is_dir():
+                    continue
+                for version_dir in sorted(pack_dir.iterdir()):
+                    doc_path = version_dir / "pack.yaml"
+                    if not doc_path.is_file():
+                        continue
+                    try:
+                        doc = json.loads(doc_path.read_text())
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    packs.append({
+                        "pack_id": doc.get("id"),
+                        "version": doc.get("version"),
+                        "workspace_type": doc.get("workspace_type"),
+                        "roles": doc.get("roles"),
+                        "pack_hash": compute_pack_hash(version_dir),
+                    })
+        return {"packs": packs}
+
+    def _packs_import_impl(self, root, body: dict):
+        """POST /packs: runtime import (source + authorization required)."""
+        import base64
+
+        from ..taskpacks.loader import PackError, import_pack
+
+        pack_id = body.get("pack_id")
+        version = body.get("version")
+        source_ref = str(body.get("source_ref") or "")
+        authorization_ref = str(body.get("authorization_ref") or "")
+        encoded = body.get("pack_bytes_base64")
+        if not (pack_id and version and source_ref and authorization_ref and encoded):
+            raise ApiError(422, "MISSING_PACK_FIELDS", "pack_id/version/source_ref/authorization_ref/pack_bytes_base64 are required")
+        try:
+            payload = base64.b64decode(str(encoded), validate=True)
+        except Exception as exc:
+            raise ApiError(422, "INVALID_PACK_BYTES", str(exc))
+        try:
+            target = import_pack(
+                root, pack_id=pack_id, version=version,
+                source_ref=source_ref, authorization_ref=authorization_ref,
+                pack_bytes=payload,
+            )
+        except PackError as exc:
+            raise ApiError(422, "PACK_IMPORT_REFUSED", str(exc))
+        return 201, {"pack_id": pack_id, "version": version, "path": str(target.relative_to(root))}
+
+    def _agents_impl(self) -> dict:
+        """GET /agents: safe capability/config view — never secrets or private paths."""
+        from ..config import default_config
+
+        agents = []
+        for name, agent in default_config().agents.items():
+            agents.append({
+                "agent_id": name,
+                "enabled": bool(getattr(agent, "enabled", True)),
+                "model": getattr(agent, "model", None),
+                "effort": getattr(agent, "effort", None),
+                "restrictions": {
+                    "shell": False,
+                    "network": False,
+                    "private_paths": "never exposed",
+                },
+            })
+        return {"agents": agents}
+
+    def _escalate_impl(self, root, run_id: str, body: dict):
+        """POST /runs/{id}/escalate: versioned escalation inside VERIFYING/JUDGING."""
+        from ..strategy.escalation import EscalationError, record_escalation
+
+        manifest_path = Path(root) / "runs" / run_id / "manifest.json"
+        manifest = {}
+        if manifest_path.exists():
+            try:
+                manifest = json.loads(manifest_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                manifest = {}
+        if manifest.get("run_state") in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED"}:
+            raise ApiError(409, "STATE_CONFLICT", "escalation refused: run is terminal")
+        try:
+            record = record_escalation(
+                Path(root) / "runs" / run_id,
+                run_id=run_id,
+                reason=str(body.get("reason") or ""),
+                trigger=str(body.get("trigger") or "major_dispute"),
+                budget_delta=body.get("budget_delta"),
+                authorization_ref=body.get("authorization_ref"),
+                model_combination_diff=body.get("model_combination_diff"),
+                substitute_not_equivalent=bool(body.get("substitute_not_equivalent")),
+                run_state=manifest.get("run_state"),
+            )
+        except EscalationError as exc:
+            raise ApiError(409, "ESCALATION_REFUSED", str(exc))
+        return 201, {"version": record["version"], "trigger": record["trigger"]}
 
     def _apply_impl(self, root, run_id: str, body: dict):
         from ..delivery.build_apply import (

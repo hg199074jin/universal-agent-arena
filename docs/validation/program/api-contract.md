@@ -97,3 +97,11 @@ web 仅 loopback（--host 默认 127.0.0.1，非 loopback 拒绝；port=0 自动
 - apply 仅允许揭盲终态；公开投影仅 plan_hash/HEAD/counts；approve/apply private→揭盲后投影。
 - **B-b 修订**：`review_depth=Deep` 不再 422 DEEP_UNSUPPORTED（Deep 在 strategy=review 下启用；web/app.py 行同步改 api-contract.md:33 表述）。
 - 复验触发：POST /verify 后 POST /deliver {mode:execute} → 新 DeliveryVersion，旧审批失效，Run 不回退。
+
+## Phase C 端点（V2.5）
+
+- `POST /api/v1/plans`：冻结执行计划预览（0560）；体 `{task_text,input_hash,workspace_type,strategy,review_depth,permissions,limits}`；201 `{plan_hash,policy_hash}`；持久化 `<root>/plans/<plan_hash>.json`（0600）；非法矩阵 422 INVALID_PLAN。
+- `GET /api/v1/packs`：内置+运行时包（安全字段）；`POST /api/v1/packs`：`{pack_id,version,source_ref,authorization_ref,pack_bytes_base64}`；201；zip-slip/可执行扩展名 422 PACK_IMPORT_REFUSED；外部包须 source+授权。
+- `GET /api/v1/agents`：安全能力视图（不透传命令/凭据/私有路径）；403 RUN_UNAUTHORIZED（未授权 run）。
+- `POST /api/v1/runs/{id}/escalate`：版本化升级；409 ESCALATION_REFUSED（终态）；budget_delta 须 authorization_ref。
+- 所有突变端点继承 A 的 session/Origin/CSRF/版本断言。
