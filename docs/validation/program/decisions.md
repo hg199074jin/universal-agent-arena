@@ -67,3 +67,11 @@
 - PARTIAL 构成：BB01–BB05 PASS；BB06 与 BB-T15（真实 Deep 双模式）、Mac Office 渲染实测、Windows 子项按 D18/D06 BLOCKED（需用户授权预算记录/实机/Windows 环境，集中 Phase F 补验）。
 - 遗留 P2（非阻断，随 Phase F）：/exports 与 /deliver 校验已共享、expires_at 守护、API 契约两行补全、ledger 五轮齐。
 - 按 D30 自动进入 Phase C。
+
+## D33 — Gate C 第二轮整改完成（2026-12-04）
+
+- 第二轮评审 FAIL（5 P1：计划哈希 CLI 侧未读/未绑定、R11b 使 team/hybrid Deep 冻结死锁、runner 未接波次/共享账本/用量/集成状态、pack 未端到端、UI 控件在路由模板外）。
+- 整改 `444c8c4`（519 OK）：CLI `--plan-hash` 重算校验 + `integrate` 命令；R11b 收窄到 review/debate；runner 接 `run_node_waves` + 共享 `strategy_ledger` + 终局 `USAGE_RECORDED` + team `AWAITING_INTEGRATION` 门禁（两处 finalize）；`resolve_pack`/`pack_worker_files`/`inject_pack_into_workspace` 端到端（oracle/golden 排除）；UI 控件移入路由模板并经带 CSRF 的 `api()` 助手；run 创建携带 strategy/review_depth/pack_ref。
+- 附带修复：CLI `plan` 命令 resolved 未定义/race_type 不同源（真实 bug）；runner 波次 `WorkerResult` 属性访问；manifest 冻结完整 plan（含 nodes）；fake agent 双信封形状。
+- P2s：loader permissions 类型守卫、escalation manifest 原子写、ESCALATION_REJECTED key 绑请求归一化原因、README 状态措辞。
+- 复审 SendMessage 至 agent_52568e18（第三轮）；PASS 闭环后记录 Gate C 终局并按 D30 自动进入 Phase D。

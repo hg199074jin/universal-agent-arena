@@ -122,3 +122,15 @@
 - P1-5 UI 策略选择器+计划预览+用量面板；/usage 端点；CLI --strategy。
 - P1-6 六策略真实 e2e（race/direct/review/team/hybrid 实跑 + debate 矩阵）；业务类四选手对比（claude/codex/agy/opencode）；内容哈希跨路径一致。
 - schemas: task-pack + usage-record；Suite 504 OK。
+
+## Gate C round-2 FAIL remediation (444c8c4, 519 OK) — 待 R3 复审
+
+- R2 评审 FAIL（5 P1 + P2s）：P1-A CLI --plan-hash 读取+校验缺失、CLI integrate 命令缺失；P1-B R11b 使 team/hybrid Deep 冻结死锁；P1-C runner 未接 run_node_waves/共享账本/用量/集成状态；P1-D pack 未端到端；P1-E UI 控件在路由模板外。
+- 整改（真实模型 e2e 用 fake CLI，Windows/渲染保留 BLOCKED → Phase F）：
+  - CLI --plan-hash 重算校验（PLAN_MISMATCH 拒绝、CLI plan/Web 同哈希）、CLI integrate（team 决策 + TEAM_INTEGRATION_DECIDED/REJECTED）。
+  - R11b 收窄 review/debate；runner 波次执行（WorkerResult 属性）、manifest 冻结完整 plan、共享 strategy_ledger、终局 USAGE_RECORDED、team AWAITING_INTEGRATION 双 finalize 门禁、hybrid 同 (task_ref,baseline_group) ≥2 才排名。
+  - resolve_pack（runtime+builtin）/pack_worker_files/RUBRIC.md/工作区 pack/ 注入（oracle、golden-cases 排除断言）；CLI --pack、Web pack_ref（404）。
+  - UI：策略/评审深度/包选择器 + 计划预览 + 用量面板移入路由模板，api() 助手带 CSRF，run 创建携带 strategy/review_depth/pack_ref。
+  - 附带修真实 bug：CLI plan resolved 未定义与 race_type 不同源；fake agent 双信封形状（argv 判别）。
+  - P2s：loader permissions 类型守卫、escalation manifest 原子写、ESCALATION_REJECTED key 绑请求归一化原因、README 措辞。
+- 新测试 tests/integration/test_phase_c_round2.py（14 项）+ six-strategy e2e team/hybrid 断言更新；Suite 519 OK。
