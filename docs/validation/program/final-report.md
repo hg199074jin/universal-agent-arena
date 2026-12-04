@@ -16,7 +16,7 @@
 
 ## 2. 测试规模（提交后复跑）
 
-- 全量：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → round-3 HEAD（084fa83）实测 **610 tests OK（skipped=1）**（189s）。
+- 全量：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → round-3 HEAD（084fa83）实测 **611 tests OK（skipped=1）**（189s）。
 - 构成：unit（M01–M10、R01–16、B01–09、web 结构+协议 smoke）+ security（70）+ e2e（CLI 全链路、跨面链路、install/rollback、direct vs V3 配对）。
 - 安全分级：Tier1（鉴权/CSRF/Origin/隔离负例）全绿；**Tier 2 严格隔离（Docker/VM）：未实现/未验证（可选能力，如实声明，不称全绿）**。
 

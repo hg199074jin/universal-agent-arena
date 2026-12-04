@@ -171,3 +171,13 @@
   （deliver execute/export/apply）保持 CLI-only——设计取舍交操作员，未 unilateral 改动。
 - 浏览器 DOM smoke 仍如实未执行（Playwright 不可用）；协议级 smoke 覆盖 wire payload。
 - 复审待返回；Gate F 维持 FAIL→整改→复审循环至 PASS 或 D30 上限。
+
+## D45（2026-12-04）Gate F 终局：PARTIAL（代码面 PASS @ 084fa83，611 OK）
+
+- round-3 复审：代码面 PASS（0 P0 / 0 P1）；整体 PARTIAL——外部 BLOCKED
+  （Windows/真实模型/人工核对/V1 臂/浏览器 DOM smoke/Tier2 隔离/direct-vs-V3 质量映射）
+  + 设计问题三项待操作员裁定（会话读 CLI 创建的 run；POST /packs Web 去留；交付写动作 CLI-only）。
+- P2 收尾（2499495）：packs pack_hash 绑定结构断言；文档统一 611；usage 七页正文；README Windows
+  结论标 V1-only；phase-d README 质量映射 BLOCKED 口径；backlog 登记。
+- 程序完成（D30 目标）：Phase A→F 全执行，五阶段门禁链收敛（Gate D 终局 c8786ca PARTIAL；
+  Gate F 终局 PARTIAL）。不自动 merge main；推送仅 sanitized（既有约定）。

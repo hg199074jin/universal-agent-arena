@@ -236,4 +236,4 @@
   ARENA_CONFIG 隔离 + 终态断言，SSE patch try/finally）；packs pack_hash 绑定；交付文档统一。
 - P1-3 交付页：接只读交付预览（POST /deliver mode=preview → claims_preview 决策主张列表，
   冻结端点只读）；execute/export/apply 保持 CLI-only（设计取舍已交操作员 D43，不 unilateral 改设计）。
-- 全量 610 OK（189s，skipped=1 = V1 臂 BLOCKED）。复审判发。
+- 全量 611 OK（189s，skipped=1 = V1 臂 BLOCKED）。复审判发。

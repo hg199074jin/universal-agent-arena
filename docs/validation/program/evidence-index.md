@@ -81,7 +81,7 @@
 
 - round-2（a58b181）：全量 609 OK（386s，skipped=1 = V1 臂 BLOCKED）；协议 smoke 4/4（round-2 版）；
   复审 FAIL（6 P1）→ round-3 整改。
-- round-3（302c736 + 084fa83）：全量 **610 OK（189s，skipped=1）**；HTML 良构断言；
+- round-3（302c736 + 084fa83）：全量 **611 OK（189s，skipped=1）**；HTML 良构断言；
   F01 CLI status 跨面；F12 load_usage 真实 cost_status；smoke 安全边界（fake config +
   ARENA_CONFIG 隔离 + 终态）；交付只读预览；packs pack_hash 绑定（结构断言）。复审
   判定代码面 PASS（0 P0/0 P1）→ Gate F 终局 PARTIAL（外部 BLOCKED + 设计问题待裁定）。

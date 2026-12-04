@@ -505,6 +505,14 @@
       "status": "implemented",
       "sha": "a58b181",
       "evidence": "protocol smoke 4 green (real socket, session-authorized Web-created run); structure tests enhanced; re-review dispatched"
+    },
+    {
+      "id": "F13-R3",
+      "phase": "F",
+      "title": "Gate F round-3 final: code PASS 0 P0/0 P1 @ 084fa83; P2 closure 2499495 (611 OK)",
+      "status": "implemented",
+      "sha": "2499495",
+      "evidence": "round-3 review PARTIAL (code PASS); final P2s closed: packs pack_hash binding asserted, docs 611, usage seven-page, README V1-only"
     }
   ],
   "tasks": []
