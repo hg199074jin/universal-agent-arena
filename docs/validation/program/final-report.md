@@ -20,16 +20,17 @@
 - 构成：unit（M01–M10、R01–16、B01–09、web 结构+协议 smoke）+ security（70）+ e2e（CLI 全链路、跨面链路、install/rollback、direct vs V3 配对）。
 - 安全分级：Tier1（鉴权/CSRF/Origin/隔离负例）全绿；**Tier 2 严格隔离（Docker/VM）：未实现/未验证（可选能力，如实声明，不称全绿）**。
 
-## 3. 如实 BLOCKED 清单（外部阻断，不冒充）
+## 3. 如实 BLOCKED 清单（外部阻断，不冒充）与补验收命令
 
-| 项 | 阻断原因 | 归属 |
+| 项 | 阻断原因 | 补验收命令（条件满足后执行，留证据回写 evidence-index） |
 |---|---|---|
-| Windows 真机（T09/T14 Windows 子项、T31） | 本机无 Windows 环境；禁止 mock/Linux 冒充 | 需 Windows 实机 |
-| 真实模型费用观测 | 无 API 额度授权；未知费用保持 null/unknown（不记 0） | 需费用授权 |
-| D-T13 / BA-T12 等人工核对项 | 人工项不自证 PASS；操作员核对未完成 | 需人工执行 |
-| V1 基线对照臂（F12） | 基线 worktree 无环境；以 skipTest(BLOCKED) 如实记账 | 需 V1 环境 |
-| direct-vs-V3 质量对照 | 两臂到达态配对已测（墙钟秒 + usage cost_status 真实聚合），但黄金集 point 映射的质量对照无数据 | 需黄金集人工映射 |
-| Mac 浏览器 DOM smoke（新四页） | Playwright 本会话不可用（Gate A 工具链未保留）；协议级 smoke 替代 | 需 Playwright 环境 |
+| Windows 真机（T09/T14 Windows 子项、T31） | 本机无 Windows 环境；禁止 mock/Linux 冒充 | Windows 11 + Git Bash：`git clone -b feat/arena-v3-program <repo> && cd universal-agent-arena` → `export PYTHONPATH=scripts && python -m unittest discover -s tests -t .`（PowerShell：`$env:PYTHONPATH="scripts"; python -m unittest discover -s tests -t .`）→ 真链路 `python scripts/arena.py start --task TASK.md --input <dir> --workspace-type Document --root <root>` + `wait/status/freeze/reveal` 全程 + Windows 伴生锁/进程树路径逐项记录 |
+| 真实模型费用观测 | 无 API 额度授权；未知费用保持 unknown（不记 0） | 获得费用授权后：以真实 agent 配置 `python scripts/arena.py start --task TASK.md --input <dir> --workspace-type Document --strategy race --root <root>` → `wait` → `python scripts/arena.py history --cohort production`，确认 usage cost_status=actual 且费用字段非 unknown |
+| D-T13 / BA-T12 等人工核对项 | 人工项不自证 PASS；操作员核对未完成 | TTY 下 `python scripts/arena.py golden propose --case-id <id> --version 1.0.0 --input-hash <sha256> --oracle-version v1 --split dev --claim "<真理>"` → `arena golden show --case-id <id>`（人工核对 claim）→ `arena golden approve --case-id <id> --version 1.0.0 --redaction-confirmed --authorization-ref <ref> --reason "<理由>" --oracle-reviewed-hash <由 show 推导>`；BA-T12 按 docs/validation/phase-b-a 验收矩阵逐项签核 |
+| V1 基线对照臂（F12） | 基线 worktree 无环境；以 skipTest(BLOCKED) 如实记账 | `git worktree add ../arena-v1 2a441d3` → 在 V1 环境装好依赖 → 移除 tests/e2e/test_phase_d_acceptance.py 的 skipTest 并接入 V1 臂 → `PYTHONPATH=scripts python -m unittest tests.e2e.test_phase_d_acceptance -v` |
+| direct-vs-V3 质量对照 | 两臂到达态配对已测（墙钟秒 + usage cost_status 真实聚合），但黄金集 point 映射的质量对照无数据 | 先按上两行完成黄金集 propose/approve 人工映射 → `PYTHONPATH=scripts python -m unittest tests.e2e.test_phase_d_acceptance -v` 复跑，产出两臂 point 级 precision/recall 对照 |
+| Mac 浏览器 DOM smoke（新四页） | Playwright 本会话不可用（Gate A 工具链未保留）；协议级 smoke 替代 | 获授权后 `python -m pip install playwright && python -m playwright install chromium` → 复用 Gate A launchctl 启动方法（docs/validation/program/browser-smoke/README.md）→ headless Chrome 依次导航 `#/evidence`、`#/delivery`、`#/agents`、`#/packs`，各断言 ≥1 条真实数据行（截图入 browser-smoke/） |
+| Tier 2 严格隔离（Docker/VM） | 未实现/未验证（可选能力，如实声明不称全绿） | 无补验命令——设计裁定保留可选；如启用需先出隔离方案评审，再以对应平台负例验证后方可标 verified |
 
 ## 4. Mac 实测范围（本机 darwin arm64）
 
