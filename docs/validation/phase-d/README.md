@@ -6,7 +6,7 @@
 - D03 metrics（2c3b3d0；10 测试）：公式/N-A/cohort/推荐边界。
 - D04/D05（b77bda0；5 测试）：历史指标端点、报告脱敏、备份恢复。
 
-## Gate D 首轮评审整改（本轮）
+## Gate D 首轮评审整改（9d90f83 + round-2 修正，596 OK）
 评审 FAIL（10 P0 + 7 P1）后整改：
 - metrics 公式按评审语义修正（TP=唯一确认点、FP=rejected 去重、recall 接 verified_points）；
 - unique_contribution 仅计独占点；

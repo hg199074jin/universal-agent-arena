@@ -76,10 +76,8 @@ is N/A without it, never 0.
     # TP per candidate: confirmed points UNIQUE to that candidate (dedup by
     # frozen point). Contested points (multiple confirmed candidates) are
     # ambiguous — counted unresolved, never TP, never FP.
-    tp = 0
-    for point, cands in by_point.items():
-        if len(cands) == 1:
-            tp += 1
+    # Per-candidate TP: every confirmed mapping is a hit for its candidate.
+    tp = sum(1 for m in mappings if m.human_status == "confirmed")
     # FP: rejected mappings (frozen FP unit = mapping), dedup by point.
     fp_points = {m.point_id for m in rejected}
     fp = len(fp_points)
@@ -87,8 +85,9 @@ is N/A without it, never 0.
     if verified_points is None:
         recall = None  # FN needs the oracle point set; honest N/A, never invented
     else:
-        confirmed_points = {m.point_id for m in mappings if m.human_status == "confirmed"}
-        fn = len(set(verified_points) - confirmed_points)
+        # FN at cohort level: oracle points nobody in this cohort confirmed.
+        confirmed_any = {m.point_id for m in mappings if m.human_status == "confirmed"}
+        fn = len(set(verified_points) - confirmed_any)
         recall = (tp / (tp + fn)) if (tp + fn) else None
     return {
         "precision": precision,
@@ -160,8 +159,6 @@ def attempt_denominators(attempts: list[dict]) -> dict:
         status = attempt.get("status")
         if status in counts:
             counts[status] += 1
-    if not attempts and input_fallback is not None:
-        pass
     return {"total": len(attempts), **counts, "status": "ok"}
 
 

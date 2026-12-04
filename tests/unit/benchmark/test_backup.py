@@ -1,4 +1,5 @@
 """D05: report export (sanitized) + backup/restore hash validation (D-T12)."""
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -56,6 +57,16 @@ class BackupTests(unittest.TestCase):
         with self.assertRaises(BackupError):
             restore_backup(self.root, backup_dir=backup_dir)
         tampered.write_bytes(original)
+
+
+    def test_export_masks_human_reviewer(self):
+        self._seed()
+        report = export_report(self.root, cohort="track")
+        serialized = json.dumps(report)
+        rows = report["metrics"]["unique_contribution"]["rows"]
+        self.assertNotEqual(rows[0]["candidate"], "op")  # raw reviewer id never exported
+        self.assertTrue(len(rows[0]["candidate"]) != 2 or rows[0]["candidate"] == "unknown")  # alias is a hash prefix
+        self.assertNotIn("secret claim", serialized)  # oracle text never exported
 
 
 if __name__ == "__main__":

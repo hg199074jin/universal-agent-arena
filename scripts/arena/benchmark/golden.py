@@ -322,32 +322,58 @@ def _write_artifact(path: Path, payload: dict) -> None:
     tmp.replace(path)
 
 
-def show(root: Path, *, case_id: str, version: str | None = None, audit: bool = True) -> dict:
-    """Read a confirmed case (oracle text visible to the authorizing human).
+def load_confirmed_splits(root: Path) -> dict[str, set[str]]:
+    """case_id -> split buckets over CONFIRMED golden cases (D-T03)."""
+    path = catalog_stream_path(root)
+    buckets: dict[str, set[str]] = {"dev": set(), "holdout": set(), "cross_project": set()}
+    if not path.exists():
+        return buckets
+    for record in replay_events(path):
+        event = record.event
+        payload = event.get("payload") or {}
+        if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
+            case = payload.get("case") or {}
+            split = case.get("split")
+            if split in buckets:
+                buckets[split].add(case.get("case_id"))
+    return buckets
 
-With audit=True every read emits ORACLE_VIEWED under a unique key (one
-event per view — repeated reads stay auditable)."""
+
+def show(root: Path, *, case_id: str, version: str | None = None, audit: bool = True) -> dict:
+    """Read a case (oracle text visible to the authorizing human).
+
+Confirmed cases are the primary read; PENDING proposals are also readable so
+the authorizing human can review the oracle content and derive the
+oracle_reviewed_hash before confirming. Tombstoned cases are never readable
+(deleted stays deleted). audit=True emits ORACLE_VIEWED with a unique key per
+view — repeated reads stay auditable.
+"""
     path = catalog_stream_path(root)
     if not path.exists():
         raise GoldenError("no golden cases yet")
     latest = None
+    latest_kind = None
     for record in replay_events(path):
         event = record.event
+        payload = event.get("payload") or {}
+        if payload.get("case_id") != case_id:
+            continue
+        candidate_case = payload.get("case") or {}
+        if version is not None and candidate_case.get("version") != version:
+            continue
         if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
-            payload = event.get("payload") or {}
-            if payload.get("case_id") == case_id:
-                record = payload.get("case") or {}
-                if version is None or record.get("version") == version:
-                    latest = record
+            latest, latest_kind = candidate_case, "confirmed"
+        elif latest is None and event.get("kind") == "GOLDEN_CASE_IMPORTED":
+            latest, latest_kind = candidate_case, "pending"
     if latest is None:
-        raise GoldenError(f"case {case_id} is not confirmed")
+        raise GoldenError(f"case {case_id} has no proposal or confirmation")
     if _is_tombstoned(root, case_id, latest.get("version")):
         raise GoldenError(f"case {case_id} is tombstoned")
     if audit:
         append_event(
             catalog_stream_path(root),
             "ORACLE_VIEWED",
-            {"case_id": case_id, "version": latest["version"]},
+            {"case_id": case_id, "version": latest["version"], "status": latest_kind},
             idempotency_key=f"oracle-viewed:{case_id}:{latest['version']}:{uuid.uuid4().hex[:8]}",
             stream_id="catalog",
             run_id=case_id,

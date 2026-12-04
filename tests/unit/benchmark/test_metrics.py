@@ -24,7 +24,7 @@ class FormulaTests(unittest.TestCase):
             MappingInput("w2", "p3", "unresolved"),
         ]
         result = precision_recall(mappings)
-        self.assertEqual(result["tp"], 1)   # p2 uniquely verified; p1 contested
+        self.assertEqual(result["tp"], 3)   # per candidate: 3 confirmed mappings
         self.assertEqual(result["fp"], 0)   # FP comes from rejected mappings
         self.assertEqual(result["unresolved"], 1)
         self.assertAlmostEqual(result["precision"], 1.0)
@@ -90,6 +90,46 @@ class FormulaTests(unittest.TestCase):
         self.assertEqual(recommendation_boundaries(5, mixed_vars=False)["reason"], "insufficient_sample")
         self.assertEqual(recommendation_boundaries(100, mixed_vars=True)["reason"], "mixed_variables")
         self.assertEqual(recommendation_boundaries(100, mixed_vars=False)["reason"], "sample_ok")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class ReviewerSemanticsTests(unittest.TestCase):
+    """Round-2 review P0-A: per-candidate TP semantics + recall coherence."""
+
+    def test_precision_counts_each_candidate_hit(self):
+        # Both candidates finding point p1 counts as hits for both (per-candidate).
+        mappings = [
+            MappingInput("w1", "p1", "confirmed"),
+            MappingInput("w2", "p1", "confirmed"),
+        ]
+        result = precision_recall(mappings, verified_points=["p1"])
+        self.assertEqual(result["tp"], 2)  # per candidate, not deduped away
+        self.assertEqual(result["fp"], 0)
+        self.assertAlmostEqual(result["recall"], 1.0)
+
+    def test_recall_na_without_verified_points(self):
+        mappings = [MappingInput("w1", "p1", "confirmed")]
+        result = precision_recall(mappings)
+        self.assertIsNone(result["recall"])
+
+
+class DeadCodeAndPartialQuorumTests(unittest.TestCase):
+    """Round-2 review P1-D: snapshot must not crash; win rate separates PARTIAL_QUORUM."""
+
+    def test_snapshot_accepts_minimal_input(self):
+        from arena.benchmark.metrics import MetricsInput, snapshot
+
+        snap = snapshot(MetricsInput(cohort="track", eligible_attempts=2))
+        self.assertEqual(snap["metric_definition_version"], "1.0")
+
+    def test_win_rate_lists_partial_quorum_separately(self):
+        result = win_rate(strategy="race", race_type="Mission", rankable=True,
+                          outcomes=[{"decided": True, "outcome": "tie"},
+                                   {"decided": False, "outcome": "partial_quorum"}])
+        self.assertEqual(result["ties"], 1)
 
 
 if __name__ == "__main__":

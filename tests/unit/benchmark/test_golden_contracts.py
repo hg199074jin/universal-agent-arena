@@ -144,16 +144,48 @@ class SplitIntegrityTests(_Case):
 
 
 class ShowTests(_Case):
-    def test_show_only_confirmed(self):
+    def test_show_reads_pending_then_confirmed(self):
+        # Pending proposals are readable (to derive the reviewed oracle hash),
+        # tombstoned cases never are.
         propose(self.root, case_id="case-s", version="1.0.0", input_hash="a" * 64,
                 oracle_version="v1", split="dev", claim="secret claim")
-        with self.assertRaises(GoldenError):
-            show(self.root, case_id="case-s")
+        record = show(self.root, case_id="case-s")
+        self.assertEqual(record["claim"], "secret claim")
         confirm(self.root, case_id="case-s", version="1.0.0", redaction_confirmed=True,
                 authorization_ref="auth", reason="r", oracle_reviewed_hash=_oracle_content_hash({"claim": "secret claim"}),
                 channel="cli_tty", actor="human", human_reviewer="op")
         record = show(self.root, case_id="case-s")
         self.assertEqual(record["claim"], "secret claim")
+
+
+class Round2ReviewTests(unittest.TestCase):
+    """Round-2 review: pending oracle preview + tombstone blocking on read."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_show_reads_pending_proposal(self):
+        record = propose(self.root, case_id="case-p", version="1.0.0",
+                        input_hash="a" * 64, oracle_version="v1", split="dev",
+                        claim="pending oracle text")
+        shown = show(self.root, case_id="case-p")
+        self.assertEqual(shown["claim"], "pending oracle text")
+
+    def test_show_refuses_tombstoned(self):
+        record = propose(self.root, case_id="case-t2", version="1.0.0",
+                        input_hash="b" * 64, oracle_version="v1", split="dev",
+                        claim="will be deleted")
+        confirm(self.root, case_id="case-t2", version="1.0.0", redaction_confirmed=True,
+                authorization_ref="a", reason="r", oracle_reviewed_hash=_oracle_content_hash(record),
+                channel="cli_tty", actor="human", human_reviewer="op")
+        tombstone(self.root, case_id="case-t2", version="1.0.0",
+                  authorization_ref="a2", reason="obsolete")
+        with self.assertRaises(GoldenError):
+            show(self.root, case_id="case-t2")
 
 
 if __name__ == "__main__":

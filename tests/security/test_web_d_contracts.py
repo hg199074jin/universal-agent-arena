@@ -70,10 +70,11 @@ class WebGoldenTests(unittest.TestCase):
         _, session, _ = self.request("GET", "/api/v1/session")
         self.csrf = session["csrf_token"]
 
-    def _propose(self, claim="amounts tie", split="dev"):
+    def _propose(self, claim="amounts tie", split="dev", case_id="web-case", project_id=None):
         return self.request("POST", "/api/v1/golden-cases", {
-            "case_id": "web-case", "version": "1.0.0", "input_hash": "a" * 64,
+            "case_id": case_id, "version": "1.0.0", "input_hash": "a" * 64,
             "oracle_version": "v1", "split": split, "claim": claim,
+            "project_id": project_id,
         })
 
     def test_propose_confirm_and_oracle_flow(self):
@@ -132,6 +133,32 @@ class WebGoldenTests(unittest.TestCase):
             "version": "1.0.0", "authorization_ref": "", "reason": "",
         })
         self.assertEqual(status, 422)
+
+
+    def test_confirm_split_conflict_is_409_not_500(self):
+        self._login()
+        # first case confirmed; a same-project holdout proposal then confirmed
+        # is refused with 409 SPLIT_LEAK_RISK — never a 500 crash.
+        from arena.benchmark.golden import _oracle_content_hash
+
+        status, first, _ = self._propose(split="dev", project_id="proj-1")
+        self.assertEqual(status, 201)
+        status, _, _ = self.request("POST", "/api/v1/golden-cases/web-case/confirm", {
+            "version": "1.0.0", "redaction_confirmed": True, "authorization_ref": "a",
+            "reason": "r", "oracle_reviewed_hash": _oracle_content_hash({"claim": "amounts tie"}),
+        })
+        self.assertEqual(status, 200)
+        status, body, _ = self._propose(case_id="web-leak-case", split="holdout", project_id="proj-1")
+        self.assertEqual(status, 409)
+        self.assertEqual(body.get("error_code"), "SPLIT_LEAK_RISK")
+
+    def test_oracle_endpoint_reads_pending_proposal(self):
+        self._login()
+        status, body, _ = self._propose(claim="pending oracle text")
+        self.assertEqual(status, 201)
+        status, oracle, _ = self.request("GET", "/api/v1/golden-cases/web-case/oracle")
+        self.assertEqual(status, 200)
+        self.assertEqual(oracle["claim"], "pending oracle text")
 
 
 if __name__ == "__main__":

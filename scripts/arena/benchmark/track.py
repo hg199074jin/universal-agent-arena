@@ -86,9 +86,18 @@ A dev Track may never reference holdout golden cases (D-T03).
         for field in ("case_id", "version", "input_hash", "oracle_version"):
             if not ref.get(field):
                 raise TrackError(f"case ref missing {field}")
+    if split == "dev":
+        # D-T03: holdout golden cases may never enter a dev Track.
+        from .golden import load_confirmed_splits
+
+        holdout_ids = load_confirmed_splits(root).get("holdout", set())
+        leaking = sorted({ref["case_id"] for ref in case_refs if ref["case_id"] in holdout_ids})
+        if leaking:
+            raise TrackConflict(f"holdout cases may not enter a dev Track: {leaking}")
     track = {
         "track_id": track_id,
         "version": version,
+        "split": split,
         "case_refs": case_refs,
         "rubric_hash": _sha(rubric),
         "acceptance_hash": _sha(acceptance),

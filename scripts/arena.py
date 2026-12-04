@@ -120,9 +120,10 @@ def build_parser() -> argparse.ArgumentParser:
     history_parser.add_argument("--cohort", required=True, choices=["production", "track"])
     history_parser.add_argument("--out", default=None)
     history_parser.add_argument("--root", default=".")
-    backup_parser = subparsers.add_parser("backup", help="Back up the authoritative benchmark streams")
+    backup_parser = subparsers.add_parser("backup", help="Back up and restore the authoritative benchmark streams")
     backup_parser.add_argument("--backup-dir", required=True)
     backup_parser.add_argument("--root", default=".")
+    backup_parser.add_argument("--restore", action="store_true", help="Restore from --backup-dir instead of backing up")
 
     golden_parser = subparsers.add_parser("golden", help="Golden-case lifecycle (propose/approve/show/tombstone)")
     golden_parser.add_argument("--root", default=".")
@@ -556,10 +557,11 @@ def main(argv=None) -> int:
         root = Path(args.root)
         base = root / "benchmark" / "tracks"
         tracks = []
-        for track_path in sorted(base.glob("*/1.0.0/track.json")) if base.exists() else []:
-            doc = json.loads(track_path.read_text())
-            tracks.append({"track_id": doc["track_id"], "version": doc["version"],
-                          "cases": len(doc["case_refs"]), "track_hash": doc["track_hash"]})
+        if base.exists():
+            for track_path in sorted(base.glob("*/*/track.json")):
+                doc = json.loads(track_path.read_text())
+                tracks.append({"track_id": doc["track_id"], "version": doc["version"],
+                              "cases": len(doc["case_refs"]), "track_hash": doc["track_hash"]})
         print(json.dumps({"tracks": tracks}, ensure_ascii=False))
         return 0
 
@@ -573,6 +575,10 @@ def main(argv=None) -> int:
     if args.command == "backup":
         import arena.benchmark.backup as _backup
 
+        if args.restore:
+            result = _backup.restore_backup(Path(args.root), backup_dir=Path(args.backup_dir))
+            print(json.dumps(result, ensure_ascii=False))
+            return 0
         manifest = _backup.backup_root(Path(args.root), backup_dir=Path(args.backup_dir))
         print(json.dumps({"streams": len(manifest["streams"]), "files": len(manifest["files"])}, ensure_ascii=False))
         return 0

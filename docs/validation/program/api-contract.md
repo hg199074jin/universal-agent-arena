@@ -111,6 +111,6 @@ web 仅 loopback（--host 默认 127.0.0.1，非 loopback 拒绝；port=0 自动
 - `POST /api/v1/golden-cases`：propose（pending）；`POST /api/v1/golden-cases/{id}/confirm`：两步人工确认（会话/CSRF/Origin；actor 通道推导，请求体 actor_type 不被信任；reason/redaction/authorization/oracle_reviewed_hash 绑定；409 GOLDEN_PENDING / 422 GOLDEN_ENTRY_REFUSED）。
 - `GET /api/v1/golden-cases/{id}/oracle`：已确认案例的 oracle 文本（会话授权；ORACLE_VIEWED 审计；tombstoned 404）。
 - `POST /api/v1/golden-cases/{id}/tombstone`：authorization_ref + reason；被 Track 引用 → 409 GOLDEN_REFERENCED。
-- `GET /api/v1/tracks`、`POST /api/v1/tracks`（冻结 case_refs/rubric/acceptance/trial_policy；split=dev|holdout；holdout 禁入 dev Track）、`POST /api/v1/tracks/{id}/trials`（case 须在 Track 内；seed 偏离 → frozen_comparable=False；失败保留）。
+- Track/Trial 变更走 CLI（`arena tracks history backup restore`）：冻结 case_refs/rubric/acceptance/trial_policy；split=dev|holdout；holdout 禁入 dev Track；trial case 须在 Track 内；seed 偏离 → frozen_comparable=False；失败保留。Web 侧只读列表后续补充（保持最小面）。
 - `GET /api/v1/history/metrics`：cohort 分列快照（metric_definition_version、legacy V1 隔离、未知如实）。
 - 备份/恢复/报告导出：CLI-only（`arena backup` / `arena tracks` / `arena history`），不开放 Web 命令接口。

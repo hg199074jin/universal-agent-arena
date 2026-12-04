@@ -23,6 +23,13 @@ class BackupError(RuntimeError):
     pass
 
 
+def _mask_reviewer(reviewer: str | None) -> str:
+    """De-identify a human reviewer: alias only, never the raw id."""
+    if not reviewer:
+        return "unknown"
+    return hashlib.sha256(reviewer.encode()).hexdigest()[:12]
+
+
 def _sha(value) -> str:
     if isinstance(value, (bytes, bytearray)):
         return hashlib.sha256(bytes(value)).hexdigest()
@@ -53,7 +60,7 @@ alias; evidence provenance + metric_definition_version travel with it.
             if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
                 case = (event.get("payload") or {}).get("case") or {}
                 mappings.append(MappingInput(
-                    candidate=case.get("human_reviewer") or "unknown",
+                    candidate=_mask_reviewer(case.get("human_reviewer")),
                     point_id=case.get("case_id"),
                     human_status="confirmed",
                 ))
@@ -63,7 +70,7 @@ alias; evidence provenance + metric_definition_version travel with it.
         "metrics": snapshot(MetricsInput(cohort=cohort, mappings=mappings)),
         "sanitization": {
             "oracle_text": "excluded",
-            "human_reviewer": "masked to alias",
+            "human_reviewer": "masked to alias (sha256 prefix)",
             "evidence_provenance": "included",
         },
         "warnings": ["de-identified export; adoption is a human decision, not automatic"],

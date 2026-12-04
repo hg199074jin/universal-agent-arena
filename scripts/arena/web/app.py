@@ -952,6 +952,48 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         )
         return 201, {"pack_id": pack_id, "version": version, "path": str(target.relative_to(root))}
 
+    @staticmethod
+    def _production_attempt_counts(root) -> list[dict]:
+        """Production cohort attempts from the run index (never the track stream)."""
+        attempts = []
+        path = Path(root) / "runs" / "catalog.jsonl"
+        if path.is_file():
+            from ..runtime.events import replay as _replay
+
+            for record in _replay(path):
+                event = record.event
+                if event.get("kind") == "RUN_REGISTERED":
+                    attempts.append({"status": "completed"})
+        return attempts
+
+    @staticmethod
+    def _track_attempt_counts(root) -> list[dict]:
+        """Controlled cohort attempts from the tracks-catalog (never production runs)."""
+        attempts = []
+        catalog = Path(root) / "benchmark" / "tracks-catalog.jsonl"
+        if catalog.is_file():
+            from ..runtime.events import replay as _replay
+
+            for record in _replay(catalog):
+                event = record.event
+                if event.get("kind") == "TRIAL_CREATED":
+                    attempts.append({"status": (event.get("payload") or {}).get("status", "incomplete")})
+        return attempts
+
+    @staticmethod
+    def _confirmed_verified_points(root) -> list[str]:
+        points = []
+        golden_catalog = Path(root) / "benchmark" / "golden-catalog.jsonl"
+        if golden_catalog.is_file():
+            from ..runtime.events import replay as _replay
+
+            for record in _replay(golden_catalog):
+                event = record.event
+                if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
+                    case = (event.get("payload") or {}).get("case") or {}
+                    points.append(case.get("point_id") or case.get("case_id"))
+        return points
+
     def _history_metrics_impl(self, session):
         """GET /history/metrics: cohort-split snapshots aggregated from the
         authoritative catalog + trial streams (unknowns stay visible)."""
@@ -961,28 +1003,17 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
         root = self.app.root
         cohorts = []
-        for cohort_name in ("production", "track"):
-            mappings, attempts, verified_points = [], [], []
-            catalog = root / "benchmark" / "tracks-catalog.jsonl"
-            if catalog.is_file():
-                for record in _replay(catalog):
-                    event = record.event
-                    if event.get("kind") == "TRIAL_CREATED":
-                        attempts.append({"status": (event.get("payload") or {}).get("status", "incomplete")})
-            confirmed = 0
-            golden_catalog = root / "benchmark" / "golden-catalog.jsonl"
-            if golden_catalog.is_file():
-                for record in _replay(golden_catalog):
-                    event = record.event
-                    if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
-                        confirmed += 1
-                        case = (event.get("payload") or {}).get("case") or {}
-                        verified_points.append(case.get("point_id") or case.get("case_id"))
+        # production = production Race runs (run catalog); track = controlled
+        # trials (tracks-catalog). Never the same stream for both.
+        production_attempts = self._production_attempt_counts(root)
+        track_attempts = self._track_attempt_counts(root)
+        for cohort_name, attempts in (("production", production_attempts), ("track", track_attempts)):
+            verified_points = self._confirmed_verified_points(root)
             snapshot = metrics.snapshot(metrics.MetricsInput(
-                cohort=cohort_name, eligible_attempts=len(attempts),
-                attempts=attempts, verified_points=verified_points,
+                cohort=cohort_name, eligible_attempts=len(attempts), attempts=attempts,
+                verified_points=verified_points,
             ))
-            snapshot["confirmed_golden_cases"] = confirmed
+            snapshot["confirmed_golden_cases"] = len(verified_points)
             cohorts.append(snapshot)
         return {"cohorts": cohorts, "metric_definition_version": metrics.METRIC_DEFINITION_VERSION}
 
@@ -1026,10 +1057,14 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 actor="human",
                 human_reviewer=getattr(session, "label", None) or "web-operator",
             )
+        except golden.GoldenLeakRisk as exc:
+            raise ApiError(409, "SPLIT_LEAK_RISK", str(exc))
         except golden.GoldenPending as exc:
             raise ApiError(409, "GOLDEN_PENDING", str(exc))
-        except golden.GoldenEntryRefused as exc:
-            raise ApiError(422, "GOLDEN_ENTRY_REFUSED", str(exc))
+        except golden.GoldenError as exc:
+            raise ApiError(409 if "PENDING" in str(exc).upper() or "leak" in str(exc).lower() else 422,
+                          "GOLDEN_PENDING" if "pending" in str(exc).lower() else "GOLDEN_ENTRY_REFUSED",
+                          str(exc))
         return {"case_id": confirmed["case_id"], "version": confirmed["version"], "status": "confirmed"}
 
     def _golden_show_impl(self, case_id: str):
@@ -1040,17 +1075,6 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             record = golden.show(self.app.root, case_id=case_id)
         except golden.GoldenError as exc:
             raise ApiError(404, "NOT_FOUND", str(exc))
-        from ..runtime.events import append as _append_event
-
-        _append_event(
-            Path(self.app.root) / "benchmark" / "oracle-viewed.jsonl",
-            "ORACLE_VIEWED",
-            {"case_id": case_id, "version": record["version"]},
-            idempotency_key=f"oracle-viewed:{case_id}:{record['version']}",
-            stream_id="catalog",
-            run_id=case_id,
-            visibility="private",
-        )
         return {"case_id": record["case_id"], "version": record["version"], "claim": record["claim"]}
 
     def _golden_tombstone_impl(self, session, case_id: str, body: dict):

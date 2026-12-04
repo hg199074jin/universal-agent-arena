@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from arena.benchmark.golden import propose, confirm, _oracle_content_hash
 from arena.benchmark.track import (
     TrackConflict,
     TrackError,
@@ -94,6 +95,46 @@ class TrackTests(unittest.TestCase):
         with self.assertRaises(TrackConflict):
             regression_gate(self.root, track_id="audit-track",
                            old_version="3.0.0", new_version="4.0.0")
+
+
+class Round2ReviewTests(unittest.TestCase):
+    """Round-2 review: split recorded; holdout cannot enter a dev Track."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _seed_holdout_case(self):
+        record = propose(self.root, case_id="holdout-case", version="1.0.0",
+                         input_hash="a" * 64, oracle_version="v1", split="holdout",
+                         claim="holdout oracle")
+        confirm(self.root, case_id="holdout-case", version="1.0.0",
+                redaction_confirmed=True, authorization_ref="a", reason="r",
+                oracle_reviewed_hash=_oracle_content_hash(record),
+                channel="cli_tty", actor="human", human_reviewer="op")
+
+    def test_split_is_recorded(self):
+        from arena.benchmark.track import create_track
+
+        track = create_track(self.root, track_id="t-split", version="1.0.0",
+                            case_refs=[dict(CASE)], rubric="r", acceptance="a",
+                            trial_policy={"budget": 3, "seed": 1})
+        self.assertEqual(track["split"], "dev")
+
+    def test_holdout_refused_in_dev_track(self):
+        from arena.benchmark.golden import propose, confirm, _oracle_content_hash
+        from arena.benchmark.track import TrackConflict, create_track
+
+        self._seed_holdout_case()
+        with self.assertRaises(TrackConflict):
+            create_track(self.root, track_id="t-leak", version="1.0.0",
+                        case_refs=[{"case_id": "holdout-case", "version": "1.0.0",
+                                   "input_hash": "a" * 64, "oracle_version": "v1"}],
+                        rubric="r", acceptance="a",
+                        trial_policy={"budget": 3, "seed": 1})
 
 
 if __name__ == "__main__":
