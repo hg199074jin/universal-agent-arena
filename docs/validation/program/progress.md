@@ -91,3 +91,10 @@
 - Round-4 门禁 FAIL 唯一 P1 = D1（/deliver 遍历）；Round-5：共享 validate_delivery_id 置于 version.py，强制于 build_delivery/create/supersede/_deliver_impl(422)/CLI；RED 9 项（遍历、.versions、绝对、非字符串、corrupt json、artifact 跨会话、/decisions 矩阵）。
 - D2 artifact preview run-scoped；D3 墙钟 payload 口径；D4 expires_at fail-closed；D6 键名对齐冻结计划；D7 /decisions 入矩阵；D8 corrupt→409。
 - Full suite 455 OK。README 措辞修正（D5）。Next: Gate B-b round-5 review → PARTIAL → Phase C。
+
+
+## Gate B-b FINAL: PARTIAL (round-5 review PASS-closure) — 2026-12-04
+
+- Round-5 评审：0 P0/0 P1；BB01–BB05 PASS；BB06/BB-T15/渲染/Windows BLOCKED（D18/D06）。
+- reviewer 小项已落地（共享校验器入 exports、deliver 校验前移、expires_at 守护、契约两行、ledger ROUND4）；455 OK。
+- **Phase B-b 完成，进入 Phase C（自动，D30）**。

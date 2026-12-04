@@ -29,4 +29,4 @@
 
 ## 门禁
 
-Gate B-b：Round-4 五项 P1 RED→GREEN 于 `580dfbf`；Round-4 审阅新发现 D1（/deliver 遍历，P1）→ Round-5 于 `5ee6ac7` 关闭（共享校验器根因修复 + D2/D3/D4/D6/D7/D8），9 项行为测试 RED→GREEN、auth 矩阵新增 /decisions；待第五轮独立审阅；预期 PARTIAL（BB-T15 真实 Deep、渲染实测、Windows 子项 BLOCKED，D18/D06）。
+Gate B-b：Round-4 五项 P1 RED→GREEN 于 `580dfbf`；Round-4 审阅新发现 D1（/deliver 遍历，P1）→ Round-5 于 `5ee6ac7` 关闭（共享校验器根因修复 + D2–D8）→ **第五轮审阅 PASS-closure，Gate B-b 最终 PARTIAL**（0 P0/0 P1；BB-T15 真实 Deep、Mac 渲染实测、Windows 子项 BLOCKED，D18/D06，集中 Phase F 补验）。

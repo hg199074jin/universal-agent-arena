@@ -60,3 +60,10 @@
 - D2（artifact preview 跨会话读，P2）同修：run-scoped 授权 + 负向测试。
 - D3/D4/D6/D7/D8 一并关闭（事件 payload 口径、expires_at fail-closed、键名对齐冻结计划、/decisions 入矩阵、corrupt json 409）。
 - 代码 `5ee6ac7` 455 OK；待第五轮门禁审阅 → 预期 PARTIAL。
+
+## D32 — Gate B-b 最终裁决：PARTIAL（2026-12-04）
+
+- 第五轮独立审阅（冻结 5ee6ac7）：PASS-closure → PARTIAL。D1 根因关闭（validate_delivery_id 强制于所有写入路径），D2–D8 全闭，静态回归扫描无同族 P0/P1；测试执行证据为协调者提供（455 OK、9 RED 重放）。
+- PARTIAL 构成：BB01–BB05 PASS；BB06 与 BB-T15（真实 Deep 双模式）、Mac Office 渲染实测、Windows 子项按 D18/D06 BLOCKED（需用户授权预算记录/实机/Windows 环境，集中 Phase F 补验）。
+- 遗留 P2（非阻断，随 Phase F）：/exports 与 /deliver 校验已共享、expires_at 守护、API 契约两行补全、ledger 五轮齐。
+- 按 D30 自动进入 Phase C。
