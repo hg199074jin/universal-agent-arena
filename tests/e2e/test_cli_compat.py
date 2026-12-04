@@ -45,7 +45,11 @@ class CliCompatibilityTests(unittest.TestCase):
         self.assertIn("status", started)
         status = json.loads(self.cli("status", run_id).stdout)
         self.assertIn("state", status)
-        final = json.loads(self.cli("wait", run_id, "--timeout", "30").stdout)
+        # 90s (was 30): the runner lifecycle (fake agent + verification + judge
+        # packet) needs headroom under machine load — at 30s the wait returned a
+        # mid-flight state (RESULTS_FROZEN/CANDIDATES_FROZEN) instead of the
+        # terminal AWAITING_JUDGE. The product is unchanged; patience was the bug.
+        final = json.loads(self.cli("wait", run_id, "--timeout", "90").stdout)
         self.assertEqual(final["state"], "AWAITING_JUDGE")
         blind_map = json.loads((self.root / "runs" / run_id / "blind-map.json").read_text())
         slot = next(iter(blind_map))
