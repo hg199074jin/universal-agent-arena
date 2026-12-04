@@ -11,6 +11,28 @@
 | 5a50720 | R0：基线冻结 + R04 P0 fail-closed（固定评分生产路径关闭） |
 | 00e83d8 | R01 权威写路径收敛 + R02 CAS/幂等 + R03 CLI-only + R05–R09 评审引擎修复 |
 | 5584455 | R10 持久映射 + R11 统一聚合 + R12 三臂 + R13–R18 Web 切片 |
+| 9229faa | R19/R20 文档（初版结论） |
+| c98c682 / 4223f22 | CLI 兼容超时与报告口径 |
+| 266fd48 / 2b77668 | **Gate R 整改轮 1**（首轮独立终审 FAIL：3 Critical + 9 Important） |
+| 65e5945 | **Gate R 整改轮 2**（第二轮独立终审 FAIL：3 Critical + 4 Important；含一次性实测发现的关键竞态） |
+
+## 独立终审轮次（如实记录）
+
+| 轮次 | 结论 | 主要发现 |
+|---|---|---|
+| 1 | FAIL | R10 映射未折叠 active projection；R11 Web 未接入统一聚合；R15 app.js TDZ；R06 预算键读错；R08 仲裁可被覆盖；R09 部分计费/墙钟/绕过；R01 伪造可绕过；R12 缺 env 默认 |
+| 2 | FAIL | C1 `Path("")` 把 V3 当 V1 执行；C2 重复测试类静默吞掉 2 项；C3 Web/CLI 指标分叉且无 oracle 时 confirmed 被算 FP；I1 用量账本丢失；I2 单调钟/int/部分变更；I3 伪造仍可绕过；I4 测试自证 |
+| 3 | 进行中 | — |
+
+## 实测发现的关键缺陷（非评审发现，由现场取证定位）
+
+**读路径写 manifest → 覆盖生产者新状态**：`refresh_run_state` 在视图与事件流不一致时
+`save_manifest()`，把读进程的陈旧内存副本落盘，覆盖 runner 刚写入的新状态
+（实测：活动 run 从 JUDGING 回退为 RESULTS_FROZEN 并永久停滞；CLI 兼容 e2e 4/10 失败）。
+修复：读取路径对状态视图零写入（分歧只进 append-only 事件流 + `authoritative_state`），
+死 runner / 陈旧 lease 的恢复仍保留其写权。回归测试
+`test_read_path_never_writes_manifest`（断言字节与 mtime 不变，已做负控制验证），
+修复后同一 e2e 6/6 + 3/3 通过。
 
 ## 20 项整改状态
 
@@ -40,10 +62,10 @@
 ## 回归
 
 - `PYTHONPATH=scripts python3 -m unittest discover -s tests -t .`
-  → 675 项：0 失败、2 项结构化 skip（V1 worktree 未提供 / 其他外部）。
-  期间发现并修复 1 个负载敏感 flake：`test_full_cli_flow_without_web` 在高负载下
-  30s 超时返回中间态（产品 0.7–5s 即完成）→ 超时放宽至 90s（c98c682），
-  修复后 e2e 模块复验绿。非产品回归，不降验收标准。
+  → **694 项：0 失败、2 项结构化 skip**（V1 worktree 未提供 / 其他外部）。
+- `python3 -m compileall -q scripts tests` OK；`node --check app.js` OK。
+- 修复过程中定位并消除一个生产级竞态（见上节），此前 CLI 兼容 e2e 失败率 4/10，
+  修复后 6/6 + 3/3 全部通过。
 
 ## 红线合规
 
@@ -53,8 +75,12 @@
 - Windows V3 真机、真实模型 probe、人工核对、V1 worktree 对照：外部 BLOCKED，未冒充。
 - 历史评审记录保留，未改写；P0/P1 未降级。
 
-## Gate R 结论
+## Gate R 结论（截至 65e5945）
 
-**Gate R CODE PASS（内部 P0/P1 全关闭）**。
-最终完整 PASS 需原全部必选真实验收（Windows V3 真机、真实模型、人工核对）——
-属 Gate F PARTIAL 外部阻断项，等 operator 授权执行。
+- 内部缺陷：两轮独立终审共 6 Critical + 13 Important 全部修复，并另发现修复 1 个
+  生产级读路径竞态；每项均有可复现回归测试（部分经负控制验证有鉴别力）。
+- 全量回归 694 OK / 0 fail / 2 structured skip。
+- **第三轮独立终审进行中**：在其给出 PASS 前，Gate R 保持
+  `CODE COMPLETE — PENDING ROUND-3 INDEPENDENT REVIEW`，不宣告 PASS。
+- 外部阻断不变：Windows V3 真机、真实模型 probe、人工核对、V1 worktree 对照
+  均为 BLOCKED_EXTERNAL，未冒充、未降标准。
