@@ -309,6 +309,15 @@
       "red_commit": null,
       "green_commit": "0919b85",
       "evidence": "3 tests; failure propagation; no second Runner"
+    },
+    {
+      "id": "C-REM-R1",
+      "phase": "C",
+      "title": "Gate C round-1 FAIL remediation (3 P0 + 6 P1)",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "d236db3",
+      "evidence": "504 OK; traversal/immutable loader, escalate auth, content hash, wiring batch, six e2e"
     }
   ]
 }
