@@ -145,3 +145,13 @@ python3 scripts/arena.py doctor --recover-run <run_id> --root . # 明确恢复 t
 - OpenCode 使用显式 `PWD`、私有 Server 和项目权限规则；
 - Agy 使用会话级 `--mode accept-edits` + `--sandbox` + 命令白名单，且工作区必须位于其已信任目录内；不修改 agy 全局配置、不使用全权限绕过；
 - V1 不实现 Deep 评审：配置 `review_depth=Deep` 会被明确拒绝，不会静默当作 Standard 执行。
+
+## Phase D CLI（黄金集 / Track / 评测，2026-12）
+
+- `arena golden propose --case-id ... --version ... --input-hash <64hex> --oracle-version ... --split dev|holdout|cross_project --claim "人工核对的真理"`：propose（pending）。
+- `arena golden show --case-id ...`：读案例（pending 或 confirmed；tombstoned 拒绝）。
+- `arena golden approve --case-id ... --version ... --oracle-reviewed-hash <由 show 推导> --channel cli_tty --reason "..." --authorization-ref ... --human-reviewer ...`：人工确认（两步门禁第二步；oracle_reviewed_hash 必须匹配冻结内容）。
+- `arena golden tombstone --case-id ... --version ... --authorization-ref ... --reason "..."`：删除（append-only；空/未知版本 422；被 Track 引用 409 GOLDEN_REFERENCED）。
+- `arena tracks list`：Track 只读列表；Track/Trial 的创建在 Python 模块入口（`arena.benchmark.track`），Web 侧保持最小面。
+- `arena history --metrics` / `arena tracks history`：cohort 分列指标（metric_definition_version 1.0；legacy V1 隔离；未知如实 N/A）。
+- `arena backup --backup-dir DIR`：备份权威流 + 哈希 manifest；`--restore` 从校验过的备份恢复（备份后 tombstone 的恢复会被拒绝，绝不复活）。
