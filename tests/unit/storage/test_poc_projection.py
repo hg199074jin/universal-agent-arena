@@ -67,6 +67,23 @@ class ProjectionTests(unittest.TestCase):
         self.assertEqual(rebuilt["registered_runs"], ["run-1"])
         self.assertEqual(projection.indexed_runs(self.db), snapshot)
 
+    def test_rebuild_is_idempotent(self):
+        # F07: rebuilding twice from the same event log yields identical
+        # content — no duplicates, no drift, safe to re-run after crashes.
+        self.seed_registered_run("run-1", "VERDICT_FROZEN", "Document")
+        self.seed_registered_run("run-2", "RUNNING", "Build")
+        first = projection.rebuild_index(self.root, self.db)
+        second = projection.rebuild_index(self.root, self.db)
+        self.assertEqual(first["registered_runs"], second["registered_runs"])
+        rows_first = projection.indexed_runs(self.db)
+        projection.rebuild_index(self.root, self.db)
+        rows_third = projection.indexed_runs(self.db)
+        self.assertEqual(
+            [(row["run_id"], row["run_state"], row["workspace_type"], row["last_seq"]) for row in rows_first],
+            [(row["run_id"], row["run_state"], row["workspace_type"], row["last_seq"]) for row in rows_third],
+        )
+        self.assertEqual(len(rows_first), 2)  # no duplicate rows from re-runs
+
     def test_stale_schema_rebuilds(self):
         self.seed_registered_run("run-1", "COMPLETED", "Document")
         projection.rebuild_index(self.root, self.db)

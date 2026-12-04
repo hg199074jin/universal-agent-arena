@@ -12,6 +12,10 @@
     <nav aria-label="主导航">
       <a href="#/task">任务</a>
       <a href="#/review">评审</a>
+      <a href="#/evidence">证据</a>
+      <a href="#/delivery">交付</a>
+      <a href="#/agents">选手</a>
+      <a href="#/packs">Task Pack</a>
       <a href="#/history">历史</a>
     </nav>
   </header>
@@ -95,3 +99,39 @@
   <script src="/static/app.js" defer></script>
 </body>
 </html>
+  <template id="evidence-template">
+    <section aria-labelledby="evidence-heading">
+      <h2 id="evidence-heading">证据流（权威事件日志）</h2>
+      <p>选择 Run 查看其权威事件序列（hash 链事件 + 遥测；只读）。</p>
+      <label>Run ID<input name="run_id" placeholder="run-xxx" required></label>
+      <button id="evidence-load">加载事件</button>
+      <ol id="evidence-list" aria-live="polite"></ol>
+      <noscript>本页需要 JavaScript；CLI 可用 arena replay。</noscript>
+    </section>
+  </template>
+  <template id="delivery-template">
+    <section aria-labelledby="delivery-heading">
+      <h2 id="delivery-heading">交付物</h2>
+      <p>Run 冻结后的裁决与记分卡（只读；CLI 亦可 arena reveal / 导出）。</p>
+      <label>Run ID<input name="run_id" placeholder="run-xxx" required></label>
+      <button id="delivery-load">加载裁决</button>
+      <pre id="delivery-body" aria-live="polite">选择 Run 后显示 verdict / scorecard 状态。</pre>
+      <noscript>本页需要 JavaScript；CLI 可用 arena reveal。</noscript>
+    </section>
+  </template>
+  <template id="agents-template">
+    <section aria-labelledby="agents-heading">
+      <h2 id="agents-heading">选手配置（脱敏视图）</h2>
+      <p>来自 GET /api/v1/agents：能力与安全限制，永不暴露凭据。</p>
+      <button id="agents-load">加载选手</button>
+      <table id="agents-table" aria-live="polite"><thead><tr><th>队员</th><th>启用</th><th>模型</th><th>限制</th></tr></thead><tbody></tbody></table>
+    </section>
+  </template>
+  <template id="packs-template">
+    <section aria-labelledby="packs-heading">
+      <h2 id="packs-heading">Task Pack 目录</h2>
+      <p>Task Pack 注册与管理为 CLI-only 运维面（arena plan / arena packs），不在 Web 暴露写接口——保持最小攻击面。结构化字段的 schema 校验在 Python 模块层强制。</p>
+      <p class="cli-only-note">API：arena plan（预览/提交哈希）· arena packs（列出已注册 pack）</p>
+      <noscript>本页为说明页，无需 JavaScript。</noscript>
+    </section>
+  </template>

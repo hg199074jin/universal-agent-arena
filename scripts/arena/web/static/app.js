@@ -60,6 +60,10 @@ async function route() {
   const hash = location.hash || "#/task";
   if (hash.startsWith("#/task")) return renderTask(app);
   if (hash.startsWith("#/review")) return renderReview(app, hash.split("/")[2] || "");
+  if (hash.startsWith("#/evidence")) return renderEvidence(app);
+  if (hash.startsWith("#/delivery")) return renderDelivery(app);
+  if (hash.startsWith("#/agents")) return renderAgents(app);
+  if (hash.startsWith("#/packs")) return renderPacks(app);
   if (hash.startsWith("#/history")) return renderHistory(app);
   return renderTask(app);
 }
@@ -406,3 +410,74 @@ document.addEventListener("click", async (event) => {
     document.getElementById("usage-panel").textContent = `${err.code}: ${err.message}`;
   }
 });
+
+async function renderEvidence(app) {
+  app.appendChild(clone("evidence-template"));
+  const form = document.getElementById("evidence-template").parentElement;
+  document.querySelector("#evidence-load")?.addEventListener("click", async () => {
+    const runId = document.querySelector('[name="run_id"]').value.trim();
+    if (!runId) return;
+    const list = document.getElementById("evidence-list");
+    list.replaceChildren();
+    try {
+    try {
+      const source = new EventSource(`/api/v1/runs/${encodeURIComponent(runId)}/events`);
+      source.onmessage = (message) => {
+        const event = JSON.parse(message.data);
+        const item = document.createElement("li");
+        item.textContent = `${event.seq} | ${event.kind} | ${(event.payload || {}).summary || ""}`;
+        list.appendChild(item);
+      };
+      source.onerror = () => {
+        list.replaceChildren(Object.assign(document.createElement("li"), { textContent: "event stream ended" }));
+        source.close();
+      };
+    } catch (err) {
+      list.replaceChildren(Object.assign(document.createElement("li"), { textContent: `${err.code}: ${err.message}` }));
+    }
+    }
+  });
+}
+
+async function renderDelivery(app) {
+  app.appendChild(clone("delivery-template"));
+  document.querySelector("#delivery-load")?.addEventListener("click", async () => {
+    const runId = document.querySelector('[name="run_id"]').value.trim();
+    if (!runId) return;
+    const body = document.getElementById("delivery-body");
+    try {
+      const verdict = await api(`/api/v1/runs/${encodeURIComponent(runId)}/verdict`);
+      body.textContent = JSON.stringify({ verdict: verdict.verdict ?? verdict, scorecard_ready: !!verdict.scorecard_ready }, null, 2);
+    } catch (err) {
+      body.textContent = `${err.code}: ${err.message}`;
+    }
+  });
+}
+
+async function renderAgents(app) {
+  app.appendChild(clone("agents-template"));
+  const table = document.querySelector("#agents-table tbody");
+  try {
+    const data = await api("/api/v1/agents");
+    for (const agent of data.agents || []) {
+      const row = document.createElement("tr");
+      for (const cell of [agent.agent_id, String(agent.enabled), agent.model || "-", JSON.stringify(agent.restrictions)]) {
+        const td = document.createElement("td");
+        td.textContent = cell;
+        row.appendChild(td);
+      }
+      table.appendChild(row);
+    }
+  } catch (err) {
+    const row = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 4;
+    td.textContent = `${err.code}: ${err.message}`;
+    row.appendChild(td);
+    table.appendChild(row);
+  }
+}
+
+async function renderPacks(app) {
+  app.appendChild(clone("packs-template")); // informational page (CLI-managed surface)
+}
