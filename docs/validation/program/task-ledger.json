@@ -264,6 +264,51 @@
       "status": "implemented",
       "verdict": "round-5 review: five P1s verified closed; D1 raised",
       "evidence": "450 OK; RED replay 9/9 on old tree; SHA 580dfbf"
+    },
+    {
+      "id": "C01",
+      "phase": "C",
+      "title": "Strategy package (planner/dag/gate)",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "4541f39",
+      "evidence": "12 tests; canonical plan hash; matrix; quorum"
+    },
+    {
+      "id": "C02",
+      "phase": "C",
+      "title": "Usage + strategy budget + escalation",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "b188364",
+      "evidence": "8 tests; unknown-never-zero; single ledger authority"
+    },
+    {
+      "id": "C03",
+      "phase": "C",
+      "title": "Taskpack loader + six packs",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "3ed93a6",
+      "evidence": "7 tests; parse safety; hash freeze; import safety"
+    },
+    {
+      "id": "C04",
+      "phase": "C",
+      "title": "Web/CLI/Skill unified plan entry",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "459949c",
+      "evidence": "8 tests; CLI/Web same plan_hash (C-T01)"
+    },
+    {
+      "id": "C01B",
+      "phase": "C",
+      "title": "DAG wave scheduling (C-T04)",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "0919b85",
+      "evidence": "3 tests; failure propagation; no second Runner"
     }
   ]
 }

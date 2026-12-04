@@ -98,3 +98,13 @@
 - Round-5 评审：0 P0/0 P1；BB01–BB05 PASS；BB06/BB-T15/渲染/Windows BLOCKED（D18/D06）。
 - reviewer 小项已落地（共享校验器入 exports、deliver 校验前移、expires_at 守护、契约两行、ledger ROUND4）；455 OK。
 - **Phase B-b 完成，进入 Phase C（自动，D30）**。
+
+
+## Phase C implementation complete (493 OK) — 2026-12-04
+
+- C01 (4541f39): strategy package — planner canonical plan_hash/policy_hash (CLI/Web/Skill same hash), dag + gate six-strategy matrix, config six strategies, manifest clean init, strategy-aware quorum, debate R11a/R11b.
+- C02 (b188364): usage ledger (actual/estimated/unknown never 0), strategy budget delegates BudgetLedger, versioned escalation.
+- C03 (3ed93a6): taskpack loader (stdlib parse, hash freeze, import safety) + six synthetic packs.
+- C04 (459949c): web /plans /packs /agents /escalate + CLI plan/packs/escalate + Skill + api-contract + phase-c evidence.
+- C01b (0919b85): DAG wave scheduling + failure propagation.
+- Full suite 493 OK (was 455). Gate C review next.

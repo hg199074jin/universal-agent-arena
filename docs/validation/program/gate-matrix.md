@@ -18,3 +18,5 @@
 - T09/T14 各自拆为 Mac/Win 子项：Windows 子项无环境 → BLOCKED（禁止 mock/Linux 冒充），Mac 子项必须真进程验证。
 - 禁止为通过验收而修改真值、降级 P0/P1、伪造结果。
 - Gate A 前不得实施功能代码（PoC 除外）；G0 已关闭，G1 为 PoC 硬门。
+
+| C | 六策略/DAG/Task Pack/预算/Agent 管理 | B-b 通过 | 按 04-phase-c.md | PENDING（代码 C01–C04 + C01b 完成，493 OK；Gate C 独立评审中） |
