@@ -74,12 +74,34 @@ class BackupTests(unittest.TestCase):
         report = export_report(self.root, cohort="track")
         serialized = json.dumps(report)
         rows = report["metrics"]["unique_contribution"]["rows"]
-        expected_alias = hashlib.sha256(unique_reviewer.encode()).hexdigest()[:12]
+        salt = report["sanitization"]["alias_salt"]
+        expected_alias = hashlib.sha256((salt + unique_reviewer).encode()).hexdigest()[:12]
         self.assertEqual(rows[0]["candidate"], expected_alias)
+        # per-report salt prevents cross-report linkage of the same reviewer
+        second = export_report(self.root, cohort="track")
+        self.assertNotEqual(second["sanitization"]["alias_salt"], salt)
         self.assertNotIn(unique_reviewer, serialized)  # raw reviewer id never exported
         self.assertNotIn("secret claim", serialized)  # oracle text never exported
         path = self.root / "benchmark" / "reports" / "report-track.json"
         self.assertNotIn(unique_reviewer, path.read_text())
+
+    def test_restore_refuses_any_post_backup_divergence(self):
+        # P2-2: not only tombstones — ANY event after the backup would be
+        # silently discarded, so restore refuses.
+        self._seed()
+        backup_dir = self.root / "backups" / "snap-1"
+        backup_root(self.root, backup_dir=backup_dir)
+        stream = self.root / "benchmark" / "golden-catalog.jsonl"
+        with stream.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({"kind": "POST_BACKUP_EVENT"}) + "\n")
+        with self.assertRaises(BackupError):
+            restore_backup(self.root, backup_dir=backup_dir)
+
+    def test_backup_dir_overlap_refused(self):
+        # P2-4: a backup inside the data root would corrupt itself — refused.
+        self._seed()
+        with self.assertRaises(BackupError):
+            backup_root(self.root, backup_dir=self.root / "benchmark" / "snap-inside")
 
     def test_export_excludes_tombstoned_case(self):
         # M1: a tombstoned case must contribute nothing to the export —

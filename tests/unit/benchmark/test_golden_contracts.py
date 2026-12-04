@@ -204,6 +204,22 @@ class Round2ReviewTests(unittest.TestCase):
             tombstone(self.root, case_id="case-ev", version="",
                      authorization_ref="a", reason="empty version")
 
+    def test_show_prefers_newest_version(self):
+        # P2-5: a newer PENDING version must be readable even when an older
+        # version is already confirmed (show never prefers the old one).
+        record = propose(self.root, case_id="case-nv", version="1.0.0",
+                        input_hash="a" * 64, oracle_version="v1", split="dev",
+                        claim="v1 claim")
+        confirm(self.root, case_id="case-nv", version="1.0.0", redaction_confirmed=True,
+                authorization_ref="a", reason="r", oracle_reviewed_hash=_oracle_content_hash(record),
+                channel="cli_tty", actor="human", human_reviewer="op")
+        propose(self.root, case_id="case-nv", version="2.0.0",
+                input_hash="b" * 64, oracle_version="v2", split="dev",
+                claim="v2 claim (newer pending)")
+        shown = show(self.root, case_id="case-nv")  # version=None
+        self.assertEqual(shown["version"], "2.0.0")
+        self.assertEqual(shown["claim"], "v2 claim (newer pending)")
+
     def test_tombstoned_pending_proposal_not_readable(self):
         # A mis-proposed PENDING case can be tombstoned (withdrawal path), and
         # after deletion it is never readable again.

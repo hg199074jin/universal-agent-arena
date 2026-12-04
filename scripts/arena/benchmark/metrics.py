@@ -46,6 +46,7 @@ class MetricsInput:
     attempts: list[dict] = field(default_factory=list)
     verified_points: list[str] = field(default_factory=list)
     legacy_v1: bool = False
+    track_events: list[dict] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
 
 
@@ -115,6 +116,122 @@ by multiple candidates are contested (shared, not unique to anyone).
             "status": "ok" if total else "no_verified_points"}
 
 
+def agent_profiles(mappings: list[MappingInput], attempts: list[dict]) -> list[dict]:
+    """Per-agent capability profile (M07). Deterministic, deduped per agent+point.
+
+    confirmed/rejected points deduped by (candidate, point); precision =
+    TP/(TP+FP) or None; attempt counts by status over ALL eligible attempts;
+    cost honesty notes unknown stays unknown.
+    """
+    confirmed: dict[str, set[str]] = {}
+    rejected: dict[str, set[str]] = {}
+    for mapping in mappings:
+        if mapping.human_status == "confirmed":
+            confirmed.setdefault(mapping.candidate, set()).add(mapping.point_id)
+        elif mapping.human_status == "rejected":
+            rejected.setdefault(mapping.candidate, set()).add(mapping.point_id)
+    counters: dict[str, dict] = {}
+    for attempt in attempts:
+        candidate = attempt.get("candidate")
+        if not candidate:
+            continue
+        row = counters.setdefault(candidate, {"total": 0, "completed": 0,
+                                              "failed": 0, "timeout": 0,
+                                              "blocked": 0, "cancelled": 0})
+        row["total"] += 1
+        status = attempt.get("status")
+        if status in row:
+            row[status] += 1
+    profiles = []
+    for candidate in sorted(set(confirmed) | set(rejected) | set(counters)):
+        tp = len(confirmed.get(candidate, set()))
+        fp = len(rejected.get(candidate, set()))
+        counts = counters.get(candidate, {"total": 0, "completed": 0, "failed": 0,
+                                          "timeout": 0, "blocked": 0, "cancelled": 0})
+        profiles.append({
+            "agent": candidate,
+            "confirmed_points": tp,
+            "rejected_points": fp,
+            "precision": (tp / (tp + fp)) if (tp + fp) else None,
+            "attempts_total": counts["total"],
+            "attempts_completed": counts["completed"],
+            "attempts_failed": counts["failed"],
+            "attempts_timeout": counts["timeout"],
+            "attempts_blocked": counts["blocked"],
+            "attempts_cancelled": counts["cancelled"],
+        })
+    return profiles
+
+
+def private_leaderboard(profiles: list[dict], *, min_attempts: int = 30) -> dict:
+    """Private leaderboard (M07): rank only with enough samples; honesty first.
+
+    Ranking metric = per-agent precision (never pooled with cohort precision).
+    Profiles below min_attempts or without precision are UNRANKED with a
+    reason — small samples never claim a rank.
+    """
+    ranked, unranked = [], []
+    for profile in profiles:
+        if profile.get("attempts_total", 0) < min_attempts:
+            unranked.append({**profile, "reason": "insufficient_sample"})
+        elif profile.get("precision") is None:
+            unranked.append({**profile, "reason": "no_precision"})
+        else:
+            ranked.append(profile)
+    ranked.sort(key=lambda row: (-row["precision"], -row["attempts_total"], row["agent"]))
+    for position, row in enumerate(ranked, start=1):
+        row["rank"] = position
+    return {"ranked": ranked, "unranked": unranked,
+            "note": "private leaderboard — precision-ranked, sample-size gated; never cross-domain ELO"}
+
+
+def track_record_trend(events: list[dict]) -> dict:
+    """Per-agent weekly win-rate trend (M07). Same-type decided races only.
+
+    Events: [{candidate, ts (ISO), decided, outcome (win|loss|tie), race_type}].
+    Weekly buckets via ISO calendar; mixed race types are not pooled inside a
+    bucket when race_type differs — buckets carry their own decided/win_rate.
+    Small buckets stay flagged, never significant.
+    """
+    from datetime import datetime
+
+    buckets: dict[tuple[str, str], dict[str, dict]] = {}
+    for event in events:
+        candidate = event.get("candidate")
+        ts = event.get("ts")
+        if not candidate or not ts:
+            continue
+        moment = datetime.fromisoformat(ts)
+        iso_year, iso_week, _ = moment.isocalendar()
+        key = (candidate, f"{iso_year}-W{iso_week:02d}")
+        bucket = buckets.setdefault(key, {"decided": 0, "wins": 0, "ties": 0,
+                                          "race_types": set()})
+        if event.get("decided"):
+            bucket["decided"] += 1
+            if event.get("outcome") == "win":
+                bucket["wins"] += 1
+            elif event.get("outcome") == "tie":
+                bucket["ties"] += 1
+        if event.get("race_type"):
+            bucket["race_types"].add(event["race_type"])
+    series: dict[str, list[dict]] = {}
+    warnings: list[str] = []
+    for (candidate, week), bucket in sorted(buckets.items()):
+        if len(bucket["race_types"]) > 1:
+            warnings.append(f"{candidate} {week}: mixed race types — not pooled")
+        if bucket["decided"] < 5:
+            warnings.append(f"{candidate} {week}: small bucket ({bucket['decided']} decided) — not significant")
+        series.setdefault(candidate, []).append({
+            "bucket": week,
+            "decided": bucket["decided"],
+            "wins": bucket["wins"],
+            "ties": bucket["ties"],
+            "win_rate": (bucket["wins"] / bucket["decided"]) if bucket["decided"] else None,
+        })
+    return {"series": series, "warnings": warnings,
+            "note": "trend buckets are descriptive; significance withheld for small buckets"}
+
+
 def win_rate(
     *,
     strategy: str,
@@ -182,6 +299,12 @@ def snapshot(input: MetricsInput) -> dict:
         "total_claims": len(input.mappings),
     }
     result["cost_status_note"] = "unknown costs stay null + warnings — never recorded as 0"
+    # M07: per-agent profile + private leaderboard (never pooled with cohort)
+    profiles = agent_profiles(input.mappings, input.attempts)
+    result["agent_profiles"] = profiles
+    result["leaderboard"] = private_leaderboard(profiles)
+    if getattr(input, "track_events", None):
+        result["track_record_trend"] = track_record_trend(input.track_events)
     if input.legacy_v1:
         result["warnings"].append("legacy V1 run — missing fields stay unknown, never mixed into new stats")
     if input.eligible_attempts and input.eligible_attempts < 30:

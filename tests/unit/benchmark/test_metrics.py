@@ -134,3 +134,97 @@ class DeadCodeAndPartialQuorumTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class M07AgentProfileTests(unittest.TestCase):
+    """M07: per-agent capability profile, private leaderboard, track-record trend.
+    RED first: these APIs did not exist when the tests were written."""
+
+    def _mappings(self):
+        from arena.benchmark.metrics import MappingInput
+
+        return [
+            # agent-a confirms p1 twice (dedup), p2; rejects p3
+            MappingInput(candidate="agent-a", point_id="p1", human_status="confirmed"),
+            MappingInput(candidate="agent-a", point_id="p1", human_status="confirmed"),
+            MappingInput(candidate="agent-a", point_id="p2", human_status="confirmed"),
+            MappingInput(candidate="agent-a", point_id="p3", human_status="rejected"),
+            # agent-b confirms p1 only, rejects p2
+            MappingInput(candidate="agent-b", point_id="p1", human_status="confirmed"),
+            MappingInput(candidate="agent-b", point_id="p2", human_status="rejected"),
+        ]
+
+    def test_agent_profiles_dedup_and_precision(self):
+        from arena.benchmark.metrics import agent_profiles
+
+        attempts = [
+            {"candidate": "agent-a", "status": "completed"},
+            {"candidate": "agent-a", "status": "completed"},
+            {"candidate": "agent-a", "status": "failed"},
+            {"candidate": "agent-b", "status": "completed"},
+        ]
+        profiles = agent_profiles(self._mappings(), attempts)
+        by_id = {row["agent"]: row for row in profiles}
+        a = by_id["agent-a"]
+        self.assertEqual(a["confirmed_points"], 2)   # p1 deduped, p2
+        self.assertEqual(a["rejected_points"], 1)    # p3
+        self.assertAlmostEqual(a["precision"], 2 / 3)
+        self.assertEqual(a["attempts_total"], 3)
+        self.assertEqual(a["attempts_completed"], 2)
+        self.assertEqual(a["attempts_failed"], 1)
+        b = by_id["agent-b"]
+        self.assertAlmostEqual(b["precision"], 0.5)  # 1 TP / (1 TP + 1 FP)
+
+    def test_private_leaderboard_gates_small_samples(self):
+        from arena.benchmark.metrics import agent_profiles, private_leaderboard
+
+        attempts = [
+            {"candidate": "agent-a", "status": "completed"} for _ in range(30)
+        ] + [{"candidate": "agent-b", "status": "completed"}]
+        result = private_leaderboard(agent_profiles(self._mappings(), attempts),
+                                     min_attempts=30)
+        ranked_ids = [row["agent"] for row in result["ranked"]]
+        unranked = {row["agent"]: row for row in result["unranked"]}
+        self.assertIn("agent-a", ranked_ids)
+        self.assertNotIn("agent-b", ranked_ids)
+        self.assertEqual(unranked["agent-b"]["reason"], "insufficient_sample")
+        # rank order: higher precision first
+        self.assertEqual(ranked_ids[0], "agent-a")
+
+    def test_track_record_trend_weekly(self):
+        from arena.benchmark.metrics import track_record_trend
+
+        events = [
+            {"candidate": "agent-a", "ts": "2026-11-02T10:00:00+00:00", "decided": True,
+             "outcome": "win", "race_type": "Mission"},
+            {"candidate": "agent-a", "ts": "2026-11-04T10:00:00+00:00", "decided": True,
+             "outcome": "loss", "race_type": "Mission"},
+            {"candidate": "agent-a", "ts": "2026-11-11T10:00:00+00:00", "decided": True,
+             "outcome": "win", "race_type": "Mission"},
+        ]
+        trend = track_record_trend(events)
+        series = trend["series"]["agent-a"]
+        self.assertEqual(len(series), 2)  # two ISO weeks
+        week1, week2 = series[0], series[1]
+        self.assertEqual(week1["decided"], 2)
+        self.assertAlmostEqual(week1["win_rate"], 0.5)
+        self.assertEqual(week2["decided"], 1)
+        self.assertAlmostEqual(week2["win_rate"], 1.0)
+        self.assertTrue(any("small" in w for w in trend["warnings"]))
+
+    def test_snapshot_includes_profiles_and_leaderboard(self):
+        from arena.benchmark.metrics import MetricsInput, snapshot
+
+        snap = snapshot(MetricsInput(
+            cohort="track",
+            mappings=self._mappings(),
+            attempts=[{"candidate": "agent-a", "status": "completed"}] * 30
+                      + [{"candidate": "agent-b", "status": "completed"}],
+        ))
+        self.assertIn("agent_profiles", snap)
+        self.assertIn("leaderboard", snap)
+        self.assertIn("ranked", snap["leaderboard"])
+
+
+if __name__ == "__main__":
+    unittest.main()

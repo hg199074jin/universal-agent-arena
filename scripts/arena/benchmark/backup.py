@@ -23,11 +23,15 @@ class BackupError(RuntimeError):
     pass
 
 
-def _mask_reviewer(reviewer: str | None) -> str:
-    """De-identify a human reviewer: alias only, never the raw id."""
+def _mask_reviewer(reviewer: str | None, salt: str = "") -> str:
+    """De-identify a human reviewer: salted alias, never the raw id.
+
+    The salt is per-report (random) so the same reviewer cannot be linked
+    across exports; within one report the alias stays consistent.
+    """
     if not reviewer:
         return "unknown"
-    return hashlib.sha256(reviewer.encode()).hexdigest()[:12]
+    return hashlib.sha256((salt + reviewer).encode()).hexdigest()[:12]
 
 
 def _sha(value) -> str:
@@ -44,7 +48,9 @@ alias; evidence provenance + metric_definition_version travel with it.
 """
     if cohort not in {"production", "track"}:
         raise BackupError("cohort must be production or track")
-    import hashlib as _hashlib
+    import secrets
+
+    alias_salt = secrets.token_hex(8)  # per-report: prevents cross-report linkage
 
     from .golden import catalog_stream_path
     from .metrics import METRIC_DEFINITION_VERSION, MetricsInput, snapshot
@@ -67,7 +73,7 @@ alias; evidence provenance + metric_definition_version travel with it.
                 if (case.get("case_id")) in tombstoned:
                     continue  # deleted cases never count toward metrics
                 mappings.append(MappingInput(
-                    candidate=_mask_reviewer(case.get("human_reviewer")),
+                    candidate=_mask_reviewer(case.get("human_reviewer"), alias_salt),
                     point_id=case.get("case_id"),
                     human_status="confirmed",
                 ))
@@ -77,7 +83,8 @@ alias; evidence provenance + metric_definition_version travel with it.
         "metrics": snapshot(MetricsInput(cohort=cohort, mappings=mappings)),
         "sanitization": {
             "oracle_text": "excluded",
-            "human_reviewer": "masked to alias (sha256 prefix)",
+            "human_reviewer": "salted alias (sha256(salt+id)[:12], per-report salt)",
+            "alias_salt": alias_salt,
             "evidence_provenance": "included",
         },
         "warnings": ["de-identified export; adoption is a human decision, not automatic"],
@@ -103,7 +110,13 @@ def backup_root(root: Path, *, backup_dir: Path) -> dict:
     src = data_root(root)
     if not src.is_dir():
         raise BackupError("no benchmark data to back up")
-    backup_dir = Path(backup_dir)
+    backup_dir = Path(backup_dir).resolve()
+    src_resolved = src.resolve()
+    # Overlap guard: a backup inside the data root (or containing it) would
+    # corrupt itself / recurse — refuse outright.
+    if backup_dir == src_resolved or backup_dir.is_relative_to(src_resolved) \
+            or src_resolved.is_relative_to(backup_dir):
+        raise BackupError("backup dir overlaps the benchmark data root — refusing")
     backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     manifest = {"files": {}, "streams": []}
     for stream_name in ("golden-catalog.jsonl", "tracks-catalog.jsonl", "oracle-viewed.jsonl"):
@@ -164,12 +177,21 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
     from ..runtime.events import replay as _replay
 
     blocked = []
+    diverged = []
 
     for stream_name in manifest["streams"]:
         current = restored / stream_name
         backup = backup_dir / stream_name
         if not backup.is_file() or not current.exists():
             continue
+        # Any divergence beyond the backup would be silently discarded by the
+        # overwrite — refuse (not only tombstone resurrection). Append-only
+        # logs mean the current stream must be a PREFIX of the backup.
+        current_bytes = current.read_bytes()
+        backup_bytes = backup.read_bytes()
+        if not backup_bytes.startswith(current_bytes):
+            diverged.append(stream_name)
+            continue  # never replay a diverged stream for the tombstone scan
         backup_tombstone_refs = {
             ((r.event.get("payload") or {}).get("case_id", ""),
              (r.event.get("payload") or {}).get("version", ""))
@@ -188,6 +210,11 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
         raise BackupError(
             "restore would resurrect tombstones recorded after the backup: "
             + ", ".join(blocked) + " — back up again first or reconcile manually"
+        )
+    if diverged:
+        raise BackupError(
+            "restore would discard events recorded after the backup: "
+            + ", ".join(sorted(diverged)) + " — take a fresh backup first"
         )
     for stream_name in manifest["streams"]:
         src = (backup_dir / stream_name).resolve()

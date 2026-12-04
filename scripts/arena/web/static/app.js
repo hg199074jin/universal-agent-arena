@@ -441,8 +441,9 @@ async function renderEvidence(app) {
       append(`telemetry | ${JSON.stringify(message.data).slice(0, 120)}`);
     });
     source.onerror = () => {
-      append("event stream ended (in-flight or terminal state)");
-      source.close();
+      // Do NOT close: the browser auto-reconnects with Last-Event-ID,
+      // resuming from the last received seq (network blips recover).
+      append("event stream interrupted — reconnecting (Last-Event-ID resume)");
     };
   });
 }

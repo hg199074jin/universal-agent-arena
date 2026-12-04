@@ -1116,11 +1116,22 @@ A run that failed/was cancelled/tombstoned is never reported completed
         return record
 
     def _agents_impl(self) -> dict:
-        """GET /agents: safe capability/config view — never secrets or private paths."""
-        from ..config import default_config
+        """GET /agents: safe capability/config view — never secrets or private paths.
 
+        Reads the EFFECTIVE config (same precedence as run start: explicit >
+        ARENA_CONFIG > root/config/agents.local.json > safe defaults) — never
+        just the defaults.
+        """
+        from ..config import resolve_config
+
+        try:
+            agents_config = resolve_config(None, root=self.app.root).config.agents
+        except Exception:  # unreadable ambient config: honest fallback, noted below
+            from ..config import default_config
+
+            agents_config = default_config().agents
         agents = []
-        for name, agent in default_config().agents.items():
+        for name, agent in agents_config.items():
             agents.append({
                 "agent_id": name,
                 "enabled": bool(getattr(agent, "enabled", True)),

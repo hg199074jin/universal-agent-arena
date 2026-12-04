@@ -380,9 +380,12 @@ view — repeated reads stay auditable.
         candidate_case = payload.get("case") or {}
         if version is not None and candidate_case.get("version") != version:
             continue
+        # Newest event wins (version=None): a later pending proposal for a
+        # newer version must be readable even when an older version is already
+        # confirmed — show never silently prefers the old confirmation.
         if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
             latest, latest_kind = candidate_case, "confirmed"
-        elif latest is None and event.get("kind") == "GOLDEN_CASE_IMPORTED":
+        elif event.get("kind") == "GOLDEN_CASE_IMPORTED":
             latest, latest_kind = candidate_case, "pending"
     if latest is None:
         raise GoldenError(f"case {case_id} has no proposal or confirmation")
