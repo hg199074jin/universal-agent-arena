@@ -462,6 +462,20 @@ async function renderDelivery(app) {
       const lines = [];
       lines.push(`verdict: ${(verdict.verdict_markdown || "(empty)").split("\n").slice(0, 8).join("\n")}`);
       lines.push(`scorecard: ${verdict.scorecard ? JSON.stringify(verdict.scorecard) : "(none)"}`);
+      // Read-only delivery preview via the frozen POST /deliver mode=preview
+      // (decided claims; execute/export/apply stay CLI-only — design question
+      // reported to the operator, D43).
+      try {
+        const preview = await api(`/api/v1/runs/${encodeURIComponent(runId)}/deliver`, {
+          method: "POST",
+          body: JSON.stringify({ mode: "preview", delivery_strategy: "winner" }),
+        });
+        const claims = (preview.claims_preview || []).map((c) => `- ${(c.claim || c.text || JSON.stringify(c)).slice(0, 160)}`);
+        lines.push(`delivery preview (${preview.delivery_strategy}):`);
+        lines.push(claims.length ? claims.join("\n") : "(no decided claims yet)");
+      } catch (err) {
+        lines.push(`delivery preview unavailable: ${err.code}`);
+      }
       lines.push("deliver execute / export(word,excel,pdf) / build apply 见 CLI: arena deliver --help");
       body.textContent = lines.join("\n");
     } catch (err) {
