@@ -147,3 +147,9 @@
 - R5 复审（新评审 agent）：R3 缺陷全 CLOSED；新发现 2 P1（review_depth 真实入口、over-cap 用量）+ Minors。
 - 整改 ec1ed4e（535 OK）：review_depth 归一 pre-validate（CLI/Web Deep 入口通，plan_hash 一致）；超 cap 保 STRATEGY_BUDGET_REACHED+USAGE_RECORDED；content_input_hash str 归一（CLI 根因）；web review_depth 参数恢复；plans config_ref；plan_hash 格式校验；previewPlanHash 重置；escalation 终态；死代码清理。
 - R6 复审回派中；PASS → Gate C 终局（PARTIAL）→ 按 D30 进入 Phase D。
+
+## Gate C round-5 FAIL remediation (bbcfb5f, 544 OK) — 待 R7 diff-only 复核
+
+- R6 复审（范围极窄 FAIL）：R5 缺陷全 CLOSED；唯一 P1 = UI plan_hash 提交顺序回归（R5 补丁自身引入）。
+- 整改 bbcfb5f（544 OK）：JS 一次性消费顺序修正 + 变更监听 + 预览 config_ref；escalate 终态同步；测试 env 保 PATH；no-config debate+Deep 判别变体；结构测试 RED→GREEN 验证。
+- R7 diff-only 快速复核回派中；PASS → Gate C 终局（PARTIAL）→ Phase D。

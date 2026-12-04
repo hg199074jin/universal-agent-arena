@@ -345,6 +345,15 @@
       "red_commit": null,
       "green_commit": "ec1ed4e",
       "evidence": "535 OK; review_depth normalized pre-validate (CLI/Web deep entry), over-cap keeps EN+usage, content_input_hash str coercion, web review_depth restored, plans config_ref, plan_hash format, previewPlanHash reset"
+    },
+    {
+      "id": "C-REM-R6",
+      "phase": "C",
+      "title": "Gate C round-5 FAIL remediation (1 P1 regression + minors)",
+      "status": "implemented",
+      "red_commit": "ec1ed4e",
+      "green_commit": "bbcfb5f",
+      "evidence": "544 OK; structural UI test RED on ec1ed4e then GREEN (read-before-reset, change listeners, config_ref), escalate terminal sync, PATH-preserving test env, no-config debate+Deep variant"
     }
   ],
   "tasks": []

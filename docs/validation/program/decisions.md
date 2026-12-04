@@ -89,3 +89,10 @@
 - 整改 `ec1ed4e`（535 OK）：review_depth 归一至私有 config 副本后 validate；CLI resolve 后应用 --review-depth；ledger.record 超 cap 容错（reached 标记先行）；content_input_hash str→Path（CLI 入口根因）；web start_run review_depth 参数核验并确保在调用链中；plans config_ref；plan_hash 格式+包含校验；previewPlanHash 重置；escalation 终态补 INTEGRATION_REJECTED；死三元/未用 import 清理。
 - 新测试：CLI debate+Deep e2e、CLI hybrid plan_hash==Web、over-cap 用量保事件+记录。全量 535 OK。
 - R6 复审已回派同一评审 agent；PASS → Gate C 终局（PARTIAL）→ Phase D。
+
+## D36 — Gate C 第六轮复审 FAIL（1 P1 回归）→ 第六轮整改（2026-12-04）
+
+- R6 复审：R5 缺陷全 CLOSED；唯一 P1 = 我 R5 补丁引入的 UI 回归（previewPlanHash 置空先于读取，UI 永不提交 plan_hash）——正是 R3 P1-1 子项的重新打开。范围极窄（3 行 JS + 1 结构测试）。
+- 整改 `bbcfb5f`（544 OK）：一次性消费移到 payload 之后；input/change 监听失效陈旧预览；预览体带 config_ref；web escalate 终态补 INTEGRATION_REJECTED；CLI e2e env 保 PATH；补判别性 no-config debate+Deep 变体；文档口径修正。
+- 结构测试 RED（ec1ed4e）→ GREEN（bbcfb5f）已验证；全量两连绿。
+- R7 diff-only 快速复核已回派；PASS → Gate C 终局（PARTIAL）→ Phase D。
