@@ -483,6 +483,12 @@ class IntegrateGuardTests(_Case):
 
     def test_integrate_non_team_refused(self):
         run_id = start_run(self.root, self.task, self.source, _config("race", ("claude",)))
+        # Let the run settle before the temp dir is torn down (no race
+        # between the runner subprocess and TemporaryDirectory.cleanup).
+        try:
+            wait_run(self.root, run_id, timeout=120)
+        except Exception:
+            pass
         result = self._cli("integrate", run_id, "--decision", "accept", "--reason", "x")
         self.assertEqual(result.returncode, 2)
 

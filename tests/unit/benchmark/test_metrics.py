@@ -1,0 +1,95 @@
+"""D03: metric formulas — dedup, N/A, honest denominators, cohort split,
+recommendation boundaries (D-T06..D-T09, D-T11)."""
+import unittest
+
+from arena.benchmark.metrics import (
+    MetricsError,
+    MetricsInput,
+    MappingInput,
+    attempt_denominators,
+    precision_recall,
+    recommendation_boundaries,
+    snapshot,
+    unique_contribution,
+    win_rate,
+)
+
+
+class FormulaTests(unittest.TestCase):
+    def test_precision_dedups_by_point(self):
+        mappings = [
+            MappingInput("w1", "p1", "confirmed"),
+            MappingInput("w2", "p1", "confirmed"),  # contested -> FP, not TP
+            MappingInput("w1", "p2", "confirmed"),
+            MappingInput("w2", "p3", "unresolved"),
+        ]
+        result = precision_recall(mappings)
+        self.assertEqual(result["tp"], 1)   # p2 unique
+        self.assertEqual(result["fp"], 1)   # p1 contested
+        self.assertEqual(result["unresolved"], 1)
+        self.assertAlmostEqual(result["precision"], 0.5)
+
+    def test_precision_na_without_denominator(self):
+        result = precision_recall([])
+        self.assertIsNone(result["precision"])
+        self.assertEqual(result["status"], "no_truth")
+
+    def test_unique_contribution_shows_denominator(self):
+        mappings = [
+            MappingInput("w1", "p1", "confirmed"),
+            MappingInput("w1", "p2", "confirmed"),
+            MappingInput("w2", "p3", "confirmed"),
+        ]
+        result = unique_contribution(mappings)
+        rows = {r["candidate"]: r for r in result["rows"]}
+        self.assertEqual(rows["w1"]["unique_points"], 2)
+        self.assertEqual(rows["w1"]["denominator"], 3)
+        self.assertAlmostEqual(rows["w1"]["share"], 2 / 3)
+
+    def test_win_rate_excludes_non_rankable_strategies(self):
+        for strategy in ("review", "team"):
+            result = win_rate(strategy=strategy, race_type="Mission", rankable=True, outcomes=[{"decided": True, "outcome": "win"}])
+            self.assertIsNone(result["win_rate"])
+            self.assertEqual(result["status"], "not_rankable")
+
+    def test_win_rate_counts_same_type_race(self):
+        result = win_rate(strategy="race", race_type="Mission", rankable=True,
+                          outcomes=[{"decided": True, "outcome": "win"},
+                                    {"decided": True, "outcome": "tie"}])
+        self.assertAlmostEqual(result["win_rate"], 0.5)
+        self.assertEqual(result["ties"], 1)
+
+    def test_attempt_denominators_cover_all_eligible(self):
+        attempts = [
+            {"status": "completed"}, {"status": "failed"}, {"status": "timeout"},
+            {"status": "absent"}, {"status": "cancelled"},
+        ]
+        result = attempt_denominators(attempts)
+        self.assertEqual(result["total"], 5)
+        self.assertEqual(result["failed"], 1)
+        self.assertEqual(result["timeout"], 1)
+
+    def test_snapshot_attaches_definition_version_and_cohort(self):
+        snap = snapshot(MetricsInput(cohort="track", eligible_attempts=40,
+                                     mappings=[MappingInput("w1", "p1", "confirmed")]))
+        self.assertEqual(snap["metric_definition_version"], "1.0")
+        self.assertEqual(snap["cohort"], "track")
+        self.assertFalse(snap["legacy_v1"])
+
+    def test_snapshot_flags_legacy_v1_and_small_sample(self):
+        snap = snapshot(MetricsInput(cohort="production", eligible_attempts=5, legacy_v1=True))
+        self.assertTrue(any("legacy V1" in w for w in snap["warnings"]))
+        self.assertTrue(any("small sample" in w for w in snap["warnings"]))
+
+    def test_snapshot_rejects_unknown_cohort(self):
+        with self.assertRaises(MetricsError):
+            snapshot(MetricsInput(cohort="bogus"))
+
+    def test_recommendation_boundaries(self):
+        self.assertEqual(recommendation_boundaries(5, mixed_vars=False)["reason"], "insufficient_sample")
+        self.assertEqual(recommendation_boundaries(100, mixed_vars=True)["reason"], "mixed_variables")
+        self.assertEqual(recommendation_boundaries(100, mixed_vars=False)["reason"], "sample_ok")
+
+
+if __name__ == "__main__":
+    unittest.main()
