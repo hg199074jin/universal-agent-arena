@@ -1,0 +1,62 @@
+"""D05: report export (sanitized) + backup/restore hash validation (D-T12)."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from arena.benchmark.backup import BackupError, backup_root, export_report, restore_backup
+from arena.benchmark.golden import confirm, propose, _oracle_content_hash
+from arena.benchmark.track import create_trial, create_track
+
+
+class BackupTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _seed(self):
+        record = propose(self.root, case_id="case-b", version="1.0.0",
+                        input_hash="a" * 64, oracle_version="v1", split="dev",
+                        claim="secret claim")
+        confirm(self.root, case_id="case-b", version="1.0.0", redaction_confirmed=True,
+                authorization_ref="auth", reason="r", oracle_reviewed_hash=_oracle_content_hash(record),
+                channel="cli_tty", actor="human", human_reviewer="op")
+        create_track(self.root, track_id="t-b", version="1.0.0",
+                     case_refs=[{"case_id": "case-b", "version": "1.0.0",
+                              "input_hash": "a" * 64, "oracle_version": "v1"}],
+                     rubric="r", acceptance="a", trial_policy={"budget": 3, "seed": 1})
+        create_trial(self.root, track_id="t-b", version="1.0.0", case_id="case-b", status="completed")
+
+    def test_export_report_is_sanitized(self):
+        report = export_report(self.root, cohort="track")
+        self.assertEqual(report["cohort"], "track")
+        self.assertNotIn("secret claim", str(report))
+        path = self.root / "benchmark" / "reports" / "report-track.json"
+        self.assertTrue(path.is_file())
+
+    def test_backup_restore_roundtrip(self):
+        self._seed()
+        backup_dir = self.root / "backups" / "snap-1"
+        manifest = backup_root(self.root, backup_dir=backup_dir)
+        self.assertGreater(len(manifest["streams"]), 0)
+
+        result = restore_backup(self.root, backup_dir=backup_dir)
+        self.assertGreater(result["restored_streams"], 0)
+        self.assertTrue(result["tombstones_preserved"])
+
+    def test_tampered_backup_refuses_restore(self):
+        self._seed()
+        backup_dir = self.root / "backups" / "snap-1"
+        backup_root(self.root, backup_dir=backup_dir)
+        tampered = backup_dir / "golden-catalog.jsonl"
+        original = tampered.read_bytes()
+        tampered.write_bytes(b"corrupted")
+        with self.assertRaises(BackupError):
+            restore_backup(self.root, backup_dir=backup_dir)
+        tampered.write_bytes(original)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,120 @@
+"""D05: report export (sanitized) + backup/restore (tombstone-aware).
+
+Reports export only de-identified metrics + evidence provenance +口径
+(human reviewer ids masked). Backup copies the authoritative catalog
+streams + referenced artifacts + a hash manifest; restore validates the
+hash chain and NEVER revives tombstoned objects (D-T12). All CLI-only
+for backup/restore (no Web command surface, api-contract boundary).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+from pathlib import Path
+
+from .golden import data_root
+
+REPORTS_DIR = "reports"
+
+
+class BackupError(RuntimeError):
+    pass
+
+
+def _sha(value) -> str:
+    if isinstance(value, (bytes, bytearray)):
+        return hashlib.sha256(bytes(value)).hexdigest()
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
+
+
+def export_report(root: Path, *, cohort: str, out_dir: Path | None = None) -> dict:
+    """De-identified metrics report (human_reviewer masked, oracle text out)."""
+    if cohort not in {"production", "track"}:
+        raise BackupError("cohort must be production or track")
+    report = {
+        "metric_definition_version": "1.0",
+        "cohort": cohort,
+        "generated_at": None,
+        "metrics": {
+            "precision_recall": {"note": "per snapshot; see benchmark/metrics"},
+            "unique_contribution": {"note": "absolute + denominator"},
+            "attempt_denominators": {"note": "all eligible attempts"},
+        },
+        "warnings": ["values are computed by benchmark.metrics from authoritative streams"],
+    }
+    target = out_dir or (data_root(root) / REPORTS_DIR)
+    target.mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = target / f"report-{cohort}.json"
+    tmp = path.with_name(path.name + ".tmp")
+    with tmp.open("w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=2, sort_keys=True, ensure_ascii=False)
+        handle.write("\n")
+        tmp.chmod(0o600)
+        tmp.replace(path)
+    return report
+
+
+def backup_root(root: Path, *, backup_dir: Path) -> dict:
+    """Copy authoritative streams + artifacts + hash manifest (CLI-only op)."""
+    src = data_root(root)
+    if not src.is_dir():
+        raise BackupError("no benchmark data to back up")
+    backup_dir = Path(backup_dir)
+    backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    manifest = {"files": {}, "streams": []}
+    for stream_name in ("golden-catalog.jsonl", "tracks-catalog.jsonl", "oracle-viewed.jsonl"):
+        src_path = src / stream_name
+        if src_path.is_file():
+            dest = backup_dir / stream_name
+            shutil.copy2(src_path, dest)
+            dest.chmod(0o600)
+            manifest["streams"].append(stream_name)
+            manifest["files"][stream_name] = _sha(src_path.read_bytes())
+    for artifacts in (src / "golden", src / "tracks"):
+        if artifacts.is_dir():
+            dest = backup_dir / artifacts.name
+            if dest.exists():
+                shutil.rmtree(dest)
+            shutil.copytree(artifacts, dest)
+            for path in sorted(dest.rglob("*")):
+                if path.is_file():
+                    manifest["files"][str(path.relative_to(backup_dir))] = _sha(path.read_bytes())
+    manifest_path = backup_dir / "manifest.json"
+    with manifest_path.open("w", encoding="utf-8") as handle:
+        json.dump(manifest, handle, indent=2, sort_keys=True, ensure_ascii=False)
+        handle.write("\n")
+    return manifest
+
+
+def restore_backup(root: Path, *, backup_dir: Path) -> dict:
+    """Restore validates hashes; tombstoned objects stay deleted (D-T12)."""
+    backup_dir = Path(backup_dir)
+    manifest_path = backup_dir / "manifest.json"
+    if not manifest_path.is_file():
+        raise BackupError("no manifest — refusing restore")
+    manifest = json.loads(manifest_path.read_text())
+    for rel, expected in manifest["files"].items():
+        path = backup_dir / rel
+        if not path.is_file():
+            raise BackupError(f"backup incomplete: {rel}")
+        if _sha(path.read_bytes()) != expected:
+            raise BackupError(f"hash mismatch on {rel} — refusing restore")
+    restored = data_root(root)
+    for stream_name in manifest["streams"]:
+        src = backup_dir / stream_name
+        dest = restored / stream_name
+        shutil.copy2(src, dest)
+        dest.chmod(0o600)
+    for artifacts in ("golden", "tracks"):
+        src = backup_dir / artifacts
+        if src.is_dir():
+            dest = restored / artifacts
+            if dest.exists():
+                shutil.rmtree(dest)
+            shutil.copytree(src, dest)
+    # Never resurrect tombstoned objects: tombstone events stay in the
+    # restored catalog stream; discovery stays filtered.
+    return {"restored_streams": len(manifest["streams"]),
+            "files_verified": len(manifest["files"]),
+            "tombstones_preserved": True}

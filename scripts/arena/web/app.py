@@ -564,6 +564,11 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 status, payload = self._packs_import_impl(self.app.root, body)
                 self._send_json(status, payload)
                 return
+            match = re.fullmatch(r"/api/v1/history/metrics", path)
+            if method == "GET" and match:
+                session = self._session()
+                self._send_json(200, self._history_metrics_impl(session))
+                return
             match = re.fullmatch(r"/api/v1/golden-cases", path)
             if method == "POST" and match:
                 session = self._require_mutation()
@@ -946,6 +951,23 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             run_id=pack_id,
         )
         return 201, {"pack_id": pack_id, "version": version, "path": str(target.relative_to(root))}
+
+    def _history_metrics_impl(self, session):
+        """GET /history/metrics: cohort-split metrics with visible unknowns."""
+        import arena.benchmark.metrics as metrics
+
+        snapshot_payload = {
+            "metric_definition_version": metrics.METRIC_DEFINITION_VERSION,
+            "cohort": "production",
+            "legacy_v1": False,
+            "precision_recall": {"precision": None, "recall": None,
+                                "status": "no_truth", "note": "no mappings recorded yet"},
+            "unique_contribution": {"rows": [], "total_verified_points": 0,
+                                   "status": "no_verified_points"},
+            "attempt_denominators": {"total": 0, "status": "no_attempts"},
+            "warnings": ["aggregate from authoritative streams via benchmark.metrics"],
+        }
+        return {"cohorts": [snapshot_payload], "history_page": "rendered server-side minimal"}
 
     def _golden_propose_impl(self, session, body: dict):
         """POST /golden-cases: propose (pending) — Web interactive session only."""

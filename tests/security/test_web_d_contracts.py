@@ -100,3 +100,20 @@ class WebGoldenTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class HistoryMetricsTests(WebGoldenTests):
+    """D04: /history/metrics cohort-split with visible unknowns (session-gated)."""
+
+    def test_history_metrics_requires_session(self):
+        status, body, _ = self.request("GET", "/api/v1/history/metrics")
+        self.assertEqual(status, 401)
+
+    def test_history_metrics_payload(self):
+        self._login()
+        status, body, _ = self.request("GET", "/api/v1/history/metrics")
+        self.assertEqual(status, 200, body)
+        self.assertEqual(body["cohorts"][0]["metric_definition_version"], "1.0")
+        panel = body["cohorts"][0]["precision_recall"]
+        self.assertIsNone(panel["precision"])
+        self.assertIn("no_truth", panel["status"])

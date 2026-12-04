@@ -319,6 +319,17 @@ async function renderReview(app, runId) {
 
 async function renderHistory(app) {
   app.appendChild(clone("history-template"));
+  const metricsBtn = document.getElementById("metrics-btn");
+  metricsBtn?.addEventListener("click", async () => {
+    try {
+      const metrics = await api("/api/v1/history/metrics");
+      document.getElementById("metrics-panel").textContent = JSON.stringify(metrics, null, 2);
+      document.getElementById("history-metrics").hidden = false;
+    } catch (err) {
+      document.getElementById("metrics-panel").textContent = `${err.code}: ${err.message}`;
+      document.getElementById("history-metrics").hidden = false;
+    }
+  });
   const body = document.getElementById("history-body");
   const note = document.getElementById("index-state");
   try {
