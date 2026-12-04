@@ -59,24 +59,18 @@ def _dedup_points(mappings: list[MappingInput]) -> dict[str, set[str]]:
 
 
 def precision_recall(mappings: list[MappingInput], *, verified_points: list[str] | None = None) -> dict:
-    """TP/FP deduplicated by frozen point (final cohort semantics, see
-    precision_recall): TP = confirmed points at COHORT level (a point confirmed
-    by anyone counts once); FP = rejected points; contested points are
-    unresolved. Cohort-level point dedup (spec 05:22).
-FN requires the full oracle point set (MetricsInput.verified_points): recall
-is N/A without it, never 0.
+    """C1 FINAL semantics (metric_definition_version 1.0, frozen in the
+    phase-d README): TP = points confirmed by anyone (deduped, each point
+    counts once); FP = rejected points; FN = verified oracle points nobody
+    confirmed. Cohort-level dedup (spec 05:22). FN requires the full oracle
+    point set (MetricsInput.verified_points): recall is N/A without it,
+    never 0, never above 1.
 """
     if not mappings:
         return {"precision": None, "recall": None, "status": "no_truth", "tp": 0, "fp": 0, "unresolved": 0}
     by_point = _dedup_points(mappings)
     rejected = [m for m in mappings if m.human_status == "rejected"]
     unresolved = [m for m in mappings if m.human_status == "unresolved"]
-    # TP per candidate: confirmed points UNIQUE to that candidate (dedup by
-    # frozen point). Contested points (multiple confirmed candidates) are
-    # ambiguous — counted unresolved, never TP, never FP.
-    # Cohort-level dedup by frozen point (spec 05:22): a point confirmed by
-    # anyone counts once; contested points (multiple candidates, no decision)
-    # are unresolved; rejected mappings count FP per point (frozen unit).
     confirmed_points = {m.point_id for m in mappings if m.human_status == "confirmed"}
     tp = len(confirmed_points)
     fp_points = {m.point_id for m in rejected}

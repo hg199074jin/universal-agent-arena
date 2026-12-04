@@ -82,6 +82,6 @@ python3 scripts/arena.py start \
 
 🚧 V1.5（Phase A）进行中：追加式事件日志（hash 链/伴生锁/恢复）、catalog 注册与墓碑、SQLite 派生索引重建、遥测分轨、Run/Attempt/BlindState 状态机、稳定匿名槽、单槽取消/重跑、一次性交换码认证、三页本地 Web 工作台、`doctor` 诊断。真实 Mac 四 CLI 复验与 Windows 真机项（本机无环境，BLOCKED）按 Gate A 记录。
 
-Linux、Orca 适配器、Track Benchmark 与 Dashboard 暂缓。
+Linux、Orca 适配器暂缓。Track/Trial 黄金集、指标与报告导出（D 阶段）已实现。
 
 Owner: [hg199074jin](https://github.com/hg199074jin) · License: TBD

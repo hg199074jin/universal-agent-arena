@@ -204,6 +204,17 @@ class Round2ReviewTests(unittest.TestCase):
             tombstone(self.root, case_id="case-ev", version="",
                      authorization_ref="a", reason="empty version")
 
+    def test_tombstoned_pending_proposal_not_readable(self):
+        # A mis-proposed PENDING case can be tombstoned (withdrawal path), and
+        # after deletion it is never readable again.
+        record = propose(self.root, case_id="case-pt", version="1.0.0",
+                        input_hash="a" * 64, oracle_version="v1", split="dev",
+                        claim="mis-proposed")
+        tombstone(self.root, case_id="case-pt", version="1.0.0",
+                  authorization_ref="a", reason="withdraw mis-proposal")
+        with self.assertRaises(GoldenError):
+            show(self.root, case_id="case-pt")
+
     def test_show_emits_unique_oracle_viewed_key(self):
         # I7: every audit view of the oracle emits ORACLE_VIEWED with a UNIQUE
         # idempotency key — repeated reads stay auditable, not deduped away.

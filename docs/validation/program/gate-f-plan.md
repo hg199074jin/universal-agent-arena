@@ -1,6 +1,6 @@
 # Gate F / 最终集成集中修复 — 文件级实施计划（rev1）
 
-分支 `feat/arena-v3-program`。前置：Gate D 终局 SHA 已登记（当前 d437e1c，596 OK）。依据 `docs/implementation/full-program/06-final-integration.md`（F01–F13）。Gate F 是总验收——不替代各阶段门禁；剩余 P0/P1 不得延期到本阶段。
+分支 `feat/arena-v3-program`。前置：Gate D 终局 SHA 已登记（c8786ca，597 OK独立评审 PASS）。依据 `docs/implementation/full-program/06-final-integration.md`（F01–F13）。Gate F 是总验收——不替代各阶段门禁；剩余 P0/P1 不得延期到本阶段。
 
 ## 0. 纪律
 

@@ -233,7 +233,7 @@ refused; the oracle hash must match the persisted current version.
 
                 ref = _json.loads(line)
                 if ref.get("case_id") == case_id and ref.get("version") == version:
-                    if ref.get("split") != "dev":
+                    if (ref.get("split") or "dev") != "dev":  # old refs without split = dev (safe default)
                         continue  # holdout/cross_project referencing a holdout case is evaluation
                     raise GoldenEntryRefused(
                         f"case {case_id}@{version} is referenced by immutable dev track {ref.get('track_id')} — "
@@ -411,8 +411,10 @@ def tombstone(
 ) -> dict:
     """Mark a golden case deleted (append-only; artifacts stay, discovery stops).
 
-The (case_id, version) must match an existing CONFIRMED case — a tombstone
-with an empty/unknown version is refused (D2: it must not silently 'succeed').
+Any existing proposal (pending or confirmed) may be tombstoned — mis-proposed
+PENDING cases need a withdrawal path too. A tombstone with an empty/unknown
+version is refused (D2: it must not silently 'succeed'); a tombstoned case is
+never readable again.
 """
     if not authorization_ref or not reason.strip():
         raise GoldenEntryRefused("tombstone requires authorization + reason")
