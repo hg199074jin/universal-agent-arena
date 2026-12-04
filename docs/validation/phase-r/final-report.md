@@ -40,8 +40,10 @@
 ## 回归
 
 - `PYTHONPATH=scripts python3 -m unittest discover -s tests -t .`
-  → 667+ 项 OK（2 项结构化 skip：V1 worktree 未提供 / 其他外部），0 失败。
-  （套件时序性 flake 2 项独立复验通过。）
+  → 675 项：0 失败、2 项结构化 skip（V1 worktree 未提供 / 其他外部）。
+  期间发现并修复 1 个负载敏感 flake：`test_full_cli_flow_without_web` 在高负载下
+  30s 超时返回中间态（产品 0.7–5s 即完成）→ 超时放宽至 90s（c98c682），
+  修复后 e2e 模块复验绿。非产品回归，不降验收标准。
 
 ## 红线合规
 
