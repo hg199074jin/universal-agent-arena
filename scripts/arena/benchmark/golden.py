@@ -233,9 +233,11 @@ refused; the oracle hash must match the persisted current version.
 
                 ref = _json.loads(line)
                 if ref.get("case_id") == case_id and ref.get("version") == version:
+                    if ref.get("split") != "dev":
+                        continue  # holdout/cross_project referencing a holdout case is evaluation
                     raise GoldenEntryRefused(
-                        f"case {case_id}@{version} is referenced by immutable track {ref.get('track_id')} "
-                        "(split={ref.get('split')}) — this case must not become confirmed; "
+                        f"case {case_id}@{version} is referenced by immutable dev track {ref.get('track_id')} — "
+                        "confirming a holdout case into a dev track is a split leak; "
                         "re-verify the split before entering the golden set"
                     )
 
@@ -438,9 +440,15 @@ with an empty/unknown version is refused (D2: it must not silently 'succeed').
     return {"case_id": case_id, "version": version, "tombstoned": True}
 
 
-def record_track_ref(root: Path, *, track_id: str, case_id: str, version: str) -> None:
-    """Tracks reference golden cases (back-link enabling GOLDEN_REFERENCED)."""
+def record_track_ref(root: Path, *, track_id: str, case_id: str, version: str, split: str = "dev") -> None:
+    """Tracks reference golden cases (back-link enabling GOLDEN_REFERENCED).
+
+The split travels with the reference so the confirm-side TOCTOU guard can
+refuse only DEV-track references of holdout cases (a holdout case entering
+a holdout track is legitimate evaluation, not a leak).
+"""
     path = track_refs_root(root) / "refs.jsonl"
-    payload = {"track_id": track_id, "case_id": case_id, "version": version, "broken": False}
+    payload = {"track_id": track_id, "case_id": case_id, "version": version,
+               "split": split, "broken": False}
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(payload, sort_keys=True) + "\n")

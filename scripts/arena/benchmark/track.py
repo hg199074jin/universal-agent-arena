@@ -133,7 +133,7 @@ A dev Track may never reference holdout golden cases (D-T03).
     import arena.benchmark.golden as golden
 
     for ref in case_refs:
-        golden.record_track_ref(root, track_id=track_id, case_id=ref["case_id"], version=ref["version"])
+        golden.record_track_ref(root, track_id=track_id, case_id=ref["case_id"], version=ref["version"], split=split)
     return track
 
 

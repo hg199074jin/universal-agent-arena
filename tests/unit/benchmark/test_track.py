@@ -125,20 +125,20 @@ class Round2ReviewTests(unittest.TestCase):
                 oracle_reviewed_hash=_oracle_content_hash(record),
                 channel="cli_tty", actor="human", human_reviewer="op")
 
-    def test_holdout_confirm_refused_when_referenced_by_track(self):
-        # N2 round-5: the confirm side of the holdout TOCTOU guard — once a
-        # holdout case is referenced by ANY track (here a cross_project one,
-        # which dev-tracks checks cannot block), confirming it is refused.
+    def test_holdout_confirm_refused_when_referenced_by_dev_track(self):
+        # N2 round-5: the confirm side of the holdout TOCTOU guard — a PENDING
+        # holdout case referenced by a dev Track (created before confirm, since
+        # confirmed holdouts are refused at create) must not become confirmed.
         from arena.benchmark.golden import GoldenEntryRefused
 
         record = propose(self.root, case_id="holdout-case", version="1.0.0",
-                         input_hash="a" * 64, oracle_version="v1", split="holdout",
-                         claim="holdout oracle")
-        create_track(self.root, track_id="t-cross", version="1.0.0",
+                        input_hash="a" * 64, oracle_version="v1", split="holdout",
+                        claim="holdout oracle")
+        create_track(self.root, track_id="t-dev-leak", version="1.0.0",
                      case_refs=[{"case_id": "holdout-case", "version": "1.0.0",
                                 "input_hash": "a" * 64, "oracle_version": "v1"}],
                      rubric="r", acceptance="a",
-                     trial_policy={"budget": 3, "seed": 1}, split="cross_project")
+                     trial_policy={"budget": 3, "seed": 1}, split="dev")
         with self.assertRaises(GoldenEntryRefused):
             confirm(self.root, case_id="holdout-case", version="1.0.0",
                     redaction_confirmed=True, authorization_ref="a", reason="r",
