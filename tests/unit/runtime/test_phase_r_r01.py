@@ -51,6 +51,15 @@ class R01AuthorityTests(unittest.TestCase):
         kinds = [event["kind"] for event in events]
         self.assertIn("MANIFEST_STATE_MISMATCH", kinds)
 
+    def test_missing_manifest_fails_closed_never_fabricates(self):
+        # R-T04: with the manifest deleted only VERIFIABLE content may be
+        # rebuilt; the read must fail closed (never invent a state). The event
+        # stream alone is not a licence to fabricate a compatible view.
+        (self.root / "runs" / self.run_id / "manifest.json").unlink()
+        with self.assertRaises(OSError):
+            status_run(self.root, self.run_id)
+        self.assertFalse((self.root / "runs" / self.run_id / "manifest.json").exists())
+
     def test_direct_state_write_does_not_flap_live_read_path(self):
         # Regression: production writers that pre-date event coverage write
         # manifest state directly (update_public_status(state=...)). The read

@@ -55,6 +55,9 @@ class Session:
     instance_id: str
     csrf_token: str
     run_ids: set[str] = field(default_factory=set)
+    # R13 (ADR-R01): CLI-issued scoped grants are READ-ONLY by default —
+    # writes need explicit approval (R-T42 "read-only write refused").
+    readonly_runs: set[str] = field(default_factory=set)
     created_at: float = field(default_factory=time.time)
 
     def is_valid(self) -> bool:
@@ -121,9 +124,15 @@ class SessionRegistry:
             raise ExchangeError("unknown", "no live session")
         return session
 
-    def grant_run(self, cookie_value: str, run_id: str) -> None:
+    def grant_run(self, cookie_value: str, run_id: str, *, readonly: bool = False) -> None:
         session = self.session_by_token(cookie_value)
         session.run_ids.add(run_id)
+        if readonly:
+            session.readonly_runs.add(run_id)
+
+    def is_readonly_grant(self, cookie_value: str, run_id: str) -> bool:
+        session = self.session_by_token(cookie_value)
+        return run_id in session.readonly_runs
 
     def authorize_run(self, cookie_value: str, run_id: str) -> None:
         session = self.session_by_token(cookie_value)

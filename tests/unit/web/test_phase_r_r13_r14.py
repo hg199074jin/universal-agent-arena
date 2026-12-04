@@ -104,6 +104,165 @@ class R14PackSwitchTests(unittest.TestCase):
             self.tmp.cleanup()
 
 
+class R13ScopedGrantNegativeTests(unittest.TestCase):
+    """R-T42: replay / expiry / cross-instance / forged landing / read-only write
+    are all REFUSED, and the grant never widens beyond the configured run."""
+
+    RUN_ID = "cli-run-1"
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.server = create_server(self.root, scoped_run=self.RUN_ID)
+        import threading
+
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self._seed_run(self.RUN_ID)
+        self._seed_run("other-run")
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.tmp.cleanup()
+
+    def _seed_run(self, run_id):
+        run_dir = self.root / "runs" / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "manifest.json").write_text(json.dumps({
+            "run_id": run_id, "state": "COMPLETED", "run_state": "COMPLETED",
+            "race_type": "Mission", "workspace_type": "Document",
+            "review_depth": "Standard", "blind_state": "REVEALED",
+            "workers": {}, "integrity_events": [], "quorum": None,
+        }))
+        (run_dir / "progress-map.json").write_text("{}")
+
+    def _request(self, method, path, body=None, cookie=None, csrf=None):
+        import http.client
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        payload = json.dumps(body) if body is not None else None
+        headers = {
+            "Content-Type": "application/json",
+            "Origin": f"http://127.0.0.1:{self.port}",
+        }
+        if cookie:
+            headers["Cookie"] = cookie
+        if csrf:
+            headers["X-CSRF-Token"] = csrf
+        conn.request(method, path, body=payload, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        conn.close()
+        try:
+            return resp.status, json.loads(raw.decode()) if raw else {}, dict(resp.getheaders())
+        except json.JSONDecodeError:
+            return resp.status, {}, dict(resp.getheaders())
+
+    def _exchange(self, landing="/"):
+        status, body, headers = self._request(
+            "POST", "/api/v1/session/exchange",
+            {"code": self.server.app.sessions.issue_code(), "landing_path": landing},
+        )
+        cookie = headers.get("Set-Cookie", "").split(";")[0]
+        return status, cookie, body.get("csrf_token")
+
+    def test_second_session_gets_no_grant(self):
+        # One-shot: only the FIRST exchange is granted; a second live session
+        # on the same instance is refused for the scoped run.
+        self.assertEqual(self._exchange()[0], 200)
+        status, cookie2, _ = self._exchange()
+        self.assertEqual(status, 200)
+        code, body, _ = self._request("GET", f"/api/v1/runs/{self.RUN_ID}", cookie=cookie2)
+        self.assertEqual(code, 403, body)
+        self.assertEqual(body.get("error_code"), "RUN_UNAUTHORIZED")
+
+    def test_scoped_grant_is_read_only_for_writes(self):
+        # ADR-R01: minimal read, explicit approval for writes. GET works; a
+        # mutation (cancel) on the same run is refused, with no state change.
+        _, cookie, csrf = self._exchange()
+        code, _, _ = self._request("GET", f"/api/v1/runs/{self.RUN_ID}", cookie=cookie)
+        self.assertEqual(code, 200)
+        code, body, _ = self._request(
+            "POST", f"/api/v1/runs/{self.RUN_ID}/cancel",
+            {"expected_version": 0, "key": "k"}, cookie=cookie, csrf=csrf,
+        )
+        self.assertEqual(code, 403, body)
+        self.assertEqual(body.get("error_code"), "RUN_READONLY")
+        manifest = json.loads((self.root / "runs" / self.RUN_ID / "manifest.json").read_text())
+        self.assertEqual(manifest["state"], "COMPLETED")
+
+    def test_grant_never_widens_to_other_runs(self):
+        _, cookie, _ = self._exchange()
+        code, body, _ = self._request("GET", "/api/v1/runs/other-run", cookie=cookie)
+        self.assertEqual(code, 403, body)
+        self.assertEqual(body.get("error_code"), "RUN_UNAUTHORIZED")
+
+    def test_forged_landing_cannot_self_authorize(self):
+        # A landing path is validated (origin-relative only) and NEVER grants
+        # anything beyond the configured scoped run.
+        status, body, _ = self._request(
+            "POST", "/api/v1/session/exchange",
+            {"code": self.server.app.sessions.issue_code(), "landing_path": "http://evil.example/"},
+        )
+        self.assertEqual(status, 403, body)
+        self.assertEqual(body.get("error_code"), "ORIGIN_DENIED")
+        _, cookie, _ = self._exchange(landing="/api/v1/runs/other-run")
+        code, _, _ = self._request("GET", "/api/v1/runs/other-run", cookie=cookie)
+        self.assertEqual(code, 403)
+
+    def test_exchange_code_replay_is_refused(self):
+        code = self.server.app.sessions.issue_code()
+        first, _, _ = self._request(
+            "POST", "/api/v1/session/exchange", {"code": code, "landing_path": "/"},
+        )
+        self.assertEqual(first, 200)
+        second, body, _ = self._request(
+            "POST", "/api/v1/session/exchange", {"code": code, "landing_path": "/"},
+        )
+        self.assertEqual(second, 409, body)
+        self.assertEqual(body.get("error_code"), "CODE_REPLAYED")
+
+    def test_expired_exchange_code_is_refused(self):
+        import time
+
+        code = self.server.app.sessions.issue_code()
+        with self.server.app.sessions._lock:
+            self.server.app.sessions._codes[code] = time.time() - 3600
+        status, body, _ = self._request(
+            "POST", "/api/v1/session/exchange", {"code": code, "landing_path": "/"},
+        )
+        self.assertEqual(status, 401, body)
+        self.assertEqual(body.get("error_code"), "CODE_EXPIRED")
+
+    def test_cookie_is_instance_bound(self):
+        # A session minted on instance A is rejected by instance B.
+        import threading
+
+        other = create_server(self.root)
+        thread = threading.Thread(target=other.serve_forever, daemon=True)
+        thread.start()
+        try:
+            _, cookie, _ = self._exchange()
+            import http.client
+
+            conn = http.client.HTTPConnection("127.0.0.1", other.server_port, timeout=10)
+            conn.request(
+                "GET", f"/api/v1/runs/{self.RUN_ID}", headers={"Cookie": cookie},
+            )
+            resp = conn.getresponse()
+            raw = resp.read()
+            conn.close()
+            self.assertEqual(resp.status, 401, raw)
+            self.assertEqual(json.loads(raw.decode()).get("error_code"), "NO_SESSION")
+        finally:
+            other.shutdown()
+            other.server_close()
+            thread.join(timeout=5)
+
+
 from contextlib import contextmanager
 
 

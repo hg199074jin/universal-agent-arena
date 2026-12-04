@@ -50,6 +50,22 @@ class R05IndependentBaselineTests(unittest.TestCase):
         # Candidate hashes are bound SEPARATEly into JudgeReview, not the baseline.
         self.assertNotEqual(first["candidate_hash"], second["candidate_hash"])
 
+    def test_private_oracle_cannot_enter_baseline(self):
+        # R-T18: a private oracle must never reach the baseline request/content.
+        # freeze_baseline exposes no oracle input at all — passing one is a
+        # hard programming error, and the frozen record carries no oracle keys.
+        with self.assertRaises(TypeError):
+            freeze_baseline(
+                self.run_dir, candidate_hash="c" * 32,
+                task_hash="t" * 64, input_snapshot_hash="i" * 64,
+                rubric_hash="r" * 32, extractor_version="1.0",
+                oracle_hash="o" * 64,
+            )
+        record = self._freeze("c" * 32)
+        frozen = json.loads((self.run_dir / "review" / "baseline" / "baseline.json").read_text())
+        self.assertNotIn("oracle", json.dumps(frozen).lower())
+        self.assertEqual(record["baseline_hash"], frozen["baseline_hash"])
+
     def test_baseline_changes_with_rubric_not_candidate(self):
         # Same candidate, different rubric → different baseline (rubric is
         # baseline content; candidate is not).

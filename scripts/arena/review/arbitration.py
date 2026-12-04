@@ -75,13 +75,15 @@ def arbitrate(
     version: int,
     resolution: str = "unresolved",
     reason: str | None = None,
+    evidence_refs: list[str] | None = None,
 ) -> dict:
     """Record one arbitration verdict for a dispute (append-only, versioned).
 
     R08: a verdict must be an explicit accepted/rejected/amended/unresolved
     with a reason — "adjudicated" without evidence is never fabricated; an
     absent real chief adjudication records unresolved with the missing-evidence
-    reason.
+    reason. When the chief cites anchors they are bound INTO the verdict hash
+    (a verdict is inseparable from the evidence that decided it).
     """
     if resolution not in {"accepted", "rejected", "amended", "unresolved"}:
         raise ValueError(
@@ -90,21 +92,18 @@ def arbitrate(
     if not reason or not str(reason).strip():
         raise ValueError("arbitration requires a reason — no evidence-free verdicts")
     run_dir = Path(run_dir)
-    record = {
+    bound: dict = {
         "dispute_id": dispute_id,
         "version": version,
         "resolution": resolution,
         "reason": reason,
+    }
+    if evidence_refs is not None:
+        bound["evidence_refs"] = sorted(evidence_refs)
+    record = {
+        **bound,
         "arbitration_hash": hashlib.sha256(
-            json.dumps(
-                {
-                    "dispute_id": dispute_id,
-                    "version": version,
-                    "resolution": resolution,
-                    "reason": reason,
-                },
-                sort_keys=True,
-            ).encode()
+            json.dumps(bound, sort_keys=True).encode()
         ).hexdigest()[:32],
     }
     arbitration_dir = run_dir / "review" / "arbitration"

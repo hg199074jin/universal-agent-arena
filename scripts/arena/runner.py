@@ -1431,8 +1431,10 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 try:
                     from .config import config_from_dict as _config_from_dict
 
-                    deep_config = _config_from_dict(run.manifest["config"]).deep or {}
+                    _frozen_config = _config_from_dict(run.manifest["config"])
+                    deep_config = _frozen_config.deep or {}
                 except Exception:
+                    _frozen_config = None
                     deep_config = {}
                 from .strategy.budget import strategy_ledger
 
@@ -1442,6 +1444,13 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     hard_cap=int(deep_config.get("hard_cap", 12)),
                     ledger_path=run.run_dir / "budget-ledger.json",
                 )
+                # R08 production chain: the Deep stages (judges, challengers,
+                # correction, chief) run on a REAL evaluator when the judge
+                # HTTP adapter is configured in the frozen run config; otherwise
+                # the evaluator is None and Deep stays honestly INCOMPLETE.
+                from .review.evaluators import resolve_judge_evaluator
+
+                judge_evaluator, evaluator_reason = resolve_judge_evaluator(_frozen_config, run.run_dir)
                 deep_report = run_deep_review(
                     run.run_dir,
                     ledger=strategy_led,
@@ -1450,12 +1459,17 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     hard_cap=int(deep_config.get("hard_cap", 12)),
                     wall_clock_seconds=int(deep_config.get("wall_clock_seconds", 1800)),
                     concurrency=int(deep_config.get("concurrency", 4)),
+                    judge_evaluator=judge_evaluator,
                 )
                 arbitration_dir = run.run_dir / "review" / "arbitration"
                 run.manifest.setdefault("review", {})["deep"] = {
                     "completed": deep_report.completed,
                     "incomplete": deep_report.incomplete,
                     "reason": deep_report.reason,
+                    "evaluator_source": (
+                        "http_api" if judge_evaluator is not None
+                        else f"none: {evaluator_reason}"
+                    ),
                     "arbitration_recorded": arbitration_dir.exists()
                     and bool(list(arbitration_dir.glob("*.json"))),
                 }

@@ -349,6 +349,20 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             self.app.sessions.authorize_run(session.session_token, run_id)
         except ExchangeError as exc:
             raise ApiError(403, "RUN_UNAUTHORIZED", str(exc))
+        # R13 (ADR-R01): a CLI-issued scoped grant is READ-ONLY by default —
+        # "minimal read permission, explicit approval for writes" (R-T42).
+        # Enforced here once for every run-scoped route so no mutation site
+        # can forget it; GET (reads/SSE/artifact preview) stays allowed.
+        if getattr(self, "command", "GET") != "GET":
+            try:
+                readonly = self.app.sessions.is_readonly_grant(session.session_token, run_id)
+            except ExchangeError as exc:
+                raise ApiError(403, "RUN_UNAUTHORIZED", str(exc))
+            if readonly:
+                raise ApiError(
+                    403, "RUN_READONLY",
+                    "scoped grant is read-only; writes require explicit approval",
+                )
 
     def _read_json(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
@@ -1654,8 +1668,9 @@ A run that failed/was cancelled/tombstoned is never reported completed
         except ExchangeError as exc:
             raise ApiError(exc.http_status, exc.error_code, str(exc))
         if self.app.scoped_run and not self.app._scoped_granted:
-            # R13: one-shot scoped grant for the explicitly authorized CLI run.
-            self.app.sessions.grant_run(session.session_token, self.app.scoped_run)
+            # R13: one-shot scoped grant for the explicitly authorized CLI run —
+            # READ-ONLY by default (ADR-R01: minimal read, explicit write approval).
+            self.app.sessions.grant_run(session.session_token, self.app.scoped_run, readonly=True)
             self.app._scoped_granted = True
         header = cookie_header(self.app.instance_id, session.session_token)
         self._send_json(
