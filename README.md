@@ -76,7 +76,7 @@ python3 scripts/arena.py start \
 
 ✅ 核心 V1 已实现：四个 CLI Adapter、Document/Build 隔离、业务结果协议、匿名评审包、证据核验、裁决冻结与揭盲、ZCode Skill。Phase 0 本机预检与核心真实验收（Document 4/4、Build 4/4）见验证文档。
 
-✅ Windows 兼容（2026-12-03）：进程树管理改用 `os.name` 分派（POSIX 路径保持原实现）、npm `.cmd` 垫片解析、无 shebang 脚本兜底、测试平台守卫；Document 模式已在 Windows 11 + Git Bash 端到端验收（start→wait→评审包→freeze→reveal）。
+✅ Windows 兼容（V1 时期结论，2026-12-03；V3 Windows 项 BLOCKED 本机无环境）：进程树管理改用 `os.name` 分派（POSIX 路径保持原实现）、npm `.cmd` 垫片解析、无 shebang 脚本兜底、测试平台守卫；Document 模式已在 Windows 11 + Git Bash 端到端验收（start→wait→评审包→freeze→reveal）。
 
 ✅ 模型预检（preflight）：默认**只读校验**各 CLI 默认模型/思考强度并报告差异（不写全局文件，差异阻断启动）；用户明确授权后 `preflight --repair` 才执行加锁、备份、原子写与回读校验。可选按 `agents.<name>.model/effort` 在运行时显式传参。详见 [使用说明](docs/usage.md)。
 

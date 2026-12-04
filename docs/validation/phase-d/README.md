@@ -18,7 +18,7 @@
 - schemas track/trial 补齐；CLI tracks/history/backup；api-contract Phase D 节。
 
 ## D-T13 对照评测（fake CLI 合成部分）
-- 单 Agent（direct）与 V3（六策略）固定用例配对：质量/耗时/费用观测——由 tests/e2e/test_phase_d_acceptance.py 承载（合成夹具）。
+- 单 Agent（direct）与 V3（六策略）固定用例配对：耗时（墙钟秒）与 usage cost_status（真实 usage.jsonl 经 load_usage 聚合）已由 tests/e2e/test_phase_d_acceptance.py 测量（合成夹具）；质量映射（黄金集 point）BLOCKED，无数据不冒充。
 - V1 臂（基线 2a441d3 旧 worktree）：本环境不可产出 → **BLOCKED**（不伪造）。
 - 真实模型与人工复核：操作员未确认 → **BLOCKED/PARTIAL**（D30：不以 AI 自评冒充）。
 

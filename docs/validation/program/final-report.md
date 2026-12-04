@@ -1,7 +1,7 @@
-# Universal Agent Arena — V1.5→V3.0 最终报告（draft，待 Gate F 终审后定稿）
+# Universal Agent Arena — V1.5→V3.0 最终报告（Gate F 终局 PARTIAL）
 
 分支：`feat/arena-v3-program`（worktree /Volumes/ORICO/Projects/universal-agent-arena-v3-program）
-基线链：a6ba142（Phase 0/1–5 核心）→ 2a441d3（G0/G1）→ 54a2839（Gate A）→ d3ff96c（Gate B-b）→ a5f929b（Gate C）→ c8786ca（Gate D 终局 PARTIAL）→ 78c113b（Gate F 代码面）→ a58b181（round-2 整改）→ round-3 整改 SHA（见 progress.md）
+基线链：a6ba142（Phase 0/1–5 核心）→ 2a441d3（G0/G1）→ 54a2839（Gate A）→ d3ff96c（Gate B-b）→ a5f929b（Gate C）→ c8786ca（Gate D 终局 PARTIAL）→ 78c113b（Gate F 代码面）→ a58b181（round-2 整改）→ 302c736/084fa83（round-3 整改）
 
 ## 1. 各阶段门禁结果
 
@@ -12,11 +12,11 @@
 | B-a / B-b | PARTIAL | 98f136f / 5ee6ac7 | BA/BB 全自动化；HTTP API 授权与渲染实测外部项 BLOCKED（D18） |
 | C | PARTIAL | a5f929b | 六策略 e2e、CLI/Web 同哈希、pack 隔离；真实模型/Windows/渲染 BLOCKED |
 | D | PARTIAL | c8786ca | 代码级 PASS（独立评审）；D01–D05、黄金集两步门禁、Track 冻结、cohort 指标、导出脱敏、restore fail-closed |
-| F | 复审中（round-2 FAIL→round-3 整改） | round-3 SHA | F01/F07/F10 + round-2/3 整改；Windows BLOCKED |
+| F | **PARTIAL**（round-3 代码面 PASS：0 P0 / 0 P1） | 084fa83 | F01/F07/F10 + 三轮整改；Windows/真实模型/人工/V1 臂/DOM smoke BLOCKED；设计问题三项交操作员 |
 
 ## 2. 测试规模（提交后复跑）
 
-- 全量：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → Round-2 HEAD 实测 **609 tests OK（skipped=1）**（386s）；round-3 见 progress.md。
+- 全量：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → round-3 HEAD（084fa83）实测 **610 tests OK（skipped=1）**（189s）。
 - 构成：unit（M01–M10、R01–16、B01–09、web 结构+协议 smoke）+ security（70）+ e2e（CLI 全链路、跨面链路、install/rollback、direct vs V3 配对）。
 - 安全分级：Tier1（鉴权/CSRF/Origin/隔离负例）全绿；**Tier 2 严格隔离（Docker/VM）：未实现/未验证（可选能力，如实声明，不称全绿）**。
 

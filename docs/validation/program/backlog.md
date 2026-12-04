@@ -72,7 +72,11 @@
 - BA01 加固：evidence/ 目录未进 RUNNER_OWNED_FILES 冲突检查；_copy_tree(exclude={'evidence'}) 仍为全深度排除；_walk_prepared 无敏感名过滤；ingest 超时抛错而非 unsupported(coverage)。
 - record_check 非原子重写 manifest-summary.json（checks.jsonl 为真实记录）；ingest DEFAULT_LIMITS['max_view_bytes']未用（执行用 anchors.MAX_VIEW_BYTES）；version.py 死循环已清理。
 
-## Gate F（2026-12-04，F13 终审 P2 清单）
+## Gate F（2026-12-04，F13 终审 + round-2/3 P2 清单）
+
+- evidence 页 onerror 后关闭流，无自动重连/Last-Event-ID 续读（网络抖动需手工重开）。
+- smoke SSE_MAX_SECONDS 恢复为硬编码 60（应保存原值）。
+- agents 页读 default_config 而非生效配置（既有 P2）。
 
 - restore 只对 tombstone 分叉拒绝（备份后的确认/trial 事件可被静默覆盖）——建议对任何分叉拒绝或显式告警。
 - 导出别名无盐可链接（sha256 前缀无 per-run 盐）；backup_root rmtree 无重叠防护。

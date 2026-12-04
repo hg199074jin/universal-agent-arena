@@ -515,7 +515,7 @@ async function renderPacks(app) {
     const data = await api("/api/v1/packs");
     for (const pack of data.packs || []) {
       const row = document.createElement("tr");
-      for (const cell of [pack.pack_id, pack.version || "-", pack.dag_hash || "-"]) {
+      for (const cell of [pack.pack_id, pack.version || "-", pack.pack_hash || "-"]) {
         const td = document.createElement("td");
         td.textContent = cell;
         row.appendChild(td);

@@ -81,7 +81,8 @@
 
 - round-2（a58b181）：全量 609 OK（386s，skipped=1 = V1 臂 BLOCKED）；协议 smoke 4/4（round-2 版）；
   复审 FAIL（6 P1）→ round-3 整改。
-- round-3：HTML 良构（唯一 </html> 于 </body> 后、模板在 body 内）；F01 CLI status 跨面断言；
-  F12 load_usage 真实 cost_status 聚合；smoke fake CLI config_ref + ARENA_CONFIG 隔离 +
-  终态断言 + SSE patch try/finally；packs pack_hash 绑定。全量复跑见 progress.md。
+- round-3（302c736 + 084fa83）：全量 **610 OK（189s，skipped=1）**；HTML 良构断言；
+  F01 CLI status 跨面；F12 load_usage 真实 cost_status；smoke 安全边界（fake config +
+  ARENA_CONFIG 隔离 + 终态）；交付只读预览；packs pack_hash 绑定（结构断言）。复审
+  判定代码面 PASS（0 P0/0 P1）→ Gate F 终局 PARTIAL（外部 BLOCKED + 设计问题待裁定）。
 - 浏览器 DOM smoke：如实未执行（Playwright 不可用）；协议级替代已验证 wire payload。

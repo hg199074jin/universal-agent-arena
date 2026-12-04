@@ -157,3 +157,13 @@ python3 scripts/arena.py doctor --recover-run <run_id> --root . # 明确恢复 t
 - `arena backup --backup-dir DIR [--restore]`：备份权威流 + 哈希 manifest；`--restore` 从校验过的备份恢复（备份后发生的 tombstone 会被拒绝，绝不复活删除）。
 
 - CLI 策略选择：`arena start ... --strategy direct|review|race|debate|team|hybrid`（默认 race）；`--review-depth Standard|Deep`；`--pack <pack_id>` 使用已注册 Task Pack。
+
+### 七页说明（2026-12，V3）
+
+- **任务页**：创建 run（策略/工作区/配置选择，计划哈希预览与 Web 同源）。
+- **评审页**：盲评候选、逐槽验证、冻结裁决。
+- **证据页**：Run 权威事件流（SSE public_state/telemetry 命名事件，只读；CLI `arena replay` 等价）。
+- **交付页**：verdict/scorecard + 只读交付预览（决策主张；deliver execute/export/apply 为 CLI-only）。
+- **选手页**：脱敏 Agent 配置与安全限制（GET /agents）。
+- **Task Pack 页**：pack 目录（GET /packs；注册/结构校验见 CLI）。
+- **历史页**：run 历史一行 + cohort 指标（metric_definition_version 1.0）。
