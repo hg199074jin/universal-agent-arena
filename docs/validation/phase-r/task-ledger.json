@@ -13,14 +13,14 @@
       "code_status": "PASS_AUTOMATED",
       "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 2,
-      "commit": "00e83d8",
+      "attempt": 3,
+      "commit": "266fd48+",
       "evidence_refs": [
         "tests/unit/runtime/test_phase_r_r01.py"
       ],
-      "reviewer": "main-agent-red-first",
+      "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "Gate R1 closed; authority + compat semantics frozen"
+      "next_action": "round-2: cancel/run_existing strict derived-state guards + forgery regressions"
     },
     {
       "task_id": "R02",
@@ -104,14 +104,14 @@
       "code_status": "PASS_AUTOMATED",
       "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 2,
-      "commit": null,
+      "attempt": 3,
+      "commit": "266fd48+",
       "evidence_refs": [
         "tests/unit/review/test_phase_r_r06_r09.py"
       ],
-      "reviewer": "main-agent-red-first",
+      "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "Gate R remediation round-1: config.review fallback merged"
+      "next_action": "round-2: frozen config budgets drive judges (positive+negative controls)"
     },
     {
       "task_id": "R07",
@@ -140,14 +140,14 @@
       "code_status": "PASS_AUTOMATED",
       "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 2,
-      "commit": null,
+      "attempt": 3,
+      "commit": "266fd48+",
       "evidence_refs": [
         "tests/unit/review/test_phase_r_r06_r09.py"
       ],
-      "reviewer": "main-agent-red-first",
+      "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "Gate R remediation round-1: hash binds verdict+reason, version immutable"
+      "next_action": "round-2: hash binds verdict+reason; version immutable; whitespace reason refused"
     },
     {
       "task_id": "R09",
@@ -158,14 +158,14 @@
       "code_status": "PASS_AUTOMATED",
       "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 2,
-      "commit": null,
+      "attempt": 3,
+      "commit": "266fd48+",
       "evidence_refs": [
         "tests/unit/review/test_phase_r_r06_r09.py"
       ],
-      "reviewer": "main-agent-red-first",
+      "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "Gate R remediation round-1: validate-before-mutate, wall persist, production ledger_path"
+      "next_action": "round-2: time.time wall clock, int timestamps, all-validate-then-mutate, ledger_path everywhere"
     },
     {
       "task_id": "R10",
@@ -174,16 +174,16 @@
       "priority": "P1",
       "test_ids": "R-T31–33",
       "code_status": "PASS_AUTOMATED",
-      "automated_status": "NOT_RUN",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 1,
-      "commit": "5584455",
+      "attempt": 3,
+      "commit": "266fd48+",
       "evidence_refs": [
         "final-report.md"
       ],
-      "reviewer": "main-agent",
+      "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "Gate R3 closed"
+      "next_action": "round-2: active projection + pending/confirmed/superseded regressions"
     },
     {
       "task_id": "R11",
@@ -192,16 +192,16 @@
       "priority": "P1",
       "test_ids": "R-T34–37",
       "code_status": "PASS_AUTOMATED",
-      "automated_status": "NOT_RUN",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 1,
-      "commit": "5584455",
+      "attempt": 3,
+      "commit": "266fd48+",
       "evidence_refs": [
         "final-report.md"
       ],
-      "reviewer": "main-agent",
+      "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "Gate R3 closed; CLI/Web/export unified"
+      "next_action": "round-2: unified oracle resolution, Web/CLI byte-identical parity test, pending→recall N/A"
     },
     {
       "task_id": "R12",
@@ -210,16 +210,16 @@
       "priority": "P1",
       "test_ids": "R-T38–40",
       "code_status": "PASS_AUTOMATED",
-      "automated_status": "NOT_RUN",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 1,
-      "commit": "5584455",
+      "attempt": 3,
+      "commit": "266fd48+",
       "evidence_refs": [
         "final-report.md"
       ],
-      "reviewer": "main-agent",
+      "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "Gate R3 closed; provide ARENA_V1_BASELINE worktree for arm B"
+      "next_action": "round-2: Path('') fix — V3 CLI can never be labelled V1 (two regressions)"
     },
     {
       "task_id": "R13",
@@ -264,16 +264,16 @@
       "priority": "P1",
       "test_ids": "R-T45",
       "code_status": "PASS_AUTOMATED",
-      "automated_status": "NOT_RUN",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 1,
-      "commit": "5584455",
+      "attempt": 3,
+      "commit": "266fd48+",
       "evidence_refs": [
         "final-report.md"
       ],
-      "reviewer": "main-agent",
+      "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "Gate R4 closed; three-pane payload live"
+      "next_action": "round-2: TDZ fixed and syntax-checked"
     },
     {
       "task_id": "R16",
@@ -354,16 +354,16 @@
       "priority": "P1/P2",
       "test_ids": "R-T50",
       "code_status": "PENDING_INDEPENDENT_REVIEW",
-      "automated_status": "PASS_AUTOMATED",
+      "automated_status": "SUITE_GREEN_AWAITING_ROUND3",
       "real_env_status": "NOT_RUN",
       "attempt": 1,
       "commit": null,
       "evidence_refs": [
         "final-report.md"
       ],
-      "reviewer": "independent-reviewer-round-2-pending",
+      "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "independent re-review after remediation round-1"
+      "next_action": "round-3 independent review after round-2 remediation"
     }
   ]
 }

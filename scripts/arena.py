@@ -571,6 +571,9 @@ def main(argv=None) -> int:
     if args.command == "history":
         import arena.benchmark.aggregation as _aggregation
 
+        # R11 C3: oracle resolves from confirmed golden cases inside
+        # aggregation unless the operator pins an explicit set — the same
+        # default Web /history/metrics uses.
         oracle_points = (
             [point.strip() for point in args.oracle_points.split(",") if point.strip()]
             if args.oracle_points else None

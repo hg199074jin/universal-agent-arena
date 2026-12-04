@@ -103,9 +103,28 @@ def run_three_arms(
     aggregation against the frozen oracle.
     """
     if v1_root is None:
-        v1_root = Path(os.environ.get("ARENA_V1_BASELINE", "") or "") or None
+        # R12 C1: NEVER let Path("") become "." (the V3 repo itself) — an
+        # unset env var means the V1 arm is BLOCKED, never silently V3.
+        raw = (os.environ.get("ARENA_V1_BASELINE") or "").strip()
+        v1_root = Path(raw).resolve() if raw else None
+    if v1_root is not None:
+        # A V1 root that resolves to THIS repo would execute V3 CLI as arm B.
+        repo_root = Path(__file__).resolve().parents[3]
+        try:
+            same_repo = v1_root.resolve() == repo_root
+        except OSError:
+            same_repo = False
+        if same_repo:
+            v1_root = None
     arms: dict[str, dict[str, Any]] = {}
     arms["direct"] = _run_arm(root, task, source, "direct", ("claude",), agent_command=agent_command)
     arms["v3"] = _run_arm(root, task, source, "hybrid", ("claude", "codex"), agent_command=agent_command)
-    arms["v1"] = _run_v1_arm(root, task, source, v1_root or Path("__nonexistent__"))
+    if v1_root is None:
+        arms["v1"] = {
+            "arm": "v1",
+            "state": "BLOCKED_EXTERNAL",
+            "reason": "ARENA_V1_BASELINE is unset (or points at this V3 repo); arm B requires a frozen V1 worktree",
+        }
+    else:
+        arms["v1"] = _run_v1_arm(root, task, source, v1_root)
     return arms

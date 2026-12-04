@@ -51,7 +51,9 @@ class BudgetLedger:
         }
         self._reached: set[str] = set()
         self._continuations: list[dict] = []
-        self._started_at = time.monotonic()
+        # R09 I2: WALL-CLOCK epoch (time.time), not a monotonic reading — the
+        # value is persisted and must survive process restarts meaningfully.
+        self._started_at = time.time()
         # R09: the ledger is shared across judge threads and (via the
         # file-backed view) across processes — record() is one atomic
         # check-and-set under this lock; concurrent quota races resolve to
@@ -99,16 +101,23 @@ class BudgetLedger:
 
     def _record_locked(self, **amounts: int) -> None:
         # R09: validate EVERY metric before mutating ANY — a mid-loop
-        # BudgetError must never leave partial charges on the ledger.
+        # BudgetError must never leave partial charges on the ledger (and never
+        # a partially-updated _reached set either; reviewer I2).
         for metric, amount in amounts.items():
             if metric not in self.metrics:
                 raise BudgetError(f"unknown metric: {metric}")
             if amount < 0:
                 raise BudgetError(f"negative amount for {metric}")
+        overflow: list[str] = []
+        for metric, amount in amounts.items():
             cap = self.metric_caps[metric]
             if cap is not None and self.metrics[metric] + amount > cap:
+                overflow.append(metric)
+        if overflow:
+            for metric in overflow:
                 self._reached.add(metric)
-                raise BudgetError(f"{metric} would exceed the cap {cap}")
+            first = overflow[0]
+            raise BudgetError(f"{first} would exceed the cap {self.metric_caps[first]}")
         for metric, amount in amounts.items():
             self.metrics[metric] += amount
         if self.metrics["logical_stage_calls"] >= self.planned_logical_calls:
@@ -133,11 +142,13 @@ class BudgetLedger:
         if self._ledger_path is not None:
             try:
                 data = json.loads(self._ledger_path.read_text())
-                if isinstance(data.get("wall_started_at"), float):
-                    started = data["wall_started_at"]
+                value = data.get("wall_started_at")
+                # R09 I2: JSON may round-trip an epoch as int or float.
+                if isinstance(value, (int, float)) and not isinstance(value, bool):
+                    started = float(value)
             except (OSError, json.JSONDecodeError):
                 pass
-        return time.monotonic() - started >= self.wall_clock_seconds
+        return time.time() - started >= self.wall_clock_seconds
 
     def resend_allowed(self, *, reason: str) -> bool:
         """Unknown requests are never auto-resent; a continuation needs an

@@ -418,11 +418,13 @@ def wait_run(root: str | Path, run_id: str, timeout: int) -> dict[str, Any]:
 
 def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
     run = refresh_run_state(load_run(root, run_id))
-    # R01: authority is the event stream — a forged manifest terminal state must
-    # not bypass the cancel guard (reviewer Important-4).
-    from .runtime.lifecycle import canonical_state
+    # R01 I3: with an event stream the AUTHORITY is the derived state — a forged
+    # manifest["state"] can neither fake a terminal (skipping cancel) nor fake
+    # "RUNNING". Legacy runs without a stream still fall back to the view.
+    from .runtime.lifecycle import canonical_state, has_event_stream
 
-    if canonical_state(run) in TERMINAL_STATES or run.manifest.get("state") in TERMINAL_STATES:
+    guard_state = canonical_state(run) if has_event_stream(run) else run.manifest.get("state")
+    if guard_state in TERMINAL_STATES:
         return run.public_status()
     from .runtime import lifecycle
 
@@ -592,21 +594,15 @@ def refresh_run_state(run: Run) -> Run:
     derived = canonical_state(run)
     manifest_run_state = run.manifest.get("run_state")
     if derived != manifest_run_state:
+        # CRITICAL (R01): the read path never rewrites the STATE VIEW. A
+        # read-modify-write here races the producing runner and can overwrite
+        # its newer state with this reader's stale snapshot (observed: a live
+        # run regressed JUDGING -> RESULTS_FROZEN and stalled). The divergence
+        # is surfaced to callers (status_run.authoritative_state) and recorded
+        # on the APPEND-ONLY stream only. Recovery below still runs: it only
+        # writes when the RUNNER IS GONE or an attempt lease is stale, both of
+        # which are observable facts a reader owns.
         detail = f"manifest={manifest_run_state} authoritative={derived}"
-        already = any(
-            entry.get("type") == "MANIFEST_STATE_MISMATCH" and entry.get("detail") == detail
-            for entry in run.manifest.get("integrity_events") or []
-        )
-        if not already:
-            run.manifest["integrity_events"].append({
-                "type": "MANIFEST_STATE_MISMATCH",
-                "detail": detail,
-            })
-            run.save_manifest()
-        # Audit trail on the authoritative stream (best-effort, idempotent —
-        # concurrent readers may race on the same key). R01: a legacy run
-        # WITHOUT an event stream never gets events fabricated for it
-        # (reviewer Important-4).
         from .runtime import lifecycle
         from .runtime.events import IdempotencyConflict, append as append_event
 
@@ -795,7 +791,10 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     worker_id = _slot_worker(run, slot)
     if _verdict_frozen(run):
         raise SlotError("run verdict is frozen; replay refused")
-    canonical = run.manifest.get("run_state")
+    # R01: derived state is the authority when an event stream exists.
+    from .runtime.lifecycle import canonical_state, has_event_stream as _has_stream
+
+    canonical = canonical_state(run) if _has_stream(run) else run.manifest.get("run_state")
     if canonical not in {"RUNNING"}:
         raise SlotError(f"run state {canonical} is not replayable (replay refused after CANDIDATES_FROZEN)")
     worker = run.manifest["workers"][worker_id]
@@ -1021,18 +1020,30 @@ def run_existing(root: str | Path, run_id: str) -> None:
     terminal_worker_states = {
         "SUCCESS", "FAILED", "BLOCKED", "TIMEOUT", "CANCELLED", "INTERRUPTED", "PARTIAL",
     }
-    # R01: authority is the event stream — a forged manifest run_state must
-    # not bypass the terminal guard (reviewer Important-4).
-    from .runtime.lifecycle import canonical_state
+    # R01 I3: with an event stream the DERIVED state is the authority — a
+    # forged manifest["state"]="RUNNING" must not make a non-recoverable run
+    # (PREFLIGHT/JUDGING/VERDICT_FROZEN) executable again.
+    from .runtime.lifecycle import canonical_state, has_event_stream
 
+    has_stream = has_event_stream(run)
     canonical = canonical_state(run)
-    if run.manifest.get("state") in TERMINAL_STATES or canonical in {
+    if has_stream:
+        if canonical in {
+            "COMPLETED", "BLOCKED", "FAILED", "CANCELLED", "INTERRUPTED",
+        }:
+            raise RunRecoveryError(
+                f"_run refused: run is terminal (authoritative={canonical})"
+            )
+    elif run.manifest.get("state") in TERMINAL_STATES or canonical in {
         "COMPLETED", "BLOCKED", "FAILED", "CANCELLED", "INTERRUPTED",
     }:
         raise RunRecoveryError(
             f"_run refused: run is terminal (state={run.manifest.get('state')}, run_state={canonical})"
         )
-    if canonical not in {None, "QUEUED", "RUNNING"} and run.manifest.get("state") not in {"RUNNING", "STARTING"}:
+    if has_stream:
+        if canonical not in {"QUEUED", "RUNNING"}:
+            raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
+    elif canonical not in {None, "QUEUED", "RUNNING"} and run.manifest.get("state") not in {"RUNNING", "STARTING"}:
         raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
     previous_handlers = {}
     for signum in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)):  # SIGHUP is POSIX-only
@@ -1479,7 +1490,12 @@ def _record_run_usage(run, root, strategy: str) -> None:
         from .runtime.usage import record_usage
         from .strategy.budget import check_strategy_budget, strategy_ledger
 
-        ledger = strategy_ledger(strategy, run_config_for_ledger(run))
+        # R09 I1: the SAME run-scoped shared ledger as the Deep chain — worker
+        # charges must land in the book the review stage reads.
+        ledger = strategy_ledger(
+            strategy, run_config_for_ledger(run),
+            ledger_path=run.run_dir / "budget-ledger.json",
+        )
         observed_calls = len(run.manifest.get("workers") or {})
         # record() raises BudgetError once the cap is exceeded, but it has
         # already flagged the metric as reached — the over-cap event and the

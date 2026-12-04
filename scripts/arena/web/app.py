@@ -1099,23 +1099,19 @@ A run that failed/was cancelled/tombstoned is never reported completed
         return points
 
     def _history_metrics_impl(self, session):
-        """GET /history/metrics: cohort-split snapshots aggregated from the
-        authoritative catalog + trial streams (unknowns stay visible)."""
-        # R11: Web history/metrics consumes the SAME aggregation core as
-        # CLI history (single authority — never hand-filled inputs).
+        """GET /history/metrics: cohort-split snapshots from the SAME
+        aggregation core as CLI `arena history` (R11 C3: identical inputs,
+        identical keys — oracle resolution happens inside aggregation)."""
         import arena.benchmark.aggregation as aggregation
 
         root = self.app.root
-        cohorts = []
-        production_attempts = self._production_attempt_counts(root)
-        track_attempts = self._track_attempt_counts(root)
-        for cohort_name, attempts in (("production", production_attempts), ("track", track_attempts)):
-            verified_points = self._confirmed_verified_points(root)
-            evaluation = aggregation.evaluate(
-                root, oracle_points=verified_points or None, cohort=cohort_name,
-            )
-            evaluation["confirmed_golden_cases"] = len(verified_points or [])
-            cohorts.append(evaluation)
+        # Production and Controlled are mutually exclusive cohorts; the
+        # cohort name is the only input difference (attribution counts are
+        # derived inside aggregation from the same sources).
+        cohorts = [
+            aggregation.evaluate(root, cohort=cohort_name)
+            for cohort_name in ("production", "track")
+        ]
         return {"cohorts": cohorts, "metric_definition_version": aggregation.METRIC_DEFINITION_VERSION}
 
     def _golden_propose_impl(self, session, body: dict):

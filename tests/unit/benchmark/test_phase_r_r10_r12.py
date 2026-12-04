@@ -49,6 +49,9 @@ class R10MappingTests(unittest.TestCase):
         evaluation = evaluate(self.root, oracle_points=["P-1"])
         self.assertEqual(evaluation["tp"], 0)
         self.assertEqual(evaluation["pending"], 1)
+        # Pending-only is an INCOMPLETE evaluation: recall/FN are N/A, never 0.
+        self.assertIsNone(evaluation["recall"])
+        self.assertIsNone(evaluation["fn"])
 
     def test_confirmation_requires_human_and_is_idempotent(self):
         mapping = self._propose()
@@ -138,17 +141,46 @@ class R11AggregationTests(unittest.TestCase):
 
     def test_trend_requires_all_dimensions(self):
         # R11: a fact row missing ANY of the six dimensions never lands in a
-        # bucket (missing config_fingerprint, family, race_type, rule/track
-        # version, or week).
-        rows = [{"state": "COMPLETED"}]  # no dimensions at all
-        self.assertEqual(trend_buckets(rows, []), [])
-        partial = [{"config_fingerprint": "f", "state": "COMPLETED"}]  # family missing
-        self.assertEqual(trend_buckets(partial, []), [])
+        # bucket; a complete row DOES (positive control), and each dimension
+        # dropped individually yields no bucket.
+        dims = {
+            "config_fingerprint": "cfg1", "task_family": "fam",
+            "race_type": "Mission", "rule_version": "r1",
+            "track_version": "t1", "week": "2026-W49",
+        }
+        complete = trend_buckets([{**dims, "state": "COMPLETED"}], [])
+        self.assertEqual(len(complete), 1)
+        self.assertEqual(complete[0]["sample_size"], 1)
+        for missing in dims:
+            row = {k: v for k, v in dims.items() if k != missing}
+            self.assertEqual(
+                trend_buckets([row], []), [],
+                f"bucket formed without {missing}",
+            )
+        # Empty-string dimensions are treated as missing too.
+        blank = {**dims, "task_family": ""}
+        self.assertEqual(trend_buckets([blank], []), [])
 
     def test_oracle_required_for_recall(self):
         # Without the frozen oracle set recall is honestly N/A — never 0.
         evaluation = evaluate(self.root)
         self.assertIsNone(evaluation["recall"])
+
+
+    def test_cli_history_out_writes_report(self):
+        # R11: arena history --out writes the report (never silently ignored).
+        import subprocess
+        import sys
+
+        proc = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parents[3] / "scripts" / "arena.py"),
+             "history", "--cohort", "production", "--root", str(self.tmp.name), "--out", str(Path(self.tmp.name) / "report.json")],
+            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
+            env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads((Path(self.tmp.name) / "report.json").read_text())
+        self.assertEqual(payload["cohort"], "production")
 
 
 class R12ThreeArmTests(unittest.TestCase):
@@ -178,6 +210,48 @@ class R12ThreeArmTests(unittest.TestCase):
         self.assertIn("state", arms["direct"])
         self.assertIn("state", arms["v3"])
 
+    def test_v1_arm_never_runs_v3_cli_from_repo_root(self):
+        # R12 C1 regression: with v1_root=None and ARENA_V1_BASELINE unset,
+        # Path("") must never become "." (which would execute the V3 CLI and
+        # label it as V1). The arm must be BLOCKED_EXTERNAL.
+        from arena.benchmark.comparison import run_three_arms
+
+        root = Path(self.tmp.name) / "root2"
+        root.mkdir()
+        (root / "task.md").write_text("# Task\nDo X.\n")
+        source = root / "source"
+        source.mkdir()
+        (source / "x.md").write_text("x")
+        saved_env = os.environ.pop("ARENA_V1_BASELINE", None)
+        saved_cwd = os.getcwd()
+        repo_root = Path(__file__).resolve().parents[3]
+        try:
+            os.chdir(repo_root)  # Path("") would resolve to the V3 repo here
+            arms = run_three_arms(root, task=root / "task.md", source=source)
+        finally:
+            os.chdir(saved_cwd)
+            if saved_env is not None:
+                os.environ["ARENA_V1_BASELINE"] = saved_env
+        self.assertEqual(arms["v1"]["state"], "BLOCKED_EXTERNAL", arms["v1"])
+        self.assertNotIn("v1_sha", arms["v1"])
+        self.assertIn("V1 worktree", arms["v1"]["reason"])
+
+    def test_v1_root_pointing_at_this_repo_is_refused(self):
+        # R12 C1b: an env var pointing back at the V3 repo must not run V3 as V1.
+        from arena.benchmark.comparison import run_three_arms
+
+        root = Path(self.tmp.name) / "root3"
+        root.mkdir()
+        (root / "task.md").write_text("# Task\nDo X.\n")
+        source = root / "source"
+        source.mkdir()
+        (source / "x.md").write_text("x")
+        arms = run_three_arms(
+            root, task=root / "task.md", source=source,
+            v1_root=Path(__file__).resolve().parents[3],
+        )
+        self.assertEqual(arms["v1"]["state"], "BLOCKED_EXTERNAL", arms["v1"])
+
     def test_v1_arm_blocked_without_worktree(self):
         # R-T38: without ARENA_V1_BASELINE the V1 arm is a structured BLOCKED,
         # never a fabricated number — and never an unconditional skip.
@@ -192,23 +266,6 @@ class R12ThreeArmTests(unittest.TestCase):
         )
         output = proc.stdout + proc.stderr
         self.assertIn("BLOCKED: ARENA_V1_BASELINE worktree not provided", output)
-
-
-    def test_cli_history_out_writes_report(self):
-        # R11: arena history --out writes the report (never silently ignored).
-        import subprocess
-        import sys
-
-        proc = subprocess.run(
-            [sys.executable, str(Path(__file__).resolve().parents[3] / "scripts" / "arena.py"),
-             "history", "--cohort", "production", "--root", str(self.tmp.name), "--out", str(Path(self.tmp.name) / "report.json")],
-            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
-            env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        payload = json.loads((Path(self.tmp.name) / "report.json").read_text())
-        self.assertEqual(payload["cohort"], "production")
-
 
 
 if __name__ == "__main__":

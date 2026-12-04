@@ -87,7 +87,7 @@ def arbitrate(
         raise ValueError(
             f"resolution must be accepted/rejected/amended/unresolved, got {resolution!r}"
         )
-    if not reason:
+    if not reason or not str(reason).strip():
         raise ValueError("arbitration requires a reason — no evidence-free verdicts")
     run_dir = Path(run_dir)
     record = {
@@ -122,5 +122,6 @@ def arbitrate(
     )
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    os.chmod(tmp, 0o600)
     os.replace(tmp, path)
     return record

@@ -265,7 +265,8 @@ def list_mappings(
     trial: str | None = None,
     holdout: bool | None = None,
 ) -> list[dict]:
-    """Active projection of mappings (confirmed unless a status filter).
+    """Active projection of mappings — ALL active statuses unless a status
+    filter is given (status=None is not "confirmed only").
 
     R10: collapses the append-only stream to the LATEST payload per
     mapping_id first — a confirmed mapping never lingers in the pending

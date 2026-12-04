@@ -59,6 +59,17 @@ def load_mappings(root: Path) -> list[dict]:
     return list_mappings(Path(root))
 
 
+def resolve_oracle_points(root: Path) -> list[str]:
+    """Frozen oracle point set derived from confirmed golden cases (the SINGLE
+    resolution used by both CLI history and Web /history/metrics — R11 C3)."""
+    from .golden import confirmed_oracle_points
+
+    try:
+        return confirmed_oracle_points(Path(root))
+    except Exception:
+        return []
+
+
 def evaluate(
     root: Path,
     *,
@@ -67,8 +78,9 @@ def evaluate(
 ) -> dict[str, Any]:
     """One aggregated evaluation over the frozen truth inputs.
 
-    oracle_points must be the FROZEN oracle point set for the cohort; without
-    it recall is honestly N/A (never 0, never above 1).
+    oracle_points is the FROZEN oracle point set; when omitted it is resolved
+    from confirmed golden cases (same resolution for every surface). Recall is
+    honestly N/A (never 0) when no oracle set exists or no verdicts exist.
     """
     from .metrics import MappingInput, unique_contribution
 
@@ -80,7 +92,11 @@ def evaluate(
         latest[mapping["mapping_id"]] = mapping
     active = list(latest.values())
 
-    oracle = set(oracle_points or [])
+    if oracle_points is None:
+        oracle_points = resolve_oracle_points(Path(root))
+    has_oracle = bool(oracle_points)
+    oracle = set(oracle_points)
+
     confirmed_points = {
         m["point_id"] for m in active
         if m.get("status") == "confirmed" and m.get("point_id")
@@ -88,8 +104,10 @@ def evaluate(
     # R11: TP = confirmed mappings whose point is IN the frozen oracle set.
     tp_points = confirmed_points & oracle
     tp = len(tp_points)
-    # FP = frozen error units: rejected points + confirmed-on-non-oracle
-    # points + frozen false_claim units — each deduped, never one blob.
+    # FP = frozen error units: rejected points + (confirmed points outside the
+    # oracle set ONLY when an oracle set exists) + frozen false_claim units.
+    # R11 C3: with no oracle set at all, "outside" is meaningless — a
+    # confirmed mapping must never become a false positive.
     rejected_points = {
         m["point_id"] for m in active
         if m.get("status") == "rejected" and m.get("point_id")
@@ -98,7 +116,7 @@ def evaluate(
         m["false_claim_id"] for m in active
         if m.get("status") == "confirmed" and m.get("false_claim_id")
     }
-    outside_confirmed = confirmed_points - oracle
+    outside_confirmed = (confirmed_points - oracle) if has_oracle else set()
     fp = len(rejected_points | outside_confirmed | false_claims)
     # FN = oracle − TP, per COMPLETE evaluation only: without the frozen
     # oracle set recall is honestly N/A (never 0); a pending-only evaluation
@@ -106,7 +124,7 @@ def evaluate(
     has_verdicts = any(
         m.get("status") in {"confirmed", "rejected"} for m in active
     )
-    if oracle_points is None or not has_verdicts:
+    if not has_oracle or not has_verdicts:
         recall = None
         fn = None
     else:
@@ -159,7 +177,7 @@ def trend_buckets(facts: list[dict], mappings: list[dict]) -> list[dict]:
             fact.get("track_version"),
             fact.get("week"),
         )
-        if any(dim is None for dim in key):
+        if any(dim is None or (isinstance(dim, str) and not dim.strip()) for dim in key):
             continue  # a missing dimension never mixes buckets
         buckets.setdefault(key, []).append(fact)
     return [

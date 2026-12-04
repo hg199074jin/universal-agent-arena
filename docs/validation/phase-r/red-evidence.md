@@ -37,3 +37,53 @@
 - **R12 Important**：comparison 缺 env 默认、/bin/true 硬编码。修复：ARENA_V1_BASELINE 默认 +
   agent_command 可注入。
 - R13/R16/R17/R18 的 Minor 同步处理（preview stub 保留为设计、R13 测试补第二会话 403 待轮 2）。
+
+## Gate R 整改轮 2（第二轮独立终审 FAIL → 修复）
+
+- **C1 R12**：`Path(os.environ.get("ARENA_V1_BASELINE","") or "") or None` → `Path("")` 是 `.`，
+  在 repo 根会把 V3 CLI 当 V1 执行并标 v1_sha（伪造基线）。修复：strip 后为空即 None；
+  且解析路径等于本 repo 时也视为 BLOCKED。RED：`test_v1_arm_never_runs_v3_cli_from_repo_root`
+  （CWD=repo 根）+ `test_v1_root_pointing_at_this_repo_is_refused`。
+- **C2 R09 测试**：重复 `class R09BudgetTests` 静默覆盖前一个类（并发/重启两项从不执行），
+  且 `unittest.main()` 位于文件中部。修复：单类 5 项 + main 移至文件尾；-v 确认全部执行。
+- **C3 R11**：Web 自造 oracle 并加额外键 → Web(tp=1)/CLI(tp=0,fp=1) 同 fixture 分叉；
+  `oracle_points=None` 时所有 confirmed 被算 FP。修复：oracle 解析下沉到 aggregation
+  （`golden.confirmed_oracle_points`，confirmed 且未 tombstone）；无 oracle 集合时不产生
+  outside_confirmed FP。RED：`test_web_and_cli_history_payloads_are_identical`（逐键相等 +
+  TP=1/FP=0）、`test_confirmed_mapping_without_oracle_is_not_a_false_positive`。
+- **I1 R09**：`_record_run_usage` 未传 ledger_path（Worker 计费丢失）。修复：同一 run 级账本。
+- **I2 R09**：monotonic → time.time 持久化；`wall_reached` 接受 int；先全验证再改 `_reached`。
+  RED：`test_wall_reached_accepts_integer_timestamps`、`test_partial_mutation_on_error_leaves_ledger_clean`。
+- **I3 R01**：cancel_run/run_existing 仍信任伪造 manifest["state"]。修复：有事件流时严格用
+  派生状态。RED：三个伪造回归（伪造 COMPLETED 仍会 cancel；伪造 RUNNING 不能复活非可恢复 run）。
+- **I4**：R06 预算测试改为「2 锚点 + frozen max_tool_rounds=1 → incomplete」并配默认值正控制；
+  R10 pending-only 断言 recall/fn 为 None；R11 trend 六维逐一缺失 + 空串 + 完整行正控制，
+  已做负控制验证（回退 guard 即红）。
+- Minor：docstring 修正、trend 拒绝空白维度、whitespace reason 拒绝、tmp 0600、
+  replay_slot 用派生状态、R11 测试归位、台账更新。
+
+## 关键缺陷（本轮实测发现，2026-12-04）
+
+**读路径写 manifest → 覆盖生产者新状态（生产级竞态）**
+
+现象：`tests/e2e/test_cli_compat.test_full_cli_flow_without_web` 在套件/独立运行均 40% 失败，
+run 停在 `RESULTS_FROZEN` 达 90s 超时。
+
+现场取证（in-unittest catcher）：
+```
+state: RESULTS_FROZEN   run_state: VERIFYING
+events tail: RUN_STATE_CHANGED VERIFYING->JUDGING  (runner 已写入 JUDGING)
+integrity:  [{"detail": "manifest=VERIFYING authoritative=JUDGING", "type": "MANIFEST_STATE_MISMATCH"}]
+```
+事件流（真值）已达 JUDGING，但 manifest 被**读侧**回写成陈旧的 RESULTS_FROZEN/VERIFYING。
+
+根因：`refresh_run_state` 在发现 manifest 与事件流不一致时调用 `run.save_manifest()`，
+把读进程内存里的陈旧整份副本落盘，覆盖 runner 刚写的新状态 → 后续写入全部落在陈旧基线上，
+run 无法推进（wait_run 永远等不到终态）。这是 R01 自身的实现缺陷，非测试 flake。
+
+修复：**读取路径零写入**——分歧只写 APPEND-ONLY 事件流（幂等 key），并暴露
+`status_run.authoritative_state`；manifest 仅由生产者写。
+RED 回归：`test_read_path_never_writes_manifest`（断言 manifest 字节与 mtime 均不变），
+已做负控制验证（恢复旧写法即红）。
+
+修复后同一测试 6/6 通过（此前 4/10 失败）。

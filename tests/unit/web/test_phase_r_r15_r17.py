@@ -138,5 +138,125 @@ class R15R17WebTests(unittest.TestCase):
         self.assertIn("claims_preview", preview)
 
 
+class R11WebCliParityTests(unittest.TestCase):
+    """R11 C3: Web /history/metrics and CLI `arena history` must return the
+    SAME payload on the same fixture — one aggregation, one truth."""
+
+    def setUp(self):
+        import threading
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.server = create_server(self.root)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self.last_headers = {}
+        self.cookie = None
+        self.csrf = None
+        self._seed_fixture()
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.tmp.cleanup()
+
+    def _request(self, method, path, body=None):
+        import http.client
+
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        payload = json.dumps(body) if body is not None else None
+        headers = {
+            "Content-Type": "application/json",
+            "Origin": f"http://127.0.0.1:{self.port}",
+        }
+        if self.cookie:
+            headers["Cookie"] = self.cookie
+        if self.csrf:
+            headers["X-CSRF-Token"] = self.csrf
+        conn.request(method, path, body=payload, headers=headers)
+        resp = conn.getresponse()
+        raw = resp.read()
+        self.last_headers = dict(resp.getheaders())
+        conn.close()
+        try:
+            return resp.status, json.loads(raw.decode()) if raw else {}, dict(resp.getheaders())
+        except json.JSONDecodeError:
+            return resp.status, {}, {}
+
+    def _seed_fixture(self):
+        from arena.benchmark.golden import _oracle_content_hash, confirm, propose
+
+        proposed = propose(
+            self.root, case_id="case-a", version="1.0", input_hash="i" * 64,
+            oracle_version="o1", split="dev", claim="The ledger total is 165.00.",
+        )
+        confirm(
+            self.root, case_id="case-a", version="1.0", redaction_confirmed=True,
+            authorization_ref="auth-1", reason="human reviewed",
+            oracle_reviewed_hash=_oracle_content_hash(proposed),
+            channel="cli_tty", actor="human", human_reviewer="operator",
+        )
+        from arena.benchmark.mappings import confirm_mapping, propose_mapping
+
+        mapping = propose_mapping(
+            self.root, track_ref="t1", trial="trial-1", run_id="r1",
+            candidate="claude", point_id="case-a@1.0",
+        )
+        confirm_mapping(
+            self.root, mapping_id=mapping["mapping_id"], reviewer="op",
+            channel="tty", reviewed_hash="h" * 32, reason="checked",
+        )
+
+    def test_web_and_cli_history_payloads_are_identical(self):
+        import subprocess
+        import sys
+
+        status, _, headers = self._request(
+            "POST", "/api/v1/session/exchange",
+            {"code": self.server.app.sessions.issue_code(), "landing_path": "/"},
+        )
+        self.cookie = headers.get("Set-Cookie", "").split(";")[0]
+        status, web, _ = self._request("GET", "/api/v1/history/metrics")
+        self.assertEqual(status, 200, web)
+        proc = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parents[3] / "scripts" / "arena.py"),
+             "history", "--cohort", "production", "--root", str(self.root)],
+            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
+            env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        cli = json.loads(proc.stdout)
+        web_production = next(c for c in web["cohorts"] if c["cohort"] == "production")
+        self.assertEqual(
+            web_production, cli,
+            f"Web/CLI diverged:\nweb={web_production}\ncli={cli}",
+        )
+        self.assertEqual(cli["tp"], 1)
+        self.assertEqual(cli["fp"], 0)
+        self.assertEqual(cli["precision"], 1.0)
+
+    def test_confirmed_mapping_without_oracle_is_not_a_false_positive(self):
+        # R11 C3b: with no oracle set at all, confirmed mappings are NOT FP.
+        from arena.benchmark.aggregation import evaluate
+        from arena.benchmark.mappings import confirm_mapping, propose_mapping
+
+        empty = Path(self.tmp.name) / "empty-root"
+        empty.mkdir()
+        mapping = propose_mapping(
+            empty, track_ref="t1", trial="t1", run_id="r1",
+            candidate="claude", point_id="P-1",
+        )
+        confirm_mapping(
+            empty, mapping_id=mapping["mapping_id"], reviewer="op",
+            channel="tty", reviewed_hash="h" * 32, reason="ok",
+        )
+        evaluation = evaluate(empty)
+        self.assertEqual(evaluation["tp"], 0)
+        self.assertEqual(evaluation["fp"], 0, "confirmed mapping became a false positive")
+        self.assertIsNone(evaluation["recall"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -90,5 +90,79 @@ class R01AuthorityTests(unittest.TestCase):
             canonical_state(run)
 
 
+    def test_cancel_refuses_forged_terminal_manifest_on_live_run(self):
+        # R01 I3: forging manifest["state"]=COMPLETED on a live run must not
+        # let cancel_run skip cancellation (the event stream says RUNNING).
+        from arena.runtime.lifecycle import transition_run
+        from arena.runner import cancel_run
+
+        run = load_run(self.root, self.run_id)  # setUp ends at INPUT_FROZEN
+        for state in ("QUEUED", "RUNNING"):
+            transition_run(run, state)
+        run = load_run(self.root, self.run_id)
+        run.manifest["state"] = "COMPLETED"
+        run.manifest["run_state"] = "COMPLETED"
+        run.save_manifest()
+        final = cancel_run(self.root, self.run_id)
+        self.assertIn(final["state"], {"CANCELLED", "INTERRUPTED"}, final)
+        self.assertNotEqual(final["state"], "COMPLETED")
+
+    def test_run_existing_refuses_forged_running_manifest(self):
+        # R01 I3: forging manifest["state"]="RUNNING" must not make a run whose
+        # event stream is JUDGING executable again.
+        from arena.runtime.lifecycle import transition_run
+        from arena.runner import RunRecoveryError, run_existing
+
+        run = load_run(self.root, self.run_id)  # setUp ends at INPUT_FROZEN
+        for state in ("QUEUED", "RUNNING", "CANDIDATES_FROZEN", "VERIFYING", "JUDGING"):
+            transition_run(run, state)
+        run = load_run(self.root, self.run_id)
+        run.manifest["state"] = "RUNNING"
+        run.manifest["run_state"] = "RUNNING"
+        run.save_manifest()
+        with self.assertRaises(RunRecoveryError):
+            run_existing(self.root, self.run_id)
+
+    def test_run_existing_refuses_forged_running_on_terminal_stream(self):
+        from arena.runner import RunRecoveryError, run_existing
+
+        run = load_run(self.root, self.run_id)
+        run.manifest["state"] = "RUNNING"
+        run.manifest["run_state"] = "RUNNING"
+        run.save_manifest()
+        # Event stream says INPUT_FROZEN -> not recoverable (not QUEUED/RUNNING).
+        with self.assertRaises(RunRecoveryError):
+            run_existing(self.root, self.run_id)
+
+    def test_read_path_never_writes_manifest(self):
+        # R01 CRITICAL regression: status_run must be a PURE read. Re-reading a
+        # run whose manifest view lags the event stream must NOT write the
+        # manifest back (a read-modify-write races the producing runner and can
+        # regress its newer state — observed as a stalled live run).
+        from arena.runtime.lifecycle import transition_run
+
+        run = load_run(self.root, self.run_id)
+        for state in ("QUEUED", "RUNNING", "CANDIDATES_FROZEN", "VERIFYING", "JUDGING"):
+            transition_run(run, state)
+        manifest_path = self.root / "runs" / self.run_id / "manifest.json"
+
+        # Simulate a reader holding a stale copy: make the view lag the stream.
+        current = json.loads(manifest_path.read_text())
+        current["run_state"] = "VERIFYING"
+        current["state"] = "RESULTS_FROZEN"
+        manifest_path.write_text(json.dumps(current))
+        before_bytes = manifest_path.read_bytes()
+        before_mtime = manifest_path.stat().st_mtime_ns
+
+        status = status_run(self.root, self.run_id)
+
+        self.assertEqual(status["authoritative_state"], "JUDGING")
+        self.assertEqual(
+            manifest_path.read_bytes(), before_bytes,
+            "status_run rewrote the manifest (read path must be pure)",
+        )
+        self.assertEqual(manifest_path.stat().st_mtime_ns, before_mtime)
+
+
 if __name__ == "__main__":
     unittest.main()

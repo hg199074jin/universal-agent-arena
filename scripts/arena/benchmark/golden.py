@@ -310,6 +310,43 @@ def _is_tombstoned(root: Path, case_id: str, version: str | None = None) -> bool
     return False
 
 
+def confirmed_oracle_points(root: Path) -> list[str]:
+    """Frozen oracle point set from CONFIRMED, non-tombstoned golden cases.
+
+    R11: this is the single oracle resolution shared by CLI history and Web
+    /history/metrics. Pending proposals never enter truth; tombstoned cases
+    are removed from the active projection.
+    """
+    path = catalog_stream_path(Path(root))
+    if not path.exists():
+        return []
+    confirmed: dict[tuple[str, str], dict] = {}
+    tombstoned: set[tuple[str, str | None]] = set()
+    for record in replay_events(path):
+        event = record.event
+        payload = event.get("payload") or {}
+        case = payload.get("case") or {}
+        case_id = payload.get("case_id")
+        version = case.get("version") or payload.get("version")
+        if event.get("kind") == "GOLDEN_CASE_CONFIRMED" and case_id:
+            confirmed[(case_id, str(version))] = payload
+        elif event.get("kind") == "GOLDEN_CASE_TOMBSTONED" and case_id:
+            tombstoned.add((case_id, version))
+            tombstoned.add((case_id, None))
+    points: list[str] = []
+    for (case_id, version), payload in sorted(
+        confirmed.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")
+    ):
+        if (case_id, version) in tombstoned or (case_id, None) in tombstoned:
+            continue
+        case = payload.get("case") or {}
+        # The golden unit is (case_id, version); an explicit point_id wins when
+        # the operator pinned granularity, else the composite case reference.
+        point_id = case.get("point_id") or payload.get("point_id")
+        points.append(str(point_id) if point_id else f"{case_id}@{version}")
+    return points
+
+
 def _persisted_case(root: Path, case_id: str, version: str) -> dict | None:
     """Latest pending-or-confirmed proposal for (case_id, version)."""
     path = catalog_stream_path(root)
