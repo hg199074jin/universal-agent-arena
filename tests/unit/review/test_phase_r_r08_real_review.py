@@ -823,7 +823,33 @@ class ArbitrationCountRobustnessTests(unittest.TestCase):
                 (directory / name).write_text(body)
             # Invalid UTF-8 raises UnicodeDecodeError (a ValueError, not OSError).
             (directory / "h.json").write_bytes(b"\xff\xfe")
+            # A >=4300 digit integer literal makes json.loads raise PLAIN
+            # ValueError (CPython int-string conversion limit), not
+            # JSONDecodeError — the invariant must survive that too.
+            (directory / "i.json").write_text('{"resolution": ' + "1" * 5000 + "}")
+            # Only explicit decided verdicts count: an unknown string or a number
+            # is NOT a resolution the summary may claim.
+            (directory / "j.json").write_text('{"resolution": "bogus"}')
+            (directory / "k.json").write_text('{"resolution": 123}')
             self.assertEqual(_count_resolved_arbitrations(directory), 1)
+
+    def test_resolved_allowlist_is_explicit(self):
+        from arena.runner import _count_resolved_arbitrations
+
+        for body, expected in (
+            ('{"resolution": "accepted"}', 1),
+            ('{"resolution": "rejected"}', 1),
+            ('{"resolution": "amended"}', 1),
+            ('{"resolution": "unresolved"}', 0),
+            ('{"resolution": "bogus"}', 0),
+            ('{"resolution": 123}', 0),
+            ('{"resolution": null}', 0),
+            ('{}', 0),
+        ):
+            with self.subTest(body=body):
+                with tempfile.TemporaryDirectory() as tmp:
+                    (Path(tmp) / "x.json").write_text(body)
+                    self.assertEqual(_count_resolved_arbitrations(Path(tmp)), expected)
 
 
 if __name__ == "__main__":

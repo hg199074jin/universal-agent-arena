@@ -636,6 +636,9 @@ def refresh_run_state(run: Run) -> Run:
 
 
 
+RESOLVED_ARBITRATION_STATUSES = frozenset({"accepted", "rejected", "amended"})
+
+
 def _count_resolved_arbitrations(arbitration_dir) -> int:
     """Resolved-verdict count for the manifest summary.
 
@@ -653,16 +656,20 @@ def _count_resolved_arbitrations(arbitration_dir) -> int:
     for path in directory.glob("*.json"):
         try:
             record = json.loads(path.read_text())
-        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
-            # UnicodeDecodeError is a ValueError, NOT an OSError: without it a
-            # single invalid-UTF-8 artifact would abort finalization.
+        except (OSError, ValueError):
+            # UnicodeDecodeError, json.JSONDecodeError AND the plain ValueError
+            # raised by CPython's integer-string conversion limit (a >=4300 digit
+            # literal) are all ValueError/OSError — one clause covers every
+            # unreadable artifact; none may abort finalization.
             continue
         # Valid JSON that is not an OBJECT ([] / null / "x" / 3) carries no
         # verdict — counted as not resolved, never an AttributeError out of the
         # finalization path.
         if not isinstance(record, dict):
             continue
-        if (record.get("resolution") or "unresolved") != "unresolved":
+        # Only the explicit decided verdicts count; anything else ("bogus", 123,
+        # missing) is not a resolution this summary may claim.
+        if record.get("resolution") in RESOLVED_ARBITRATION_STATUSES:
             resolved += 1
     return resolved
 
