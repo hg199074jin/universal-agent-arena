@@ -65,7 +65,25 @@ def record_escalation(
     target = escalations_dir / f"v{version}"
     target.mkdir(parents=True, exist_ok=True, mode=0o700)
     (target / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    _emit_escalated(run_dir, record)
     return record
+
+
+def _emit_escalated(run_dir: Path, record: dict[str, Any]) -> None:
+    from ..runtime.events import append as append_event
+
+    append_event(
+        Path(run_dir) / "events.jsonl",
+        "RUN_ESCALATED",
+        {
+            "version": record["version"],
+            "trigger": record["trigger"],
+            "reason": str(record["reason"])[:200],
+        },
+        idempotency_key=f"escalate:{record['run_id']}:v{record['version']}",
+        stream_id=record["run_id"],
+        run_id=record["run_id"],
+    )
 
 
 def is_authorized_continuation(record: dict[str, Any]) -> bool:

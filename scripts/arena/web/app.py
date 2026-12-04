@@ -753,6 +753,17 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         plans_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         plan_path = plans_dir / f"{plan['plan_hash']}.json"
         self._persist_json(plan_path, plan)
+        from ..runtime.events import append as append_event
+
+        append_event(
+            plans_dir.parent / "plans-events.jsonl",
+            "PLAN_FROZEN",
+            {"plan_hash": plan["plan_hash"], "policy_hash": plan["policy_hash"]},
+            idempotency_key=f"plan:{plan['plan_hash']}",
+            stream_id="plans",
+            run_id=plan["plan_hash"][:16],
+            visibility="public",
+        )
         return 201, {"plan_hash": plan["plan_hash"], "policy_hash": plan["policy_hash"]}
 
     def _packs_impl(self, root) -> dict:
@@ -808,6 +819,21 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             )
         except PackError as exc:
             raise ApiError(422, "PACK_IMPORT_REFUSED", str(exc))
+        from ..runtime.events import append as append_event
+        from ..taskpacks.loader import compute_pack_hash
+
+        append_event(
+            Path(root) / "packs" / "events.jsonl",
+            "PACK_IMPORTED",
+            {
+                "pack_id": pack_id,
+                "version": version,
+                "pack_hash": compute_pack_hash(target),
+            },
+            idempotency_key=f"pack-import:{pack_id}:{version}",
+            stream_id="packs",
+            run_id=pack_id,
+        )
         return 201, {"pack_id": pack_id, "version": version, "path": str(target.relative_to(root))}
 
     def _agents_impl(self) -> dict:
@@ -855,6 +881,16 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 run_state=manifest.get("run_state"),
             )
         except EscalationError as exc:
+            from ..runtime.events import append as append_event
+
+            append_event(
+                Path(root) / "runs" / run_id / "events.jsonl",
+                "ESCALATION_REJECTED",
+                {"reason": str(exc)[:200], "trigger": body.get("trigger")},
+                idempotency_key=f"escalation-rejected:{run_id}:{str(exc)[:40]}",
+                stream_id=run_id,
+                run_id=run_id,
+            )
             raise ApiError(409, "ESCALATION_REFUSED", str(exc))
         return 201, {"version": record["version"], "trigger": record["trigger"]}
 

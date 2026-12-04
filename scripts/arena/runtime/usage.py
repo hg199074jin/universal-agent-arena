@@ -81,7 +81,26 @@ def record_usage(
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n")
+    _emit_usage(run_dir, record)
     return record
+
+
+def _emit_usage(run_dir: Path, record: dict[str, Any]) -> None:
+    from .events import append as append_event
+
+    append_event(
+        Path(run_dir) / "events.jsonl",
+        "USAGE_RECORDED",
+        {
+            "scope": record["scope"],
+            "tokens_status": record["tokens_status"],
+            "cost_status": record["cost_status"],
+            "billing_mode": record["billing_mode"],
+        },
+        idempotency_key=f"usage:{record['run_id']}:{record['scope']}:{record['attempt_id']}",
+        stream_id=record["run_id"],
+        run_id=record["run_id"],
+    )
 
 
 def load_usage(run_dir: Path) -> list[dict[str, Any]]:

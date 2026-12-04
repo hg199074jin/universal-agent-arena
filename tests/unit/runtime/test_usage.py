@@ -38,6 +38,11 @@ class UsageLedgerTests(unittest.TestCase):
         loaded = load_usage(self.run_dir)
         self.assertEqual(len(loaded), 1)
         self.assertEqual(loaded[0]["billing_mode"], "api_metered")
+        kinds = [
+            json.loads(line)["kind"]
+            for line in (self.run_dir / "events.jsonl").read_text().splitlines()
+        ]
+        self.assertIn("USAGE_RECORDED", kinds)
 
     def test_subscription_usage_is_not_per_call_billing(self):
         record = record_usage(
@@ -102,6 +107,17 @@ class EscalationTests(unittest.TestCase):
                 self.run_dir, run_id="r1", reason="too late", trigger="major_dispute",
                 run_state="VERDICT_FROZEN",
             )
+
+    def test_escalation_emits_event_chain(self):
+        record = record_escalation(
+            self.run_dir, run_id="r1", reason="major dispute", trigger="major_dispute",
+            run_state="VERIFYING",
+        )
+        kinds = [
+            json.loads(line)["kind"]
+            for line in (self.run_dir / "events.jsonl").read_text().splitlines()
+        ]
+        self.assertIn("RUN_ESCALATED", kinds)
 
     def test_budget_delta_requires_authorization(self):
         with self.assertRaises(EscalationError):
