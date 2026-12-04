@@ -953,11 +953,17 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         if strategy not in {"winner", "fusion"}:
             raise ApiError(422, "UNSUPPORTED_FORMAT", "delivery_strategy must be winner or fusion")
         from ..delivery.synthesis import build_delivery
-        from ..delivery.version import RunContext
+        from ..delivery.version import RunContext, validate_delivery_id
 
         run_dir = Path(root) / "runs" / run_id
+        delivery_id = body.get("delivery_id") or run_id
+        # Shared simple-name gate BEFORE RunContext()/build_delivery build any
+        # path from it (the /exports sibling defect, fixed once for every writer).
+        try:
+            validate_delivery_id(delivery_id)
+        except RuntimeError as exc:
+            raise ApiError(422, "INVALID_DELIVERY_ID", str(exc))
         context = RunContext(run_dir)
-        preview_ref = f"runs/{run_id}/deliveries/{body.get('delivery_id') or run_id}/preview.json"
         if mode in {"plan", "preview"}:
             preview = {
                 "delivery_strategy": strategy,
@@ -965,15 +971,6 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 "note": "plan/preview does not create a delivery version",
             }
             return 200, preview
-        delivery_id = body.get("delivery_id") or run_id
-        # Shared simple-name gate BEFORE any filesystem path is built from it
-        # (the /exports sibling defect, fixed once for every writer).
-        try:
-            from ..delivery.version import validate_delivery_id
-
-            validate_delivery_id(delivery_id)
-        except RuntimeError as exc:
-            raise ApiError(422, "INVALID_DELIVERY_ID", str(exc))
         try:
             doc = build_delivery(context, delivery_id=delivery_id, delivery_strategy=strategy)
         except RuntimeError as exc:

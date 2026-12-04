@@ -256,6 +256,14 @@
       "status": "implemented",
       "verdict": "pending round-5 review on 5ee6ac7",
       "evidence": "full suite 455 OK; RED 9 behavioural tests replay-verified; shared validator at every writer"
+    },
+    {
+      "id": "BB-REM-ROUND4",
+      "phase": "B-b",
+      "title": "Round-4 five P1 RED->GREEN (580dfbf)",
+      "status": "implemented",
+      "verdict": "round-5 review: five P1s verified closed; D1 raised",
+      "evidence": "450 OK; RED replay 9/9 on old tree; SHA 580dfbf"
     }
   ]
 }

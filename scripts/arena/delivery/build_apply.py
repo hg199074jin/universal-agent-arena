@@ -144,7 +144,10 @@ def _validate_approval_binding(repo: Path, plan: dict, approval: dict) -> None:
 
 def apply_plan(repo: Path, plan: dict, approval: dict, *, run_dir: Path) -> dict:
     _validate_approval_binding(repo, plan, approval)
-    expires_at = datetime.strptime(approval["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    try:
+        expires_at = datetime.strptime(approval["expires_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except (TypeError, ValueError) as exc:
+        raise ApplyError(f"approval expiry is malformed: {exc}")
     if _utc_now() > expires_at:
         raise ApplyError("approval expired")
     problem = _checks(repo, plan["target_head"], plan["plan_hash"])

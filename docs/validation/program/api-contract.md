@@ -77,8 +77,8 @@ web 仅 loopback（--host 默认 127.0.0.1，非 loopback 拒绝；port=0 自动
 |---|---|---|---|
 | GET `/api/v1/runs/{run_id}/evidence?cursor=&limit=` | — | 200 `{items[{anchor_id,artifact_id,file_id,locator_type,parse_status,coverage_limitations}],next_cursor,extractor_version}`；legacy run 无 ingest → 200 `{items:[],legacy_unverified:true}` | 401 NO_SESSION / 403 RUN_UNAUTHORIZED / 404 / 409 STREAM_CORRUPT |
 | POST `/api/v1/runs/{run_id}/verify` | `{expected_version,key,claim_id?,ref_id?,anchor_id?,excerpt?}` | 200 `{results[{check_id,status,reason}]}`（可从 INPUT_FROZEN 起运行，供 Evidence Judge 的 get_check_result 使用；anchor 不匹配 → 200 status=unresolved） | 409 STATE_CONFLICT；422 INVALID_SCHEMA；403；404 UNKNOWN_REF（claim/ref ID 不存在） |
-| GET `/api/v1/artifacts/{artifact_id}/preview?range=&format=text\|diff\|json` | — | 200 有界内容；unsupported → 200 `{unsupported:true}` | 404 / 413 SIZE_LIMIT |
-| POST `/api/v1/runs/{run_id}/deliver` | `{expected_version,key,mode:plan\|preview\|execute,delivery_strategy:winner\|fusion}` | plan/preview → 200（不写版本）；execute → 202 `{delivery_id,version,state,preview_ref}` | 409 STATE_CONFLICT（非 VERDICT_FROZEN/COMPLETED）；422 UNSUPPORTED_FORMAT；blind_compromised 仅记录 not_strictly_blind，不阻断匿名投影交付 |
+| GET `/api/v1/artifacts/{artifact_id}/preview?range=&format=text\|diff\|json` | — | 200 有界内容；unsupported → 200 `{unsupported:true}` | 404 / 413 SIZE_LIMIT 403 RUN_UNAUTHORIZED（跨会话未授权 run）； |
+| POST `/api/v1/runs/{run_id}/deliver` | `{expected_version,key,mode:plan\|preview\|execute,delivery_strategy:winner\|fusion}` | plan/preview → 200（不写版本）；execute → 202 `{delivery_id,version,state,preview_ref}` | 409 STATE_CONFLICT（非 VERDICT_FROZEN/COMPLETED）；422 UNSUPPORTED_FORMAT；blind_compromised 仅记录 not_strictly_blind，不阻断匿名投影交付 409 STATE_CONFLICT；422 INVALID_DELIVERY_ID（delivery_id 非简单名）； |
 | POST `/api/v1/runs/{run_id}/decisions` | `{expected_version,key,claim_id,decision_type,reason,base_version}` | 201 `{decision_id,version}`（不改 Run 状态） | 409 VERSION_CONFLICT/BASE_SUPERSEDED；422 |
 
 - 认证/授权/CSRF/Origin/Host 与 Gate A 完全一致；`expected_version` = run stream last_seq。
