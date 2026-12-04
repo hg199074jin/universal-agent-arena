@@ -363,6 +363,51 @@
       "red_commit": "bbcfb5f",
       "green_commit": "a5f929b",
       "evidence": "539 OK (dedup arithmetic); no-config variant replaced by in-file race/Standard + CLI overrides (no real CLI spawns; pgrep clean pre/post); mixin restructure; env hygiene"
+    },
+    {
+      "id": "D01",
+      "phase": "D",
+      "title": "Golden-case two-step entry + split integrity + tombstones",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "6353739",
+      "evidence": "15 tests; gates/split/web contracts"
+    },
+    {
+      "id": "D02",
+      "phase": "D",
+      "title": "Track freezing + trials (failures kept) + regression gates",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "712adca",
+      "evidence": "5 tests; immutability, fingerprint, seed deviation"
+    },
+    {
+      "id": "D03",
+      "phase": "D",
+      "title": "Metrics formulas + honest denominators",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "2c3b3d0",
+      "evidence": "10 tests; dedup, N/A, cohort split, recommendation boundaries"
+    },
+    {
+      "id": "D04",
+      "phase": "D",
+      "title": "History metrics endpoint + page panel",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "b77bda0",
+      "evidence": "2 web tests; cohort-split payload with visible unknowns"
+    },
+    {
+      "id": "D05",
+      "phase": "D",
+      "title": "Report export + backup/restore (tombstone-aware)",
+      "status": "implemented",
+      "red_commit": null,
+      "green_commit": "b77bda0",
+      "evidence": "3 tests; sanitized export, hash-validated restore"
     }
   ],
   "tasks": []

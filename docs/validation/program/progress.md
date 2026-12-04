@@ -165,3 +165,11 @@
 - R8 diff-only 终核 PASS-closure：当前树 0 P0/0 P1；Gate C 终局 PARTIAL（代码级闭环；Windows/真实模型 Deep 双模式/Mac Office 渲染实测 BLOCKED → Phase F）。评审路由：reviewer(magpie/group/reviewer)≠主开发(free-first)。
 - Phase D 计划 rev1 评审 APPROVE_WITH_FIXES（1 Critical C-1 + 11 Important）。rev2 已落实：C-1 权威存储唯一方案（catalog 事件流 + 版本化 artifacts，git 只存脱敏）；I-1 文件清单+验收矩阵；I-2 指标公式逐条（cohort 分列、metric_definition_version）；I-3 PointMapping 实体；I-4 版本/哈希冻结；I-5 config_fingerprint 定义；I-6 防泄漏字段+规则+负例；I-7 两步 confirm 门禁+错误码；I-8 trial 状态枚举+分母+TRIAL_LINKED；I-9 七页显式移交 Phase F；I-10 测试矩阵逐 D-T；I-11 tombstone 语义。
 - rev2 复审回派中；通过 → D01 RED→GREEN（先黄金集）。
+
+## Phase D D01–D05 实施完成（2026-12-04）
+
+- D01 golden（6353739，15 测试）：两步门禁/split/tombstone/CLI+Web。
+- D02 track（712adca，5 测试）：冻结/指纹/seed 偏离/回归门禁。
+- D03 metrics（2c3b3d0，10 测试）：公式/N-A/cohort/推荐边界；另修 test_integrate_non_team_refused teardown 竞态。
+- D04/D05（b77bda0，5 测试）：历史指标端点+页面面板；报告脱敏+备份恢复。
+- 全量 577 OK。Gate D 独立评审派发中；PASS → 终局 PARTIAL → Phase F。

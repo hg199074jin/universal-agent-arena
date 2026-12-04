@@ -109,3 +109,11 @@
 - **Gate C 终局 = PARTIAL**：代码级自动化部分全部闭环（C-T01–C-T12 的自动化断言、六策略真实-runner e2e、CLI/Web/Skill 同哈希、pack 注入与 oracle 隔离、预算/用量/升级、UI 计划绑定）。Windows 真机、真实模型 Deep 双模式实测、Mac Office 渲染实测按既定约束保持 **BLOCKED → Phase F**（人工核对集中 F，不以 AI 自评冒充）。
 - 评审模型路由：Gate C 复审运行于 magpie/group/reviewer，主开发为 magpie/group/free-first（ledger:48-49）——独立审核成立。
 - 按 D30 自动进入 Phase D：计划 rev2（落实评审 APPROVE_WITH_FIXES 的 C-1 + I-1..I-11）回派复审；通过后 RED→GREEN 实施。
+
+## D39 — Phase D 实施完成（D01–D05，2026-12-04）
+
+- D01 golden（6353739）：两步 confirm 门禁（actor 通道推导、oracle_reviewed_hash 绑定、reason/redaction/authorization）、split 完整性（同 project/family/near-duplicate 强制同 split）、tombstone（track 引用 409）、ORACLE_VIEWED 审计；CLI + Web 四路由。
+- D02 track（712adca）：Track 冻结（case_refs 钉版本、track_hash、trial_policy 不可变、同版本重创建拒绝）；trial 记录 config_fingerprint（排除任务内容）、seed_deviation 标记、失败保留；regression_gate 拒 dropped/drift。
+- D03 metrics（2c3b3d0）：precision/recall point 去重（unresolved 单列）、独有贡献绝对数+分母、win rate 仅同类型可排名（非排名策略排除）、分母覆盖全部适用尝试、snapshot 带 metric_definition_version + cohort 分列 + legacy/小样本告警、推荐边界。
+- D04/D05（b77bda0）：/history/metrics 会话门禁 cohort 载荷；报告脱敏导出；备份/恢复 hash 校验、不复活 tombstone。
+- 全量 577 OK。Gate D 独立评审已派发；Windows/真实模型/渲染 BLOCKED → Phase F。
