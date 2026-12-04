@@ -344,6 +344,17 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             raise ApiError(403, "CSRF_DENIED", str(exc))
         return session
 
+    def _require_instance_write(self, session) -> None:
+        """R13 (ADR-R01): a CLI-scoped read-only session holds the MINIMUM
+        permission — it cannot create runs, import packs or touch golden cases.
+        Without this a read-only session would self-grant full access through
+        create_run ("creation source must not decide permission", 06 §R13)."""
+        if getattr(session, "scoped_readonly", False):
+            raise ApiError(
+                403, "RUN_READONLY",
+                "scoped grant is read-only; instance-level writes require a full session",
+            )
+
     def _require_authorized(self, session, run_id: str) -> None:
         try:
             self.app.sessions.authorize_run(session.session_token, run_id)
@@ -458,6 +469,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 return
             if method == "POST" and path == "/api/v1/runs":
                 session = self._require_mutation()
+                self._require_instance_write(session)
                 body = self._read_json()
                 status, payload = self.app.create_run(body, session)
                 self._send_json(status, payload)
@@ -595,6 +607,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/api/v1/plans", path)
             if method == "POST" and match:
                 session = self._require_mutation()
+                self._require_instance_write(session)
                 body = self._read_json()
                 status, payload = self._plans_impl(self.app.root, body)
                 self._send_json(status, payload)
@@ -606,6 +619,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 return
             if method == "POST" and match:
                 session = self._require_mutation()
+                self._require_instance_write(session)
                 body = self._read_json()
                 status, payload = self._packs_import_impl(self.app.root, body)
                 self._send_json(status, payload)
@@ -618,6 +632,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/api/v1/golden-cases", path)
             if method == "POST" and match:
                 session = self._require_mutation()
+                self._require_instance_write(session)
                 body = self._read_json()
                 status, payload = self._golden_propose_impl(session, body)
                 self._send_json(status, payload)
@@ -625,6 +640,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/api/v1/golden-cases/([A-Za-z0-9._-]+)/confirm", path)
             if method == "POST" and match:
                 session = self._require_mutation()
+                self._require_instance_write(session)
                 body = self._read_json()
                 self._send_json(200, self._golden_confirm_impl(session, match.group(1), body))
                 return
@@ -636,6 +652,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             match = re.fullmatch(r"/api/v1/golden-cases/([A-Za-z0-9._-]+)/tombstone", path)
             if method == "POST" and match:
                 session = self._require_mutation()
+                self._require_instance_write(session)
                 body = self._read_json()
                 self._send_json(200, self._golden_tombstone_impl(session, match.group(1), body))
                 return
@@ -772,11 +789,40 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         run_dir = Path(root) / "runs" / run_id
         review_dir = run_dir / "review"
         disputes: list[dict] = []
-        for path in sorted((review_dir / "disputes").glob("*.json")) if (review_dir / "disputes").exists() else []:
+        challenges_by_id: dict[str, dict] = {}
+        for path in sorted((review_dir / "challenges").glob("*.json")) if (review_dir / "challenges").exists() else []:
             try:
-                disputes.append(json.loads(path.read_text()))
+                item = json.loads(path.read_text())
+                challenges_by_id[item.get("dispute_id")] = item
             except (OSError, json.JSONDecodeError):
                 continue
+        for path in sorted((review_dir / "disputes").glob("*.json")) if (review_dir / "disputes").exists() else []:
+            try:
+                dispute = json.loads(path.read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            record = challenges_by_id.get(dispute.get("dispute_id")) or {}
+            # R08 (I3): the Web payload shows the REAL challenger/minority
+            # outputs persisted by the review stages — not the frozen empty
+            # dispute record.
+            dispute["challenges"] = record.get("challenges", dispute.get("challenges") or [])
+            dispute["challenge_status"] = record.get("challenge_status", dispute.get("challenge_status"))
+            dispute["challenge_reason"] = (
+                record.get("challenge_reason", dispute.get("challenge_reason"))
+                or None
+            )
+            dispute["minority_opinions"] = record.get("minority_opinions") or []
+            dispute["chief_minority_opinion"] = record.get("chief_minority_opinion")
+            dispute["record_hash"] = record.get("record_hash")
+            dispute["unmatched_challenges"] = record.get("unmatched_challenges") or []
+            disputes.append(dispute)
+        correction = None
+        correction_path = review_dir / "correction" / "correction.json"
+        if correction_path.is_file():
+            try:
+                correction = json.loads(correction_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                correction = None
         arbitrations = []
         for path in sorted((review_dir / "arbitration").glob("*.json")) if (review_dir / "arbitration").exists() else []:
             try:
@@ -798,7 +844,14 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             except (OSError, json.JSONDecodeError):
                 continue
         pending = self._pending_review_items(run_id)
-        return {"disputes": disputes, "arbitration_versions": arbitrations, "judge_reviews": judge_reviews, "pending": pending}
+        payload = {
+            "disputes": disputes,
+            "arbitration_versions": arbitrations,
+            "judge_reviews": judge_reviews,
+            "pending": pending,
+            "correction": correction,
+        }
+        return payload
 
     def _pending_review_items(self, run_id: str) -> list[dict]:
         """Pending items come from REAL L3/L4 check records (never fabricated)."""
@@ -1667,11 +1720,21 @@ A run that failed/was cancelled/tombstoned is never reported completed
             )
         except ExchangeError as exc:
             raise ApiError(exc.http_status, exc.error_code, str(exc))
-        if self.app.scoped_run and not self.app._scoped_granted:
-            # R13: one-shot scoped grant for the explicitly authorized CLI run —
-            # READ-ONLY by default (ADR-R01: minimal read, explicit write approval).
-            self.app.sessions.grant_run(session.session_token, self.app.scoped_run, readonly=True)
-            self.app._scoped_granted = True
+        if self.app.scoped_run:
+            # R13 + M15/M16: the one-shot grant is ATOMIC (check-and-set under
+            # the app lock — two concurrent first exchanges cannot both win)
+            # and only fires for a REGISTERED run (an unknown --run id yields
+            # no grant at all).
+            with self.app._lock:
+                if not self.app._scoped_granted:
+                    run_dir = self.app.root / "runs" / self.app.scoped_run
+                    if (run_dir / "manifest.json").is_file():
+                        # Read-only by default (ADR-R01: minimal read, explicit
+                        # write approval).
+                        self.app.sessions.grant_run(
+                            session.session_token, self.app.scoped_run, readonly=True,
+                        )
+                        self.app._scoped_granted = True
         header = cookie_header(self.app.instance_id, session.session_token)
         self._send_json(
             200,

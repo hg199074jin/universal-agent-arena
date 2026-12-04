@@ -153,3 +153,18 @@ RED 回归：`test_read_path_never_writes_manifest`（断言 manifest 字节与 
   从未回写）——本轮逐项回填真实处置与测试。
 
 回归：**726 OK / 0 fail / 2 structured skip**。真实端到端模型 probe 仍 BLOCKED_EXTERNAL。
+
+## Gate R 整改轮 4（最终独立终审 FAIL → I1–I5 全部关闭）
+
+轮 4 终审（无 Critical）判 FAIL，5 项 Important 全部为真实模型故障模式或授权缺口，全部关闭：
+
+- **I1 非 JSON 裁判文本整 run 崩溃**：judge_review 的 ValueError 在 try 外，ValueError 逃逸使 run FAILED 且真实原因丢失。修复：evaluators 对任何角色的、非 JSON / 缺角色的**答案**抛 `EvaluatorOutputError`（fail-closed），Deep 各阶段 except → INCOMPLETE + 真实原因；judge 侧另做 `scores or None` 归一化防御。RED：`test_non_json_judge_output_is_incomplete_not_a_crash`（修复前 ValueError）。
+- **I2 不可用回答被记成合法空结果并 COMPLETED**：challenger `{}`→"无质疑"+generated，correction `{}`→"无新证据"，chief `{}`→"无首席"。修复：空对象/缺角色键同样抛 `EvaluatorOutputError`；`{"challenges": []}` 这类**合法、结构完好的空答案**仍是显式缺失（测试锁死两种语义）。RED：`test_unparseable_challenger_is_incomplete_not_no_challenge`、`test_unparseable_chief_is_incomplete_with_honest_reason`（M5 原因不谎称"无首席"）。
+- **I3 真实输出未落盘**：challenges/修正/少数意见只在内存，Web `_review_payload`（读盘）永远显示空。修复：`review/challenges/{dispute_id}.json`（challenges + status + 少数意见 + chief minority + record_hash）与 `review/correction/correction.json` 原子落盘；冻结 dispute 记录永不改写；Web 载荷合并展示。RED：`test_challenges_correction_and_minority_are_persisted`、`test_web_review_payload_shows_persisted_challenges`（HTTP 端到端读盘）。
+- **I4 只读会话仍可实例级写/自授全权**：create_run 自授、plans/packs/golden 系列只要求任意会话。修复：`Session.scoped_readonly`，六个实例级写路由统一 `_require_instance_write`（403 RUN_READONLY）；logout 仍可用。RED：`test_scoped_session_cannot_create_runs_or_write_instance_state`（六条路由逐条 403）。
+- **I5 生产载荷无证据内容**：裁判/挑战者/首席只拿到 hash，引用无法核验、首席永远 unresolved。修复：`build_evidence_context`（匿名主张+冻结锚点摘录（400 字符有界）+L1/L2 检查+首轮已用 refs+rubric hash）进入每一角色载荷；绝不含候选身份。外部 egress 仍受适配器 `allow_external_egress` 门控；真实模型 grounding 质量待真实 probe（在 unresolved.md 登记）。
+- Minor 同步：M2 chief minority 落盘；M3 改写/未匹配挑战不再静默丢弃（`unmatched_challenges`）；M4 部分挑战批次状态 partial；M6 裁判 refs 同样核验落盘 `unverified_refs`；M7 裁判绑 rubric_hash；M8 墙钟事件 epoch 修 bug（time.time−start）；M9 analysis 记账前移且有守卫；M10 manifest 增加 `arbitration_resolved` 计数；M12 修正 rationale 落盘；M15/M16 授权原子化+注册校验。
+
+负控制验证：移除 EvaluatorOutputError 守卫→I1/I2 测试红；移除 create_run 实例写守卫→I4 测试红；移除落盘调用→I3 测试红。
+
+复跑：**736 OK / 0 fail / 2 structured skip**。

@@ -104,13 +104,16 @@ def judge_review(
     veto: bool = False,
     evidence_refs: list[str] | None = None,
     rationale: str | None = None,
+    unverified_refs: list[str] | None = None,
 ) -> dict:
     """Record one judge's review of the (post-correction) candidate version.
 
     Scores are ONLY accepted together with an explicit source (deterministic
     check, real adapter response or human review; test doubles must say
     "test_fixture"). Missing scores stay None — never invented, never derived
-    from call order (Phase R R04).
+    from call order (Phase R R04). Cited refs must already be verified against
+    the frozen anchors; refs that failed verification are recorded separately
+    (never silently dropped, never counted as evidence).
     """
     run_dir = Path(run_dir)
     baseline = json.loads((run_dir / "review" / "baseline" / "baseline.json").read_text())
@@ -129,6 +132,8 @@ def judge_review(
         "evidence_refs": evidence_refs or [],
         "rationale": rationale,
     }
+    if unverified_refs:
+        review["unverified_refs"] = list(unverified_refs)
     reviews_dir = run_dir / "review" / "judges"
     reviews_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = reviews_dir / f"{role}-seed{order_seed}.json"

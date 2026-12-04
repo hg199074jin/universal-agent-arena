@@ -157,10 +157,18 @@ class R08RealReviewTests(unittest.TestCase):
             "action": "withdraw", "withdrawn_claims": [POSITIONS[1]],
             "new_claims": [], "rationale": "F-2 is unsupported",
         })
-        original_hash = None
         self.last_report = report = run_deep_review(self.run_dir, judge_evaluator=evaluator)
         self.assertTrue(report.completed, report.reason)
         self.assertIsNone(report.correction_rejected_first)
+        # The frozen dispute record is never rewritten by the correction: on
+        # disk it keeps exactly the record_dispute shape (challenges == []),
+        # while the runtime report carries the correction state.
+        for path in (self.run_dir / "review" / "disputes").glob("*.json"):
+            on_disk = json.loads(path.read_text())
+            self.assertEqual(on_disk["challenges"], [])
+            self.assertNotIn("withdrawn_claims", on_disk)
+        self.assertTrue(any(d.get("challenges") for d in report.disputes),
+                        "runtime disputes carry state that must NOT be written back")
         correction = report.correction
         self.assertEqual(correction["action"], "withdraw")
         self.assertEqual(correction["withdrawn_claims"], [POSITIONS[1]])
@@ -328,11 +336,250 @@ class ProductionWiringTests(unittest.TestCase):
         fenced = HttpJudgeEvaluator(FakeAdapter('```json\n{"scores": {"accuracy": 3}}\n```'))
         self.assertEqual(fenced(kind="judge", role="r", candidate_hash="c", run_dir=self.root, baseline={})["scores"]["accuracy"], 3)
         non_json = HttpJudgeEvaluator(FakeAdapter("I cannot answer in JSON"))
-        outcome = non_json(kind="judge", role="r", candidate_hash="c", run_dir=self.root, baseline={})
-        self.assertEqual(outcome["scores"], {}, "non-JSON answer never yields scores")
-        self.assertIsNone(outcome["score_source"])
+        from arena.review.evaluators import EvaluatorOutputError
+
+        with self.assertRaises(EvaluatorOutputError):
+            non_json(kind="judge", role="r", candidate_hash="c", run_dir=self.root, baseline={})
+        empty_object = HttpJudgeEvaluator(FakeAdapter("{}"))
+        with self.assertRaises(EvaluatorOutputError, msg="an empty object is never a verdict"):
+            empty_object(kind="judge", role="r", candidate_hash="c", run_dir=self.root, baseline={})
         bad_type = HttpJudgeEvaluator(FakeAdapter('{"scores": {"accuracy": "high"}}'))
         self.assertEqual(bad_type(kind="judge", role="r", candidate_hash="c", run_dir=self.root, baseline={})["scores"], {}, "non-numeric scores dropped")
+
+
+class UnusableModelOutputTests(unittest.TestCase):
+    """Round-4 review I1/I2: a real model that answers with non-JSON or an
+    unusable object is a FAILED role -> Deep INCOMPLETE with the real reason.
+    It must never crash the run (I1) nor be recorded as a legitimate empty
+    result ("no challenge", "no new evidence", "no chief") with Deep COMPLETED
+    (I2)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.run_dir = _seed_run(self.root)
+        from arena.review.evaluators import HttpJudgeEvaluator
+
+        self.HttpJudgeEvaluator = HttpJudgeEvaluator
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _evaluator(self, text=None, *, texts=None):
+        # A real model answers per kind; the fake dispatches on the prompt's
+        # kind so one adapter object can serve every role (like HttpJudgeEvaluator).
+        answers = {
+            "judge": '{"scores": {"accuracy": 5}, "score_source": "model"}',
+            "challenger": '{"challenges": []}',
+            "correction": '{"action": "none"}',
+            "chief": '{"resolutions": [{"dispute_id": "*", "resolution": "unresolved", "reason": "no basis"}]}',
+        }
+        if texts:
+            answers.update(texts)
+        default = text if text is not None else answers["judge"]
+
+        class FakeAdapter:
+            def judge(self, *, messages, run_dir=None):
+                import json as _json
+
+                kind = _json.loads(messages[0]["content"]).get("kind", "judge")
+                class E:
+                    final_message = answers.get(kind, default)
+                    status = "SUCCESS"
+                    usage = {}
+                return E()
+
+        return self.HttpJudgeEvaluator(FakeAdapter())
+
+    def _judge_files(self):
+        out = []
+        for path in sorted((self.run_dir / "review" / "judges").glob("*.json")):
+            out.append(json.loads(path.read_text()))
+        return out
+
+    def test_non_json_judge_output_is_incomplete_not_a_crash(self):
+        # I1: before the fix judge_review raised ValueError OUTSIDE the try and
+        # the whole run went FAILED with the reason lost.
+        report = run_deep_review(self.run_dir, judge_evaluator=self._evaluator(texts={"judge": "I cannot answer in JSON"}))
+        self.assertFalse(report.completed)
+        self.assertTrue(report.incomplete)
+        self.assertIn("unusable", (report.reason or "").lower())
+        self.assertTrue(all(j.get("scores") is None for j in self._judge_files()),
+                        "a judge never carries scores from an unusable answer")
+
+    def test_unparseable_challenger_is_incomplete_not_no_challenge(self):
+        # I2: unparseable challenger text was recorded as "challenger raised no
+        # challenge" with challenge_status=generated and Deep COMPLETED.
+        report = run_deep_review(self.run_dir, judge_evaluator=self._evaluator(texts={"challenger": "sure, here you go"}))
+        self.assertFalse(report.completed, "an unusable challenger reply must not complete Deep")
+        self.assertTrue(report.incomplete)
+        self.assertIn("challenger", (report.reason or "").lower())
+        for dispute in report.disputes:
+            self.assertNotEqual(dispute["challenge_status"], "generated")
+
+    def test_unparseable_chief_is_incomplete_with_honest_reason(self):
+        report = run_deep_review(self.run_dir, judge_evaluator=self._evaluator(texts={"challenger": "ok"}))
+        self.assertTrue(report.incomplete)
+        self.assertIn("challenger", (report.reason or "").lower())
+        # The chief stage is skipped on an incomplete panel; the verdict must
+        # say the panel was incomplete — not that no chief existed (M5).
+        for record in _arbitrations(self.run_dir).values():
+            self.assertEqual(record["resolution"], "unresolved")
+            self.assertIn("incomplete", record["reason"].lower())
+
+    def test_legitimate_empty_challenge_list_is_an_explicit_absence(self):
+        # A model that genuinely returns {"challenges": []} is NOT a failure:
+        # it is recorded as an explicit absence and Deep may complete.
+        report = run_deep_review(self.run_dir, judge_evaluator=self._evaluator('{"challenges": []}'))
+        self.assertTrue(report.completed, report.reason)
+        for dispute in report.disputes:
+            self.assertEqual(dispute["challenge_status"], "generated")
+            self.assertTrue(all(c["claim"] is None for c in dispute["challenges"]))
+
+    def test_judge_evidence_refs_are_verified_against_anchors(self):
+        # M6: judge refs get the same verification as challenger/chief refs.
+        def judge(*, role, candidate_hash, run_dir, baseline):
+            return {"scores": {"accuracy": 6.0}, "score_source": "model",
+                    "evidence_refs": ["A2", "GHOST"], "rationale": "A2"}
+
+        run_deep_review(self.run_dir, judge_evaluator=judge)
+        reviews = self._judge_files()
+        self.assertTrue(reviews)
+        for review in reviews:
+            self.assertEqual(review["evidence_refs"], ["A2"])
+            self.assertEqual(review["unverified_refs"], ["GHOST"])
+
+
+class PersistenceTests(unittest.TestCase):
+    """Round-4 review I3: real challenger / correction / minority outputs must
+    be persisted — the Web review payload reads disk, not the in-memory report."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.run_dir = _seed_run(self.root)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_challenges_correction_and_minority_are_persisted(self):
+        evaluator = RoleAwareEvaluator(
+            challenges=[{"claim": POSITIONS[0], "counter_evidence_refs": ["A1"],
+                         "reason": "A1 contradicts", "suggestion": "lower", "unresolved_reason": None}],
+            correction={"action": "withdraw", "withdrawn_claims": [POSITIONS[1]],
+                        "new_claims": [], "rationale": "F-2 unsupported"},
+            judge_minority=True,
+            chief={"resolutions": [{"dispute_id": "*", "resolution": "amended",
+                                    "reason": "A2 carries", "evidence_refs": ["A2"],
+                                    "minority_opinion": "judge citing A2"}]},
+        )
+        run_deep_review(self.run_dir, judge_evaluator=evaluator)
+        challenges_dir = self.run_dir / "review" / "challenges"
+        self.assertTrue(challenges_dir.is_dir(), "challenge records never persisted")
+        records = {p.stem: json.loads(p.read_text()) for p in challenges_dir.glob("*.json")}
+        self.assertEqual(len(records), 2)
+        by_position = {r["positions"][0]: r for r in records.values()}
+        self.assertEqual(by_position[POSITIONS[0]]["challenges"][0]["counter_evidence_refs"], ["A1"])
+        self.assertTrue(by_position[POSITIONS[0]]["record_hash"])
+        self.assertTrue(by_position[POSITIONS[0]]["minority_opinions"], "minority opinion not persisted")
+        self.assertEqual(by_position[POSITIONS[0]]["chief_minority_opinion"], "judge citing A2")
+        correction = json.loads((self.run_dir / "review" / "correction" / "correction.json").read_text())
+        self.assertEqual(correction["action"], "withdraw")
+        self.assertEqual(correction["rationale"], "F-2 unsupported")
+        self.assertNotEqual(correction["old_candidate_hash"], correction["new_candidate_hash"])
+        self.assertTrue(correction["record_hash"])
+        # The frozen dispute record itself is append-only and untouched.
+        for path in (self.run_dir / "review" / "disputes").glob("*.json"):
+            self.assertEqual(json.loads(path.read_text())["challenges"], [])
+
+    def test_web_review_payload_shows_persisted_challenges(self):
+        import threading
+        from arena.web.app import create_server
+
+        evaluator = RoleAwareEvaluator(
+            challenges=[{"claim": POSITIONS[0], "counter_evidence_refs": ["A1"],
+                         "reason": "A1 contradicts", "suggestion": "lower", "unresolved_reason": None}],
+        )
+        run_deep_review(self.run_dir, judge_evaluator=evaluator)
+        # The Web payload reads runs/<id>; mirror the deep run dir there.
+        import shutil
+
+        (self.root / "runs").mkdir(exist_ok=True)
+        shutil.copytree(self.run_dir, self.root / "runs" / "run", dirs_exist_ok=True)
+        server = create_server(self.root)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            import http.client
+
+            body = json.dumps({"code": server.app.sessions.issue_code(), "landing_path": "/"})
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+            conn.request("POST", "/api/v1/session/exchange", body=body,
+                         headers={"Content-Type": "application/json",
+                                  "Origin": f"http://127.0.0.1:{server.server_port}"})
+            resp = conn.getresponse()
+            resp.read()
+            cookie = resp.getheader("Set-Cookie", "").split(";")[0]
+            token = cookie.split("=", 1)[1]
+            conn.close()
+            # The operator grants this session the run (ADR-R01 full session).
+            server.app.sessions.grant_run(token, "run")
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+            conn.request("GET", "/api/v1/runs/run/review", headers={"Cookie": cookie,
+                                                                   "Origin": f"http://127.0.0.1:{server.server_port}"})
+            resp = conn.getresponse()
+            payload = json.loads(resp.read().decode())
+            conn.close()
+            self.assertEqual(resp.status, 200, payload)
+            with_challenges = [d for d in payload["disputes"] if d["positions"] == [POSITIONS[0]]]
+            self.assertEqual(with_challenges[0]["challenges"][0]["counter_evidence_refs"], ["A1"])
+            self.assertIn("correction", payload)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=5)
+
+
+class EvidenceContextTests(unittest.TestCase):
+    """Round-4 review I5/M7: the production payload must carry anonymized
+    claims + frozen anchors + checks + rubric so a real model can ground its
+    refs — and never candidate identity."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.run_dir = _seed_run(self.root)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_payload_carries_evidence_context_without_candidate_identity(self):
+        from arena.review.evaluators import HttpJudgeEvaluator
+
+        captured = []
+
+        class FakeAdapter:
+            def judge(self, *, messages, run_dir=None):
+                captured.append(json.loads(messages[0]["content"]))
+                class E:
+                    final_message = '{"scores": {"accuracy": 5}}'
+                    status = "SUCCESS"
+                    usage = {}
+                return E()
+
+        run_deep_review(self.run_dir, judge_evaluator=HttpJudgeEvaluator(FakeAdapter()))
+        self.assertTrue(captured)
+        for prompt in captured:
+            context = prompt["evidence_context"]
+            self.assertEqual(sorted(c["statement"] for c in context["claims"]), sorted(POSITIONS))
+            self.assertEqual({a["anchor_id"] for a in context["anchors"]}, {"A1", "A2"})
+            self.assertTrue(context["checks"])
+            self.assertNotIn("claude", json.dumps(prompt), "candidate identity leaked to the judge")
+            self.assertNotIn("workers", json.dumps(prompt))
+
+
+def _arbitrations(run_dir):
+    return {p.name: json.loads(p.read_text()) for p in (run_dir / "review" / "arbitration").glob("*.json")}
 
 
 class RunnerProductionChainTests(unittest.TestCase):
@@ -390,9 +637,10 @@ class RunnerProductionChainTests(unittest.TestCase):
         self.assertEqual(deep["evaluator_source"], "http_api", "the real evaluator must be wired in")
         self.assertFalse(deep["completed"], "an unreachable judge never yields a completed Deep review")
         self.assertTrue(deep["incomplete"])
-        self.assertIn("adapter failed", deep["reason"])
+        self.assertIn("usable output", deep["reason"])
         review_dir = self.root / "runs" / run_id / "review"
-        for path in (review_dir / "baseline").glob("judge-*.json"):
+        judge_files = list((review_dir / "judges").glob("*.json"))
+        for path in judge_files:
             self.assertIsNone(json.loads(path.read_text()).get("scores"),
                               "no judge may carry scores from a failed adapter")
 

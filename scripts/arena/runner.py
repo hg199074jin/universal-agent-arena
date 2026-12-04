@@ -1472,6 +1472,16 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     ),
                     "arbitration_recorded": arbitration_dir.exists()
                     and bool(list(arbitration_dir.glob("*.json"))),
+                    # M10: "recorded arbitrations" alone claimed completion when every
+                    # verdict was an unresolved placeholder — resolved verdicts are
+                    # counted separately so operators can tell them apart.
+                    "arbitration_resolved": sum(
+                        1
+                        for path in arbitration_dir.glob("*.json")
+                        if path.is_file()
+                        and (json.loads(path.read_text()).get("resolution") or "unresolved")
+                        != "unresolved"
+                    ) if arbitration_dir.is_dir() else 0,
                 }
                 run.save_manifest()
                 if deep_report.completed:

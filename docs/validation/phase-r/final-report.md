@@ -118,6 +118,29 @@ trend_buckets 无调用者）为既有问题，超出本次提交范围。
 - Windows V3 真机、真实模型 probe、人工核对、V1 worktree 对照：外部 BLOCKED，未冒充。
 - 历史评审记录保留，未改写；P0/P1 未降级。
 
+## 轮-4 终审 FAIL → I1–I5 关闭（2026-12-05）
+
+轮 4 终审（无 Critical）判 FAIL：5 项 Important——I1 非 JSON 裁判文本整 run 崩溃；
+I2 不可用回答被记成"无质疑/无新证据/无首席"且 Deep COMPLETED；I3 真实挑战/修正/少数意见
+未落盘（Web 载荷永远空）；I4 只读 scoped 会话仍可 create_run 自授全权 + 实例级写；
+I5 生产载荷不含证据内容（真实模型引用全部"未验证"）。全部关闭（详见 red-evidence.md）：
+
+- I1/I2：任何角色的非 JSON / 缺结构答案 → `EvaluatorOutputError` → 该阶段
+  INCOMPLETE + 真实原因（永不当成合法空结果）；`{"challenges": []}` 等结构完好的
+  空答案仍是显式缺失（两种语义都有测试锁死）。
+- I3：`review/challenges/{id}.json`（挑战+状态+少数意见+chief minority+record_hash）
+  与 `review/correction/correction.json` 原子落盘；冻结 dispute 记录永不改写；
+  Web 载荷合并展示（HTTP 端到端读盘验证）。
+- I4：`Session.scoped_readonly`——create_run/plans/packs/golden 系列六个实例级写
+  路由统一 403 RUN_READONLY；logout 不受影响。
+- I5：每角色载荷携带匿名主张 + 冻结锚点有界摘录 + L1/L2 检查 + 首轮 refs +
+  rubric hash（绝不泄露候选身份）；外部 egress 仍受 `allow_external_egress` 门控，
+  真实模型 grounding 质量待真实 probe（登记 unresolved.md）。
+
+同步 Minor：M2–M7/M9–M12/M15/M16。负控制验证 I1/I2/I3/I4 守卫。
+
+回归：**736 OK / 0 fail / 2 structured skip**。
+
 ## Gate R 结论（轮-3 终审 PASS + 残留项关闭）
 
 - 三轮独立终审：轮 1 FAIL（3C+9I）、轮 2 FAIL（3C+4I+关键竞态）、**轮 3

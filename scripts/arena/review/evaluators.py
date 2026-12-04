@@ -8,8 +8,13 @@ Deep was permanently INCOMPLETE. This module closes that call chain:
 - ``HttpJudgeEvaluator`` wraps the judge-only HTTP adapter and serves every
   real role through ONE protocol (``kind``): judge, challenger, correction,
   chief. Each call is one budgeted adapter request; the model text must be a
-  JSON object matching the role schema — anything else fails CLOSED (``{}`` /
-  empty lists), never a half-parsed verdict.
+  JSON object usable for the role — anything else raises
+  ``EvaluatorOutputError`` (fail-closed: the Deep chain marks the stage
+  INCOMPLETE with the real reason; it is NEVER recorded as a legitimate empty
+  result such as "no challenge" / "no new evidence" / "no chief").
+- Every payload carries an ``evidence_context`` (anonymized claims, frozen
+  anchors with bounded excerpts, deterministic checks, rubric hash) so a real
+  model can ground its references — never candidate identity.
 - ``resolve_judge_evaluator`` builds the evaluator from ``config.http_api``
   (endpoint/credential come from env at request time, never hardcoded). When
   the adapter is not configured — or is misconfigured/egress-unauthorized — it
@@ -17,26 +22,40 @@ Deep was permanently INCOMPLETE. This module closes that call chain:
 
 No model id, endpoint or credential is ever written here or logged; the
 adapter already strips credentials from the workspace env and records
-intent/result around every request.
+intent/result around every request. Sending evidence excerpts to an endpoint
+is governed by the adapter's egress gate (loopback by default; external
+egress requires explicit ``allow_external_egress`` authorization).
 """
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
+EXCERPT_CHARS = 400
+
 JUDGE_SCHEMA_HINT = (
     "Return ONLY a JSON object. "
-    "judge: {scores:{<metric>:number}, evidence_refs:[anchor_id], rationale:str, veto?:bool}. "
-    "challenger: {challenges:[{claim, counter_evidence_refs:[anchor_id], reason, suggestion, "
-    "unresolved_reason|null}]} — challenge only what the evidence contradicts; otherwise return []. "
+    "judge: {scores:{<metric>:number}, evidence_refs:[anchor_id], rationale:str, veto?:bool} — "
+    "score ONLY against the rubric and cite only anchor_ids from evidence_context. "
+    "challenger: {challenges:[{dispute_position:str, claim, counter_evidence_refs:[anchor_id], "
+    "reason, suggestion, unresolved_reason|null}]} — dispute_position must be one of the listed "
+    "positions; challenge only what the cited anchors contradict; return [] when nothing is "
+    "contradicted. "
     "correction: {action:'withdraw'|'revise'|'lower_confidence'|'none', withdrawn_claims:[str], "
-    "new_claims:[{statement, evidence_refs:[anchor_id]}], rationale}. A new claim must cite an "
-    "evidence ref NOT used in the first round; withdrawing an error needs no new ref. "
+    "new_claims:[{statement, evidence_refs:[anchor_id]}], rationale} — a new claim must cite an "
+    "anchor NOT already cited in evidence_context.first_round_refs; withdrawing an error needs no "
+    "new ref. "
     "chief: {resolutions:[{dispute_id, resolution:'accepted'|'rejected'|'amended'|'unresolved', "
-    "reason, evidence_refs:[anchor_id], minority_opinion?}]} — decide on verifiable evidence, "
-    "never by counting judge votes; cite the anchors that decide each dispute."
+    "reason, evidence_refs:[anchor_id], minority_opinion?}]} — decide on verifiable anchors, never "
+    "by counting judge votes; cite the anchors that decide each dispute; dispute_id '*' applies "
+    "one verdict to every listed dispute."
 )
+
+
+class EvaluatorOutputError(RuntimeError):
+    """The model/adapter answer is not usable for the role — never a verdict."""
 
 
 def _parse_json_object(text: str) -> dict:
@@ -58,7 +77,10 @@ def _parse_json_object(text: str) -> dict:
 def _number(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    return float(value)
+    number = float(value)
+    if not math.isfinite(number):
+        return None
+    return number
 
 
 def _str_list(value: Any) -> list[str]:
@@ -95,7 +117,9 @@ def _validate_challenger(data: dict) -> dict:
             claim = item.get("claim")
             if not isinstance(claim, str) or not claim.strip():
                 continue
+            position = item.get("dispute_position")
             challenges.append({
+                "dispute_position": position if isinstance(position, str) and position.strip() else None,
                 "claim": claim,
                 "counter_evidence_refs": _str_list(item.get("counter_evidence_refs")),
                 "reason": item.get("reason") if isinstance(item.get("reason"), str) else None,
@@ -165,13 +189,95 @@ VALIDATORS = {
     "chief": _validate_chief,
 }
 
+# A usable answer must carry at least this much structure for the role — an
+# empty object is NOT a legitimate "nothing to say" (that is {"challenges": []}).
+REQUIRED_KEYS = {
+    "judge": ("scores",),
+    "challenger": ("challenges",),
+    "correction": ("action",),
+    "chief": ("resolutions",),
+}
+
+
+def _excerpt(anchor: Any) -> str | None:
+    if not isinstance(anchor, dict):
+        return None
+    for key in ("excerpt", "text", "quote", "snippet"):
+        value = anchor.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()[:EXCERPT_CHARS]
+    return None
+
+
+def build_evidence_context(run_dir: Path | None, *, first_round_refs: set[str] | None = None,
+                           rubric_hash: str | None = None) -> dict:
+    """Anonymized grounding for every real role (I5): claims (statements only),
+    frozen anchors with bounded excerpts, deterministic checks, the anchors the
+    first round already cited, and the rubric hash. Never candidate identity."""
+    context: dict = {"claims": [], "anchors": [], "checks": [], "first_round_refs": [], "rubric_hash": rubric_hash}
+    if run_dir is None:
+        return context
+    run_dir = Path(run_dir)
+    cited: set[str] = set(first_round_refs or ())
+    claims = []
+    for result_path in sorted((run_dir / "workers").glob("*/result.json")):
+        try:
+            payload = json.loads(result_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        for finding in payload.get("findings") or []:
+            if not isinstance(finding, dict):
+                continue
+            statement = finding.get("statement")
+            if isinstance(statement, str) and statement.strip():
+                claims.append({
+                    "statement": statement,
+                    "subject": finding.get("subject"),
+                    "period": finding.get("period"),
+                    "unit": finding.get("unit"),
+                })
+            for ref in finding.get("evidence_refs") or []:
+                if isinstance(ref, dict) and isinstance(ref.get("anchor_id"), str):
+                    cited.add(ref["anchor_id"])
+                elif isinstance(ref, str):
+                    cited.add(ref)
+    context["claims"] = claims
+    context["first_round_refs"] = sorted(cited)
+    try:
+        anchors = json.loads((run_dir / "evidence" / "anchors.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        anchors = {}
+    if isinstance(anchors, dict):
+        for anchor_id in sorted(anchors):
+            anchor = anchors[anchor_id]
+            context["anchors"].append({
+                "anchor_id": anchor_id,
+                "locator": anchor.get("locator") if isinstance(anchor, dict) else None,
+                "file_id": anchor.get("file_id") if isinstance(anchor, dict) else None,
+                "excerpt": _excerpt(anchor),
+            })
+    try:
+        summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        summary = {}
+    for check in (summary.get("checks") or []) if isinstance(summary, dict) else []:
+        if isinstance(check, dict):
+            context["checks"].append({
+                "check_id": check.get("check_id"),
+                "anchor_id": check.get("anchor_id"),
+                "layer": check.get("layer"),
+                "status": check.get("status"),
+            })
+    return context
+
 
 class HttpJudgeEvaluator:
     """One real evaluator behind every Deep role (judge/challenger/correction/chief).
 
     The adapter is the judge-only HTTP adapter (R07). Each call is ONE request;
-    the answer must be a JSON object for the role — otherwise the role result
-    is empty (fail-closed), and the Deep chain marks the stage incomplete.
+    the answer must be a JSON object carrying the role's structure — otherwise
+    ``EvaluatorOutputError`` is raised (fail-closed) and the Deep chain marks
+    the stage INCOMPLETE with the real reason.
     """
 
     supports_challenges = True
@@ -186,12 +292,32 @@ class HttpJudgeEvaluator:
         validate = VALIDATORS.get(kind)
         if validate is None:
             raise ValueError(f"unknown evaluator kind: {kind!r}")
+        context = build_evidence_context(
+            run_dir,
+            first_round_refs=payload.pop("_first_round_refs", None),
+            rubric_hash=(payload.get("baseline") or {}).get("rubric_hash")
+            if isinstance(payload.get("baseline"), dict) else None,
+        )
         prompt = json.dumps(
-            {"instruction": JUDGE_SCHEMA_HINT, "kind": kind, "role": role, "input": payload},
+            {"instruction": JUDGE_SCHEMA_HINT, "kind": kind, "role": role,
+             "evidence_context": context, "input": payload},
             ensure_ascii=False, sort_keys=True,
         )
         envelope = self.adapter.judge(messages=[{"role": "user", "content": prompt}], run_dir=run_dir)
-        return validate(_parse_json_object(getattr(envelope, "final_message", "") or ""))
+        status = getattr(envelope, "status", "SUCCESS")
+        if status != "SUCCESS":
+            raise EvaluatorOutputError(
+                f"{kind} adapter returned status {status}: {getattr(envelope, 'reason', None)}"
+            )
+        data = _parse_json_object(getattr(envelope, "final_message", "") or "")
+        if not data or any(key not in data for key in REQUIRED_KEYS[kind]):
+            # I1/I2: an unusable answer is a FAILED role — never an empty
+            # verdict, never "no challenge", never a completed review.
+            preview = (getattr(envelope, "final_message", "") or "")[:120].replace(chr(10), " ")
+            raise EvaluatorOutputError(
+                f"{kind} output was unusable (not a JSON object with {REQUIRED_KEYS[kind]}): {preview!r}"
+            )
+        return validate(data)
 
 
 def resolve_judge_evaluator(config: Any, run_dir: Path | None = None) -> tuple[Any, str | None]:

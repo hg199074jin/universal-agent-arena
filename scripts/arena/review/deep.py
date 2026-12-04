@@ -17,6 +17,7 @@ BudgetLedger; unknown requests are never auto-resent.
 from __future__ import annotations
 
 import json
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -124,6 +125,11 @@ def run_deep_review(
         extractor_version=str(_summary.get("extractor_version") or ""),
     )
 
+    # Stage 1 is charged BEFORE any other real call (M9: one guarded charge in
+    # true stage order — never an unguarded record that can raise mid-chain).
+    if not _charge_or_stop(run_dir, report, ledger, stage="the analysis stage"):
+        return report
+
     # Stages 4-6: Top-K disputes + two INDEPENDENT single-round challengers.
     # R08 (R-T27): each challenger makes ONE real batch request over Top-K
     # with claim / counter-evidence refs / reason / suggestion; neither sees
@@ -160,7 +166,6 @@ def run_deep_review(
     # REVIEW_BUDGET_REACHED — it never raises mid-stage.
     from .panel import select_panel
 
-    ledger.record(logical_stage_calls=1)  # analysis
     # R04: scores come ONLY from a real evaluator (production adapter or an
     # explicitly injected test double). Without one the chain is INCOMPLETE —
     # scores are never derived from judge order or fabricated.
@@ -191,21 +196,28 @@ def run_deep_review(
                 baseline=report.baseline,
             ) or {}
         except Exception as exc:
-            # A failed adapter call is a MISSING judge, never a zero: the panel
-            # stops here and the review is INCOMPLETE with the real reason.
+            # A failed adapter call — or an unusable model answer (I1) — is a
+            # MISSING judge, never a zero: the panel stops here and the review
+            # is INCOMPLETE with the real reason.
             report.incomplete = True
-            report.reason = f"judge adapter failed: {str(exc)[:200]}"
+            report.reason = f"judge adapter produced no usable output: {str(exc)[:200]}"
             break
+        # M6: judge refs get the same verification as challenger/chief refs;
+        # M7: the rubric the judge scored against is bound into the review.
+        cited = [r for r in (outcome.get("evidence_refs") or []) if r in anchors]
+        unverified = [r for r in (outcome.get("evidence_refs") or []) if r not in anchors]
         review = judge_review(
             run_dir,
             role=role,
             order_seed=len(report.judges) + 1,
             candidate_hash=corrected_hash,
-            scores=outcome.get("scores"),
+            scores=outcome.get("scores") or None,
             score_source=outcome.get("score_source"),
-            evidence_refs=outcome.get("evidence_refs"),
+            rubric_hash=report.baseline.get("rubric_hash"),
+            evidence_refs=cited,
             rationale=outcome.get("rationale"),
             veto=bool(outcome.get("veto", False)),
+            unverified_refs=unverified,
         )
         report.judges.append(review)
     # Stage 8b: Chief arbitration (R-T26). The verdict is the chief's
@@ -229,8 +241,10 @@ def _emit_budget_reached(run_dir: Path, ledger: BudgetLedger) -> None:
     from ..runtime.events import append as append_event
 
     if ledger.wall_reached():
+        # M8: the persisted wall clock is EPOCH time (budget.py), so the
+        # observed elapsed value is time.time() - start (never monotonic).
         metric, observed, cap = "wall_clock", (
-            time.monotonic() - ledger._started_at
+            time.time() - ledger._started_at
         ), ledger.wall_clock_seconds
     else:
         metric, observed, cap = "logical_stage_calls", ledger.metrics["logical_stage_calls"], ledger.hard_cap
@@ -357,14 +371,51 @@ def _charge_or_stop(run_dir: Path, report: DeepReport, ledger, *, stage: str) ->
     return True
 
 
+
+def _record_hash(payload: dict) -> str:
+    import hashlib
+
+    return hashlib.sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:32]
+
+
+def _write_record(path: Path, payload: dict) -> None:
+    """Atomic 0600 write of a DERIVED review record (never an append-only
+    event stream): challenge/correction records the Web payload reads."""
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def _match_challenge(challenge: dict, positions: list[str]) -> str | None:
+    """Attach a challenge to a dispute by its declared position, exact claim,
+    or containment; None means it belongs to no listed dispute (M3)."""
+    declared = challenge.get("dispute_position")
+    if isinstance(declared, str) and declared in positions:
+        return declared
+    claim = challenge.get("claim")
+    if not isinstance(claim, str):
+        return None
+    if claim in positions:
+        return claim
+    for position in positions:
+        if position and (position in claim or claim in position):
+            return position
+    return None
+
+
 def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, candidate_hash,
                      baseline, anchors) -> None:
     """R08 (R-T27): two independent challengers, ONE real batch request each.
 
-    Each challenger sees the anonymous positions and the shared baseline only
-    — never the other challenger's opinion. Counter-evidence refs are verified
-    against the frozen anchors; unknown refs are dropped and recorded as
-    unverified. Without a real challenger adapter no challenge is written.
+    Each challenger sees the anonymized positions, the shared baseline and the
+    evidence context only — never the other challenger's opinion. Counter-
+    evidence refs are verified against the frozen anchors; unknown refs are
+    kept as unverified and never used as evidence. Without a real challenger
+    adapter no challenge is written; an unusable challenger answer is a FAILED
+    role (INCOMPLETE), never "no challenge". The real outputs are persisted
+    under review/challenges/ (I3) — the frozen dispute record is untouched.
     """
     for dispute in report.disputes:
         dispute["challenges"] = []
@@ -372,6 +423,7 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
         dispute["challenge_reason"] = "no real challenger adapter - challenges are never fabricated"
     evaluator = judge_evaluator if getattr(judge_evaluator, "supports_challenges", False) else None
     if evaluator is None or not report.disputes:
+        _persist_challenge_records(run_dir, report)
         return
     batches: dict[str, list[dict]] = {}
     for challenger_id in ("challenger-1", "challenger-2"):
@@ -386,15 +438,22 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
                 run_dir=run_dir,
                 baseline=baseline,
             ) or {}
-        except Exception as exc:  # adapter failure: honest, never a fake challenge
+        except Exception as exc:  # adapter failure / unusable answer: honest, never a fake challenge
             report.incomplete = True
-            report.reason = f"challenger adapter failed: {str(exc)[:200]}"
+            report.reason = f"challenger produced no usable output: {str(exc)[:200]}"
             break
         batches[challenger_id] = [c for c in (outcome.get("challenges") or []) if isinstance(c, dict)]
     for dispute in report.disputes:
         entries = []
+        unmatched: list[dict] = []
         for challenger_id, batch in batches.items():
-            raised = [c for c in batch if c.get("claim") in dispute["positions"]]
+            raised = []
+            for challenge in batch:
+                target = _match_challenge(challenge, dispute["positions"])
+                if target is None:
+                    unmatched.append(challenge)
+                    continue
+                raised.append(challenge)
             if not raised:
                 entries.append({
                     "challenger": challenger_id,
@@ -406,8 +465,9 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
                 })
                 continue
             for challenge in raised:
-                refs = [r for r in (challenge.get("counter_evidence_refs") or []) if r in anchors]
-                unverified = [r for r in (challenge.get("counter_evidence_refs") or []) if r not in anchors]
+                cited = challenge.get("counter_evidence_refs") or []
+                refs = [r for r in cited if r in anchors]
+                unverified = [r for r in cited if r not in anchors]
                 entries.append({
                     "challenger": challenger_id,
                     "claim": challenge.get("claim"),
@@ -418,9 +478,43 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
                     "unresolved_reason": challenge.get("unresolved_reason"),
                 })
         dispute["challenges"] = entries
-        if batches:
+        # M3: a challenge that names no listed position is recorded, never dropped.
+        dispute["unmatched_challenges"] = [
+            {"challenger": cid, "claim": c.get("claim"), "reason": c.get("reason")}
+            for cid, batch in batches.items() for c in unmatched if c in batch
+        ]
+        if len(batches) == 2:
             dispute["challenge_status"] = "generated"
             dispute["challenge_reason"] = None
+        elif batches:
+            # M4: one challenger ran, the other did not — never "generated".
+            dispute["challenge_status"] = "partial"
+            dispute["challenge_reason"] = report.reason or "only one challenger produced output"
+    _persist_challenge_records(run_dir, report)
+
+
+def _persist_challenge_records(run_dir, report) -> None:
+    """I3: persist the real challenger / minority outputs per dispute. The
+    frozen dispute record (record_dispute) is never rewritten."""
+    run_dir = Path(run_dir)
+    for dispute in report.disputes:
+        payload = {
+            "dispute_id": dispute["dispute_id"],
+            "positions": list(dispute["positions"]),
+            "challenges": dispute.get("challenges") or [],
+            "challenge_status": dispute.get("challenge_status"),
+            "challenge_reason": dispute.get("challenge_reason"),
+            "unmatched_challenges": dispute.get("unmatched_challenges") or [],
+            "minority_opinions": dispute.get("minority_opinions") or [],
+            "chief_minority_opinion": dispute.get("chief_minority_opinion"),
+        }
+        payload["record_hash"] = _record_hash({k: v for k, v in payload.items() if k != "record_hash"})
+        try:
+            _write_record(run_dir / "review" / "challenges" / f"{dispute['dispute_id']}.json", payload)
+        except OSError:
+            # Persistence failure must never fabricate or lose the review; the
+            # in-memory report still carries the data for this process.
+            continue
 
 
 def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_evaluator=None, *,
@@ -431,7 +525,9 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
     substantive claim must cite a NEW valid evidence ref (in the frozen
     anchors AND absent from the first round) — already-cited refs and unknown
     refs are refused with the reason. A real correction adapter is required;
-    without one nothing is proposed and the refusal is explicit.
+    without one nothing is proposed and the refusal is explicit. The outcome
+    is persisted under review/correction/ (I3); the original candidate and
+    the frozen dispute records are never modified.
     """
     anchors = anchors if anchors is not None else _anchor_ids(run_dir)
     first_refs = _first_round_refs(run_dir)
@@ -440,6 +536,7 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         "withdrawn_claims": [],
         "accepted_new_claims": [],
         "refused_new_claims": [],
+        "rationale": None,
         "rejected_reason": None,
         "old_candidate_hash": candidate_hash,
         "new_candidate_hash": candidate_hash,
@@ -451,12 +548,15 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         # No real correction adapter: no new evidence can be proposed — the
         # refusal is explicit (never a fabricated correction).
         correction["rejected_reason"] = "CORRECTION_NO_NEW_EVIDENCE"
+        _persist_correction(run_dir, correction)
         return correction
     if report.incomplete:
         correction["rejected_reason"] = "CORRECTION_SKIPPED_PANEL_INCOMPLETE"
+        _persist_correction(run_dir, correction)
         return correction
     if not _charge_or_stop(run_dir, report, ledger, stage="the consolidated correction"):
         correction["rejected_reason"] = "CORRECTION_BUDGET_REACHED"
+        _persist_correction(run_dir, correction)
         return correction
     positions = [p for dispute in report.disputes for p in dispute["positions"]]
     try:
@@ -466,15 +566,19 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
             candidate_hash=candidate_hash,
             run_dir=run_dir,
             baseline=report.baseline,
+            _first_round_refs=first_refs,
         ) or {}
     except Exception as exc:
+        # I2: an unusable correction answer is a FAILED role, never "no new evidence".
         report.incomplete = True
-        report.reason = f"correction adapter failed: {str(exc)[:200]}"
+        report.reason = f"correction produced no usable output: {str(exc)[:200]}"
         correction["rejected_reason"] = "CORRECTION_ADAPTER_FAILED"
+        _persist_correction(run_dir, correction)
         return correction
     action = outcome.get("action")
     if action not in {"withdraw", "revise", "lower_confidence", "none"}:
         action = "none"
+    correction["rationale"] = outcome.get("rationale")
     known = set(positions)
     withdrawn = [c for c in (outcome.get("withdrawn_claims") or []) if c in known]
     for claim in outcome.get("new_claims") or []:
@@ -501,21 +605,17 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
     if not withdrawn and not correction["accepted_new_claims"]:
         correction["action"] = "none"
         correction["rejected_reason"] = "CORRECTION_NO_NEW_EVIDENCE"
+        _persist_correction(run_dir, correction)
         return correction
     correction["action"] = action if action != "none" else ("withdraw" if withdrawn else "revise")
     correction["withdrawn_claims"] = withdrawn
     # The revision binds old hash + new hash; the frozen original is untouched.
-    import hashlib
-
-    new_hash = hashlib.sha256(json.dumps(
-        {
-            "old_candidate_hash": candidate_hash,
-            "action": correction["action"],
-            "withdrawn_claims": withdrawn,
-            "accepted_new_claims": correction["accepted_new_claims"],
-        },
-        sort_keys=True,
-    ).encode()).hexdigest()[:32]
+    new_hash = _record_hash({
+        "old_candidate_hash": candidate_hash,
+        "action": correction["action"],
+        "withdrawn_claims": withdrawn,
+        "accepted_new_claims": correction["accepted_new_claims"],
+    })
     correction["new_candidate_hash"] = new_hash
     from ..runtime.events import append as _append
 
@@ -535,16 +635,28 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         run_id=run_dir.name,
     )
     correction["rejected_reason"] = None
+    _persist_correction(run_dir, correction)
     return correction
+
+
+def _persist_correction(run_dir: Path, correction: dict) -> None:
+    payload = dict(correction)
+    payload["record_hash"] = _record_hash(payload)
+    try:
+        _write_record(Path(run_dir) / "review" / "correction" / "correction.json", payload)
+    except OSError:
+        pass
 
 
 def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors) -> None:
     """R08 (R-T26): the Chief decides on EVIDENCE, never by counting votes.
 
     Judges are shown to the chief ANONYMOUSLY (no role/order). An evidence-
-    backed minority opinion is preserved on each dispute. A non-unresolved
-    verdict must cite verifiable anchors and a reason, else it is forced to
-    unresolved. Without a real chief adapter every dispute stays unresolved.
+    backed minority opinion is preserved on each dispute (and persisted, I3).
+    A non-unresolved verdict must cite verifiable anchors and a reason, else
+    it is forced to unresolved. Without a real chief adapter — or when the
+    panel is incomplete — every dispute stays unresolved with an HONEST reason
+    (never "no chief" when a chief exists but was not consulted, M5).
     """
     judges_anon = [
         {
@@ -567,30 +679,45 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors) -> No
         dispute["minority_opinions"] = list(minority)
     evaluator = judge_evaluator if getattr(judge_evaluator, "supports_chief", False) else None
     decisions: dict[str, dict] = {}
-    if evaluator is not None and report.disputes and not report.incomplete:
+    skip_reason = None
+    if evaluator is None:
+        skip_reason = "no real chief adjudication available - unresolved (never fabricated)"
+    elif not report.disputes:
+        skip_reason = None
+    elif report.incomplete:
+        # M5: the panel is incomplete — say so, do not claim no chief existed.
+        skip_reason = f"chief arbitration skipped - review panel incomplete ({report.reason or 'unknown reason'})"
+    else:
         if not _charge_or_stop(run_dir, report, ledger, stage="the chief arbitration"):
-            return
-        try:
-            outcome = evaluator(
-                kind="chief",
-                disputes=[
-                    {"dispute_id": d["dispute_id"], "positions": d["positions"], "challenges": d.get("challenges") or []}
-                    for d in report.disputes
-                ],
-                judges=judges_anon,
-                run_dir=run_dir,
-                baseline=report.baseline,
-            ) or {}
-        except Exception as exc:
-            report.incomplete = True
-            report.reason = f"chief adapter failed: {str(exc)[:200]}"
-            outcome = {}
-        for decision in outcome.get("resolutions") or []:
-            if isinstance(decision, dict) and isinstance(decision.get("dispute_id"), str):
-                decisions[decision["dispute_id"]] = decision
+            skip_reason = "budget reached before the chief arbitration - unresolved (never fabricated)"
+        else:
+            try:
+                outcome = evaluator(
+                    kind="chief",
+                    disputes=[
+                        {"dispute_id": d["dispute_id"], "positions": d["positions"],
+                         "challenges": d.get("challenges") or []}
+                        for d in report.disputes
+                    ],
+                    judges=judges_anon,
+                    run_dir=run_dir,
+                    baseline=report.baseline,
+                ) or {}
+            except Exception as exc:
+                # I2: an unusable chief answer is a FAILED role, never "no chief".
+                report.incomplete = True
+                report.reason = f"chief produced no usable output: {str(exc)[:200]}"
+                skip_reason = (
+                    f"chief arbitration failed - unresolved (never fabricated): {str(exc)[:160]}"
+                )
+            else:
+                for decision in outcome.get("resolutions") or []:
+                    if isinstance(decision, dict) and isinstance(decision.get("dispute_id"), str):
+                        decisions[decision["dispute_id"]] = decision
     for dispute in report.disputes:
         decision = decisions.get(dispute["dispute_id"]) or decisions.get("*")
-        resolution, reason = "unresolved", "no real chief adjudication available - unresolved (never fabricated)"
+        resolution = "unresolved"
+        reason = skip_reason or "no chief verdict for this dispute - unresolved (never fabricated)"
         refs: list[str] = []
         if decision is not None:
             resolution = decision.get("resolution")
@@ -606,6 +733,10 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors) -> No
                 )
             elif not reason:
                 reason = "chief returned unresolved without a reason"
+            # M2: the chief's own minority opinion is kept with the dispute.
+            chief_minority = decision.get("minority_opinion")
+            if isinstance(chief_minority, str) and chief_minority.strip():
+                dispute["chief_minority_opinion"] = chief_minority
         arbitrate(
             run_dir,
             dispute_id=dispute["dispute_id"],
@@ -614,3 +745,4 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors) -> No
             reason=reason,
             evidence_refs=refs or None,
         )
+    _persist_challenge_records(run_dir, report)

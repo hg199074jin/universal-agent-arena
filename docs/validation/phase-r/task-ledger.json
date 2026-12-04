@@ -140,14 +140,14 @@
       "code_status": "PASS_AUTOMATED",
       "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 2,
+      "attempt": 3,
       "commit": "37b45e3",
       "evidence_refs": [
         "tests/unit/review/test_phase_r_r06_r09.py"
       ],
       "reviewer": "independent-reviewer-round-3-pending",
       "blocker": null,
-      "next_action": "Real stages implemented (two batch challengers w/ verified refs, correction withdraw/new-evidence rules, chief evidence arbitration w/ minority preservation); 15 RED->GREEN tests + 2 negative controls; real-model Deep probe BLOCKED_EXTERNAL"
+      "next_action": "Round-4 review I1-I5 closed: unusable outputs fail closed (never recorded as empty), challenges/correction/minority persisted, scoped session read-only incl. instance writes, evidence context in every payload"
     },
     {
       "task_id": "R09",
@@ -230,14 +230,14 @@
       "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 2,
+      "attempt": 3,
       "commit": "37b45e3",
       "evidence_refs": [
         "final-report.md"
       ],
       "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "Scoped grant is READ-ONLY by default (ADR-R01); 7 negative tests (second session, write 403 RUN_READONLY, no widening, forged landing, replay, expiry, instance binding); negative-control verified"
+      "next_action": "Scoped session is read-only incl. instance-level writes (create_run/plans/packs/golden -> 403); atomic grant + registered-run validation (M15/M16)"
     },
     {
       "task_id": "R14",
@@ -354,9 +354,9 @@
       "priority": "P1/P2",
       "test_ids": "R-T50",
       "code_status": "PASS_AUTOMATED",
-      "automated_status": "SUITE_GREEN_726_OK",
+      "automated_status": "SUITE_GREEN_736_OK",
       "real_env_status": "NOT_RUN",
-      "attempt": 3,
+      "attempt": 4,
       "commit": "5c2cb0e",
       "evidence_refs": [
         "final-report.md",
@@ -364,7 +364,7 @@
       ],
       "reviewer": "independent-reviewer-round-3-PASS + completion-audit-vs-50-item-matrix",
       "blocker": null,
-      "next_action": "Round-3 PASS; residuals N1-N5 closed; completion audit closed R-T02/18/26/27/28/42 gaps; code Gate R PASS; external real probes BLOCKED (operator authorization)"
+      "next_action": "Round-4 FAIL -> I1-I5 closed (736 OK); re-review of closure commit pending"
     }
   ]
 }

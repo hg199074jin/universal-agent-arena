@@ -48,13 +48,6 @@ class R13ScopedGrantTests(unittest.TestCase):
     def test_scoped_run_granted_to_first_session_only(self):
         # R-T41: the explicitly authorized CLI run is granted to the FIRST
         # session; the grant is one-shot (a second session gets nothing extra).
-        status, _, headers = self._request(
-            "POST", "/api/v1/session/exchange",
-            {"code": self.server.app.sessions.issue_code(), "landing_path": "/"},
-        )
-        self.assertEqual(status, 200)
-        cookie = headers.get("Set-Cookie", "").split(";")[0]
-        self.assertTrue(self.server.app._scoped_granted, "scoped grant never fired")
         run_id = "cli-run-1"
         run_dir = self.root / "runs" / run_id
         run_dir.mkdir(parents=True)
@@ -65,6 +58,13 @@ class R13ScopedGrantTests(unittest.TestCase):
             "workers": {}, "integrity_events": [], "quorum": None,
         }))
         (run_dir / "progress-map.json").write_text("{}")
+        status, _, headers = self._request(
+            "POST", "/api/v1/session/exchange",
+            {"code": self.server.app.sessions.issue_code(), "landing_path": "/"},
+        )
+        self.assertEqual(status, 200, "exchange for a registered scoped run")
+        cookie = headers.get("Set-Cookie", "").split(";")[0]
+        self.assertTrue(self.server.app._scoped_granted, "scoped grant never fired")
         status, body, _ = self._request("GET", f"/api/v1/runs/{run_id}", cookie=cookie)
         self.assertEqual(status, 200, body)
 
@@ -260,6 +260,58 @@ class R13ScopedGrantNegativeTests(unittest.TestCase):
         finally:
             other.shutdown()
             other.server_close()
+            thread.join(timeout=5)
+
+    def test_scoped_session_cannot_create_runs_or_write_instance_state(self):
+        # Round-4 review I4 (ADR-R01 / 06 §R13: "creation source must not decide
+        # permission"; default minimal read). A CLI-scoped read-only session must
+        # not self-grant via create_run nor perform ANY instance-level write.
+        _, cookie, csrf = self._exchange()
+        cases = [
+            ("POST", "/api/v1/runs", {"task": "t"}),
+            ("POST", "/api/v1/plans", {}),
+            ("POST", "/api/v1/packs", {"source_ref": "s", "authorization_ref": "a", "pack": {}}),
+            ("POST", "/api/v1/golden-cases", {"case_id": "c", "version": "1", "claim": "x"}),
+            ("POST", "/api/v1/golden-cases/c/confirm", {}),
+            ("POST", "/api/v1/golden-cases/c/tombstone", {"reason": "x"}),
+        ]
+        for method, path, body in cases:
+            code, payload, _ = self._request(method, path, body, cookie=cookie, csrf=csrf)
+            self.assertEqual(code, 403, f"{path} was not refused: {payload}")
+            self.assertEqual(payload.get("error_code"), "RUN_READONLY", path)
+        self.assertFalse((self.root / "benchmark" / "golden-catalog.jsonl").exists())
+        # The scoped session can still read its run and log out.
+        code, _, _ = self._request("GET", f"/api/v1/runs/{self.RUN_ID}", cookie=cookie)
+        self.assertEqual(code, 200)
+        code, _, _ = self._request("POST", "/api/v1/session/logout", {}, cookie=cookie, csrf=csrf)
+        self.assertEqual(code, 204)
+
+    def test_grant_requires_the_run_to_be_registered(self):
+        # Round-4 review M16: --run is validated against the registry before the
+        # one-shot grant fires (an unknown run id yields NO grant at all).
+        import threading
+
+        unknown_root = Path(self.tmp.name) / "unknown"
+        unknown_root.mkdir()
+        server = create_server(unknown_root, scoped_run="never-registered")
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            import http.client
+
+            conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=10)
+            conn.request("POST", "/api/v1/session/exchange", body=json.dumps({
+                "code": server.app.sessions.issue_code(), "landing_path": "/",
+            }), headers={"Content-Type": "application/json",
+                         "Origin": f"http://127.0.0.1:{server.server_port}"})
+            resp = conn.getresponse()
+            resp.read()
+            conn.close()
+            self.assertEqual(resp.status, 200)
+            self.assertFalse(server.app._scoped_granted, "a grant was issued for an unregistered run")
+        finally:
+            server.shutdown()
+            server.server_close()
             thread.join(timeout=5)
 
 
