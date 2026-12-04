@@ -110,3 +110,37 @@ class WebPageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WebUiPlanBindingStructureTests(WebPageTests):
+    """Round-6 (P1-REG-1): the UI must actually SUBMIT the previewed plan_hash
+    (read before the one-shot reset) and invalidate previews on form change;
+    the preview request must carry the same config_ref as the run submit."""
+
+    def _app_js(self):
+        status, raw, _ = self.request("GET", "/static/app.js")
+        self.assertEqual(status, 200)
+        return raw.decode()
+
+    def test_previewed_plan_hash_is_submitted_with_the_run(self):
+        script = self._app_js()
+        start = script.find('form.addEventListener("submit"')
+        end = script.find("showRun(", start)
+        self.assertGreater(start, -1)
+        self.assertGreater(end, start)
+        block = script[start:end]
+        read = block.find("plan_hash: state.previewPlanHash")
+        reset = block.find("state.previewPlanHash = null")
+        # The hash must be READ into the payload BEFORE the one-shot reset.
+        self.assertGreater(read, -1)
+        self.assertGreater(reset, read)
+
+    def test_preview_invalidated_on_form_change(self):
+        script = self._app_js()
+        self.assertIn('for (const eventName of ["input", "change"])', script)
+        self.assertIn("form.addEventListener(eventName", script)
+
+    def test_preview_request_carries_config_ref(self):
+        script = self._app_js()
+        preview_block = script[script.find('id !== "plan-preview-btn"'):]
+        self.assertIn("config_ref", preview_block[:1200])

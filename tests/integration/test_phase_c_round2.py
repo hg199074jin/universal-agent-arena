@@ -8,6 +8,7 @@ P1-E Web run creation carries strategy/review_depth/pack_ref.
 P2s loader permissions type guard.
 """
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -510,7 +511,7 @@ class DeepReviewEntryTests(_Case):
              "--config", str(self._config_file()), "--strategy", "debate",
              "--review-depth", "Deep", "--root", str(self.root)],
             capture_output=True, text=True, timeout=180,
-            env={"PYTHONPATH": "scripts"},
+            env={**os.environ, "PYTHONPATH": "scripts"},
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         run_id = json.loads(result.stdout)["run_id"]
@@ -518,6 +519,22 @@ class DeepReviewEntryTests(_Case):
         self.assertEqual(manifest["execution_plan"]["review_depth"], "Deep")
         final = wait_run(self.root, run_id, timeout=180)
         self.assertEqual(final["state"], "AWAITING_JUDGE")
+
+    def test_cli_deep_debate_without_config_file(self):
+        # Discriminating variant: DEFAULT config + CLI overrides only —
+        # the R5 fix path (no in-file Deep declaration).
+        import subprocess
+
+        result = subprocess.run(
+            [sys.executable, str(CLI), "start", "--task", str(self.task), "--input", str(self.source),
+             "--strategy", "debate", "--review-depth", "Deep", "--root", str(self.root)],
+            capture_output=True, text=True, timeout=180,
+            env={**os.environ, "PYTHONPATH": "scripts"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        run_id = json.loads(result.stdout)["run_id"]
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(manifest["execution_plan"]["review_depth"], "Deep")
 
     def test_cli_deep_hybrid_plan_hash_matches_web(self):
         from arena.strategy.planner import build_execution_plan

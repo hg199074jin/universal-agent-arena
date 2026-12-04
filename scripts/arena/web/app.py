@@ -954,7 +954,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             manifest = json.loads(manifest_path.read_text())
         except (OSError, json.JSONDecodeError) as exc:
             raise ApiError(409, "STREAM_CORRUPT", f"run manifest unreadable: {exc}")
-        if manifest.get("run_state") in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED"}:
+        if manifest.get("run_state") in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED", "INTEGRATION_REJECTED"}:
             raise ApiError(409, "STATE_CONFLICT", "escalation refused: run is terminal")
         try:
             record = record_escalation(

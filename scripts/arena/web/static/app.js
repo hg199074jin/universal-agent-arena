@@ -113,11 +113,17 @@ async function renderTask(app) {
   } catch (err) {
     error.textContent = err.message;
   }
+  // Stale previews must never ride along with a changed form (409 guard).
+  for (const eventName of ["input", "change"]) {
+    form.addEventListener(eventName, () => {
+      state.previewPlanHash = null;
+      const preview = document.getElementById("plan-preview");
+      if (preview) preview.textContent = "";
+    });
+  }
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     error.textContent = "";
-    // Stale previews must never ride along with a changed form (409 guard).
-    state.previewPlanHash = null;
     const data = new FormData(form);
     const payload = {
       task_text: String(data.get("task_text") || ""),
@@ -132,8 +138,9 @@ async function renderTask(app) {
       create_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
     };
     try {
-      const result = await api("/api/v1/runs", { method: "POST", body: JSON.stringify(payload) });
+      // One-shot consumption: a replayed submit must re-preview first.
       state.previewPlanHash = null;
+      const result = await api("/api/v1/runs", { method: "POST", body: JSON.stringify(payload) });
       showRun(result.run_id);
     } catch (err) {
       error.textContent = `${err.code}: ${err.message}`;
@@ -362,6 +369,7 @@ document.addEventListener("click", async (event) => {
       body: JSON.stringify({
         task_text: String(data.get("task_text") || ""),
         input_handle: String(data.get("input_handle") || ""),
+        config_ref: String(data.get("config_ref") || "") || undefined,
         workspace_type: String(data.get("workspace_type") || "Document"),
         strategy: String(document.getElementById("strategy-select")?.value || "race"),
         review_depth: String(document.getElementById("review-depth-select")?.value || "Standard"),
