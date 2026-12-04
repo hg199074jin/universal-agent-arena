@@ -79,22 +79,41 @@ class AgyAdapter(BaseAdapter):
             return Envelope(status="FAILED", reason="invalid_json")
         raw_status = str(data.get("status") or "").upper()
         response = str(data.get("response") or "")
+        error_text = str(data.get("error") or "")
+        finished = str(data.get("finished_reason") or "")
         denied = data.get("denied_actions") or []
+        # Auth failures arrive in the "error" field; the "response" field stays empty.
+        auth_signal = " ".join((response, error_text, finished)).lower()
         if raw_status == "WAITING" or "waiting" in raw_status.lower():
             status = "BLOCKED"
             reason = "waiting"
-        elif any(word in response.lower() for word in ("authentication required", "login required", "not authenticated")):
+        elif any(
+            word in auth_signal
+            for word in (
+                "authentication required",
+                "login required",
+                "not authenticated",
+                "authentication failed",
+                "authentication timed out",
+            )
+        ):
             status = "BLOCKED"
-            reason = "authentication"
+            reason = "authentication_required"
         elif denied:
-            status = "BLOCKED"
-            reason = "permission_denied"
+            # A denied tool call does not invalidate delivered work: mirror the
+            # opencode adapter and mark it recovered when the agent reports success.
+            if raw_status == "SUCCESS":
+                status = "SUCCESS"
+                reason = f"permission_denied_recovered: {denied[-1]}"
+            else:
+                status = "BLOCKED"
+                reason = "permission_denied"
         else:
             status = "SUCCESS" if raw_status == "SUCCESS" else "FAILED"
             reason = raw_status.lower()
         return Envelope(
             status=status,
-            final_message=response,
+            final_message=response or error_text,
             reason=reason,
             usage=data.get("usage"),
             structured_output=data.get("structured_output"),

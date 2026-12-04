@@ -62,6 +62,32 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(env["PWD"], str(self.workspace))
         self.assertNotIn("--dangerously-skip-permissions", argv)
 
+    def test_opencode_always_passes_resolved_bin_path(self):
+        # Windows CreateProcess only appends .exe; a bare "opencode" never finds
+        # the npm .cmd shim, so the worker must always receive an explicit bin.
+        argv = OpenCodeAdapter().build_argv(self.workspace, self.config, self.config.workspace_type)
+        self.assertIn("--opencode-bin", argv)
+        binary = argv[argv.index("--opencode-bin") + 1]
+        self.assertTrue(binary)
+        self.assertNotEqual(binary, "")
+
+    def test_agy_auth_error_field_is_blocked_not_failed(self):
+        stdout = json.dumps({
+            "status": "ERROR",
+            "response": "",
+            "error": "authentication failed or timed out",
+            "finished_reason": "error",
+        })
+        envelope = AgyAdapter().parse_output(stdout)
+        self.assertEqual(envelope.status, "BLOCKED")
+        self.assertEqual(envelope.reason, "authentication_required")
+        self.assertIn("authentication", envelope.final_message)
+
+    def test_agy_interactive_auth_prompt_is_blocked(self):
+        envelope = AgyAdapter().parse_output(json.dumps({"status": "ERROR", "error": "Authentication required. Please visit the URL to log in:"}))
+        self.assertEqual(envelope.status, "BLOCKED")
+        self.assertEqual(envelope.reason, "authentication_required")
+
     def test_all_adapters_do_not_hardcode_model_by_default(self):
         for adapter in [ClaudeAdapter(), CodexAdapter(), AgyAdapter(), OpenCodeAdapter()]:
             argv = adapter.build_argv(self.workspace, self.config, "Document")
@@ -110,6 +136,24 @@ class AdapterTests(unittest.TestCase):
         auth = AgyAdapter().parse_output(json.dumps({"status": "ERROR", "response": "authentication required"}))
         self.assertEqual(waiting.status, "BLOCKED")
         self.assertEqual(auth.status, "BLOCKED")
+
+    def test_agy_denied_tool_with_success_is_recovered(self):
+        envelope = AgyAdapter().parse_output(json.dumps({
+            "status": "SUCCESS",
+            "response": "",
+            "denied_actions": [{"action": "command", "display_name": "Bash"}],
+        }))
+        self.assertEqual(envelope.status, "SUCCESS")
+        self.assertIn("permission_denied_recovered", envelope.reason)
+
+    def test_agy_denied_tool_without_success_is_blocked(self):
+        envelope = AgyAdapter().parse_output(json.dumps({
+            "status": "ERROR",
+            "response": "",
+            "denied_actions": [{"action": "command", "display_name": "Bash"}],
+        }))
+        self.assertEqual(envelope.status, "BLOCKED")
+        self.assertEqual(envelope.reason, "permission_denied")
 
     def test_opencode_json_events_ignore_intermediate_text(self):
         stdout = "\n".join([

@@ -317,7 +317,7 @@ def start_run(
     )
     lifecycle.transition_run(run, "QUEUED", reason="registered")
     runner = subprocess.Popen(
-        [sys.executable, "-I", str(Path(__file__).resolve().parents[1] / "arena.py"), "_run", run.manifest["run_id"], "--root", str(root)],
+        [sys.executable, "-I", "-X", "utf8", str(Path(__file__).resolve().parents[1] / "arena.py"), "_run", run.manifest["run_id"], "--root", str(root)],
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,

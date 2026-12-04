@@ -92,7 +92,9 @@ def parse_worker_result(
             )
             return parsed
         try:
-            candidate = json.loads(raw_bytes.decode("utf-8"))
+            # utf-8-sig tolerates the BOM Windows PowerShell prepends (main 625637c);
+            # v3 keeps the byte-size guard above.
+            candidate = json.loads(raw_bytes.decode("utf-8-sig"))
             parsed.parse_status = "file"
         except (json.JSONDecodeError, UnicodeDecodeError):
             parsed.file_error = "invalid_json"
@@ -208,7 +210,11 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
             if record.event["kind"] == "RESULT_FROZEN":
                 frozen_attempts.add(str(record.payload.get("attempt_id")))
     valid_count = 0
-    integrity_failed = bool(run.manifest.get("integrity_events"))
+    # Run-scoped integrity events (setup, interruption, cancel, judge packet) veto
+    # the whole race. Worker-scoped events (a single worker's freeze failure) only
+    # affect that worker, which is excluded through verification_status below.
+    integrity_events = run.manifest.get("integrity_events") or []
+    integrity_failed = any("worker" not in event for event in integrity_events)
     for worker_id, worker in run.manifest["workers"].items():
         parsed = parse_worker_result(run, worker_id, schema_path, str(worker.get("final_message") or ""))
         worker["parse_status"] = parsed.parse_status
