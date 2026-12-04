@@ -357,7 +357,7 @@
       "automated_status": "SUITE_GREEN_702_OK",
       "real_env_status": "NOT_RUN",
       "attempt": 2,
-      "commit": null,
+      "commit": "5c2cb0e",
       "evidence_refs": [
         "final-report.md",
         "red-evidence.md"
