@@ -75,25 +75,20 @@ is N/A without it, never 0.
     # TP per candidate: confirmed points UNIQUE to that candidate (dedup by
     # frozen point). Contested points (multiple confirmed candidates) are
     # ambiguous — counted unresolved, never TP, never FP.
-    # TP deduped by (candidate, point): one candidate's duplicateclaim on the
-    # same point counts ONCE (05:22 去重 by point per candidate).
-    tp_pairs = {(m.candidate, m.point_id) for m in mappings if m.human_status == "confirmed"}
-    tp = len(tp_pairs)
-    # FP deduped by (candidate, point) as well — same unit as TP.
-    fp_pairs = {(m.candidate, m.point_id) for m in rejected}
-    fp = len(fp_pairs)
+    # Cohort-level dedup by frozen point (spec 05:22): a point confirmed by
+    # anyone counts once; contested points (multiple candidates, no decision)
+    # are unresolved; rejected mappings count FP per point (frozen unit).
+    confirmed_points = {m.point_id for m in mappings if m.human_status == "confirmed"}
+    tp = len(confirmed_points)
+    fp_points = {m.point_id for m in rejected}
+    fp = len(fp_points)
     precision = (tp / (tp + fp)) if (tp + fp) else None
     if verified_points is None:
         recall = None  # FN needs the oracle point set; honest N/A, never invented
     else:
-        # FN per candidate: oracle points this candidate failed to confirm,
-        # summed across candidates (cohort level; per-candidate views use
-        # the same mapping inputs per candidate).
-        fn = sum(
-            len(set(verified_points) - {m.point_id for m in mappings
-                                       if m.human_status == "confirmed" and m.candidate == cand})
-            for cand in {m.candidate for m in mappings}
-        )
+        # FN: oracle points nobody confirmed (cohort level; per-candidate
+        # views divide by candidate)
+        fn = len(set(verified_points) - confirmed_points)
         recall = (tp / (tp + fn)) if (tp + fn) else None
     return {
         "precision": precision,

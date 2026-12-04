@@ -60,6 +60,15 @@ class TrackTests(unittest.TestCase):
         self.assertTrue(trial["seed_deviation"])
         self.assertFalse(trial["frozen_comparable"])
 
+    def test_trial_case_must_be_in_track(self):
+        # I6: a trial may not attach a case the track does not reference.
+        from arena.benchmark.track import TrialError, create_trial
+
+        self._track()
+        with self.assertRaises(TrialError):
+            create_trial(self.root, track_id="audit-track", version="1.0.0",
+                        case_id="foreign-case", seed=1)
+
     def test_invalid_status_refused(self):
         self._track()
         with self.assertRaises(TrialError):

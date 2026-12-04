@@ -24,7 +24,7 @@ class FormulaTests(unittest.TestCase):
             MappingInput("w2", "p3", "unresolved"),
         ]
         result = precision_recall(mappings)
-        self.assertEqual(result["tp"], 3)   # per candidate: 3 confirmed mappings
+        self.assertEqual(result["tp"], 2)   # p1 contested, p2 unique: cohort dedup
         self.assertEqual(result["fp"], 0)   # FP comes from rejected mappings
         self.assertEqual(result["unresolved"], 1)
         self.assertAlmostEqual(result["precision"], 1.0)
@@ -99,14 +99,14 @@ if __name__ == "__main__":
 class ReviewerSemanticsTests(unittest.TestCase):
     """Round-2 review P0-A: per-candidate TP semantics + recall coherence."""
 
-    def test_precision_counts_each_candidate_hit(self):
-        # Both candidates finding point p1 counts as hits for both (per-candidate).
+    def test_precision_dedups_points_at_cohort_level(self):
+        # Spec 05:22: TP/FP deduped by frozen point (cohort level).
         mappings = [
             MappingInput("w1", "p1", "confirmed"),
             MappingInput("w2", "p1", "confirmed"),
         ]
         result = precision_recall(mappings, verified_points=["p1"])
-        self.assertEqual(result["tp"], 2)  # per candidate, not deduped away
+        self.assertEqual(result["tp"], 1)  # one point, deduped
         self.assertEqual(result["fp"], 0)
         self.assertAlmostEqual(result["recall"], 1.0)
 

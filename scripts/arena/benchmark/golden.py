@@ -221,6 +221,22 @@ refused; the oracle hash must match the persisted current version.
     # reviewed content hash to the SAME frozen content.
     if oracle_reviewed_hash != _oracle_content_hash(persisted):
         raise GoldenPending("oracle_reviewed_hash does not match the proposed oracle content — review the claim text")
+    # D-T03 TOCTOU: a holdout case already referenced by a dev Track may not
+    # become confirmed (the reference would then be a leak).
+    if persisted.get("split") == "holdout":
+        refs_path = track_refs_root(root) / "refs.jsonl"
+        if refs_path.exists():
+            for line in refs_path.read_text().splitlines():
+                if not line.strip():
+                    continue
+                import json as _json
+
+                ref = _json.loads(line)
+                if ref.get("case_id") == case_id and ref.get("version") == version:
+                    raise GoldenEntryRefused(
+                        f"case {case_id}@{version} is referenced by track {ref.get('track_id')} — "
+                        "remove the reference before confirming a holdout case"
+                    )
 
     confirmed = dict(persisted)
     confirmed.update({
@@ -390,9 +406,18 @@ def tombstone(
     authorization_ref: str,
     reason: str,
 ) -> dict:
-    """Mark a golden case deleted (append-only; artifacts stay, discovery stops)."""
+    """Mark a golden case deleted (append-only; artifacts stay, discovery stops).
+
+The (case_id, version) must match an existing CONFIRMED case — a tombstone
+with an empty/unknown version is refused (D2: it must not silently 'succeed').
+"""
     if not authorization_ref or not reason.strip():
         raise GoldenEntryRefused("tombstone requires authorization + reason")
+    if not version:
+        raise GoldenError("tombstone requires the case version")
+    current = _persisted_case(root, case_id, version)
+    if current is None or not current.get("confirmed_once") and not _has_confirmed(root, case_id, version):
+        raise GoldenError(f"case {case_id}@{version} is not confirmed — nothing to tombstone")
     refs = [json.loads(line) for line in (track_refs_root(root) / "refs.jsonl").read_text().splitlines() if line.strip()] if (track_refs_root(root) / "refs.jsonl").exists() else []
     for ref in refs:
         if ref.get("case_id") == case_id and ref.get("version") == version and not ref.get("broken"):

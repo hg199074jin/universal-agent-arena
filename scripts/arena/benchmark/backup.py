@@ -151,7 +151,11 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
     from ..runtime.events import replay as _replay
 
     blocked = []
+    import re as _re
+
     for stream_name in manifest["streams"]:
+        if not isinstance(stream_name, str) or not _re.fullmatch(r"[A-Za-z0-9._-]+\.jsonl", stream_name):
+            raise BackupError(f"unsafe stream name in manifest: {stream_name!r}")
         current = restored / stream_name
         backup = backup_dir / stream_name
         if not backup.is_file() or not current.exists():
@@ -173,8 +177,10 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
             + ", ".join(blocked) + " — back up again first or reconcile manually"
         )
     for stream_name in manifest["streams"]:
-        src = backup_dir / stream_name
-        dest = restored / stream_name
+        src = (backup_dir / stream_name).resolve()
+        dest = (restored / stream_name).resolve()
+        if not src.is_relative_to(backup_dir.resolve()) or not dest.is_relative_to(restored.resolve()):
+            raise BackupError(f"stream path escapes its root: {stream_name}")
         shutil.copy2(src, dest)
         dest.chmod(0o600)
     for artifacts in ("golden", "tracks"):

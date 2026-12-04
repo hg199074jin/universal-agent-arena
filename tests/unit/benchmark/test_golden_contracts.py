@@ -84,8 +84,11 @@ class TwoStepGatesTests(_Case):
                     provenance={"source": "ai_self_eval", "status": "pending"})
 
     def test_tombstone_requires_authorization_and_reason(self):
-        propose(self.root, case_id="case-t", version="1.0.0", input_hash="1" * 64,
+        record = propose(self.root, case_id="case-t", version="1.0.0", input_hash="1" * 64,
                 oracle_version="v1", split="dev", claim="claim text")
+        confirm(self.root, case_id="case-t", version="1.0.0", redaction_confirmed=True,
+                authorization_ref="auth", reason="r", oracle_reviewed_hash=_oracle_content_hash(record),
+                channel="cli_tty", actor="human", human_reviewer="op")
         with self.assertRaises(GoldenEntryRefused):
             tombstone(self.root, case_id="case-t", version="1.0.0",
                      authorization_ref="", reason="")
@@ -186,6 +189,25 @@ class Round2ReviewTests(unittest.TestCase):
                   authorization_ref="a2", reason="obsolete")
         with self.assertRaises(GoldenError):
             show(self.root, case_id="case-t2")
+
+
+    def test_show_emits_unique_oracle_viewed_key(self):
+        # I7: every audit view of the oracle emits ORACLE_VIEWED with a UNIQUE
+        # idempotency key — repeated reads stay auditable, not deduped away.
+        from arena.benchmark.golden import catalog_stream_path
+        from arena.runtime.events import replay as _replay
+
+        propose(self.root, case_id="case-v", version="1.0.0",
+                input_hash="a" * 64, oracle_version="v1", split="dev",
+                claim="viewed twice")
+        show(self.root, case_id="case-v")
+        show(self.root, case_id="case-v")
+        events = [row.event.get("idempotency_key")
+                  for row in _replay(catalog_stream_path(self.root))
+                  if (row.event or {}).get("kind") == "ORACLE_VIEWED"]
+        self.assertEqual(len(events), 2)
+        self.assertEqual(len(set(events)), 2)
+        self.assertTrue(all(k.startswith("oracle-viewed:case-v:1.0.0:") for k in events))
 
 
 if __name__ == "__main__":
