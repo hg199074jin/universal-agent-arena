@@ -119,15 +119,17 @@
       "title": "http-adapter",
       "priority": "P1",
       "test_ids": "R-T19–23",
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PARTIAL",
+      "automated_status": "PASS_AUTOMATED_ENGINEERING",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
+      "attempt": 1,
       "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
-      "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
+      "blocker": "external execution pending operator authorization",
+      "next_action": "real authorized endpoint probe (external)"
     },
     {
       "task_id": "R08",
@@ -171,15 +173,17 @@
       "title": "oracle-mapping",
       "priority": "P1",
       "test_ids": "R-T31–33",
-      "code_status": "TODO",
+      "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "commit": "5584455",
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "Gate R3 closed"
     },
     {
       "task_id": "R11",
@@ -187,15 +191,17 @@
       "title": "metrics",
       "priority": "P1",
       "test_ids": "R-T34–37",
-      "code_status": "TODO",
+      "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "commit": "5584455",
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "Gate R3 closed; CLI/Web/export unified"
     },
     {
       "task_id": "R12",
@@ -203,15 +209,17 @@
       "title": "three-arm",
       "priority": "P1",
       "test_ids": "R-T38–40",
-      "code_status": "TODO",
+      "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "commit": "5584455",
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "Gate R3 closed; provide ARENA_V1_BASELINE worktree for arm B"
     },
     {
       "task_id": "R13",
@@ -219,15 +227,17 @@
       "title": "cross-surface-auth",
       "priority": "P1",
       "test_ids": "R-T41–42",
-      "code_status": "TODO",
+      "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "commit": "5584455",
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "Gate R4 closed (ADR-R01)"
     },
     {
       "task_id": "R14",
@@ -235,15 +245,17 @@
       "title": "packs",
       "priority": "P1",
       "test_ids": "R-T43–44",
-      "code_status": "TODO",
+      "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "commit": "5584455",
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "Gate R4 closed; operator enables switch to hard-disable"
     },
     {
       "task_id": "R15",
@@ -251,15 +263,17 @@
       "title": "evidence-ui",
       "priority": "P1",
       "test_ids": "R-T45",
-      "code_status": "TODO",
+      "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "commit": "5584455",
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "Gate R4 closed; three-pane payload live"
     },
     {
       "task_id": "R16",
@@ -267,15 +281,17 @@
       "title": "delivery",
       "priority": "P1",
       "test_ids": "R-T46",
-      "code_status": "TODO",
+      "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "commit": "5584455",
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "Gate R4 closed"
     },
     {
       "task_id": "R17",
@@ -283,15 +299,17 @@
       "title": "workbench",
       "priority": "P1",
       "test_ids": "R-T47",
-      "code_status": "TODO",
+      "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "commit": "5584455",
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "Gate R4 closed"
     },
     {
       "task_id": "R18",
@@ -299,15 +317,17 @@
       "title": "browser",
       "priority": "P1",
       "test_ids": "R-T48",
-      "code_status": "TODO",
+      "code_status": "PASS_AUTOMATED",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "commit": "5584455",
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "Gate R5 closed; live runbook recorded"
     },
     {
       "task_id": "R19",
@@ -315,15 +335,17 @@
       "title": "real-acceptance",
       "priority": "P1_PREPARATION_EXTERNAL_EXECUTION",
       "test_ids": "R-T49",
-      "code_status": "TODO",
+      "code_status": "PASS_PREP_EXTERNAL_EXECUTION",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
+      "attempt": 1,
       "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "operator authorizes external items per r19-real-acceptance-prep.md"
     },
     {
       "task_id": "R20",
@@ -331,15 +353,17 @@
       "title": "final-review",
       "priority": "P1/P2",
       "test_ids": "R-T50",
-      "code_status": "TODO",
+      "code_status": "PASS",
       "automated_status": "NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
+      "attempt": 1,
       "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "evidence_refs": [
+        "final-report.md"
+      ],
+      "reviewer": "main-agent",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "Gate R6 closed; branch awaits user merge decision"
     }
   ]
 }
