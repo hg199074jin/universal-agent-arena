@@ -579,6 +579,7 @@ def content_input_hash(input_path: Path, *, workspace_type: str = "Document") ->
     produce the same hash. Document: canonical sorted (rel_path, sha256)
     over the input tree (paths excluded from the hash itself); Build: the
     git HEAD + tree hash. Never the absolute local path."""
+    input_path = Path(input_path)
     if workspace_type == "Build" and (input_path / ".git").exists():
         head = subprocess.run(
             ["git", "-C", str(input_path), "rev-parse", "HEAD"],

@@ -156,12 +156,15 @@ class ArenaApp:
             # Reuse a frozen plan: recompute the canonical hash from THIS
             # request and compare — a supplied hash for different task/input/
             # content is refused (C-T01 plan binding).
-            from hashlib import sha256
             from arena.strategy.planner import PlanError as _PlanError
             from arena.strategy.planner import build_execution_plan as _build_plan
             from arena.workspaces import content_input_hash as _content_hash
 
+            if not re.fullmatch(r"[0-9a-f]{64}", str(body.get("plan_hash") or "")):
+                raise ApiError(404, "PLAN_NOT_FOUND", "plan_hash must be a 64-hex fingerprint")
             persisted = Path(self.root) / "plans" / f"{body['plan_hash']}.json"
+            if not persisted.resolve().is_relative_to((Path(self.root) / "plans").resolve()):
+                raise ApiError(404, "PLAN_NOT_FOUND", "plan_hash escapes the plans root")
             if not persisted.is_file():
                 raise ApiError(404, "PLAN_NOT_FOUND", "frozen plan is not persisted for reuse")
             try:
@@ -205,9 +208,9 @@ class ArenaApp:
                 input_path,
                 config=config,
                 workspace_type=workspace_type,
-                review_depth=body.get("review_depth", "Standard"),
                 quick=bool(body.get("quick", False)),
                 rotation=int(body.get("rotation", 0) or 0),
+                review_depth=body.get("review_depth", "Standard"),
                 preflight_report=preflight_report,
                 config_source={"source": resolved.source, "path": resolved.path},
                 pack_ref=pack_ref,
@@ -807,7 +810,13 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         pack_ref = body.get("pack_ref") or body.get("pack")
         # Same defaults as CLI `arena plan` / POST /runs: config-sourced
         # race_type + strategy_budget keep one hash across all three surfaces.
-        resolved = resolve_config(None, root=root)
+        config_path = None
+        if isinstance(body.get("config_ref"), str) and body["config_ref"].strip():
+            try:
+                config_path = Path(resolve_handle(root, body["config_ref"])["path"])
+            except HandleError as exc:
+                raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
+        resolved = resolve_config(config_path, root=root)
         race_type = body.get("race_type") or resolved.config.race_type
         review_depth = body.get("review_depth", "Standard")
         strategy = body.get("strategy") or resolved.config.strategy
@@ -1092,7 +1101,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             run_dir / "events.jsonl",
             f"BUILD_APPLY_{step}",
             {"step": step.lower(), "plan_hash": payload.get("plan_hash"), "ok": True},
-            idempotency_key=key if step != "PLANNED" else key,
+            idempotency_key=key,
             stream_id=run_dir.name,
             run_id=run_dir.name,
         )

@@ -116,6 +116,8 @@ async function renderTask(app) {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     error.textContent = "";
+    // Stale previews must never ride along with a changed form (409 guard).
+    state.previewPlanHash = null;
     const data = new FormData(form);
     const payload = {
       task_text: String(data.get("task_text") || ""),
@@ -131,6 +133,7 @@ async function renderTask(app) {
     };
     try {
       const result = await api("/api/v1/runs", { method: "POST", body: JSON.stringify(payload) });
+      state.previewPlanHash = null;
       showRun(result.run_id);
     } catch (err) {
       error.textContent = `${err.code}: ${err.message}`;

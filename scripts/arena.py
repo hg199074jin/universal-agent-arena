@@ -152,6 +152,10 @@ def main(argv=None) -> int:
     if args.command == "start":
         resolved = resolve_config(args.config, root=args.root)
         config = resolved.config
+        # Phase C: CLI overrides land on the resolved config BEFORE start_run
+        # validates it (a debate config + --review-depth Deep must start).
+        if args.review_depth != "Standard":
+            config.review_depth = args.review_depth
         # Phase C: strategy override from the CLI (validated by argparse choices).
         if args.strategy != "race":
             config.strategy = args.strategy

@@ -39,7 +39,7 @@ def record_escalation(
     """Versioned escalation record; refuses once the verdict is frozen."""
     if trigger not in ESCALATION_TRIGGERS:
         raise EscalationError(f"unknown escalation trigger: {trigger}")
-    if run_state in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED"}:
+    if run_state in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED", "INTEGRATION_REJECTED"}:
         raise EscalationError(f"escalation refused: run state {run_state} is terminal")
     root = Path(run_dir)
     existing = []

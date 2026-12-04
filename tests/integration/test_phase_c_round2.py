@@ -484,3 +484,105 @@ class IntegrateGuardTests(_Case):
         run_id = start_run(self.root, self.task, self.source, _config("race", ("claude",)))
         result = self._cli("integrate", run_id, "--decision", "accept", "--reason", "x")
         self.assertEqual(result.returncode, 2)
+
+
+class DeepReviewEntryTests(_Case):
+    """Round-5 (P1): CLI/Web review_depth='Deep' must land on the frozen plan."""
+
+    def _config_file(self, strategy="debate"):
+        config = default_config()
+        config.strategy = strategy
+        if strategy == "debate":
+            # A debate config must declare Deep in-file (validate() enforces
+            # it); --review-depth is an additional CLI override.
+            config.review_depth = "Deep"
+        config.agents = {"claude": AgentConfig(command=str(FAKE), enabled=True),
+                         "codex": AgentConfig(command=str(FAKE), enabled=True)}
+        path = self.root / f"{strategy}-config.json"
+        path.write_text(json.dumps(config.to_dict()))
+        return path
+
+    def test_cli_deep_debate_starts_and_freezes_deep(self):
+        import subprocess
+
+        result = subprocess.run(
+            [sys.executable, str(CLI), "start", "--task", str(self.task), "--input", str(self.source),
+             "--config", str(self._config_file()), "--strategy", "debate",
+             "--review-depth", "Deep", "--root", str(self.root)],
+            capture_output=True, text=True, timeout=180,
+            env={"PYTHONPATH": "scripts"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        run_id = json.loads(result.stdout)["run_id"]
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(manifest["execution_plan"]["review_depth"], "Deep")
+        final = wait_run(self.root, run_id, timeout=180)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+
+    def test_cli_deep_hybrid_plan_hash_matches_web(self):
+        from arena.strategy.planner import build_execution_plan
+        from arena.workspaces import content_input_hash
+
+        config_path = self._config_file("hybrid")
+        expected = build_execution_plan(
+            task_text=TASK,
+            input_hash=content_input_hash(self.source, workspace_type="Document"),
+            workspace_type="Document",
+            race_type=default_config().race_type,
+            review_depth="Deep",
+            strategy="hybrid",
+            permissions={},
+            limits={},
+            risk=None,
+            pack_ref=None,
+            strategy_budget=default_config().strategy_budget,
+        )
+        result = subprocess.run(
+            [sys.executable, str(CLI), "start", "--task", str(self.task), "--input", str(self.source),
+             "--config", str(config_path), "--strategy", "hybrid",
+             "--review-depth", "Deep", "--plan-hash", expected["plan_hash"],
+             "--root", str(self.root)],
+            capture_output=True, text=True, timeout=180,
+            env={"PYTHONPATH": "scripts"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        run_id = json.loads(result.stdout)["run_id"]
+        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
+        self.assertEqual(manifest["execution_plan"]["review_depth"], "Deep")
+        self.assertEqual(manifest["execution_plan"]["plan_hash"], expected["plan_hash"])
+
+    def test_over_cap_usage_keeps_event_and_record(self):
+        from arena.review.budget import BudgetError
+        from arena.runner import _record_run_usage
+        from arena.strategy.budget import strategy_ledger
+
+        run_dir = self.root / "runs" / "synthetic-run"
+        run_dir.mkdir(parents=True)
+        config = default_config()
+        config.strategy_budget = {"race": {"logical_calls": 1, "hard_cap": 1}}
+        manifest = {
+            "run_id": "synthetic-run", "strategy": "race",
+            "workers": {"w1": {}, "w2": {}},
+            "config": {"max_concurrency": 2,
+                       "strategy_budget": {"race": {"logical_calls": 1, "hard_cap": 1}}},
+        }
+        (run_dir / "manifest.json").write_text(json.dumps(manifest))
+
+        class _Run:
+            pass
+
+        synthetic = _Run()
+        synthetic.run_dir = run_dir
+        synthetic.manifest = manifest
+
+        # record() raises BudgetError past the cap; the helper must still emit.
+        ledger = strategy_ledger("race", config)
+        with self.assertRaises(BudgetError):
+            ledger.record(logical_stage_calls=2)
+        self.assertTrue(ledger.budget_reached("logical_stage_calls"))
+
+        _record_run_usage(synthetic, self.root, "race")
+        events = [json.loads(l) for l in (run_dir / "events.jsonl").read_text().splitlines() if l.strip()]
+        self.assertIn("STRATEGY_BUDGET_REACHED", {e.get("kind") for e in events})
+        usage_records = [json.loads(l) for l in (run_dir / "usage.jsonl").read_text().splitlines() if l.strip()]
+        self.assertEqual(len(usage_records), 1)

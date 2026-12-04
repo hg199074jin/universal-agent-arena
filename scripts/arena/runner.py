@@ -79,13 +79,19 @@ def start_run(
     pack_ref: str | None = None,
 ) -> str:
     root = Path(root).resolve()
-    config = config or default_config()
-    config.validate()
+    # Normalize the EFFECTIVE review depth onto a private config copy BEFORE
+    # validate(): CLI/Web entry points pass --review-depth/Deep as a keyword
+    # argument; without this a debate+Deep start crashes on validate and
+    # review/team/hybrid+Deep freezes a Standard plan hash (C-T01 mismatch).
+    config = copy.deepcopy(config or default_config())
     if review_depth not in (None, "Standard", "Deep"):
         raise ConfigError("review_depth must be Standard or Deep")
-    if review_depth == "Deep" and config.strategy not in {"review", "debate", "team", "hybrid"}:
+    if review_depth is not None:
+        config.review_depth = review_depth
+    config.validate()
+    if config.review_depth == "Deep" and config.strategy not in {"review", "debate", "team", "hybrid"}:
         raise ConfigError("Deep review requires strategy=review, debate, team or hybrid (config gate)")
-    if review_depth == "Standard" and config.strategy == "debate":
+    if config.review_depth == "Standard" and config.strategy == "debate":
         raise ConfigError("debate strategy requires review_depth=Deep")
     if config.model_expectations and preflight_report is None:
         # CLI-only callers may skip the CLI-level preflight; never start without one.
@@ -95,9 +101,9 @@ def start_run(
     task_text = Path(task_path).read_text()
     workspace_type = workspace_type or config.workspace_type
     selected = select_workers(config, quick=quick, rotation=rotation)
-    run_config = copy.deepcopy(config)
-    for name, agent in run_config.agents.items():
+    for name, agent in config.agents.items():
         agent.enabled = name in selected
+    run_config = config
     run = create_run(
         root,
         task_sha256=hashlib.sha256(task_text.encode()).hexdigest(),
@@ -1372,7 +1378,13 @@ def _record_run_usage(run, root, strategy: str) -> None:
 
         ledger = strategy_ledger(strategy, run_config_for_ledger(run))
         observed_calls = len(run.manifest.get("workers") or {})
-        ledger.record(logical_stage_calls=observed_calls)
+        # record() raises BudgetError once the cap is exceeded, but it has
+        # already flagged the metric as reached — the over-cap event and the
+        # usage record must still be emitted (C-T07 honest accounting).
+        try:
+            ledger.record(logical_stage_calls=observed_calls)
+        except Exception:
+            pass
         if ledger.budget_reached("logical_stage_calls"):
             from .runtime.events import append as append_event
 
