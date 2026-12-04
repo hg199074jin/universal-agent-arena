@@ -105,3 +105,12 @@ web 仅 loopback（--host 默认 127.0.0.1，非 loopback 拒绝；port=0 自动
 - `GET /api/v1/agents`：安全能力视图（不透传命令/凭据/私有路径）；session 校验（不按 run 授权）。
 - `POST /api/v1/runs/{id}/escalate`：版本化升级；版本化升级；409 STATE_CONFLICT（终态）/ ESCALATION_REFUSED；budget_delta 须 authorization_ref。
 - 所有突变端点继承 A 的 session/Origin/CSRF/版本断言。
+
+## Phase D（黄金集 / Track / 指标 / 报告）
+
+- `POST /api/v1/golden-cases`：propose（pending）；`POST /api/v1/golden-cases/{id}/confirm`：两步人工确认（会话/CSRF/Origin；actor 通道推导，请求体 actor_type 不被信任；reason/redaction/authorization/oracle_reviewed_hash 绑定；409 GOLDEN_PENDING / 422 GOLDEN_ENTRY_REFUSED）。
+- `GET /api/v1/golden-cases/{id}/oracle`：已确认案例的 oracle 文本（会话授权；ORACLE_VIEWED 审计；tombstoned 404）。
+- `POST /api/v1/golden-cases/{id}/tombstone`：authorization_ref + reason；被 Track 引用 → 409 GOLDEN_REFERENCED。
+- `GET /api/v1/tracks`、`POST /api/v1/tracks`（冻结 case_refs/rubric/acceptance/trial_policy；split=dev|holdout；holdout 禁入 dev Track）、`POST /api/v1/tracks/{id}/trials`（case 须在 Track 内；seed 偏离 → frozen_comparable=False；失败保留）。
+- `GET /api/v1/history/metrics`：cohort 分列快照（metric_definition_version、legacy V1 隔离、未知如实）。
+- 备份/恢复/报告导出：CLI-only（`arena backup` / `arena tracks` / `arena history`），不开放 Web 命令接口。

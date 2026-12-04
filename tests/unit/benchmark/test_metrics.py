@@ -24,10 +24,10 @@ class FormulaTests(unittest.TestCase):
             MappingInput("w2", "p3", "unresolved"),
         ]
         result = precision_recall(mappings)
-        self.assertEqual(result["tp"], 1)   # p2 unique
-        self.assertEqual(result["fp"], 1)   # p1 contested
+        self.assertEqual(result["tp"], 1)   # p2 uniquely verified; p1 contested
+        self.assertEqual(result["fp"], 0)   # FP comes from rejected mappings
         self.assertEqual(result["unresolved"], 1)
-        self.assertAlmostEqual(result["precision"], 0.5)
+        self.assertAlmostEqual(result["precision"], 1.0)
 
     def test_precision_na_without_denominator(self):
         result = precision_recall([])
@@ -39,12 +39,13 @@ class FormulaTests(unittest.TestCase):
             MappingInput("w1", "p1", "confirmed"),
             MappingInput("w1", "p2", "confirmed"),
             MappingInput("w2", "p3", "confirmed"),
+            MappingInput("w2", "p1", "confirmed"),  # shared point: not unique
         ]
         result = unique_contribution(mappings)
         rows = {r["candidate"]: r for r in result["rows"]}
-        self.assertEqual(rows["w1"]["unique_points"], 2)
+        self.assertEqual(rows["w1"]["unique_points"], 1)  # only p2 is exclusive to w1
         self.assertEqual(rows["w1"]["denominator"], 3)
-        self.assertAlmostEqual(rows["w1"]["share"], 2 / 3)
+        self.assertAlmostEqual(rows["w1"]["share"], 1 / 3)
 
     def test_win_rate_excludes_non_rankable_strategies(self):
         for strategy in ("review", "team"):

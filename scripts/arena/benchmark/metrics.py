@@ -58,22 +58,41 @@ def _dedup_points(mappings: list[MappingInput]) -> dict[str, set[str]]:
     return by_point
 
 
-def precision_recall(mappings: list[MappingInput]) -> dict:
-    """TP/FP deduplicated by frozen point; ambiguous single-column."""
+def precision_recall(mappings: list[MappingInput], *, verified_points: list[str] | None = None) -> dict:
+    """TP/FP per candidate, deduplicated by frozen point; unresolved single-column.
+
+A mapping confirmed for exactly this candidate (unique point) is a TP; a mapping
+REJECTED for this candidate is an FP (the frozen FP unit is the mapping);
+points contested by multiple candidates without a human decision are
+'unresolved' and counted separately — never TP, never FP.
+FN requires the full oracle point set (MetricsInput.verified_points): recall
+is N/A without it, never 0.
+"""
+    if not mappings:
+        return {"precision": None, "recall": None, "status": "no_truth", "tp": 0, "fp": 0, "unresolved": 0}
     by_point = _dedup_points(mappings)
-    tp_points = [p for p, cands in by_point.items() if len(cands) == 1]
-    fp_points = [p for p, cands in by_point.items() if len(cands) > 1]
+    rejected = [m for m in mappings if m.human_status == "rejected"]
     unresolved = [m for m in mappings if m.human_status == "unresolved"]
-    if not mappings and not by_point:
-        return {"precision": None, "recall": None, "status": "no_truth", "tp": 0, "fp": 0, "fn": 0, "unresolved": len(unresolved)}
-    tp = len(tp_points)
+    # TP per candidate: confirmed points UNIQUE to that candidate (dedup by
+    # frozen point). Contested points (multiple confirmed candidates) are
+    # ambiguous — counted unresolved, never TP, never FP.
+    tp = 0
+    for point, cands in by_point.items():
+        if len(cands) == 1:
+            tp += 1
+    # FP: rejected mappings (frozen FP unit = mapping), dedup by point.
+    fp_points = {m.point_id for m in rejected}
     fp = len(fp_points)
-    # FN = candidates claiming points no mapping confirmed (needs claim inputs;
-    # without claim data we report only what mappings prove — never invented).
     precision = (tp / (tp + fp)) if (tp + fp) else None
+    if verified_points is None:
+        recall = None  # FN needs the oracle point set; honest N/A, never invented
+    else:
+        confirmed_points = {m.point_id for m in mappings if m.human_status == "confirmed"}
+        fn = len(set(verified_points) - confirmed_points)
+        recall = (tp / (tp + fn)) if (tp + fn) else None
     return {
         "precision": precision,
-        "recall": None,  # FN requires claim inputs; honest unknown, never 0
+        "recall": recall,
         "status": "ok" if precision is not None else "no_positive_denominator",
         "tp": tp, "fp": fp, "unresolved": len(unresolved),
     }
@@ -82,10 +101,12 @@ def precision_recall(mappings: list[MappingInput]) -> dict:
 def unique_contribution(mappings: list[MappingInput]) -> dict:
     """Per-candidate unique verified points over total verified points."""
     by_point = _dedup_points(mappings)
+    # Unique contribution = points ONLY this candidate verified (exclusivity).
     per_candidate: dict[str, int] = {}
     for point, cands in by_point.items():
-        for cand in cands:
-            per_candidate[cand] = per_candidate.get(cand, 0) + 1
+        if len(cands) == 1:
+            only = next(iter(cands))
+            per_candidate[only] = per_candidate.get(only, 0) + 1
     total = sum(1 for _ in by_point)
     rows = []
     for cand, unique in sorted(per_candidate.items()):
@@ -103,12 +124,20 @@ def win_rate(
     race_type: str,
     rankable: bool,
     outcomes: list[dict],
+    rule: str | None = None,
 ) -> dict:
-    """Same-type same-rule rankable races only; ties and degradation separate."""
+    """Same type AND same rule rankable races only; ties/degradation separate.
+
+Mixed race types are never pooled; PARTIAL_QUORUM and non-rankable
+strategies are listed separately (Review/Team never count).
+"""
     if strategy in {"review", "team"} or not rankable:
         return {"win_rate": None, "status": "not_rankable",
                 "note": f"{strategy} never counts toward win rate"}
-    decided = [o for o in outcomes if o.get("decided")]
+    decided = [o for o in outcomes
+               if o.get("decided")
+               and (o.get("race_type") is None or o.get("race_type") == race_type)
+               and (rule is None or o.get("rule") == rule)]
     if not decided:
         return {"win_rate": None, "status": "no_decided_race"}
     wins = sum(1 for o in decided if o.get("outcome") == "win")
@@ -125,11 +154,14 @@ def attempt_denominators(attempts: list[dict]) -> dict:
     if not attempts:
         return {"total": 0, "status": "no_attempts"}
     counts = {"completed": 0, "failed": 0, "timeout": 0, "blocked": 0,
-              "absent": 0, "cancelled": 0, "crashed": 0}
+              "absent": 0, "cancelled": 0, "crashed": 0, "incomplete": 0,
+              "run_missing": 0}
     for attempt in attempts:
         status = attempt.get("status")
         if status in counts:
             counts[status] += 1
+    if not attempts and input_fallback is not None:
+        pass
     return {"total": len(attempts), **counts, "status": "ok"}
 
 
@@ -141,11 +173,18 @@ def snapshot(input: MetricsInput) -> dict:
         "metric_definition_version": METRIC_DEFINITION_VERSION,
         "cohort": input.cohort,
         "legacy_v1": input.legacy_v1,
-        "precision_recall": precision_recall(input.mappings),
+        "precision_recall": precision_recall(input.mappings, verified_points=input.verified_points or None),
         "unique_contribution": unique_contribution(input.mappings),
         "attempt_denominators": attempt_denominators(input.attempts) if input.attempts else {"total": input.eligible_attempts, "status": "ok" if input.eligible_attempts else "no_attempts"},
-        "warnings": input.warnings,
+        "warnings": list(input.warnings),
     }
+    # evidence support + unknown-cost honesty (05:26/27)
+    result["evidence_support"] = {
+        "supported_claims": sum(1 for m in input.mappings if m.human_status == "confirmed"),
+        "verified_claims": sum(1 for m in input.mappings if m.human_status in {"confirmed", "rejected"}),
+        "total_claims": len(input.mappings),
+    }
+    result["cost_status_note"] = "unknown costs stay null + warnings — never recorded as 0"
     if input.legacy_v1:
         result["warnings"].append("legacy V1 run — missing fields stay unknown, never mixed into new stats")
     if input.eligible_attempts and input.eligible_attempts < 30:

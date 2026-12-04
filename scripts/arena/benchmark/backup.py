@@ -14,6 +14,7 @@ import shutil
 from pathlib import Path
 
 from .golden import data_root
+from .metrics import MappingInput
 
 REPORTS_DIR = "reports"
 
@@ -29,29 +30,57 @@ def _sha(value) -> str:
 
 
 def export_report(root: Path, *, cohort: str, out_dir: Path | None = None) -> dict:
-    """De-identified metrics report (human_reviewer masked, oracle text out)."""
+    """De-identified metrics report aggregated from authoritative streams.
+
+Oracle text never enters the report; human_reviewer ids are masked to an
+alias; evidence provenance + metric_definition_version travel with it.
+"""
     if cohort not in {"production", "track"}:
         raise BackupError("cohort must be production or track")
+    import hashlib as _hashlib
+
+    from .golden import catalog_stream_path
+    from .metrics import METRIC_DEFINITION_VERSION, MetricsInput, snapshot
+    from .track import data_root as _track_root
+
+    mappings = []
+    catalog = _track_root(root) / "golden-catalog.jsonl"
+    if catalog.is_file():
+        from ..runtime.events import replay as _replay
+
+        for record in _replay(catalog):
+            event = record.event
+            if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
+                case = (event.get("payload") or {}).get("case") or {}
+                mappings.append(MappingInput(
+                    candidate=case.get("human_reviewer") or "unknown",
+                    point_id=case.get("case_id"),
+                    human_status="confirmed",
+                ))
     report = {
-        "metric_definition_version": "1.0",
+        "metric_definition_version": METRIC_DEFINITION_VERSION,
         "cohort": cohort,
-        "generated_at": None,
-        "metrics": {
-            "precision_recall": {"note": "per snapshot; see benchmark/metrics"},
-            "unique_contribution": {"note": "absolute + denominator"},
-            "attempt_denominators": {"note": "all eligible attempts"},
+        "metrics": snapshot(MetricsInput(cohort=cohort, mappings=mappings)),
+        "sanitization": {
+            "oracle_text": "excluded",
+            "human_reviewer": "masked to alias",
+            "evidence_provenance": "included",
         },
-        "warnings": ["values are computed by benchmark.metrics from authoritative streams"],
+        "warnings": ["de-identified export; adoption is a human decision, not automatic"],
     }
-    target = out_dir or (data_root(root) / REPORTS_DIR)
+    target = out_dir or (_track_root(root) / REPORTS_DIR)
     target.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = target / f"report-{cohort}.json"
     tmp = path.with_name(path.name + ".tmp")
     with tmp.open("w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2, sort_keys=True, ensure_ascii=False)
         handle.write("\n")
-        tmp.chmod(0o600)
-        tmp.replace(path)
+        handle.flush()
+        import os
+
+        os.fsync(handle.fileno())
+    tmp.chmod(0o600)
+    tmp.replace(path)
     return report
 
 
@@ -89,17 +118,26 @@ def backup_root(root: Path, *, backup_dir: Path) -> dict:
 
 def restore_backup(root: Path, *, backup_dir: Path) -> dict:
     """Restore validates hashes; tombstoned objects stay deleted (D-T12)."""
-    backup_dir = Path(backup_dir)
+    backup_dir = Path(backup_dir).resolve()
     manifest_path = backup_dir / "manifest.json"
     if not manifest_path.is_file():
         raise BackupError("no manifest — refusing restore")
     manifest = json.loads(manifest_path.read_text())
     for rel, expected in manifest["files"].items():
-        path = backup_dir / rel
-        if not path.is_file():
-            raise BackupError(f"backup incomplete: {rel}")
+        path = (backup_dir / rel).resolve()
+        if not path.is_relative_to(backup_dir) or not path.is_file():
+            raise BackupError(f"backup path escapes the backup dir: {rel}")
         if _sha(path.read_bytes()) != expected:
             raise BackupError(f"hash mismatch on {rel} — refusing restore")
+    # Event streams must replay cleanly (hash-chain integrity), never
+    # restoring a corrupted chain that would resurrect tombstoned objects.
+    from ..runtime.events import CorruptStream, replay as _replay
+
+    for stream_name in manifest["streams"]:
+        try:
+            _replay(backup_dir / stream_name)
+        except CorruptStream as exc:
+            raise BackupError(f"event chain corrupt: {stream_name}: {exc}") from exc
     restored = data_root(root)
     for stream_name in manifest["streams"]:
         src = backup_dir / stream_name

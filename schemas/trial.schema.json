@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena trial",
+  "type": "object",
+  "required": ["trial_id", "track_id", "track_version", "case_id", "config_fingerprint", "status"],
+  "properties": {
+    "trial_id": {"type": "string"},
+    "track_id": {"type": "string"},
+    "track_version": {"type": "string"},
+    "case_id": {"type": "string"},
+    "run_id": {"type": ["string", "null"]},
+    "seed": {"type": ["integer", "null"]},
+    "seed_deviation": {"type": "boolean"},
+    "environment": {"type": "object"},
+    "config_fingerprint": {"type": "string"},
+    "observed_model": {"type": ["string", "null"]},
+    "observed_cli_version": {"type": ["string", "null"]},
+    "provider": {"type": ["string", "null"]},
+    "effort": {"type": ["string", "null"]},
+    "permissions": {"type": "object"},
+    "pack_ref": {"type": ["string", "null"]},
+    "pack_hash": {"type": ["string", "null"]},
+    "rubric_hash": {"type": ["string", "null"]},
+    "oracle_version": {"type": ["string", "null"]},
+    "frozen_comparable": {"type": "boolean"},
+    "status": {"type": "string", "enum": ["completed", "failed", "timeout", "blocked", "absent", "cancelled", "crashed", "incomplete"]},
+    "failures": {"type": "array", "items": {"type": "object"}},
+    "tier": {"type": ["string", "null"]},
+    "recorded_at": {"type": "string"}
+  }
+}

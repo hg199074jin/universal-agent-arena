@@ -953,21 +953,38 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         return 201, {"pack_id": pack_id, "version": version, "path": str(target.relative_to(root))}
 
     def _history_metrics_impl(self, session):
-        """GET /history/metrics: cohort-split metrics with visible unknowns."""
+        """GET /history/metrics: cohort-split snapshots aggregated from the
+        authoritative catalog + trial streams (unknowns stay visible)."""
+        import arena.benchmark.golden as golden
         import arena.benchmark.metrics as metrics
+        from ..runtime.events import replay as _replay
 
-        snapshot_payload = {
-            "metric_definition_version": metrics.METRIC_DEFINITION_VERSION,
-            "cohort": "production",
-            "legacy_v1": False,
-            "precision_recall": {"precision": None, "recall": None,
-                                "status": "no_truth", "note": "no mappings recorded yet"},
-            "unique_contribution": {"rows": [], "total_verified_points": 0,
-                                   "status": "no_verified_points"},
-            "attempt_denominators": {"total": 0, "status": "no_attempts"},
-            "warnings": ["aggregate from authoritative streams via benchmark.metrics"],
-        }
-        return {"cohorts": [snapshot_payload], "history_page": "rendered server-side minimal"}
+        root = self.app.root
+        cohorts = []
+        for cohort_name in ("production", "track"):
+            mappings, attempts, verified_points = [], [], []
+            catalog = root / "benchmark" / "tracks-catalog.jsonl"
+            if catalog.is_file():
+                for record in _replay(catalog):
+                    event = record.event
+                    if event.get("kind") == "TRIAL_CREATED":
+                        attempts.append({"status": (event.get("payload") or {}).get("status", "incomplete")})
+            confirmed = 0
+            golden_catalog = root / "benchmark" / "golden-catalog.jsonl"
+            if golden_catalog.is_file():
+                for record in _replay(golden_catalog):
+                    event = record.event
+                    if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
+                        confirmed += 1
+                        case = (event.get("payload") or {}).get("case") or {}
+                        verified_points.append(case.get("point_id") or case.get("case_id"))
+            snapshot = metrics.snapshot(metrics.MetricsInput(
+                cohort=cohort_name, eligible_attempts=len(attempts),
+                attempts=attempts, verified_points=verified_points,
+            ))
+            snapshot["confirmed_golden_cases"] = confirmed
+            cohorts.append(snapshot)
+        return {"cohorts": cohorts, "metric_definition_version": metrics.METRIC_DEFINITION_VERSION}
 
     def _golden_propose_impl(self, session, body: dict):
         """POST /golden-cases: propose (pending) — Web interactive session only."""
@@ -984,6 +1001,8 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 claim=str(body.get("claim") or ""),
                 project_id=body.get("project_id"),
                 task_family=body.get("task_family"),
+                near_duplicate_key=body.get("near_duplicate_key"),
+                provenance=body.get("provenance"),
             )
         except golden.GoldenError as exc:
             code = "SPLIT_LEAK_RISK" if isinstance(exc, golden.GoldenLeakRisk) else "GOLDEN_ENTRY_REFUSED"

@@ -29,6 +29,21 @@ class WebGoldenTests(unittest.TestCase):
         self.thread.join(timeout=5)
         self.tmp.cleanup()
 
+    def _raw_request(self, method, path, body=None):
+        import http.client
+
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        payload = json.dumps(body) if body is not None else None
+        headers = {"Content-Type": "application/json", "Origin": self.base}
+        if self.cookie:
+            headers["Cookie"] = self.cookie
+        # deliberately NO X-CSRF-Token
+        connection.request(method, path, body=payload, headers=headers)
+        response = connection.getresponse()
+        raw = response.read()
+        connection.close()
+        return response.status, (json.loads(raw.decode()) if raw else {}), {}
+
     def request(self, method, path, body=None):
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
         payload = json.dumps(body) if body is not None else None
@@ -96,6 +111,27 @@ class WebGoldenTests(unittest.TestCase):
     def test_unauthorized_session_refused(self):
         status, body, _ = self._propose()
         self.assertEqual(status, 401)
+
+
+    def test_confirm_requires_csrf_and_origin(self):
+        self._login()
+        # propose first
+        status, _, _ = self._propose()
+        self.assertEqual(status, 201)
+        # no CSRF token -> refused
+        connection = self._raw_request("POST", "/api/v1/golden-cases/web-case/confirm", {
+            "version": "1.0.0", "redaction_confirmed": True, "authorization_ref": "a",
+            "reason": "r", "oracle_reviewed_hash": "0" * 64,
+        })
+        self.assertEqual(connection[0], 403)
+
+    def test_tombstone_requires_authorization(self):
+        self._login()
+        self._propose()
+        status, body, _ = self.request("POST", "/api/v1/golden-cases/web-case/tombstone", {
+            "version": "1.0.0", "authorization_ref": "", "reason": "",
+        })
+        self.assertEqual(status, 422)
 
 
 if __name__ == "__main__":

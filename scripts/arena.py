@@ -114,6 +114,16 @@ def build_parser() -> argparse.ArgumentParser:
     escalate_parser.add_argument("--trigger", choices=["major_dispute", "insufficient_coverage", "deterministic_failure", "not_acceptance"], default="major_dispute")
     escalate_parser.add_argument("--root", default=".")
 
+    tracks_parser = subparsers.add_parser("tracks", help="List frozen tracks (read-only)")
+    tracks_parser.add_argument("--root", default=".")
+    history_parser = subparsers.add_parser("history", help="Export a de-identified cohort report")
+    history_parser.add_argument("--cohort", required=True, choices=["production", "track"])
+    history_parser.add_argument("--out", default=None)
+    history_parser.add_argument("--root", default=".")
+    backup_parser = subparsers.add_parser("backup", help="Back up the authoritative benchmark streams")
+    backup_parser.add_argument("--backup-dir", required=True)
+    backup_parser.add_argument("--root", default=".")
+
     golden_parser = subparsers.add_parser("golden", help="Golden-case lifecycle (propose/approve/show/tombstone)")
     golden_parser.add_argument("--root", default=".")
     golden_sub = golden_parser.add_subparsers(dest="golden_command", required=True)
@@ -126,6 +136,8 @@ def build_parser() -> argparse.ArgumentParser:
     golden_propose.add_argument("--claim", required=True)
     golden_propose.add_argument("--project-id", default=None)
     golden_propose.add_argument("--task-family", default=None)
+    golden_propose.add_argument("--near-duplicate-key", default=None)
+    golden_propose.add_argument("--provenance-source", default=None, help="provenance source tag")
     golden_approve = golden_sub.add_parser("approve", help="Human-confirm a proposed golden case (TTY only)")
     golden_approve.add_argument("--case-id", required=True)
     golden_approve.add_argument("--version", required=True)
@@ -538,17 +550,46 @@ def main(argv=None) -> int:
         print(json.dumps({"version": record["version"], "trigger": record["trigger"]}, ensure_ascii=False))
         return 0
 
+    if args.command == "tracks":
+        import arena.benchmark.track as _track
+
+        root = Path(args.root)
+        base = root / "benchmark" / "tracks"
+        tracks = []
+        for track_path in sorted(base.glob("*/1.0.0/track.json")) if base.exists() else []:
+            doc = json.loads(track_path.read_text())
+            tracks.append({"track_id": doc["track_id"], "version": doc["version"],
+                          "cases": len(doc["case_refs"]), "track_hash": doc["track_hash"]})
+        print(json.dumps({"tracks": tracks}, ensure_ascii=False))
+        return 0
+
+    if args.command == "history":
+        import arena.benchmark.backup as _backup
+
+        report = _backup.export_report(Path(args.root), cohort=args.cohort, out_dir=Path(args.out) if args.out else None)
+        print(json.dumps({"cohort": report["cohort"], "metric_definition_version": report["metric_definition_version"]}, ensure_ascii=False))
+        return 0
+
+    if args.command == "backup":
+        import arena.benchmark.backup as _backup
+
+        manifest = _backup.backup_root(Path(args.root), backup_dir=Path(args.backup_dir))
+        print(json.dumps({"streams": len(manifest["streams"]), "files": len(manifest["files"])}, ensure_ascii=False))
+        return 0
+
     if args.command == "golden":
         import arena.benchmark.golden as _golden
 
         root = Path(args.root)
         try:
             if args.golden_command == "propose":
+                provenance = {"source": args.provenance_source} if args.provenance_source else None
                 record = _golden.propose(
                     root,
                     case_id=args.case_id, version=args.version, input_hash=args.input_hash,
                     oracle_version=args.oracle_version, split=args.split, claim=args.claim,
                     project_id=args.project_id, task_family=args.task_family,
+                    near_duplicate_key=args.near_duplicate_key, provenance=provenance,
                 )
                 print(json.dumps({"case_id": record["case_id"], "version": record["version"], "status": "pending"}, ensure_ascii=False))
                 return 0

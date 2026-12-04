@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Universal Agent Arena track",
+  "type": "object",
+  "required": ["track_id", "version", "case_refs", "rubric_hash", "acceptance_hash", "trial_policy", "track_hash"],
+  "properties": {
+    "track_id": {"type": "string"},
+    "version": {"type": "string"},
+    "case_refs": {"type": "array", "items": {"type": "object"}},
+    "rubric_hash": {"type": "string"},
+    "acceptance_hash": {"type": "string"},
+    "trial_policy": {"type": "object"},
+    "limits": {"type": "object"},
+    "track_hash": {"type": "string"}
+  }
+}

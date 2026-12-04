@@ -144,6 +144,8 @@ def propose(
         raise GoldenEntryRefused("claim (human oracle text) is required")
     if provenance and provenance.get("source") == "ai_self_eval":
         raise GoldenEntryRefused("AI self-evaluation may not enter the golden set")
+    if (provenance or {}).get("status") == "unresolved":
+        raise GoldenEntryRefused("unresolved proposals must not enter the golden set")
     existing = _load_existing(root, case_id)
     if existing.get("tombstoned"):
         raise GoldenError(f"case {case_id} is tombstoned; historical versions are immutable (revive via a new case_id)")
@@ -209,8 +211,12 @@ refused; the oracle hash must match the persisted current version.
     persisted = _persisted_case(root, case_id, version)
     if persisted is None:
         raise GoldenPending("proposal not found — propose before confirm")
-    if persisted.get("status") == "confirmed":
+    persisted["confirmed_once"] = _has_confirmed(root, case_id, version)
+    if persisted.get("confirmed_once"):
         raise GoldenEntryRefused(f"case {case_id}@{version} is already confirmed")
+    if _is_tombstoned(root, case_id, version):
+        raise GoldenEntryRefused(f"case {case_id}@{version} is tombstoned")
+    _check_split_conflicts(root, persisted, exclude=case_id)
     # The oracle version declared at propose is frozen; confirm binds the
     # reviewed content hash to the SAME frozen content.
     if oracle_reviewed_hash != _oracle_content_hash(persisted):
@@ -258,6 +264,33 @@ def _oracle_hash_of(persisted: dict) -> str:
     return persisted.get("oracle_hash") or _oracle_content_hash(persisted)
 
 
+def _has_confirmed(root: Path, case_id: str, version: str) -> bool:
+    path = catalog_stream_path(root)
+    if not path.exists():
+        return False
+    for record in replay_events(path):
+        event = record.event
+        payload = event.get("payload") or {}
+        if (event.get("kind") == "GOLDEN_CASE_CONFIRMED"
+                and payload.get("case_id") == case_id
+                and (payload.get("case") or {}).get("version") == version):
+            return True
+    return False
+
+
+def _is_tombstoned(root: Path, case_id: str, version: str | None = None) -> bool:
+    path = catalog_stream_path(root)
+    if not path.exists():
+        return False
+    for record in replay_events(path):
+        event = record.event
+        payload = event.get("payload") or {}
+        if event.get("kind") == "GOLDEN_CASE_TOMBSTONED" and payload.get("case_id") == case_id:
+            if version is None or payload.get("version") == version:
+                return True
+    return False
+
+
 def _persisted_case(root: Path, case_id: str, version: str) -> dict | None:
     """Latest pending-or-confirmed proposal for (case_id, version)."""
     path = catalog_stream_path(root)
@@ -289,8 +322,11 @@ def _write_artifact(path: Path, payload: dict) -> None:
     tmp.replace(path)
 
 
-def show(root: Path, *, case_id: str, version: str | None = None) -> dict:
-    """Read a confirmed case (oracle text visible to the authorizing human)."""
+def show(root: Path, *, case_id: str, version: str | None = None, audit: bool = True) -> dict:
+    """Read a confirmed case (oracle text visible to the authorizing human).
+
+With audit=True every read emits ORACLE_VIEWED under a unique key (one
+event per view — repeated reads stay auditable)."""
     path = catalog_stream_path(root)
     if not path.exists():
         raise GoldenError("no golden cases yet")
@@ -305,6 +341,18 @@ def show(root: Path, *, case_id: str, version: str | None = None) -> dict:
                     latest = record
     if latest is None:
         raise GoldenError(f"case {case_id} is not confirmed")
+    if _is_tombstoned(root, case_id, latest.get("version")):
+        raise GoldenError(f"case {case_id} is tombstoned")
+    if audit:
+        append_event(
+            catalog_stream_path(root),
+            "ORACLE_VIEWED",
+            {"case_id": case_id, "version": latest["version"]},
+            idempotency_key=f"oracle-viewed:{case_id}:{latest['version']}:{uuid.uuid4().hex[:8]}",
+            stream_id="catalog",
+            run_id=case_id,
+            visibility="private",
+        )
     return latest
 
 

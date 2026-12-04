@@ -69,13 +69,19 @@ def create_track(
     acceptance: str,
     trial_policy: dict,
     limits: dict | None = None,
+    split: str = "dev",
 ) -> dict:
-    """Freeze a Track; rubric/acceptance/case versions are pinned (immutable)."""
+    """Freeze a Track; rubric/acceptance/case versions are pinned (immutable).
+
+A dev Track may never reference holdout golden cases (D-T03).
+"""
     existing_path = data_root(root) / "tracks" / track_id / version / "track.json"
     if existing_path.is_file():
         raise TrackConflict(f"track {track_id}@{version} already exists — versions are immutable")
     if not case_refs:
         raise TrackError("a track needs at least one case ref")
+    if split not in {"dev", "holdout", "cross_project"}:
+        raise TrackError("track split must be dev, holdout or cross_project")
     for ref in case_refs:
         for field in ("case_id", "version", "input_hash", "oracle_version"):
             if not ref.get(field):
@@ -147,6 +153,9 @@ def create_trial(
     rubric_hash: str | None = None,
     oracle_version: str | None = None,
     permissions: dict | None = None,
+    limits: dict | None = None,
+    strategy_budget: dict | None = None,
+    acceptance_hash: str | None = None,
     status: str = "incomplete",
     failures: list[dict] | None = None,
 ) -> dict:
@@ -154,7 +163,10 @@ def create_trial(
     track = load_track(root, track_id, version)
     policy = track.get("trial_policy") or {}
     frozen_seed = policy.get("seed")
-    seed_deviation = frozen_seed is not None and seed is not None and seed != frozen_seed
+    seed_deviation = frozen_seed is not None and seed != frozen_seed
+    # P0-9: the trial must belong to the track's frozen case list.
+    if case_id not in {ref["case_id"] for ref in track["case_refs"]}:
+        raise TrialError(f"case {case_id!r} is not part of track {track_id}@{version}")
     if status not in TRIAL_STATUSES:
         raise TrialError(f"status must be one of {sorted(TRIAL_STATUSES)}")
     trial = {
@@ -169,7 +181,9 @@ def create_trial(
         "config_fingerprint": _config_fingerprint(
             observed_model=observed_model, observed_cli_version=observed_cli_version, provider=provider,
             effort=effort, pack_ref=pack_ref, pack_hash=pack_hash, rubric_hash=rubric_hash,
-            oracle_version=oracle_version, permissions=permissions,
+            oracle_version=oracle_version, permissions=permissions, environment=environment or {},
+            limits=limits or {}, strategy_budget=strategy_budget or {},
+            acceptance_hash=acceptance_hash or track.get("acceptance_hash"),
         ),
         "observed_model": observed_model,
         "observed_cli_version": observed_cli_version,
@@ -224,6 +238,18 @@ def link_trial_run(root: Path, *, track_id: str, version: str, trial: dict, run_
         run_id=run_id,
         visibility="private",
     )
+    # P0-6: the back-link ALSO lands in the RUN event stream (D-T09 recompute).
+    run_events = Path(root) / "runs" / run_id / "events.jsonl"
+    run_events.parent.mkdir(parents=True, exist_ok=True)
+    append_event(
+        run_events,
+        "TRIAL_LINKED",
+        {"trial_id": trial["trial_id"], "track_id": track_id, "case_id": trial["case_id"]},
+        idempotency_key=f"trial:{trial['trial_id']}:{run_id}",
+        stream_id=run_id,
+        run_id=run_id,
+        visibility="private",
+    )
     run_manifest_path = Path(root) / "runs" / run_id / "manifest.json"
     if run_manifest_path.is_file():
         manifest = json.loads(run_manifest_path.read_text())
@@ -251,13 +277,19 @@ def _config_fingerprint(
     rubric_hash: str | None,
     oracle_version: str | None,
     permissions: dict | None,
+    environment: dict | None = None,
+    limits: dict | None = None,
+    strategy_budget: dict | None = None,
+    acceptance_hash: str | None = None,
 ) -> str:
     """Task-content-free fingerprint of the executed configuration (I-5)."""
     return _sha({
         "model": observed_model, "cli_version": observed_cli_version, "provider": provider,
         "effort": effort, "pack_ref": pack_ref, "pack_hash": pack_hash,
         "rubric_hash": rubric_hash, "oracle_version": oracle_version,
-        "permissions": permissions or {}, "limits": {},
+        "permissions": permissions or {}, "environment": environment or {},
+        "limits": limits or {}, "strategy_budget": strategy_budget or {},
+        "acceptance_hash": acceptance_hash,
     })
 
 
