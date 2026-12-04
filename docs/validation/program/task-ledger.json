@@ -471,7 +471,7 @@
       "phase": "F",
       "title": "F08 security suite Tier1/Tier2 review",
       "status": "implemented",
-      "sha": "pending",
+      "sha": "a58b181",
       "evidence": "70 security tests green; Tier2 strict isolation honestly NOT implemented (optional)"
     },
     {
@@ -479,7 +479,7 @@
       "phase": "F",
       "title": "F09 Mac/Windows matrix",
       "status": "implemented",
-      "sha": "pending",
+      "sha": "a58b181",
       "evidence": "Mac: CLI full chain + Web HTTP + cross-surface chain; Windows BLOCKED honestly; browser DOM smoke not executed (Playwright unavailable) — protocol-level smoke substituted"
     },
     {
@@ -487,7 +487,7 @@
       "phase": "F",
       "title": "F11 install/rollback e2e",
       "status": "implemented",
-      "sha": "pending",
+      "sha": "a58b181",
       "evidence": "test_install_rollback green; clean-machine claim corrected to temp-HOME simulation"
     },
     {
@@ -495,7 +495,7 @@
       "phase": "F",
       "title": "F12 direct vs V3 paired comparison",
       "status": "implemented",
-      "sha": "pending",
+      "sha": "a58b181",
       "evidence": "measured arms (wall-clock seconds + honest cost_status); V1 arm skipTest BLOCKED; quality mapping BLOCKED honestly"
     },
     {
@@ -503,7 +503,7 @@
       "phase": "F",
       "title": "F13 round-2 remediation: P0 SSE named events, P1-1 template order, P1-3 delivery fields, P1-4 packs loading, P1-5 honest F01, P1-6 measured F12, P1-7 docs, P1-8 Tier2 wording",
       "status": "implemented",
-      "sha": "pending",
+      "sha": "a58b181",
       "evidence": "protocol smoke 4 green (real socket, session-authorized Web-created run); structure tests enhanced; re-review dispatched"
     }
   ],

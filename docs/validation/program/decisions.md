@@ -144,3 +144,20 @@
   真实模型费用观测（无 API 额度）、D-T13 人工复核（人工项不自证）。
 - 评审残留 Minor 清单（除已顺手修复外）转入 Gate F backlog（见 gate-f-plan.md）。
 - 立即按 D30 自动推进 Gate F（F01–F13），不等待人工确认。
+
+## D43（2026-12-04）Gate F round-2：F13 终审 FAIL（1 P0+7 P1）→ 整改完成
+
+- F13 终审（a58b181 前 HEAD 78c113b）判 FAIL：P0-1 证据页 SSE 命名事件未绑定（空壳）；
+  P1-1 模板位于 </body> 后；P1-3 交付页字段失真；P1-4 packs 页静态+虚假陈述；
+  P1-5 F01 链路未闭合；P1-6 F12 无测量；P1-7 文档滞后；P1-8 Tier2 表述失真。
+- round-2 整改：addEventListener(public_state/telemetry) + 预检 + 追加式错误；
+  模板移回 body 内（结构断言）；交付页绑定 verdict_markdown/scorecard 真实字段；
+  packs 页加载 GET /packs 目录 + 修正文字；F01 改写为诚实 CLI→Web 索引→CLI；
+  F12 补墙钟耗时 + cost_status 测量、占位改 skipTest；README/usage/SKILL/最终报告更正；
+  Tier2 如实声明"未实现/未验证"。
+- 验证：协议级渲染 smoke 4 项绿（真实 socket、session 授权 Web 创建的 run：
+  SSE 命名事件 wire、/packs、/agents、verdict payload）；结构测试增强（命名监听+
+  模板顺序）；全量 609 OK（1 honest skip = V1 臂 BLOCKED）。浏览器 DOM smoke
+  如实记录未执行（Playwright 本会话不可用），browser-smoke/README 已注明。
+- 设计取舍交用户：Web 会话能否读 CLI 创建的 run（R16 现状：仅会话创建的 run）；
+  POST /api/v1/packs 是否保留在 Web 面（api-contract 已冻结）。不自动 merge main。
