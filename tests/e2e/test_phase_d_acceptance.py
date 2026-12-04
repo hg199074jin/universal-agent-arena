@@ -49,13 +49,17 @@ class PhaseDAcceptanceTests(unittest.TestCase):
             run_id = start_run(self.root, self.task, self.source, _config(strategy, workers))
             final = wait_run(self.root, run_id, timeout=120)
             elapsed = time.monotonic() - started_at
-            manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
-            usage = manifest.get("usage") or {}
+            # Honest usage reading: usage.jsonl via load_usage — the
+            # authoritative usage stream (manifest never carries usage).
+            from arena.runtime.usage import load_usage
+
+            usage_records = load_usage(Path(self.root) / "runs" / run_id)
+            cost_statuses = sorted({r.get("cost_status") for r in usage_records})
             results[label] = {
                 "state": final["state"],
                 "strategy": strategy,
                 "elapsed_seconds": round(elapsed, 2),
-                "cost_status": usage.get("cost_status"),  # honest: null when unknown
+                "cost_status": cost_statuses or ["unknown"],  # honest: never 0
             }
             self.assertEqual(final["state"], "AWAITING_JUDGE")
         self.assertNotEqual(results["direct"]["strategy"], results["v3-hybrid"]["strategy"])
@@ -67,8 +71,10 @@ class PhaseDAcceptanceTests(unittest.TestCase):
         for arm in ("direct", "v3-hybrid"):
             self.assertIn("elapsed_seconds", results[arm])
             self.assertIsNotNone(results[arm]["elapsed_seconds"])
-            # cost_status honest: null when unknown (never recorded as 0)
-            self.assertIn(results[arm]["cost_status"], (None, "recorded", "unknown"))
+            # cost_status comes from real usage records — a list, and when
+            # nothing recorded it honestly reads ["unknown"], never 0.
+            self.assertIsInstance(results[arm]["cost_status"], list)
+            self.assertIn("unknown", results[arm]["cost_status"])
 
     def test_v1_arm_blocked_honestly(self):
         # V1 = baseline 2a441d3 worktree runs: not producible here.

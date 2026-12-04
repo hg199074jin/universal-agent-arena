@@ -218,3 +218,13 @@
 - F10：七页 UI（+evidence/delivery/agents/packs）+ 结构测试（每页内容标记非 loading-only）。
 - F11/F12：install/rollback 与 direct vs V3 配对 e2e 既有绿（V1 臂 BLOCKED 如实）。
 - F13：独立终审派发中（agent_8e9e5835）；final-report.md / release.md 起草为 draft。
+
+## Gate F round-2 复审 FAIL（6 P1）→ round-3 整改（2026-12-04）
+
+- round-2 整改（a58b181，609 OK）被复审判 FAIL：P1-1 HTML 仍不合法（`</html>` 孤悬模板前、结尾缺失）；
+  P1-3 交付页仍仅阅读器；P1-5 F01 未断言 CLI 状态一致；P1-6 F12 cost_status 空读数（manifest 无 usage）；
+  P1-7 交付文档未同步；P1-TEST-1（新）protocol smoke 启动真实 CLI（安全边界）。
+- round-3：HTML 结构修复（唯一 `</html>` 在 `</body>` 后、结构断言）；F01 补 CLI status 跨面断言；
+  F12 改用 load_usage 真实聚合 usage.jsonl；smoke 全部走 fake CLI config（config_ref +
+  ARENA_CONFIG 隔离 + 终态断言）；packs 绑定 pack_hash；SSE patch try/finally 恢复。
+- 交付文档统一至诚实口径（609/skipped=1、direct-vs-V3 质量映射 BLOCKED、交付 CLI-only 取舍）。

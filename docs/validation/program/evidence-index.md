@@ -76,3 +76,12 @@
 - 路由证据：主开发 magpie/group/free-first（单 Agent）；独立评审
   agent_f5f5a267（magpie/group/reviewer，同家族不同模型——评审已声明未达
   "不同模型家族"偏好，如实记录）。
+
+## Gate F（round-2 → round-3）
+
+- round-2（a58b181）：全量 609 OK（386s，skipped=1 = V1 臂 BLOCKED）；协议 smoke 4/4（round-2 版）；
+  复审 FAIL（6 P1）→ round-3 整改。
+- round-3：HTML 良构（唯一 </html> 于 </body> 后、模板在 body 内）；F01 CLI status 跨面断言；
+  F12 load_usage 真实 cost_status 聚合；smoke fake CLI config_ref + ARENA_CONFIG 隔离 +
+  终态断言 + SSE patch try/finally；packs pack_hash 绑定。全量复跑见 progress.md。
+- 浏览器 DOM smoke：如实未执行（Playwright 不可用）；协议级替代已验证 wire payload。

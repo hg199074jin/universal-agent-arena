@@ -447,8 +447,8 @@
       "phase": "F",
       "title": "F01-F06 phase regression (603 OK) + cross-surface chain e2e",
       "status": "implemented",
-      "sha": "78c113b",
-      "evidence": "full suite 603 OK committed-HEAD re-run; CLI start→wait→Web review one-row→CLI history chain"
+      "sha": "a58b181→round-3",
+      "evidence": "full suite 609 OK (skipped=1); CLI start→wait→Web index one row→CLI status same state space→history cohort echo; ONE RUN_REGISTERED"
     },
     {
       "id": "F07",
@@ -496,7 +496,7 @@
       "title": "F12 direct vs V3 paired comparison",
       "status": "implemented",
       "sha": "a58b181",
-      "evidence": "measured arms (wall-clock seconds + honest cost_status); V1 arm skipTest BLOCKED; quality mapping BLOCKED honestly"
+      "evidence": "measured arms: wall-clock seconds + REAL usage.jsonl cost_status via load_usage (unknown→['unknown'], never 0); V1 arm skipTest BLOCKED; quality mapping BLOCKED"
     },
     {
       "id": "F13-R2",
