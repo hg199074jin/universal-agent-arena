@@ -1,0 +1,398 @@
+{
+  "schema_version": 1,
+  "template": true,
+  "audit_base": "b70b215eab66e50140424a7c3b83b774cfface12",
+  "note": "Template only; no actual task or test has passed. F-R05 includes F-R05a budget; WP5 S26–28 are cross-cutting gates.",
+  "findings": [
+    {
+      "finding": "F-R01",
+      "work_package": "WP1",
+      "original_task": "R06",
+      "priority": "P1",
+      "test_ids": [
+        "S01",
+        "S02"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R02",
+      "work_package": "WP1",
+      "original_task": "R05",
+      "priority": "P1",
+      "test_ids": [
+        "S03"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R03",
+      "work_package": "WP1",
+      "original_task": "R07",
+      "priority": "P1",
+      "test_ids": [
+        "S04",
+        "S05",
+        "S06"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R04",
+      "work_package": "WP1",
+      "original_task": "R08",
+      "priority": "P1",
+      "test_ids": [
+        "S07"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R05",
+      "work_package": "WP1/WP2",
+      "original_task": "R08/R09",
+      "priority": "P1",
+      "test_ids": [
+        "S08",
+        "S09",
+        "S10",
+        "S11"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation",
+      "subitems": [
+        {
+          "id": "F-R05",
+          "scope": "rubric/arbitration",
+          "status": "TODO"
+        },
+        {
+          "id": "F-R05a",
+          "scope": "cross-process budget",
+          "status": "TODO"
+        }
+      ]
+    },
+    {
+      "finding": "F-R06",
+      "work_package": "WP3",
+      "original_task": "R11",
+      "priority": "P1",
+      "test_ids": [
+        "S16"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R07",
+      "work_package": "WP3",
+      "original_task": "R11/R17",
+      "priority": "P1",
+      "test_ids": [
+        "S17",
+        "S24"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R08",
+      "work_package": "WP3",
+      "original_task": "R10/R11",
+      "priority": "P1",
+      "test_ids": [
+        "S15"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R09",
+      "work_package": "WP3",
+      "original_task": "R12",
+      "priority": "P1",
+      "test_ids": [
+        "S18",
+        "S19"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R10",
+      "work_package": "WP4",
+      "original_task": "R14",
+      "priority": "P1",
+      "test_ids": [
+        "S20",
+        "S21"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R11",
+      "work_package": "WP4",
+      "original_task": "R15",
+      "priority": "P1",
+      "test_ids": [
+        "S22"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R12",
+      "work_package": "WP4",
+      "original_task": "R16",
+      "priority": "P1",
+      "test_ids": [
+        "S23"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R13",
+      "work_package": "WP5",
+      "original_task": "R18",
+      "priority": "P1",
+      "test_ids": [
+        "S25"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R14",
+      "work_package": "WP2",
+      "original_task": "R02",
+      "priority": "SPECIAL_VERIFY_P1_IF_CONFIRMED",
+      "test_ids": [
+        "S12"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R15",
+      "work_package": "WP2",
+      "original_task": "R13/R15",
+      "priority": "SPECIAL_VERIFY_P1_IF_CONFIRMED",
+      "test_ids": [
+        "S13"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    },
+    {
+      "finding": "F-R16",
+      "work_package": "WP2",
+      "original_task": "R03",
+      "priority": "SPECIAL_VERIFY_P1_IF_CONFIRMED",
+      "test_ids": [
+        "S14"
+      ],
+      "code_status": "TODO",
+      "automated_status": "NOT_RUN",
+      "real_env_status": "NOT_RUN",
+      "attempt": 0,
+      "code_sha": null,
+      "red_evidence": [],
+      "green_evidence": [],
+      "producer_artifact_refs": [],
+      "consumer_evidence_refs": [],
+      "business_output_refs": [],
+      "reviewer": null,
+      "blocker": null,
+      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+    }
+  ],
+  "cross_cutting": [
+    {
+      "test_id": "S26",
+      "status": "NOT_RUN",
+      "evidence_refs": []
+    },
+    {
+      "test_id": "S27",
+      "status": "NOT_RUN",
+      "evidence_refs": []
+    },
+    {
+      "test_id": "S28",
+      "status": "NOT_RUN",
+      "evidence_refs": []
+    }
+  ]
+}
