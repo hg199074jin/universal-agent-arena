@@ -71,8 +71,11 @@ class EvidenceApiTests(unittest.TestCase):
                 break
             time.sleep(0.5)
         self.assertEqual(status_body.get("state"), "AWAITING_JUDGE")
-        _, meta = self.request("GET", f"/api/v1/runs/{run_id}")
-        version = meta.get("version")
+        def _version():
+            _, meta = self.request("GET", f"/api/v1/runs/{run_id}")
+            return meta.get("version")
+
+        version = _version()
 
         status, evidence = self.request("GET", f"/api/v1/runs/{run_id}/evidence")
         self.assertEqual(status, 200)
@@ -83,13 +86,14 @@ class EvidenceApiTests(unittest.TestCase):
         status, verify = self.request(
             "POST",
             f"/api/v1/runs/{run_id}/verify",
-            {"expected_version": version, "anchor_id": anchor_id, "excerpt": "Payment due within 30 days."},
+            {"expected_version": _version(), "anchor_id": anchor_id, "excerpt": "Payment due within 30 days."},
         )
         self.assertEqual(status, 200)
         self.assertTrue(verify["results"])
 
         status, unknown = self.request(
-            "POST", f"/api/v1/runs/{run_id}/verify", {"expected_version": version, "anchor_id": "A" + "0" * 16}
+            "POST", f"/api/v1/runs/{run_id}/verify",
+            {"expected_version": _version(), "anchor_id": "A" + "0" * 16},
         )
         self.assertEqual(status, 404)
         self.assertEqual(unknown["error_code"], "UNKNOWN_REF")
@@ -103,14 +107,14 @@ class EvidenceApiTests(unittest.TestCase):
         (judge_dir / "scorecard.json").write_text(json.dumps({"winner_slot": "A", "accuracy": 90}))
 
         status, plan = self.request(
-            "POST", f"/api/v1/runs/{run_id}/deliver", {"expected_version": version, "key": "k", "mode": "plan"}
+            "POST", f"/api/v1/runs/{run_id}/deliver", {"expected_version": _version(), "key": "k", "mode": "plan"}
         )
         self.assertEqual(status, 200)
         self.assertNotIn("version", plan)
         status, executed = self.request(
             "POST",
             f"/api/v1/runs/{run_id}/deliver",
-            {"expected_version": version, "key": "k", "mode": "execute", "delivery_strategy": "winner"},
+            {"expected_version": _version(), "key": "k", "mode": "execute", "delivery_strategy": "winner"},
         )
         self.assertEqual(status, 202)
         self.assertIn("version", executed)
@@ -118,19 +122,19 @@ class EvidenceApiTests(unittest.TestCase):
         status, decision = self.request(
             "POST",
             f"/api/v1/runs/{run_id}/decisions",
-            {"expected_version": version, "key": "k", "claim_id": "c1", "decision_type": "accept", "reason": "ok"},
+            {"expected_version": _version(), "key": "k", "claim_id": "c1", "decision_type": "accept", "reason": "ok"},
         )
         self.assertEqual(status, 201)
         status, amended = self.request(
             "POST",
             f"/api/v1/runs/{run_id}/decisions",
-            {"expected_version": version, "key": "k", "claim_id": "c1", "decision_type": "amend", "reason": "adjusted", "base_version": 1},
+            {"expected_version": _version(), "key": "k", "claim_id": "c1", "decision_type": "amend", "reason": "adjusted", "base_version": 1},
         )
         self.assertEqual(status, 201)
         status, conflict = self.request(
             "POST",
             f"/api/v1/runs/{run_id}/decisions",
-            {"expected_version": version, "key": "k", "claim_id": "c1", "decision_type": "amend", "reason": "x", "base_version": 1},
+            {"expected_version": _version(), "key": "k", "claim_id": "c1", "decision_type": "amend", "reason": "x", "base_version": 1},
         )
         self.assertEqual(status, 409)
         self.assertEqual(conflict["error_code"], "BASE_SUPERSEDED")

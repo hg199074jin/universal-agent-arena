@@ -34,13 +34,24 @@ def run_evidence_judge(run_dir: Path, *, max_tool_rounds: int = 8) -> dict[str, 
             payload = _load_json(worker_result)
         except (OSError, json.JSONDecodeError):
             continue
-        for ref in payload.get("evidence_refs") or []:
-            if isinstance(ref, dict):
-                anchor_id = ref.get("anchor_id")
-                if isinstance(anchor_id, str):
-                    referenced.append(anchor_id)
-            elif isinstance(ref, str) and ref.startswith("anchor:"):
-                referenced.append(ref.split(":", 1)[1])
+        # R06: refs live at BOTH the top level and nested under findings[] —
+        # checking only the top level silently drops finding-level evidence.
+        batches: list[Any] = []
+        if isinstance(payload.get("evidence_refs"), list):
+            batches.append(payload["evidence_refs"])
+        findings = payload.get("findings")
+        if isinstance(findings, list):
+            for finding in findings:
+                if isinstance(finding, dict) and isinstance(finding.get("evidence_refs"), list):
+                    batches.append(finding["evidence_refs"])
+        for refs in batches:
+            for ref in refs:
+                if isinstance(ref, dict):
+                    anchor_id = ref.get("anchor_id")
+                    if isinstance(anchor_id, str):
+                        referenced.append(anchor_id)
+                elif isinstance(ref, str) and ref.startswith("anchor:"):
+                    referenced.append(ref.split(":", 1)[1])
 
     rounds = 0
     resolved: list[str] = []
@@ -81,21 +92,29 @@ def run_evidence_judge(run_dir: Path, *, max_tool_rounds: int = 8) -> dict[str, 
     }
 
 
-def run_review(run_dir: Path, root: Path, *, strategy: str = "race", rubric: dict[str, Any] | None = None) -> dict[str, Any]:
+def run_review(run_dir: Path, root: Path, *, strategy: str = "race", rubric: dict[str, Any] | None = None, budgets: dict[str, Any] | None = None) -> dict[str, Any]:
     """Run Rule + Evidence/Domain judges and record REVIEW_COMPLETED.
 
     Returns a report; freeze gates read the manifest record. Race strategy
     records the review as informational (Gate A semantics unchanged).
     """
+    run_dir = Path(run_dir)
+    # R06: budgets come from the FROZEN RUN config, never a fresh default —
+    # a run configured with tighter caps must not silently get defaults.
+    if budgets is None:
+        try:
+            manifest = json.loads((run_dir / "manifest.json").read_text())
+            budgets = manifest.get("review_budgets")
+        except (OSError, json.JSONDecodeError):
+            budgets = None
     from ..config import default_config
 
-    run_dir = Path(run_dir)
     config = default_config()
-    budgets = config.review
+    effective_budgets = budgets if budgets else config.review
     rubric = rubric or _default_rubric(run_dir)
 
-    rule_report = run_rule_judge(run_dir, rubric, max_judge_requests=int(budgets["max_judge_requests"]))
-    evidence_report = run_evidence_judge(run_dir, max_tool_rounds=int(budgets["max_tool_rounds"]))
+    rule_report = run_rule_judge(run_dir, rubric, max_judge_requests=int(effective_budgets["max_judge_requests"]))
+    evidence_report = run_evidence_judge(run_dir, max_tool_rounds=int(effective_budgets["max_tool_rounds"]))
 
     completed = not rule_report["incomplete"] and not evidence_report["incomplete"]
     deterministic_failure = bool(rule_report["veto_hit"] or evidence_report["duplicate_payment_evidence"])

@@ -133,9 +133,11 @@ class PhaseCWebTests(unittest.TestCase):
         })
         self.assertEqual(status, 201, body)
         run_id = body["run_id"]
+        status, run_view = self.request("GET", f"/api/v1/runs/{run_id}")
         status, escalated = self.request("POST", f"/api/v1/runs/{run_id}/escalate", {
             "reason": "major dispute over the anchor evidence",
             "trigger": "major_dispute",
+            "expected_version": run_view.get("version", 0),
         })
         self.assertEqual(status, 201, escalated)
         self.assertEqual(escalated["version"], 1)

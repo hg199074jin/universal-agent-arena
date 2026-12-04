@@ -60,7 +60,13 @@ class DeepFlowTests(unittest.TestCase):
         run.run_dir.mkdir(parents=True, exist_ok=True)
         run.manifest["strategy"] = "review"
         run.manifest["review"] = review_record
-        run.manifest["run_state"] = "JUDGING"
+        # R01: JUDGING must be derived from the event stream — drive the real
+        # machine instead of forging the manifest compatibility view.
+        from arena.runtime.lifecycle import transition_run
+
+        for state in ("PREFLIGHT", "INPUT_FROZEN", "QUEUED", "RUNNING",
+                     "CANDIDATES_FROZEN", "VERIFYING", "JUDGING"):
+            transition_run(run, state)
         run.save_manifest()
         (run.run_dir / "progress-map.json").write_text(json.dumps({"A": "claude"}))
         judge = run.run_dir / "judge"

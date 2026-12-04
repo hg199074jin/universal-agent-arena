@@ -56,10 +56,17 @@ def _expected_version(root: Path, run_id: str) -> int:
 
 
 def _check_version(root: Path, run_id: str, body: dict) -> None:
-    if "expected_version" in body and body["expected_version"] is not None:
-        current = _expected_version(root, run_id)
-        if int(body["expected_version"]) != current:
-            raise ApiError(409, "VERSION_CONFLICT", f"expected_version {body['expected_version']} != {current}")
+    # R02 strict CAS contract: expected_version is REQUIRED for mutations on
+    # existing runs — strict integer (bool/float/str/empty rejected), drift
+    # is 409. No silent apply on a stale read.
+    if "expected_version" not in body or body["expected_version"] is None:
+        raise ApiError(422, "MISSING_EXPECTED_VERSION", "expected_version is required for mutations")
+    expected = body["expected_version"]
+    if isinstance(expected, bool) or not isinstance(expected, int):
+        raise ApiError(422, "INVALID_EXPECTED_VERSION", "expected_version must be a strict integer")
+    current = _expected_version(root, run_id)
+    if expected != current:
+        raise ApiError(409, "VERSION_CONFLICT", f"expected_version {expected} != {current}")
 
 
 class ArenaApp:
@@ -73,6 +80,13 @@ class ArenaApp:
         self._idempotency_path = self.root / "web" / "idempotency.json"
         self._lock = threading.Lock()
         self._create_locks: dict[str, threading.Lock] = {}
+        self._mutation_locks: dict[str, threading.Lock] = {}
+
+    def _mutation_lock(self, run_id: str) -> threading.Lock:
+        # R02: CAS + event append + side effect run inside one per-run critical
+        # section — check-then-unlock-then-write races are impossible.
+        with self._lock:
+            return self._mutation_locks.setdefault(run_id, threading.Lock())
 
     # ---- idempotency for run creation ----
     def _load_idempotency(self) -> dict:
@@ -102,10 +116,15 @@ class ArenaApp:
             return self._create_run_serialized(body, session, create_key)
 
     def _create_run_serialized(self, body: dict, session, create_key: str) -> tuple[int, dict]:
+        # R02: idempotency keys are scoped to the AUTHENTICATED SESSION — the
+        # same create_key from a different session must never replay the
+        # original run (no cross-session leakage). Permission (session/
+        # mutation/CSRF) is already enforced by the route before this point.
+        scoped_key = f"{session.session_token}:{create_key}"
         request_hash = json.dumps({k: body[k] for k in sorted(body) if k != "expected_version"}, sort_keys=True)
         with self._lock:
             store = self._load_idempotency()
-            existing = store.get(create_key)
+            existing = store.get(scoped_key)
             if existing:
                 if existing.get("request_hash") != request_hash:
                     raise ApiError(409, "IDEMPOTENCY_CONFLICT", "create_key reused with a different request")
@@ -222,7 +241,7 @@ class ArenaApp:
         self.sessions.grant_run(session.session_token, run_id)
         with self._lock:
             store = self._load_idempotency()
-            store[create_key] = {"request_hash": request_hash, "run_id": run_id}
+            store[scoped_key] = {"request_hash": request_hash, "run_id": run_id}
             self._save_idempotency(store)
         return 201, {"run_id": run_id, "version": _expected_version(self.root, run_id), "run_state": "QUEUED"}
 
@@ -524,8 +543,9 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 session = self._require_mutation()
                 self._require_authorized(session, match.group(1))
                 body = self._read_json()
-                _check_version(self.app.root, match.group(1), body)
-                status, payload = self._deliver_impl(self.app.root, match.group(1), body)
+                with self.app._mutation_lock(match.group(1)):
+                    _check_version(self.app.root, match.group(1), body)
+                    status, payload = self._deliver_impl(self.app.root, match.group(1), body)
                 self._send_json(status, payload)
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/decisions", path)
@@ -533,8 +553,9 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 session = self._require_mutation()
                 self._require_authorized(session, match.group(1))
                 body = self._read_json()
-                _check_version(self.app.root, match.group(1), body)
-                payload = self._decisions_impl(self.app.root, match.group(1), body)
+                with self.app._mutation_lock(match.group(1)):
+                    _check_version(self.app.root, match.group(1), body)
+                    payload = self._decisions_impl(self.app.root, match.group(1), body)
                 self._send_json(201, payload)
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/exports", path)
@@ -542,8 +563,9 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 session = self._require_mutation()
                 self._require_authorized(session, match.group(1))
                 body = self._read_json()
-                _check_version(self.app.root, match.group(1), body)
-                status, payload = self._export_impl(self.app.root, match.group(1), body)
+                with self.app._mutation_lock(match.group(1)):
+                    _check_version(self.app.root, match.group(1), body)
+                    status, payload = self._export_impl(self.app.root, match.group(1), body)
                 self._send_json(status, payload)
                 return
             match = re.fullmatch(r"/api/v1/plans", path)
@@ -603,8 +625,9 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 session = self._require_mutation()
                 self._require_authorized(session, match.group(1))
                 body = self._read_json()
-                _check_version(self.app.root, match.group(1), body)
-                status, payload = self._escalate_impl(self.app.root, match.group(1), body)
+                with self.app._mutation_lock(match.group(1)):
+                    _check_version(self.app.root, match.group(1), body)
+                    status, payload = self._escalate_impl(self.app.root, match.group(1), body)
                 self._send_json(status, payload)
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/apply", path)
@@ -612,8 +635,9 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 session = self._require_mutation()
                 self._require_authorized(session, match.group(1))
                 body = self._read_json()
-                _check_version(self.app.root, match.group(1), body)
-                status, payload = self._apply_impl(self.app.root, match.group(1), body)
+                with self.app._mutation_lock(match.group(1)):
+                    _check_version(self.app.root, match.group(1), body)
+                    status, payload = self._apply_impl(self.app.root, match.group(1), body)
                 self._send_json(status, payload)
                 return
             if path.startswith("/api/v1/artifacts/"):
@@ -629,13 +653,14 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         session = self._require_mutation()
         self._require_authorized(session, run_id)
         body = self._read_json()
-        _check_version(self.app.root, run_id, body)
-        try:
-            payload = action(body)
-        except SlotError as exc:
-            raise ApiError(409, "STATE_CONFLICT", str(exc), retryable=False)
-        except (ConfigError, JudgePacketError) as exc:
-            raise ApiError(409, "STATE_CONFLICT", str(exc))
+        with self.app._mutation_lock(run_id):
+            _check_version(self.app.root, run_id, body)
+            try:
+                payload = action(body)
+            except SlotError as exc:
+                raise ApiError(409, "STATE_CONFLICT", str(exc), retryable=False)
+            except (ConfigError, JudgePacketError) as exc:
+                raise ApiError(409, "STATE_CONFLICT", str(exc))
         self._send_json(status, payload)
 
     def _evidence_payload(self, root, run_id: str) -> dict:
@@ -1229,6 +1254,15 @@ A run that failed/was cancelled/tombstoned is never reported completed
         revealed = run_state in {"COMPLETED", "DELIVERED"} and manifest.get("blind_state") == "REVEALED"
         if mode in {"approve", "apply", "verify"} and not revealed:
             raise ApiError(409, "STATE_CONFLICT", "apply requires a revealed terminal run")
+        if mode in {"approve", "apply"}:
+            # ADR-R03: Build actual approval/Apply is CLI-only. The Web
+            # surface is read-only for real plans — this is a backend
+            # rejection, not a hidden button. Authoritative BEFORE any plan
+            # bookkeeping so an authorized request can never reach Apply.
+            raise ApiError(
+                403, "CLI_ONLY",
+                "Build approve/apply is CLI-only; the Web surface is read-only for plans",
+            )
         plans_dir = run_dir / "apply" / "plan.json"
         stored_plan = {}
         if plans_dir.exists():
@@ -1241,7 +1275,36 @@ A run that failed/was cancelled/tombstoned is never reported completed
         plan = stored_plan
         try:
             if mode == "plan":
-                payload = plan_apply(repo, files=[], patches={})
+                # R03/ADR-R03: the Web surface must NOT fabricate an empty
+                # plan (plan_apply(repo, files=[], patches={}) is a fake).
+                # A real plan binds the frozen winner diff: base HEAD,
+                # changed files, patch hashes, result hash — or it is
+                # explicit no_changes. CLI builds real plans from the
+                # operator-specified diff.
+                binding_path = run_dir / "apply" / "winner-binding.json"
+                binding = {}
+                if binding_path.exists():
+                    try:
+                        binding = json.loads(binding_path.read_text())
+                    except (OSError, json.JSONDecodeError):
+                        binding = {}
+                files = sorted(str(f) for f in (binding.get("files") or []))
+                patches = {str(k): str(v) for k, v in (binding.get("patches") or {}).items()}
+                if not files and not patches:
+                    if binding.get("no_changes") is True:
+                        payload = plan_apply(repo, files=[], patches={}, expected_head=binding.get("base_head"))
+                        payload["no_changes"] = True
+                        self._persist_json(plans_dir, payload)
+                        self._emit_apply_event(run_dir, payload, "PLANNED")
+                        return 200, {k: v for k, v in payload.items() if k != "repo"}
+                    raise ApiError(
+                        409,
+                        "PLAN_NOT_FROZEN",
+                        "no frozen winner diff binding; real plans are CLI-only",
+                    )
+                payload = plan_apply(
+                    repo, files=files, patches=patches, expected_head=binding.get("base_head"),
+                )
                 self._persist_json(plans_dir, payload)
                 self._emit_apply_event(run_dir, payload, "PLANNED")
                 return 200, {k: v for k, v in payload.items() if k != "repo"}

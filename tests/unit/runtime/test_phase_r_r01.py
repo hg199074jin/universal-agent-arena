@@ -1,0 +1,94 @@
+"""Phase R / R01: manifest is a compatibility view — the event stream is truth.
+
+RED first (audit J15): canonical_state() returned run.manifest["run_state"]
+verbatim, so a forged manifest bypassed freeze/reveal gates.
+"""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from arena.manifest import create_run
+from arena.runtime.lifecycle import canonical_state, freeze_inputs, transition_run
+from arena.runner import load_run, status_run
+
+
+class R01AuthorityTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
+        transition_run(self.run, "PREFLIGHT")
+        freeze_inputs(self.run, task_sha256="a" * 64)
+        self.run_id = self.run.manifest["run_id"]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_forged_manifest_run_state_cannot_bypass_gate(self):
+        # Events end at INPUT_FROZEN; a forged manifest claiming JUDGING must
+        # not satisfy the freeze gate's canonical-state check.
+        run = load_run(self.root, self.run_id)
+        run.manifest["run_state"] = "JUDGING"
+        run.save_manifest()
+        forged = load_run(self.root, self.run_id)
+        self.assertEqual(canonical_state(forged), "INPUT_FROZEN")
+
+    def test_status_reports_derived_state_and_flags_mismatch(self):
+        run = load_run(self.root, self.run_id)
+        run.manifest["state"] = "COMPLETED"
+        run.manifest["run_state"] = "COMPLETED"
+        run.save_manifest()
+        status = status_run(self.root, self.run_id)
+        # The compatibility view is kept on disk but can never pass as truth:
+        # the authoritative state is surfaced and the divergence is flagged.
+        self.assertEqual(status["state"], "COMPLETED")
+        self.assertEqual(status["authoritative_state"], "INPUT_FROZEN")
+        events = [
+            json.loads(line)
+            for line in (self.root / "runs" / self.run_id / "events.jsonl").read_text().splitlines()
+        ]
+        kinds = [event["kind"] for event in events]
+        self.assertIn("MANIFEST_STATE_MISMATCH", kinds)
+
+    def test_direct_state_write_does_not_flap_live_read_path(self):
+        # Regression: production writers that pre-date event coverage write
+        # manifest state directly (update_public_status(state=...)). The read
+        # path must flag — never flap — or wait_run never sees a terminal.
+        from arena.manifest import update_public_status
+
+        run = load_run(self.root, self.run_id)
+        update_public_status(run, state="AWAITING_JUDGE")
+        first = status_run(self.root, self.run_id)
+        second = status_run(self.root, self.run_id)
+        self.assertEqual(first["state"], "AWAITING_JUDGE")
+        self.assertEqual(second["state"], "AWAITING_JUDGE")
+        self.assertEqual(first["authoritative_state"], "INPUT_FROZEN")
+
+    def test_legacy_run_without_event_stream_falls_back_to_manifest(self):
+        # Old V1 runs have no events.jsonl: compatibility view stays readable,
+        # never fabricated events.
+        legacy_dir = self.root / "runs" / "legacy-run"
+        legacy_dir.mkdir(parents=True)
+        (legacy_dir / "manifest.json").write_text(json.dumps({
+            "run_id": "legacy-run", "state": "COMPLETED", "run_state": "COMPLETED",
+            "race_type": "Mission", "workspace_type": "Document",
+            "review_depth": "Standard", "workers": {}, "integrity_events": [],
+        }))
+        (legacy_dir / "progress-map.json").write_text("{}")
+        legacy = load_run(self.root, "legacy-run")
+        self.assertEqual(canonical_state(legacy), "COMPLETED")
+
+    def test_corrupt_stream_fails_closed(self):
+        stream = self.root / "runs" / self.run_id / "events.jsonl"
+        with stream.open("a", encoding="utf-8") as handle:
+            handle.write('{"broken": true}\n')
+        run = load_run(self.root, self.run_id)
+        from arena.runtime.events import CorruptStream
+
+        with self.assertRaises(CorruptStream):
+            canonical_state(run)
+
+
+if __name__ == "__main__":
+    unittest.main()

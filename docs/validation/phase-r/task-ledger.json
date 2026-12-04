@@ -10,15 +10,17 @@
       "title": "authority",
       "priority": "SPECIAL_REVIEW",
       "test_ids": "R-T03–07",
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "IN_PROGRESS",
+      "automated_status": "PASS_AUTOMATED_PENDING_FULL_SUITE",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
+      "attempt": 1,
       "commit": null,
-      "evidence_refs": [],
+      "evidence_refs": [
+        "tests/unit/runtime/test_phase_r_r01.py"
+      ],
       "reviewer": null,
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "full-suite green; commit R1 slice"
     },
     {
       "task_id": "R02",
@@ -26,15 +28,17 @@
       "title": "atomic-write",
       "priority": "P1",
       "test_ids": "R-T08–11",
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "IN_PROGRESS",
+      "automated_status": "PASS_AUTOMATED_PENDING_FULL_SUITE",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
+      "attempt": 1,
       "commit": null,
-      "evidence_refs": [],
+      "evidence_refs": [
+        ""
+      ],
       "reviewer": null,
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "full-suite green; commit with R01/R03"
     },
     {
       "task_id": "R03",
@@ -42,15 +46,17 @@
       "title": "build-apply",
       "priority": "P1",
       "test_ids": "R-T12–14",
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "IN_PROGRESS",
+      "automated_status": "PASS_AUTOMATED_PENDING_FULL_SUITE",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
+      "attempt": 1,
       "commit": null,
-      "evidence_refs": [],
+      "evidence_refs": [
+        ""
+      ],
       "reviewer": null,
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "full-suite green; CLI-only enforced, CLI path intact"
     },
     {
       "task_id": "R04",
@@ -58,18 +64,18 @@
       "title": "real-scores",
       "priority": "P0",
       "test_ids": "R-T15–16",
-      "code_status": "IN_PROGRESS",
+      "code_status": "PASS_AUTOMATED",
       "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": "PENDING_FIRST_COMMIT",
+      "attempt": 1,
+      "commit": "5a50720",
       "evidence_refs": [
         "red-evidence.md#R04",
         "tests/unit/review/test_phase_r_r04.py"
       ],
-      "reviewer": null,
+      "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "wire real judge evaluator through R07 HTTP adapter (R2)"
+      "next_action": "R2 runtime path: real judge adapter (authorizer) remains for real-env; INCOMPLETE/blocked honest without it"
     },
     {
       "task_id": "R05",

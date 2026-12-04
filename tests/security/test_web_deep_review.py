@@ -308,27 +308,38 @@ class BuildApplyWebTests(unittest.TestCase):
         return run_id
 
     def test_build_apply_plan_approve_apply_verify(self):
+        # ADR-R03: Web surface is read-only for real Build plans. Plan without a
+        # frozen binding refuses; approve/apply are CLI-only (backend 403);
+        # the CLI path keeps full plan/approve/apply/verify.
+        from arena.delivery.build_apply import apply_plan, approve_apply, plan_apply
+
         run_id = self._create_build_run()
-        version = len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines())
         plan = self.request(
             "POST", f"/api/v1/runs/{run_id}/apply",
             {"expected_version": self._version(run_id), "key": "k1", "mode": "plan"},
         )
-        self.assertEqual(plan[0], 200, plan[1])
-        plan_hash = plan[1]["plan_hash"]
-        approved = self.request(
-            "POST", f"/api/v1/runs/{run_id}/apply",
-            {"expected_version": self._version(run_id), "key": "k2", "mode": "approve", "plan_hash": plan_hash, "approve": {"reason": "operator"}},
-        )
-        self.assertEqual(approved[0], 202, approved[1])
-        applied = self.request(
-            "POST", f"/api/v1/runs/{run_id}/apply",
-            {"expected_version": self._version(run_id), "key": "k3", "mode": "apply", "plan_hash": plan_hash},
-        )
-        self.assertEqual(applied[0], 202, applied[1])
+        self.assertEqual(plan[0], 409, plan[1])
+        self.assertEqual(plan[1]["error_code"], "PLAN_NOT_FROZEN")
+        for mode in ("approve", "apply"):
+            rejected = self.request(
+                "POST", f"/api/v1/runs/{run_id}/apply",
+                {"expected_version": self._version(run_id), "key": "k2", "mode": mode, "plan_hash": "n" * 32},
+            )
+            self.assertEqual(rejected[0], 403, rejected[1])
+            self.assertEqual(rejected[1]["error_code"], "CLI_ONLY")
+        # CLI path: real plan from the operator-specified diff, approve, apply, verify.
+        run_dir = self.root / "runs" / run_id
+        real_plan = plan_apply(self.source, files=["module.py"], patches={"module.py": "VALUE = 2\n"})
+        approval = approve_apply(real_plan, reason="operator")
+        applied = apply_plan(self.source, real_plan, approval, run_dir=run_dir)
+        self.assertEqual(applied["step"], "apply")
+        (run_dir / "apply" / "plan.json").write_text(json.dumps(real_plan))
+        approvals_dir = run_dir / "apply" / "approvals"
+        approvals_dir.mkdir(parents=True, exist_ok=True)
+        (approvals_dir / f"{real_plan['plan_hash']}.json").write_text(json.dumps(approval))
         verified = self.request(
             "POST", f"/api/v1/runs/{run_id}/apply",
-            {"expected_version": self._version(run_id), "key": "k4", "mode": "verify", "plan_hash": plan_hash},
+            {"expected_version": self._version(run_id), "key": "k4", "mode": "verify", "plan_hash": real_plan["plan_hash"]},
         )
         self.assertEqual(verified[0], 200, verified[1])
         self.assertTrue(verified[1]["verified"])
@@ -435,17 +446,20 @@ class BuildApplyWebTests(unittest.TestCase):
             self.assertEqual(status, 422, (bad, payload))
 
     def test_build_apply_unapproved_is_refused(self):
+        # ADR-R03: Web cannot even plan without a frozen binding, and apply is
+        # CLI-only — the refusal happens before any unapproved-apply path.
         run_id = self._create_build_run("build-2")
         plan = self.request(
             "POST", f"/api/v1/runs/{run_id}/apply",
             {"expected_version": self._version(run_id), "key": "k1", "mode": "plan"},
         )
+        self.assertEqual(plan[0], 409, plan[1])
         status, body = self.request(
             "POST", f"/api/v1/runs/{run_id}/apply",
-            {"expected_version": self._version(run_id), "key": "k2", "mode": "apply", "plan_hash": plan[1]["plan_hash"]},
+            {"expected_version": self._version(run_id), "key": "k2", "mode": "apply", "plan_hash": "n" * 32},
         )
-        self.assertEqual(status, 409)
-        self.assertIn(body["error_code"], {"APPLY_REJECTED", "STATE_CONFLICT"})
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "CLI_ONLY")
 
     def test_build_apply_unknown_plan_hash_is_refused(self):
         run_id = self._create_build_run("build-3")
@@ -453,8 +467,8 @@ class BuildApplyWebTests(unittest.TestCase):
             "POST", f"/api/v1/runs/{run_id}/apply",
             {"expected_version": self._version(run_id), "key": "k1", "mode": "approve", "plan_hash": "n" * 32},
         )
-        self.assertEqual(status, 409)
-        self.assertEqual(body["error_code"], "STATE_CONFLICT")
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "CLI_ONLY")
 
 
 class WebDeepRunTests(unittest.TestCase):

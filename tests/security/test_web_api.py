@@ -255,7 +255,11 @@ class WebApiTests(unittest.TestCase):
         text = json.dumps(body)
         self.assertNotIn("claude", text)
         self.assertNotIn(str(self.root), text)
-        status, body, _ = self.request("POST", f"/api/v1/runs/{run_id}/reveal", {})
+        status, version_body, _ = self.request("GET", f"/api/v1/runs/{run_id}")
+        status, body, _ = self.request(
+            "POST", f"/api/v1/runs/{run_id}/reveal",
+            {"expected_version": version_body.get("version", 0)},
+        )
         self.assertEqual(status, 409)
         self.assertEqual(body["error_code"], "REVEAL_REFUSED")
         status, body, _ = self.request("GET", f"/api/v1/runs/{run_id}/verdict")

@@ -190,11 +190,17 @@ class FreezeRevealGuardTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def make_run(self):
+    def make_run(self, target: str = "JUDGING"):
         run = create_run(self.root, task_sha256="b" * 64, workspace_type="Document")
         (run.run_dir / "task.md").write_text("# Task\nReview the contract.\n")
         run.manifest["source_root"] = str(self.source)
         run.manifest["input_manifest"] = document_manifest(self.source)
+        from arena.runtime.lifecycle import transition_run
+
+        chain = ["PREFLIGHT", "INPUT_FROZEN", "QUEUED", "RUNNING",
+                 "CANDIDATES_FROZEN", "VERIFYING", "JUDGING"]
+        for state in chain[: chain.index(target) + 1]:
+            transition_run(run, state)
         for worker_id in ["claude", "codex"]:
             snapshot = run.run_dir / "workers" / worker_id / "snapshot"
             snapshot.mkdir(parents=True)
@@ -202,7 +208,6 @@ class FreezeRevealGuardTests(unittest.TestCase):
             (snapshot / "report.md").write_text("Neutral report.\n")
             run.manifest["workers"][worker_id]["status"] = "SUCCESS"
             run.manifest["workers"][worker_id]["eligible"] = True
-        run.manifest["run_state"] = "JUDGING"
         run.save_manifest()
         self.build_judge_packet(run, self.root)
         return run
@@ -210,9 +215,7 @@ class FreezeRevealGuardTests(unittest.TestCase):
     def test_freeze_outside_judging_is_refused_without_artifacts(self):
         from arena.judge_packet import JudgePacketError, freeze_verdict
 
-        run = self.make_run()
-        run.manifest["run_state"] = "RUNNING"
-        run.save_manifest()
+        run = self.make_run(target="RUNNING")
         with self.assertRaises(JudgePacketError):
             freeze_verdict(run, "# Verdict\n", {"verdict": "PASS"})
         self.assertFalse((run.run_dir / "judge" / "freeze.json").exists())

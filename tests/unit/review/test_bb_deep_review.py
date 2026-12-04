@@ -84,8 +84,8 @@ class DeepFlowTests(unittest.TestCase):
         self.assertEqual(dispute["resolution"], "unresolved")
 
     def test_arbitration_versioned(self):
-        first = arbitrate(self.run_dir, dispute_id="d1", version=1)
-        second = arbitrate(self.run_dir, dispute_id="d1", version=2)
+        first = arbitrate(self.run_dir, dispute_id="d1", version=1, resolution="accepted", reason="evidence supports F-1")
+        second = arbitrate(self.run_dir, dispute_id="d1", version=2, resolution="amended", reason="new evidence amended F-1")
         self.assertNotEqual(first["arbitration_hash"], second["arbitration_hash"])
 
 

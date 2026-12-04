@@ -73,11 +73,15 @@ def run_deep_review(
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
     if ledger is None:
+        # R09: the ledger is the run-scoped SHARED budget book — file-backed
+        # and atomic so judge threads AND other processes charge the same
+        # quotas (never per-stage fresh ledgers that reset the allowance).
         ledger = BudgetLedger(
             planned_logical_calls=planned_logical_calls,
             hard_cap=hard_cap,
             wall_clock_seconds=wall_clock_seconds,
             concurrency=concurrency,
+            ledger_path=run_dir / "budget-ledger.json",
         )
     report = DeepReport()
 
@@ -90,8 +94,34 @@ def run_deep_review(
     verification = _deterministic_verification(run_dir)
 
     # Stage 3: freeze the shared baseline ONCE (before any judge scores).
+    # R05: baseline content comes from task/input/rubric/extractor ONLY —
+    # derived from frozen run inputs, never from candidate material.
     candidate_hash = _candidate_hash(run_dir)
-    report.baseline = freeze_baseline(run_dir, candidate_hash=candidate_hash)
+    import hashlib as _hashlib
+
+    _manifest = {}
+    try:
+        _manifest = json.loads((run_dir / "manifest.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        _manifest = {}
+    _task_hash = ""
+    try:
+        _task_hash = _hashlib.sha256((run_dir / "task.md").read_bytes()).hexdigest()
+    except OSError:
+        pass
+    _summary = {}
+    try:
+        _summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        _summary = {}
+    report.baseline = freeze_baseline(
+        run_dir,
+        candidate_hash=candidate_hash,
+        task_hash=_task_hash,
+        input_snapshot_hash=str((_manifest.get("input_manifest") or {}).get("input_sha256") or _summary.get("input_snapshot_hash") or ""),
+        rubric_hash=str((_manifest.get("execution_plan") or {}).get("policy_hash") or ""),
+        extractor_version=str(_summary.get("extractor_version") or ""),
+    )
 
     # Stages 4-6: Top-K disputes + single-round challenges + recheck.
     top = select_top_k(candidates, top_k=top_k)
@@ -155,7 +185,13 @@ def run_deep_review(
         )
         report.judges.append(review)
     for dispute in report.disputes:
-        arbitrate(run_dir, dispute_id=dispute["dispute_id"], version=1)
+        arbitrate(
+            run_dir,
+            dispute_id=dispute["dispute_id"],
+            version=1,
+            resolution="unresolved",
+            reason="no real chief adjudication available - unresolved (never fabricated)",
+        )
 
     # Stage 9: blind synthesis (anonymous projection only).
     scored = [j for j in report.judges if j.get("scores") is not None]

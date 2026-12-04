@@ -87,8 +87,8 @@ class DeepArbitrationTests(unittest.TestCase):
 
         first = record_dispute(self.run_dir, group_ids=["g1"], positions=["p"])
         second = record_dispute(self.run_dir, group_ids=["g2"], positions=["p"])
-        arbitrate(self.run_dir, dispute_id=first["dispute_id"], version=1)
-        arbitrate(self.run_dir, dispute_id=second["dispute_id"], version=1)
+        arbitrate(self.run_dir, dispute_id=first["dispute_id"], version=1, resolution="accepted", reason="evidence supports the minority")
+        arbitrate(self.run_dir, dispute_id=second["dispute_id"], version=1, resolution="rejected", reason="counter-evidence rejects")
 
 
 class ApplySemanticsTests(unittest.TestCase):
@@ -209,8 +209,11 @@ class DeepOrderingTests(unittest.TestCase):
             self.assertEqual(first["baseline_hash"], second["baseline_hash"])
             events = [json.loads(line)["kind"] for line in (run_dir / "events.jsonl").read_text().splitlines()]
             self.assertEqual(events.count("BASELINE_FROZEN"), 1)
+            # R05: reuse requires baseline INPUTS (task/input/rubric/extractor)
+            # to be consistent, not the candidate — but a candidate swap on the
+            # SAME run is tampering and still refuses.
             with self.assertRaises(RuntimeError):
-                freeze_baseline(run_dir, candidate_hash="d2" * 16)
+                freeze_baseline(run_dir, candidate_hash="d2" * 16, task_hash="t" * 64)
 
     def test_consolidated_correction_needs_new_evidence_refs(self):
         from arena.review.deep import _consolidated_correction

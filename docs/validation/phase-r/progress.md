@@ -13,3 +13,19 @@
 - RED 证据：`tests/unit/review/test_phase_r_r04.py` 在修复前 1 failure + 2 errors（见 red-evidence.md）。
 - 受影响既有测试按诚实口径更新：2 处 test-only evaluator（显式测试替身）、2 处端到端断言改为
   INCOMPLETE（不伪造完成）、1 处补 score_source。
+
+## R1 / R01（2026-12-04）
+
+- 权威派生：`canonical_state()` 重写 —— events.jsonl 存在时以事件流为事实（RUN_CREATED→CREATED、
+  RUN_STATE_CHANGED.to 胜出）；无事件流的旧 run 回退 manifest 兼容视图（不补造事件）；损坏链
+  fail-closed（CorruptStream）。
+- 首轮实现引入回归（已修复）：refresh 读取路径曾用派生态**降级** manifest 终态，而 runner 子进程
+  经 `update_public_status(state=...)` 直接写终态（AWAITING_JUDGE 等）不发事件 → wait_run 永不见
+  终态（全量套件 hang 于 tests/e2e/test_phase_d_acceptance.py:50）。根因确认后按 R01 契约修法：
+  **生产写路径事件化**（新增 `_set_run_state` 单一写入口，AWAITING_JUDGE/AWAITING_INTEGRATION/
+  FAILED/cancel/lease-stale 全部走事件路径；状态机拒绝的兼容边落 manifest 但记
+  STATE_WRITE_UNVALIDATED），**读取路径只标记不降级**（MANIFEST_STATE_MISMATCH 每对分歧仅记一次，
+  status_run 暴露 authoritative_state）。
+- RED：tests/unit/runtime/test_phase_r_r01.py（5 项，含 flap 回归与伪造终态断言）。
+- 受影响生产调用链：runner.py 全部 run-state 写点收敛；status_run 增加 authoritative_state 字段。
+- 全量回归：进行中（结果见 task-ledger.json 与 red-evidence.md）。

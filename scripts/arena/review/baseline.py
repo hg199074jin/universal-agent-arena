@@ -37,21 +37,50 @@ def _atomic(path: Path, payload: Any) -> None:
     os.replace(tmp, path)
 
 
-def freeze_baseline(run_dir: Path, *, candidate_hash: str) -> dict:
-    """Freeze ONE shared baseline per run (stage 3; before any judge scores)."""
+def freeze_baseline(
+    run_dir: Path,
+    *,
+    candidate_hash: str,
+    task_hash: str = "",
+    input_snapshot_hash: str = "",
+    rubric_hash: str = "",
+    extractor_version: str = "",
+) -> dict:
+    """Freeze ONE shared baseline per run (stage 3; before any judge scores).
+
+    R05: baseline content is derived from the TASK/INPUT/RUBRIC/EXTRACTOR inputs
+    only — never from candidate content. Two different candidates on identical
+    inputs freeze the SAME baseline (the candidate hash is bound separately into
+    each JudgeReview). Missing inputs degrade to '' (honest, never inferred from
+    candidates); coverage limitations are visible in the record.
+    """
     run_dir = Path(run_dir)
     baseline_dir = run_dir / "review" / "baseline"
     baseline_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     baseline_path = baseline_dir / "baseline.json"
+    baseline_content = {
+        "task_hash": task_hash,
+        "input_snapshot_hash": input_snapshot_hash,
+        "rubric_hash": rubric_hash,
+        "extractor_version": extractor_version,
+        # Candidate NEVER participates in the baseline hash.
+    }
+    baseline_hash = hashlib.sha256(
+        json.dumps(baseline_content, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()[:32]
     if baseline_path.exists():
         existing = json.loads(baseline_path.read_text())
-        if existing.get("candidate_hash") == candidate_hash:
+        if existing.get("candidate_hash") != candidate_hash:
+            # Candidate tampering on the SAME run never silently re-freezes.
+            raise RuntimeError("baseline already frozen for a different candidate hash (tamper guard)")
+        if existing.get("baseline_hash") == baseline_hash:
             return existing
-        raise RuntimeError("baseline already frozen for a different candidate hash")
+        raise RuntimeError("baseline inputs changed; a new baseline version is required (old baseline preserved)")
     baseline = {
-        "baseline_hash": hashlib.sha256(candidate_hash.encode()).hexdigest()[:32],
+        "baseline_hash": baseline_hash,
         "candidate_hash": candidate_hash,
         "frozen_at": _now(),
+        **baseline_content,
     }
     _atomic(baseline_path, baseline)
     _append_event(

@@ -72,10 +72,22 @@ def arbitrate(
     *,
     dispute_id: str,
     version: int,
-    resolution: str = "adjudicated",
+    resolution: str = "unresolved",
     reason: str | None = None,
 ) -> dict:
-    """Record one arbitration verdict for a dispute (append-only, versioned)."""
+    """Record one arbitration verdict for a dispute (append-only, versioned).
+
+    R08: a verdict must be an explicit accepted/rejected/amended/unresolved
+    with a reason — "adjudicated" without evidence is never fabricated; an
+    absent real chief adjudication records unresolved with the missing-evidence
+    reason.
+    """
+    if resolution not in {"accepted", "rejected", "amended", "unresolved"}:
+        raise ValueError(
+            f"resolution must be accepted/rejected/amended/unresolved, got {resolution!r}"
+        )
+    if not reason:
+        raise ValueError("arbitration requires a reason — no evidence-free verdicts")
     run_dir = Path(run_dir)
     record = {
         "dispute_id": dispute_id,

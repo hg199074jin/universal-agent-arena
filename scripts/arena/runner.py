@@ -64,6 +64,43 @@ def _adapter(worker_id: str) -> BaseAdapter:
     return ADAPTERS[worker_id]()
 
 
+def _set_run_state(run: Run, state: str, *, reason: str | None = None) -> None:
+    """R01 single run-state write path: manifest compatibility view + authoritative event.
+
+    Every EXTERNAL-VISIBLE run-state mutation must flow through here so the event
+    stream stays the business truth and refresh_run_state never flaps a live
+    run's state back and forth. State-machine-invalid edges (legacy compat,
+    e.g. cancel/lease-stale fallbacks) still land in the manifest but are
+    recorded as STATE_WRITE_UNVALIDATED — never written silently.
+    """
+    from .runtime import lifecycle
+
+    if run.manifest.get("state") == state:
+        return
+    try:
+        lifecycle.transition_run(run, state, reason=reason)
+        return
+    except Exception as exc:
+        # Machine-external compat states (AWAITING_JUDGE / AWAITING_INTEGRATION)
+        # land in the public view only; run_state stays canonical (derived from
+        # events) so the authority never diverges. The unvalidated write is
+        # RECORDED but never vetoes eligibility (it is a view note, not an
+        # integrity failure).
+        note = {
+            "type": "STATE_WRITE_UNVALIDATED",
+            "state": state,
+            "detail": f"{state}: {exc}",
+        }
+        run.manifest.setdefault("compat_state_events", []).append(note)
+    run.manifest["state"] = state
+    run.save_manifest()
+    run.save_public_status()
+
+
+def _adapter(worker_id: str) -> BaseAdapter:
+    return ADAPTERS[worker_id]()
+
+
 def start_run(
     root: str | Path,
     task_path: str | Path,
@@ -210,7 +247,7 @@ def start_run(
         else:
             workspaces = prepare_build_workspaces(run.run_dir, input_path, run_config, task_text, allow_dirty=allow_dirty)
     except Exception as exc:
-        run.manifest["state"] = "FAILED"
+        _set_run_state(run, "FAILED", reason="setup_failed")
         run.manifest["integrity_events"].append({"type": "SETUP_FAILED", "detail": str(exc)})
         run.save_manifest()
         run.save_public_status()
@@ -288,12 +325,9 @@ def start_run(
         run.manifest["quorum"] = determine_quorum(
             0, len(run.manifest["workers"]), strategy=str(run.manifest.get("strategy") or "race")
         )
-        run.manifest["state"] = "FAILED"
-        try:
-            lifecycle.transition_run(run, "BLOCKED", reason="no_eligible_workers")
-        except Exception:
-            run.save_manifest()
-            run.save_public_status()
+        _set_run_state(run, "FAILED", reason="no_eligible_workers")
+        run.save_manifest()
+        run.save_public_status()
         return run.manifest["run_id"]
     config_hash = hashlib.sha256(
         json.dumps(run_config.to_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -326,9 +360,6 @@ def start_run(
     run.manifest["runner"] = {"pid": runner.pid, "start_token": pid_start_token(runner.pid)}
     threading.Thread(target=runner.wait, daemon=True).start()
     lifecycle.transition_run(run, "RUNNING", reason="runner_spawned")
-    run.manifest["state"] = "RUNNING"
-    run.save_manifest()
-    run.save_public_status()
     return run.manifest["run_id"]
 
 
@@ -356,18 +387,22 @@ def _runner_alive(run: Run) -> bool:
     return pid_start_token(pid) == token
 
 
-def refresh_run_state(run: Run) -> Run:
-    if run.manifest.get("state") in {"RUNNING", "STARTING"} and not _runner_alive(run):
-        run.manifest["state"] = "INTERRUPTED"
-        run.manifest["integrity_events"].append({"type": "RUNNER_INTERRUPTED", "detail": "runner process is no longer alive"})
-        run.save_manifest()
-        run.save_public_status()
-    return run
-
-
 def status_run(root: str | Path, run_id: str) -> dict[str, Any]:
     run = refresh_run_state(load_run(root, run_id))
-    return run.public_status()
+    status = run.public_status()
+    # R01/R02: surface the AUTHORITATIVE state + current event seq next to the
+    # compatibility view so a forged/stale manifest state can never pass as
+    # truth and mutation clients can read the version they must write against.
+    from .runtime.lifecycle import canonical_state
+
+    status["authoritative_state"] = canonical_state(run)
+    try:
+        from .runtime.events import replay as replay_events
+
+        status["version"] = max((record.seq for record in replay_events(run.run_dir / "events.jsonl")), default=0)
+    except Exception:
+        status["version"] = 0
+    return status
 
 
 def wait_run(root: str | Path, run_id: str, timeout: int) -> dict[str, Any]:
@@ -423,8 +458,8 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
         try:
             lifecycle.transition_run(run, final_state, reason="cancel")
         except Exception:
-            pass  # legacy/terminal states keep compatibility fields only
-    run.manifest["state"] = final_state
+            # Legacy/compat edge: state still lands, but never silently.
+            _set_run_state(run, final_state, reason="cancel_compat_unvalidated")
     run.manifest["integrity_events"].append({"type": "CANCEL", "cleanup_verified": cleaned})
     for worker in run.manifest["workers"].values():
         if worker.get("status") not in TERMINAL_STATES:
@@ -526,7 +561,6 @@ def _recover_stale_attempts(run: Run) -> None:
                 key=f"attempt-interrupted:{record.get('attempt_id')}",
                 attempt_id=str(record.get("attempt_id") or ""),
             )
-    run.manifest["state"] = "INTERRUPTED"
     run.manifest["integrity_events"].append(
         {
             "type": "LOST_HEARTBEAT",
@@ -537,17 +571,51 @@ def _recover_stale_attempts(run: Run) -> None:
         try:
             lifecycle.transition_run(run, "INTERRUPTED", reason="lease_stale")
         except Exception:
-            pass
+            # Legacy/compat edge: state still lands, but never silently.
+            _set_run_state(run, "INTERRUPTED", reason="lease_stale_compat_unvalidated")
     run.save_manifest()
     run.save_public_status()
 
 
 def refresh_run_state(run: Run) -> Run:
+    # R01: the event stream is authoritative; the manifest is a view. The read
+    # path must NEVER rewrite live state (that flaps runs driven by writers that
+    # pre-date full event coverage — see _set_run_state); it flags divergence
+    # once per distinct mismatch so operators can reconcile, and surfaces the
+    # authoritative state to callers via status_run.
+    from .runtime.lifecycle import canonical_state
+
+    derived = canonical_state(run)
+    manifest_run_state = run.manifest.get("run_state")
+    if derived != manifest_run_state:
+        detail = f"manifest={manifest_run_state} authoritative={derived}"
+        already = any(
+            entry.get("type") == "MANIFEST_STATE_MISMATCH" and entry.get("detail") == detail
+            for entry in run.manifest.get("integrity_events") or []
+        )
+        if not already:
+            run.manifest["integrity_events"].append({
+                "type": "MANIFEST_STATE_MISMATCH",
+                "detail": detail,
+            })
+            run.save_manifest()
+        # Audit trail on the authoritative stream (best-effort, idempotent —
+        # concurrent readers may race on the same key).
+        from .runtime.events import IdempotencyConflict, append as append_event
+
+        try:
+            append_event(
+                run.run_dir / "events.jsonl",
+                "MANIFEST_STATE_MISMATCH",
+                {"detail": detail},
+                idempotency_key=f"manifest-mismatch:{run.manifest['run_id']}:{manifest_run_state}->{derived}",
+                run_id=run.manifest["run_id"],
+                visibility="private",
+            )
+        except IdempotencyConflict:
+            pass
     if run.manifest.get("state") in {"RUNNING", "STARTING"} and not _runner_alive(run):
-        run.manifest["state"] = "INTERRUPTED"
-        run.manifest["integrity_events"].append({"type": "RUNNER_INTERRUPTED", "detail": "runner process is no longer alive"})
-        run.save_manifest()
-        run.save_public_status()
+        _set_run_state(run, "INTERRUPTED", reason="runner_process_is_no_longer_alive")
     elif run.manifest.get("state") in {"RUNNING", "STARTING"}:
         _recover_stale_attempts(run)
     return run
@@ -912,14 +980,14 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
 
     quorum = finalize_results(run, root)
     if quorum["valid_count"] == 0:
-        update_public_status(run, state="FAILED")
+        _set_run_state(run, "FAILED", reason="no_valid_quorum")
     elif _team_integration_gate(run, quorum):
         pass
     else:
         from .judge_packet import build_judge_packet
 
         build_judge_packet(run, root)
-        update_public_status(run, state="AWAITING_JUDGE")
+        _set_run_state(run, "AWAITING_JUDGE", reason="judge_packet_built")
     return {
         "run_id": run.manifest["run_id"],
         "slot": slot,
@@ -1033,7 +1101,9 @@ def run_existing(root: str | Path, run_id: str) -> None:
 
     def on_update(worker_id: str, status: str) -> None:
         update_worker_status(run, worker_id, status=status)
-        update_public_status(run, state="RUNNING")
+        # R01: worker updates must not rewrite run state — RUNNING was already
+        # committed through the event path; only the heartbeat view moves here.
+        update_public_status(run)
 
     from .runtime import lifecycle
     from .runtime.telemetry import TelemetryStore, record_summary
@@ -1165,8 +1235,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 failed_nodes = [node_id for node_id, wave in wave_results.items() if not wave.get("ok")]
                 run.manifest["integrity_events"].append({"type": "DAG_WAVE_FAILED", "detail": failed_nodes})
                 run.save_manifest()
-                lifecycle.transition_if(run, "RUNNING", "FAILED", reason="dag_wave_failed")
-                update_public_status(run, state="FAILED")
+                _set_run_state(run, "FAILED", reason="dag_wave_failed")
                 return
         else:
             results = Scheduler(config.max_concurrency).run(
@@ -1258,8 +1327,8 @@ def run_existing(root: str | Path, run_id: str) -> None:
 
         postrun = verify_build_postrun(run, root, config)
         if postrun.get("blocked"):
-            lifecycle.transition_if(run, "RUNNING", "FAILED", reason="cleanup_uncertain")
-            update_public_status(run, state="FAILED")
+            _set_run_state(run, "FAILED", reason="cleanup_uncertain")
+            update_public_status(run)
             return
         for worker_id, verification in (postrun.get("results") or {}).items():
             if verification.get("status") in {"FAILED", "TIMEOUT"}:
@@ -1274,8 +1343,8 @@ def run_existing(root: str | Path, run_id: str) -> None:
 
         quorum = finalize_results(run, root)
         if quorum["valid_count"] == 0:
-            lifecycle.transition_if(run, "VERIFYING", "FAILED", reason="no_valid_candidate")
-            update_public_status(run, state="FAILED")
+            _set_run_state(run, "FAILED", reason="no_valid_candidate")
+            update_public_status(run)
             return
         _record_run_usage(run, root, str(run.manifest.get("strategy") or "race"))
         if _team_integration_gate(run, quorum):
@@ -1293,7 +1362,16 @@ def run_existing(root: str | Path, run_id: str) -> None:
         if strategy in {"review", "debate"}:
             from .review import run_review
 
-            report = run_review(run.run_dir, root, strategy=strategy)
+            # R06: budgets come from the frozen run config (CLI/Web-agreed
+            # caps win over defaults); no rank — review/judges never rank.
+            review_budgets = None
+            try:
+                from .config import config_from_dict as _cf
+
+                review_budgets = _cf(run.manifest.get("config") or {}).review
+            except Exception:
+                review_budgets = None
+            report = run_review(run.run_dir, root, strategy=strategy, budgets=review_budgets)
             run.manifest["review"] = {
                 "completed": report["completed"],
                 "deterministic_failure": report["deterministic_failure"],
@@ -1360,10 +1438,10 @@ def run_existing(root: str | Path, run_id: str) -> None:
                         key=f"deep-incomplete:{run.manifest['run_id']}",
                         visibility="private",
                     )
-        update_public_status(run, state="AWAITING_JUDGE")
+        _set_run_state(run, "AWAITING_JUDGE", reason="judge_packet_built")
     except Exception as exc:
         run.manifest["integrity_events"].append({"type": "JUDGE_PACKET_FAILED", "detail": str(exc)})
-        update_public_status(run, state="FAILED")
+        _set_run_state(run, "FAILED", reason="judge_packet_failed")
 
 
 def run_config_for_ledger(run):
@@ -1440,5 +1518,5 @@ def _team_integration_gate(run, quorum: dict) -> bool:
     )
     run.manifest["awaiting_integration"] = True
     run.save_manifest()
-    update_public_status(run, state="AWAITING_INTEGRATION")
+    _set_run_state(run, "AWAITING_INTEGRATION", reason="team_integration_pending")
     return True

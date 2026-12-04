@@ -30,7 +30,28 @@ def append_run_event(run, kind: str, payload: dict, *, key: str | None = None, v
 
 
 def canonical_state(run) -> str:
-    return run.manifest.get("run_state") or "CREATED"
+    """R01: derive run state from the authoritative event stream.
+
+    - events.jsonl present: RUN_CREATED -> CREATED; RUN_STATE_CHANGED.to wins;
+      a corrupt chain raises CorruptStream (fail-closed, never trusts manifest).
+    - legacy runs without an event stream fall back to the manifest compatibility
+      view (old runs are not retro-fabricated).
+    """
+    stream = run.run_dir / "events.jsonl"
+    if not stream.exists():
+        return run.manifest.get("run_state") or "CREATED"
+    from .events import replay
+
+    derived = None
+    for record in replay(stream):
+        kind = record.event.get("kind")
+        if kind == "RUN_CREATED":
+            derived = "CREATED"
+        elif kind == "RUN_STATE_CHANGED":
+            target = (record.event.get("payload") or {}).get("to")
+            if target:
+                derived = target
+    return derived or (run.manifest.get("run_state") or "CREATED")
 
 
 def transition_run(run, to_state: str, *, reason: str | None = None, key: str | None = None) -> str:
@@ -44,6 +65,9 @@ def transition_run(run, to_state: str, *, reason: str | None = None, key: str | 
         visibility="public",
     )
     run.manifest["run_state"] = to_state
+    # R01: the compatibility view follows the authoritative write — both
+    # fields move together, so public_status never reports a stale state.
+    run.manifest["state"] = to_state
     run.save_manifest()
     run.save_public_status()
     return to_state
