@@ -1,0 +1,73 @@
+"""C02: dynamic escalation — versioned records, never backward state jumps.
+
+Escalation happens inside VERIFYING/JUDGING (e.g. major dispute, insufficient
+coverage, deterministic failure): a NEW versioned record under
+runs/<id>/escalations/v<N>/ plus manifest["escalations"] — frozen candidates
+and RESULT_FROZEN are untouched; VERDICT_FROZEN or terminal refuses with
+STATE_CONFLICT. Substitute/different-model changes are explicit
+(substitute_not_equivalent, model_combination_diff) — never silent fallback
+(C-T05/C-T06).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ESCALATION_TRIGGERS = {"major_dispute", "insufficient_coverage", "deterministic_failure", "not_acceptance"}
+
+
+class EscalationError(RuntimeError):
+    pass
+
+
+def record_escalation(
+    run_dir: Path,
+    *,
+    run_id: str,
+    reason: str,
+    trigger: str,
+    budget_delta: dict[str, Any] | None = None,
+    authorization_ref: str | None = None,
+    model_combination_diff: dict[str, Any] | None = None,
+    substitute_not_equivalent: bool = False,
+    run_state: str | None = None,
+) -> dict[str, Any]:
+    """Versioned escalation record; refuses once the verdict is frozen."""
+    if trigger not in ESCALATION_TRIGGERS:
+        raise EscalationError(f"unknown escalation trigger: {trigger}")
+    if run_state in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED"}:
+        raise EscalationError(f"escalation refused: run state {run_state} is terminal")
+    root = Path(run_dir)
+    existing = []
+    escalations_dir = root / "escalations"
+    if escalations_dir.exists():
+        existing = [
+            json.loads(path.read_text())
+            for path in sorted(escalations_dir.glob("v*/record.json"))
+        ]
+    version = max((int(item.get("version", 0)) for item in existing), default=0) + 1
+    if budget_delta and not authorization_ref:
+        raise EscalationError("budget increase requires an authorization record")
+    record = {
+        "version": version,
+        "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "run_id": run_id,
+        "trigger": trigger,
+        "reason": reason,
+        "budget_delta": budget_delta or {},
+        "authorization_ref": authorization_ref,
+        "model_combination_diff": model_combination_diff or {},
+        "substitute_not_equivalent": substitute_not_equivalent,
+    }
+    target = escalations_dir / f"v{version}"
+    target.mkdir(parents=True, exist_ok=True, mode=0o700)
+    (target / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    return record
+
+
+def is_authorized_continuation(record: dict[str, Any]) -> bool:
+    """A continuation past strategy budgets needs an explicit authorization."""
+    return bool(record.get("authorization_ref"))
