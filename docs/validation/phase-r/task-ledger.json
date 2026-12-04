@@ -10,17 +10,17 @@
       "title": "authority",
       "priority": "SPECIAL_REVIEW",
       "test_ids": "R-T03–07",
-      "code_status": "IN_PROGRESS",
-      "automated_status": "PASS_AUTOMATED_PENDING_FULL_SUITE",
+      "code_status": "PASS_AUTOMATED",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 1,
-      "commit": null,
+      "attempt": 2,
+      "commit": "00e83d8",
       "evidence_refs": [
         "tests/unit/runtime/test_phase_r_r01.py"
       ],
-      "reviewer": null,
+      "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "full-suite green; commit R1 slice"
+      "next_action": "Gate R1 closed; authority + compat semantics frozen"
     },
     {
       "task_id": "R02",
@@ -28,17 +28,17 @@
       "title": "atomic-write",
       "priority": "P1",
       "test_ids": "R-T08–11",
-      "code_status": "IN_PROGRESS",
-      "automated_status": "PASS_AUTOMATED_PENDING_FULL_SUITE",
+      "code_status": "PASS_AUTOMATED",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 1,
-      "commit": null,
+      "attempt": 2,
+      "commit": "00e83d8",
       "evidence_refs": [
-        ""
+        "tests/unit/web/test_phase_r_r02.py"
       ],
-      "reviewer": null,
+      "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "full-suite green; commit with R01/R03"
+      "next_action": "Gate R1 closed; strict CAS + session-scoped idempotency"
     },
     {
       "task_id": "R03",
@@ -46,17 +46,17 @@
       "title": "build-apply",
       "priority": "P1",
       "test_ids": "R-T12–14",
-      "code_status": "IN_PROGRESS",
-      "automated_status": "PASS_AUTOMATED_PENDING_FULL_SUITE",
+      "code_status": "PASS_AUTOMATED",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 1,
-      "commit": null,
+      "attempt": 2,
+      "commit": "00e83d8",
       "evidence_refs": [
-        ""
+        "tests/unit/web/test_phase_r_r03.py"
       ],
-      "reviewer": null,
+      "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "full-suite green; CLI-only enforced, CLI path intact"
+      "next_action": "Gate R1 closed (ADR-R03); CLI path intact"
     },
     {
       "task_id": "R04",
@@ -83,15 +83,17 @@
       "title": "baseline",
       "priority": "P1",
       "test_ids": "R-T17–18",
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 2,
+      "commit": "00e83d8",
+      "evidence_refs": [
+        "tests/unit/review/test_phase_r_r05.py"
+      ],
+      "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "baseline independent of candidates; deep wiring bound to frozen inputs"
     },
     {
       "task_id": "R06",
@@ -99,15 +101,17 @@
       "title": "review",
       "priority": "P1",
       "test_ids": "R-T24–25",
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 2,
+      "commit": "00e83d8",
+      "evidence_refs": [
+        "tests/unit/review/test_phase_r_r06_r09.py"
+      ],
+      "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "frozen review budgets + nested findings refs (RED-first)"
     },
     {
       "task_id": "R07",
@@ -131,15 +135,17 @@
       "title": "deep",
       "priority": "P1",
       "test_ids": "R-T26–29",
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 2,
+      "commit": "00e83d8",
+      "evidence_refs": [
+        "tests/unit/review/test_phase_r_r06_r09.py"
+      ],
+      "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "arbitration verdicts restricted + honest unresolved without chief"
     },
     {
       "task_id": "R09",
@@ -147,15 +153,17 @@
       "title": "budget",
       "priority": "P1",
       "test_ids": "R-T23/30",
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED",
+      "automated_status": "PASS_AUTOMATED",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "commit": null,
-      "evidence_refs": [],
-      "reviewer": null,
+      "attempt": 2,
+      "commit": "00e83d8",
+      "evidence_refs": [
+        "tests/unit/review/test_phase_r_r06_r09.py"
+      ],
+      "reviewer": "main-agent-red-first",
       "blocker": null,
-      "next_action": "verify against current source, freeze RED, implement"
+      "next_action": "shared atomic ledger; R-T23 concurrency red-passed"
     },
     {
       "task_id": "R10",

@@ -120,6 +120,8 @@ def build_parser() -> argparse.ArgumentParser:
     history_parser.add_argument("--cohort", required=True, choices=["production", "track"])
     history_parser.add_argument("--out", default=None)
     history_parser.add_argument("--root", default=".")
+    history_parser.add_argument("--oracle-points", default=None,
+                               help="frozen oracle point set (comma-separated); without it recall is honestly N/A")
     backup_parser = subparsers.add_parser("backup", help="Back up and restore the authoritative benchmark streams")
     backup_parser.add_argument("--backup-dir", required=True)
     backup_parser.add_argument("--root", default=".")
@@ -185,6 +187,7 @@ def build_parser() -> argparse.ArgumentParser:
     web.add_argument("--root", default=".")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=0)
+    web.add_argument("--run", default=None, help="pre-grant this CLI run to the first Web session (ADR-R01 scoped grant)")
     return parser
 
 
@@ -331,7 +334,7 @@ def main(argv=None) -> int:
         from arena.web.app import create_server, issue_startup_url
 
         try:
-            server = create_server(args.root, args.host, args.port)
+            server = create_server(args.root, args.host, args.port, scoped_run=args.run)
         except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
@@ -566,10 +569,14 @@ def main(argv=None) -> int:
         return 0
 
     if args.command == "history":
-        import arena.benchmark.backup as _backup
+        import arena.benchmark.aggregation as _aggregation
 
-        report = _backup.export_report(Path(args.root), cohort=args.cohort, out_dir=Path(args.out) if args.out else None)
-        print(json.dumps({"cohort": report["cohort"], "metric_definition_version": report["metric_definition_version"]}, ensure_ascii=False))
+        oracle_points = (
+            [point.strip() for point in args.oracle_points.split(",") if point.strip()]
+            if args.oracle_points else None
+        )
+        evaluation = _aggregation.evaluate(Path(args.root), oracle_points=oracle_points, cohort=args.cohort)
+        print(json.dumps(evaluation, ensure_ascii=False))
         return 0
 
     if args.command == "backup":

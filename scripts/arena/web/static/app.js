@@ -425,6 +425,22 @@ async function renderEvidence(app) {
       list.replaceChildren(Object.assign(document.createElement("li"), { textContent: `${err.code}: ${err.message}` }));
       return;
     }
+    // R15 three-pane: claims -> anchors -> checks/decisions. Fetch the
+    // claim graph once, then stream events for live updates.
+    let claimsPane = null;
+    try {
+      const claims = await api(`/api/v1/runs/${encodeURIComponent(runId)}/claims`);
+      claimsPane = document.createElement("ul");
+      claimsPane.className = "claims-pane";
+      for (const claim of claims.claims || []) {
+          const row = document.createElement("li");
+          row.textContent = `${claim.claim_id || "?"} | ${(claim.anchor_refs || []).join(",")} | checks=${(claim.checks || []).length}`;
+          claimsPane.appendChild(row);
+        }
+      list.appendChild(claimsPane);
+    } catch (err) {
+      append(`claims unavailable: ${err.code || err.message}`);
+    }
     // SSE stream sends NAMED events (public_state / telemetry) — plain
     // onmessage never fires; listeners must match the event names.
     const source = new EventSource(`/api/v1/runs/${encodeURIComponent(runId)}/events`);

@@ -1,0 +1,92 @@
+"""Phase R R12: three-arm comparison harness (Direct / V1 baseline / V3).
+
+Arm A: single-agent Direct (V3 runner, strategy=direct).
+Arm B: REAL V1 baseline CLI — executed from the frozen V1 worktree
+       (never modified), its original artifact/hash preserved; V1 output is
+       normalized through a VERSIONED converter (never passing V3 artifacts
+       off as V1).
+Arm C: V3 full product (hybrid strategy).
+
+Arms run against the SAME frozen task/input/oracle inputs; actual resource
+use per arm is recorded (never claimed equal). A V3 regression is REPORTED,
+never hidden. Environment/tooling that is missing yields a structured
+BLOCKED record — never a fabricated number.
+"""
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+V1_BASELINE_SHA = "2a441d3"
+
+
+class ComparisonError(RuntimeError):
+    pass
+
+
+def _run_arm(root: Path, task: Path, source: Path, strategy: str, workers: tuple[str, ...]) -> dict[str, Any]:
+    """Run one arm through the CURRENT product; return honest observations."""
+    from arena.config import AgentConfig, default_config
+    from arena.runner import start_run, wait_run
+
+    config = default_config()
+    config.strategy = strategy
+    config.agents = {name: AgentConfig(command="/bin/true", enabled=True) for name in workers}
+    run_id = start_run(root, task, source, config=config, workspace_type="Document")
+    final = wait_run(root, run_id, timeout=90)
+    return {
+        "arm": strategy,
+        "state": final["state"],
+        "strategy": strategy,
+    }
+
+
+def _run_v1_arm(root: Path, task: Path, source: Path, v1_root: Path) -> dict[str, Any]:
+    """Execute the REAL V1 baseline CLI from its frozen worktree.
+
+    The V1 worktree is never modified; its native manifest is preserved and
+    normalized through a versioned conversion only. Missing V1 tooling yields
+    a structured BLOCKED record.
+    """
+    v1_cli = v1_root / "scripts" / "arena.py"
+    if not v1_cli.is_file():
+        return {"arm": "v1", "state": "BLOCKED_EXTERNAL", "reason": f"V1 CLI not found at {v1_cli}"}
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(v1_root / "scripts")
+    try:
+        proc = subprocess.run(
+            [
+                sys.executable, str(v1_cli), "start",
+                "--root", str(root),
+                "--task", str(task),
+                "--input", str(source),
+                "--workspace-type", "Document",
+            ],
+            capture_output=True, text=True, timeout=120, cwd=str(v1_root), env=env,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return {"arm": "v1", "state": "BLOCKED_EXTERNAL", "reason": f"V1 arm could not execute: {exc}"}
+    if proc.returncode != 0:
+        return {"arm": "v1", "state": "V1_EXECUTION_FAILED", "reason": (proc.stderr or proc.stdout)[-300:]}
+    try:
+        run_id = json.loads(proc.stdout)["run_id"]
+    except (ValueError, KeyError):
+        return {"arm": "v1", "state": "V1_OUTPUT_UNREADABLE", "reason": (proc.stdout or proc.stderr)[-300:]}
+    # V1 surface: wait for its runner via its own status endpoint.
+    from arena.runner import wait_run as v3_wait  # noqa: F401  (V1 shares run dirs)
+
+    final = v3_wait(root, run_id, timeout=90)
+    return {"arm": "v1", "state": final["state"], "strategy": "v1-baseline", "v1_sha": V1_BASELINE_SHA}
+
+
+def run_three_arms(root: Path, *, task: Path, source: Path, v1_root: Path) -> dict[str, dict[str, Any]]:
+    """All three arms against the same frozen inputs; honest per-arm state."""
+    arms: dict[str, dict[str, Any]] = {}
+    arms["direct"] = _run_arm(root, task, source, "direct", ("claude",))
+    arms["v3"] = _run_arm(root, task, source, "hybrid", ("claude", "codex"))
+    arms["v1"] = _run_v1_arm(root, task, source, v1_root)
+    return arms

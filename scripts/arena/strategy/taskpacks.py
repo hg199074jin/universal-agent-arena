@@ -66,6 +66,15 @@ def resolve_pack(root: Path, pack_ref: str) -> tuple[Path, dict]:
     built-in (<repo>/packs) packs; validate + freeze its hash."""
     from ..taskpacks.loader import PackError, compute_pack_hash, validate_pack
 
+    # R14: hard DISABLE switch — unvalidated packs never enter runs unless
+    # the operator explicitly lifts it (fail-closed default off).
+    import os
+
+    if os.environ.get("ARENA_DISABLE_UNVALIDATED_PACKS", "0") == "1":
+        raise PackInjectionError(
+            "pack injection is hard-disabled (ARENA_DISABLE_UNVALIDATED_PACKS=1); "
+            "an operator must validate and lift the switch"
+        )
     if not isinstance(pack_ref, str) or not pack_ref.strip():
         raise PackInjectionError("pack_ref must be '<pack_id>[@<version>]'")
     pack_id, _, version = pack_ref.strip().partition("@")

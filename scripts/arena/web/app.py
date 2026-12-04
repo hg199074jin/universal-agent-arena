@@ -70,7 +70,7 @@ def _check_version(root: Path, run_id: str, body: dict) -> None:
 
 
 class ArenaApp:
-    def __init__(self, root: str | Path, host: str = "127.0.0.1", port: int = 0):
+    def __init__(self, root: str | Path, host: str = "127.0.0.1", port: int = 0, scoped_run: str | None = None):
         self.root = Path(root).resolve()
         self.host = host
         self.port = port
@@ -81,6 +81,10 @@ class ArenaApp:
         self._lock = threading.Lock()
         self._create_locks: dict[str, threading.Lock] = {}
         self._mutation_locks: dict[str, threading.Lock] = {}
+        # R13/ADR-R01: an explicitly authorized CLI run may be pre-granted to
+        # the first Web session (scoped one-shot — never blanket access).
+        self.scoped_run = scoped_run
+        self._scoped_granted = False
 
     def _mutation_lock(self, run_id: str) -> threading.Lock:
         # R02: CAS + event append + side effect run inside one per-run critical
@@ -512,6 +516,12 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 self._require_authorized(session, match.group(1))
                 self._send_json(200, self._evidence_payload(self.app.root, match.group(1)))
                 return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/claims", path)
+            if method == "GET" and match:
+                session = self._session()
+                self._require_authorized(session, match.group(1))
+                self._send_json(200, self._claims_payload(self.app.root, match.group(1)))
+                return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/review", path)
             if method == "GET" and match:
                 session = self._session()
@@ -692,6 +702,57 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "next_cursor": None,
             "extractor_version": summary.get("extractor_version"),
         }
+
+    def _claims_payload(self, root, run_id: str) -> dict:
+        """R15 evidence center pane 1: claims -> anchor refs -> checks/decisions."""
+        run_dir = Path(root) / "runs" / run_id
+        if not run_dir.is_dir():
+            raise ApiError(404, "NOT_FOUND", "run not found")
+        anchors_path = run_dir / "evidence" / "anchors.json"
+        anchors = {}
+        if anchors_path.exists():
+            try:
+                anchors = json.loads(anchors_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                anchors = {}
+        summary_path = run_dir / "evidence" / "manifest-summary.json"
+        checks = []
+        if summary_path.exists():
+            try:
+                checks = json.loads(summary_path.read_text()).get("checks") or []
+            except (OSError, json.JSONDecodeError):
+                checks = []
+        claims = []
+        for result_path in sorted((run_dir / "workers").glob("*/result.json")):
+            try:
+                result = json.loads(result_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            for finding in result.get("findings") or []:
+                if not isinstance(finding, dict):
+                    continue
+                ref = finding.get("evidence_refs") or []
+                anchor_refs = [
+                    str(r.get("anchor_id")) for r in ref
+                    if isinstance(r, dict) and r.get("anchor_id")
+                ] or [str(x) for x in ref if str(x).startswith("anchor:")]
+                claims.append(
+                    {
+                        "claim_id": finding.get("finding_id"),
+                        "subject": finding.get("subject"),
+                        "statement": finding.get("statement"),
+                        "anchor_refs": anchor_refs,
+                        "anchors": [
+                            {"anchor_id": a} for a in anchor_refs if a in anchors
+                        ],
+                        "checks": [
+                            {"check_id": c.get("check_id"), "status": c.get("status")}
+                            for c in checks
+                            if c.get("anchor_id") in anchor_refs
+                        ],
+                    }
+                )
+        return {"claims": claims, "anchor_count": len(anchors), "check_count": len(checks)}
 
     def _review_payload(self, root, run_id: str) -> dict:
         run_dir = Path(root) / "runs" / run_id
@@ -1599,6 +1660,10 @@ A run that failed/was cancelled/tombstoned is never reported completed
             )
         except ExchangeError as exc:
             raise ApiError(exc.http_status, exc.error_code, str(exc))
+        if self.app.scoped_run and not self.app._scoped_granted:
+            # R13: one-shot scoped grant for the explicitly authorized CLI run.
+            self.app.sessions.grant_run(session.session_token, self.app.scoped_run)
+            self.app._scoped_granted = True
         header = cookie_header(self.app.instance_id, session.session_token)
         self._send_json(
             200,
@@ -1677,10 +1742,10 @@ A run that failed/was cancelled/tombstoned is never reported completed
         self._error(ApiError(405, "METHOD_NOT_ALLOWED", "method not allowed"))
 
 
-def create_server(root: str | Path, host: str = "127.0.0.1", port: int = 0) -> ThreadingHTTPServer:
+def create_server(root: str | Path, host: str = "127.0.0.1", port: int = 0, scoped_run: str | None = None) -> ThreadingHTTPServer:
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("web is loopback-only; refusing non-loopback host")
-    app = ArenaApp(root, host=host, port=port)
+    app = ArenaApp(root, host=host, port=port, scoped_run=scoped_run)
     server = ThreadingHTTPServer((host, port), ArenaRequestHandler)
     server.app = app  # type: ignore[attr-defined]
     server.daemon_threads = True

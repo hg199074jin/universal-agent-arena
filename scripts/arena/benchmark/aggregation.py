@@ -1,0 +1,167 @@
+"""Phase R R11: unified aggregation core (single authority for CLI/Web/export).
+
+Builds canonical fact rows from the authoritative sources (catalog + run
+manifest events + frozen verdict/eligibility + usage + mappings + track
+events) so CLI history, Web history/metrics and export_report never hand-fill
+different inputs. Honest semantics:
+
+- AWAITING_JUDGE is NOT business-complete (the business review is pending).
+- Failed / missing / cancelled / timeout / crashed trials are NOT dropped —
+  they appear with their real terminal status; unknown is never completed.
+- Production and Controlled cohorts are mutually exclusive for one trial.
+- TP = confirmed mappings whose point is IN the frozen oracle point set;
+  FN = oracle - TP computed per COMPLETE evaluation only (pending never
+  counts as FN or TP); unconfirmed mappings stay pending separately.
+- Trend bucketing needs config_fingerprint + family + race_type + rule
+  version + track version + week; a missing dimension never mixes buckets.
+- Cost unknown is never 0; denominators/sample sizes/coverage shown.
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+COMPLETE_EVAL_STATUSES = {"completed", "COMPLETED"}
+PENDING_EVAL_STATUSES = {"awaiting_judge", "AWAITING_JUDGE", "pending"}
+
+
+def load_catalog_facts(root: Path) -> list[dict]:
+    """Run index facts from the authoritative catalog (real states only)."""
+    from ..storage.catalog import discover_runs
+
+    facts = []
+    for run in discover_runs(Path(root) / "runs"):
+        manifest_path = Path(root) / "runs" / run["run_id"] / "manifest.json"
+        try:
+            manifest = json.loads(manifest_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            manifest = {}
+        state = manifest.get("state")
+        facts.append(
+            {
+                "run_id": run["run_id"],
+                "state": state,
+                "business_complete": state in {"COMPLETED", "DELIVERED"},
+                "workspace_type": manifest.get("workspace_type"),
+                "strategy": manifest.get("strategy"),
+                "tombstoned": bool(run.get("tombstoned")),
+            }
+        )
+    return facts
+
+
+def load_mappings(root: Path) -> list[dict]:
+    """Active (append-only) mapping projections from the persistent store."""
+    from .mappings import list_mappings
+
+    return list_mappings(Path(root))
+
+
+def evaluate(
+    root: Path,
+    *,
+    oracle_points: list[str] | None = None,
+    cohort: str = "production",
+) -> dict[str, Any]:
+    """One aggregated evaluation over the frozen truth inputs.
+
+    oracle_points must be the FROZEN oracle point set for the cohort; without
+    it recall is honestly N/A (never 0, never above 1).
+    """
+    from .metrics import MappingInput, unique_contribution
+
+    raw = load_mappings(root)
+    # Active projection: one row per mapping_id, taking its LATEST status
+    # (the stream is append-only; older payloads must not resurface).
+    latest: dict[str, dict] = {}
+    for mapping in raw:
+        latest[mapping["mapping_id"]] = mapping
+    active = list(latest.values())
+
+    oracle = set(oracle_points or [])
+    confirmed_points = {
+        m["point_id"] for m in active
+        if m.get("status") == "confirmed" and m.get("point_id")
+    }
+    # R11: TP = confirmed mappings whose point is IN the frozen oracle set.
+    tp_points = confirmed_points & oracle
+    tp = len(tp_points)
+    # FP = frozen error units: rejected points + confirmed-on-non-oracle
+    # points + frozen false_claim units — each deduped, never one blob.
+    rejected_points = {
+        m["point_id"] for m in active
+        if m.get("status") == "rejected" and m.get("point_id")
+    }
+    false_claims = {
+        m["false_claim_id"] for m in active
+        if m.get("status") == "confirmed" and m.get("false_claim_id")
+    }
+    outside_confirmed = confirmed_points - oracle
+    fp = len(rejected_points | outside_confirmed | false_claims)
+    # FN = oracle − TP, per COMPLETE evaluation only: without the frozen
+    # oracle set recall is honestly N/A (never 0).
+    if oracle_points is None:
+        recall = None
+        fn = None
+    else:
+        fn = len(oracle - tp_points)
+        recall = (tp / (tp + fn)) if (tp + fn) else None
+    pending = sum(
+        1 for m in active
+        if m.get("status") in {"proposed", "unresolved"}
+    )
+    mappings_in = [
+        MappingInput(
+            point_id=str(m.get("point_id") or ""),
+            candidate=str(m.get("candidate") or ""),
+            human_status=str(m.get("status") or "proposed"),
+        )
+        for m in active
+        if m.get("point_id")
+    ]
+    contribution = unique_contribution(mappings_in)
+    return {
+        "metric_definition_version": "1.0",
+        "cohort": cohort,
+        "mappings_seen": len(raw),
+        "active_mappings": len(active),
+        "pending": pending,
+        "tp": tp,
+        "fp": fp,
+        "unresolved": sum(
+            1 for m in active if m.get("status") == "unresolved"
+        ),
+        "precision": (tp / (tp + fp)) if (tp + fp) else None,
+        "recall": recall,
+        "fn": fn,
+        "status": "ok" if tp or fp else "no_verdicts",
+        "unique_contribution": contribution,
+        "statuses_present": sorted({m.get("status") for m in active}),
+    }
+
+
+def trend_buckets(facts: list[dict], mappings: list[dict]) -> list[dict]:
+    """Real trend bucketing: only rows carrying every dimension bucket."""
+    buckets: dict[tuple, list[dict]] = {}
+    for fact in facts:
+        if fact.get("config_fingerprint") is None:
+            continue  # a missing dimension never mixes buckets
+        key = (
+            fact["config_fingerprint"],
+            fact.get("task_family"),
+            fact.get("race_type"),
+            fact.get("rule_version"),
+            fact.get("track_version"),
+            fact.get("week"),
+        )
+        buckets.setdefault(key, []).append(fact)
+    return [
+        {
+            "bucket_key": list(key),
+            "sample_size": len(rows),
+            "complete": sum(1 for r in rows if r.get("business_complete")),
+            "pending": sum(1 for r in rows if not r.get("business_complete")),
+        }
+        for key, rows in sorted(buckets.items())
+    ]
