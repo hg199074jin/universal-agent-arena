@@ -245,3 +245,8 @@
 - P2 八项：agents 生效配置、restore 任意分叉拒绝、导出 per-report 盐、backup 重叠拒绝、
   show 最新版本、track schema split enum、EventSource 自动重连、SSE TTL 保存恢复；各配用例。
 - 全量 621 OK（192s，skipped=1）。Gate F 交付矩阵第 3 行更新为完成。
+
+## 同步 origin/main 五缺陷修复（3a5e045，2026-12-04）
+
+- 合并 main（Windows 真机工作流）；results.py 冲突按交接原则解决；修复解冲突遗留的 SyntaxError；
+  main 回归用例补 v3 `cleanup_verified`。五项修复就位，全量 631 OK（skipped=2）。

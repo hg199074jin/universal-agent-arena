@@ -1,7 +1,7 @@
 # Universal Agent Arena — V1.5→V3.0 最终报告（Gate F 终局 PARTIAL）
 
 分支：`feat/arena-v3-program`（worktree /Volumes/ORICO/Projects/universal-agent-arena-v3-program）
-基线链：a6ba142（Phase 0/1–5 核心）→ 2a441d3（G0/G1）→ 54a2839（Gate A）→ d3ff96c（Gate B-b）→ a5f929b（Gate C）→ c8786ca（Gate D 终局 PARTIAL）→ 78c113b（Gate F 代码面）→ a58b181（round-2 整改）→ 302c736/084fa83（round-3 整改）
+基线链：a6ba142（Phase 0/1–5 核心）→ 2a441d3（G0/G1）→ 54a2839（Gate A）→ d3ff96c（Gate B-b）→ a5f929b（Gate C）→ c8786ca（Gate D 终局 PARTIAL）→ 78c113b（Gate F 代码面）→ a58b181（round-2 整改）→ 302c736/084fa83（round-3 整改）→ 018d9d8（M07+P2）→ **3a5e045（同步 origin/main：Windows 真机工作流五缺陷修复合入）**
 
 ## 1. 各阶段门禁结果
 
@@ -16,7 +16,7 @@
 
 ## 2. 测试规模（提交后复跑）
 
-- 全量：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → round-3 HEAD（084fa83）实测 611 OK；F05（614）；M07+P2（018d9d8）实测 **621 tests OK（skipped=1）**（192s）。
+- 全量：`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → round-3 HEAD（084fa83）实测 611 OK；F05（614）；M07+P2（018d9d8）621 OK；同步 main 五缺陷修复（3a5e045）实测 **631 tests OK（skipped=2）**（192s；第 2 个 skip 为 Windows 专属 ACL 用例，与交接文档预期一致）。
 - 构成：unit（M01–M10、R01–16、B01–09、web 结构+协议 smoke）+ security（70）+ e2e（CLI 全链路、跨面链路、install/rollback、direct vs V3 配对）。
 - 安全分级：Tier1（鉴权/CSRF/Origin/隔离负例）全绿；**Tier 2 严格隔离（Docker/VM）：未实现/未验证（可选能力，如实声明，不称全绿）**。
 
@@ -24,7 +24,7 @@
 
 | 项 | 阻断原因 | 补验收命令（条件满足后执行，留证据回写 evidence-index） |
 |---|---|---|
-| Windows 真机（T09/T14 Windows 子项、T31） | 本机无 Windows 环境；禁止 mock/Linux 冒充 | Windows 11 + Git Bash：`git clone -b feat/arena-v3-program <repo> && cd universal-agent-arena` → `export PYTHONPATH=scripts && python -m unittest discover -s tests -t .`（PowerShell：`$env:PYTHONPATH="scripts"; python -m unittest discover -s tests -t .`）→ 真链路 `python scripts/arena.py start --task TASK.md --input <dir> --workspace-type Document --root <root>` + `wait/status/freeze/reveal` 全程 + Windows 伴生锁/进程树路径逐项记录 |
+| Windows 真机（T09/T14 Windows 子项、T31） | 本机无 Windows 环境；禁止 mock/Linux 冒充。**注**：origin/main 的并行工作流已在 Windows 11 真机验证 V1 代码四人满编 4/4（main `625637c`），该批五项修复已合入本分支；但 **V3 分支本身仍未在 Windows 实机验证**，维持 BLOCKED | Windows 11 + Git Bash：`git clone -b feat/arena-v3-program <repo> && cd universal-agent-arena` → `export PYTHONPATH=scripts && python -m unittest discover -s tests -t .`（PowerShell：`$env:PYTHONPATH="scripts"; python -m unittest discover -s tests -t .`）→ 真链路 `python scripts/arena.py start --task TASK.md --input <dir> --workspace-type Document --root <root>` + `wait/status/freeze/reveal` 全程 + Windows 伴生锁/进程树路径逐项记录 |
 | 真实模型费用观测 | 无 API 额度授权；未知费用保持 unknown（不记 0） | 获得费用授权后：以真实 agent 配置 `python scripts/arena.py start --task TASK.md --input <dir> --workspace-type Document --strategy race --root <root>` → `wait` → `python scripts/arena.py history --cohort production`，确认 usage cost_status=actual 且费用字段非 unknown |
 | D-T13 / BA-T12 等人工核对项 | 人工项不自证 PASS；操作员核对未完成 | TTY 下 `python scripts/arena.py golden propose --case-id <id> --version 1.0.0 --input-hash <sha256> --oracle-version v1 --split dev --claim "<真理>"` → `arena golden show --case-id <id>`（人工核对 claim）→ `arena golden approve --case-id <id> --version 1.0.0 --redaction-confirmed --authorization-ref <ref> --reason "<理由>" --oracle-reviewed-hash <由 show 推导>`；BA-T12 按 docs/validation/phase-b-a 验收矩阵逐项签核 |
 | V1 基线对照臂（F12） | 基线 worktree 无环境；以 skipTest(BLOCKED) 如实记账 | `git worktree add ../arena-v1 2a441d3` → 在 V1 环境装好依赖 → 移除 tests/e2e/test_phase_d_acceptance.py 的 skipTest 并接入 V1 臂 → `PYTHONPATH=scripts python -m unittest tests.e2e.test_phase_d_acceptance -v` |
@@ -53,9 +53,9 @@
 
 | # | Phase F 要求 | 状态 | 证据 / 遗留 |
 |---|---|---|---|
-| 1 | 全部功能跨模块集成 | 完成 | 621 tests OK；F01 跨面链路；M01–M10 traceability（traceability.md） |
-| 2 | 所有阶段全量回归 | 完成 | `discover -s tests -t .` 621 OK（skipped=1 = V1 臂 BLOCKED） |
-| 3 | 累计非阻断问题集中修复 | **完成（018d9d8）** | Gate F 段 8 项 P2 全部修复并测试：agents 页读生效配置（resolve_config）；restore 拒绝任何备份后分叉（非仅 tombstone）；导出别名 per-report 盐（防跨报告链接）；backup_dir 与数据根重叠拒绝；show(version=None) 最新事件优先；track.schema split enum；evidence 页 EventSource 自动重连（Last-Event-ID）；smoke SSE TTL 保存/恢复 |
+| 1 | 全部功能跨模块集成 | 完成 | 631 tests OK；F01 跨面链路；M01–M10 traceability（traceability.md） |
+| 2 | 所有阶段全量回归 | 完成 | `discover -s tests -t .` 631 OK（skipped=2 = V1 臂 BLOCKED + Windows 专属 ACL 用例） |
+| 3 | 累计非阻断问题集中修复 | **完成（018d9d8 + 3a5e045）** | Gate F 段 8 项 P2 全部修复并测试：agents 页读生效配置（resolve_config）；restore 拒绝任何备份后分叉（非仅 tombstone）；导出别名 per-report 盐（防跨报告链接）；backup_dir 与数据根重叠拒绝；show(version=None) 最新事件优先；track.schema split enum；evidence 页 EventSource 自动重连（Last-Event-ID）；smoke SSE TTL 保存/恢复；**另合入 origin/main 并行工作流五项真机缺陷修复（3a5e045）**：Windows 目录 DACL/`_private_mkdir`、opencode `.cmd` 垫片解析、agy 信封 error→`authentication_required`（macOS 同样受益）、完整性否决改 run-scoped（单 worker 冻结失败不再连坐）、`utf-8-sig` BOM 容忍 + runner 子进程 `-X utf8`（macOS 同样受益）；冲突按交接原则解决（v3 结构 + 保留新规则），main 新增回归用例按 v3 资格规则补 `cleanup_verified` |
 | 4 | Web 交互/易用性 | 完成（诚实降级） | 七页 + evidence 预检/错误追加 + delivery 只读预览；**写交付 CLI-only（D43 设计取舍，待操作员裁定）** |
 | 5 | 性能检查及优化 | **完成（实测）** | tests/e2e/test_performance_checks.py：append 500=2.465s(≈203/s, fsync 设计成本)、replay 500=0.007s、rebuild 30 runs=0.084s、metrics 2000=0.001s；上限断言防回归；明细见 evidence-index F05 段 |
 | 6 | 安全负向测试 | 完成 | security 70 项（auth/CSRF/Origin/pack 隔离 oracle 泄漏负例/D 契约负例） |

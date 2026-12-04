@@ -190,3 +190,15 @@
   backup 重叠拒绝、show 最新版本、track schema split enum、EventSource 自动重连、SSE TTL 保存恢复。
 - 第 8 项：CLI 创建的 run 在 Web 评审面 403 属 R16 **冻结授权模型**（Phase A 规格），非缺口；
   按"不改变已冻结架构与安全约束"执行，跨面放开将作为未来架构变更另行评审。
+
+## D47（2026-12-04）同步 origin/main：Windows 真机工作流五缺陷修复合入 v3（3a5e045）
+
+- 发现 main 领先 5 提交（并行 Windows 真机工作流，docs/handoff/2026-12-04-windows-reliability.md），
+  其核查称 v3 分支"五个缺陷一个都没修"，其中 3 项 macOS 同样会犯。
+- 处置：`git merge origin/main`；唯一冲突 results.py（v3 字节上限守卫 + main `utf-8-sig`），
+  解冲突时遗留 diff3 基线标记导致 SyntaxError（33 用例红）——已修复并复跑；
+  main 新增 3 条回归用例按 v3 资格规则补 `cleanup_verified=True`（否则 run-scoped 否决用例会因
+  CLEANUP_UNCERTIAN 而非 INTEGRITY_FAILED 通过）。
+- 五项修复全部就位：`_private_mkdir`/icacls（nt 分支）、opencode `.cmd` which 兜底、agy 信封
+  error 识别、完整性否决 run-scoped、`utf-8-sig` + 子进程 `-X utf8`。
+- 全量 631 OK（skipped=2）。Windows 真机对 **V3 分支**的验证仍 BLOCKED（main 的真机证据属 V1 代码）。
