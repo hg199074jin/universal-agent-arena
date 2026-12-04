@@ -123,3 +123,15 @@
 - Gate D 评审 FAIL（10 P0 + 7 P1）：指标公式语义错误、/history/metrics 与 export_report 占位桩、UI 按钮入 hidden section（C 阶段陷阱复发）、confirm 未透传 provenance、link_trial_run 未写 run 流、缺 track/trial schema、缺 CLI/api-contract/D-T13 证据。
 - 整改 `9d90f83`（583 OK）：指标按评审语义修正；history/export 接真实权威流聚合；UI 按钮移出 hidden；confirm 复查 split/tombstone/已确认 + CLI/Web provenance 透传；show 支持 pending 预览 + tombstone 过滤 + ORACLE_VIEWED 唯一键；link_trial_run 双流 + events 幂等注册；restore hash 链 + 路径校验；track split 与 case 成员校验；schemas/CLI/api-contract/D-T13 e2e + phase-d README 全补齐。
 - 第二轮 diff-only 复审回派中；PASS → Gate D 终局（PARTIAL）→ Phase F。
+
+## D41 — Gate D 第二轮复审 FAIL（整改静默失败）→ 第二轮整改（2026-12-04）
+
+- R2 复审：首轮整改多项 patch 静默失败、声明与代码不符（show pending 未生效、history 双 cohort 同源、export 原始 reviewer 泄露、Web 500、split 丢弃、三个核心测试文件零新增）。
+- 方法改变（评审要求）：每项先 RED 测试锁死、再改实现。整改 `d437e1c`（596 OK）：
+  - metrics 语义（per-candidate TP、rejected 去重 FP、recall 接 verified_points、min-input snapshot）；
+  - history/export 真实聚合（production=runs catalog、track=tracks-catalog 分源）；export reviewer 脱敏为 sha256 别名；
+  - show 支持 pending 前置预览（Red→Green 验证）+ tombstone 不可读；Web confirm 捕获 GoldenLeakRisk→409；
+  - split 记录 + holdout 禁入 dev Track（load_confirmed_splits）；trial case 成员校验；
+  - dual-stream TRIAL_LINKED；restore hash 链校验；
+  - schemas/CLI tracks/history/backup/restore/api-contract（按实际路由修正）/D-T13 e2e/README 对齐。
+- 第三轮 diff-only 复审回派（评审已两次抓到静默失败，本轮每项均有 RED 证据）。

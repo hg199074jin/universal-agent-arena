@@ -417,6 +417,15 @@
       "red_commit": "b77bda0",
       "green_commit": "9d90f83",
       "evidence": "583 OK; metric semantics corrected, real history/export aggregation, dual-stream link, UI trap fixed, show pending view, track split+membership, schemas, CLI, api-contract, D-T13 e2e"
+    },
+    {
+      "id": "D-REM-R2",
+      "phase": "D",
+      "title": "Gate D round-2 FAIL remediation (silent-patch round)",
+      "status": "implemented",
+      "red_commit": "9d90f83",
+      "green_commit": "d437e1c",
+      "evidence": "596 OK; RED-first tests for each defect (metrics semantics, pending show, tombstone block, holdout rejection, export masking, split 409); real history/export aggregation; dual-stream link; docs aligned"
     }
   ],
   "tasks": []
