@@ -1,0 +1,13 @@
+{"step":"prepared","root":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/arena-browser-dVd3un","pack":"/private/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/arena-browser-dVd3un/browser-pack.json"}
+{"step":"task-page","title":"Universal Agent Arena"}
+{"step":"pack-imported","previewHash":"eb8f1cc7209c92da52924e10322a2a0ece1fd22bf9d2817ec598dfd264924fcc","manifestRows":3}
+{"step":"run-created","runId":"20261205-141450-03e29910"}
+{"step":"worker-run","state":"AWAITING_JUDGE","manifestPackHash":"eb8f1cc7209c92da52924e10322a2a0ece1fd22bf9d2817ec598dfd264924fcc","rubricFiles":1}
+{"step":"frozen","run_id":"20261205-141450-03e29910","snapshot_sha256":"36e582660d073dc1efbf13e623b1748c63ce7b06d0c82d9d2b633da2ad94a3ce","claims":["A:F-1"]}
+{"step":"evidence-decision","previewChars":192}
+{"step":"delivery","firstTitle":"交付 20261205-141450-03e29910 v1 · READY","wordPath":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/arena-browser-dVd3un/downloads/delivery-v2.docx","pdfPath":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/arena-browser-dVd3un/downloads/delivery-v2.pdf"}
+{"step":"export-parsed","wordSha":"e3480aaba1568821d01e7d808f82361db616a50d1142bee1a9b1c62a3db2b715","pdfSha":"6db25c835c06816504d51b46188f3e141809354c46505b78b4910c6c1871a587"}
+{"step":"history","cards":"production（metric 1.3）TP 1 / FP 0 / FN 2Precision 1 · Recall 0.333（仅完整评测给 FN/Recall）评测单位 1，其中完整 1Run 2（完成 1 / 失败 0 / 未知 1）· 尝试 1覆盖：oracle 3 点，已裁定 1，待核对 2，已失效 0状态：ok（本会话仅授权 Run，已按 scope 过滤）track（metric 1.3）TP 2 / FP 0 / F"}
+{"step":"narrow","overflow":false}
+{"step":"logout","status":204}
+{"step":"PASS","runId":"20261205-141450-03e29910","previewHash":"eb8f1cc7209c92da52924e10322a2a0ece1fd22bf9d2817ec598dfd264924fcc","wordSha":"e3480aaba1568821d01e7d808f82361db616a50d1142bee1a9b1c62a3db2b715","pdfSha":"6db25c835c06816504d51b46188f3e141809354c46505b78b4910c6c1871a587","artifacts":"/Volumes/ORICO/Projects/universal-agent-arena-v3-program/docs/validation/phase-r-followup/browser-v10"}

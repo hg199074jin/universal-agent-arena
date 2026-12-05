@@ -1,0 +1,29 @@
+test_cli_evidence_deliver_decision_flow (test_ba_acceptance.BaCliAcceptanceTests.test_cli_evidence_deliver_decision_flow) ... ok
+test_full_cli_flow_without_web (test_cli_compat.CliCompatibilityTests.test_full_cli_flow_without_web) ... ok
+test_slot_flags_and_error_exit_codes (test_cli_compat.CliCompatibilityTests.test_slot_flags_and_error_exit_codes) ... ok
+test_cli_run_visible_on_web_and_cli_history (test_gate_f_regression.CrossSurfaceChainTests.test_cli_run_visible_on_web_and_cli_history) ... ok
+test_fresh_install_doctor_is_read_only_and_home_untouched (test_install_rollback.InstallRollbackTests.test_fresh_install_doctor_is_read_only_and_home_untouched) ... ok
+test_legacy_v1_run_is_read_only_and_not_scheduled (test_install_rollback.InstallRollbackTests.test_legacy_v1_run_is_read_only_and_not_scheduled) ... ok
+test_versioned_install_upgrade_rollback_preserves_logs (test_install_rollback.InstallRollbackTests.test_versioned_install_upgrade_rollback_preserves_logs)
+GA-002/T32: two identifiable code versions, real upgrade + rollback. ... ok
+test_event_append_and_replay_throughput (test_performance_checks.PerformanceChecks.test_event_append_and_replay_throughput) ... ok
+test_index_rebuild_time (test_performance_checks.PerformanceChecks.test_index_rebuild_time) ... ok
+test_metrics_aggregation_time (test_performance_checks.PerformanceChecks.test_metrics_aggregation_time) ... ok
+test_compare_cli_reports_a_blocked_v1_arm (test_phase_d_acceptance.PhaseDAcceptanceTests.test_compare_cli_reports_a_blocked_v1_arm) ... ok
+test_direct_vs_v3_paired (test_phase_d_acceptance.PhaseDAcceptanceTests.test_direct_vs_v3_paired) ... ok
+test_full_chain_recomputes_5000_and_165 (test_s26_full_chain.FullChainAuditTests.test_full_chain_recomputes_5000_and_165) ... PERF append 500: 2.941s (170/s)
+PERF replay 500: 0.008s
+PERF index rebuild 30 runs: 0.106s
+PERF metrics profiles/trends 2000 units: 0.027s
+S26 browser server http://127.0.0.1:49437 pid 38391
+S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261205-141155-5a3847e2 v1 · READY","pdf_path":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/tmp4kdet46h/browser-download/s26-browser-20261205-141155-5a3847e2.pdf","pdf_sha256":"14ce312ade9ebe8a2328c301181ea4eb52c706964a9b9b544198198ef024736b","page_errors":[]}
+ 
+ok
+test_office_packages_are_structurally_valid_and_parse_with_real_content (test_s27_office_bundle.LongOfficeBundleTests.test_office_packages_are_structurally_valid_and_parse_with_real_content) ... ok
+test_pdf_is_multi_page_text_extractable_and_font_is_reported (test_s27_office_bundle.LongOfficeBundleTests.test_pdf_is_multi_page_text_extractable_and_font_is_reported) ... ok
+test_word_excel_and_pdf_actually_render_to_pixels (test_s27_office_bundle.LongOfficeBundleTests.test_word_excel_and_pdf_actually_render_to_pixels) ... ok
+
+----------------------------------------------------------------------
+Ran 16 tests in 20.389s
+
+OK

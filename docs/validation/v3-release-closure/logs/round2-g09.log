@@ -1,0 +1,98 @@
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/review -p test_release_closure_rc10.py -v
+test_completion_cannot_borrow_another_units_confirmed_mapping (test_release_closure_rc10.FullEvaluationKeyTests.test_completion_cannot_borrow_another_units_confirmed_mapping) ... ok
+test_completion_must_reference_every_claim_it_declares_reviewed (test_release_closure_rc10.FullEvaluationKeyTests.test_completion_must_reference_every_claim_it_declares_reviewed) ... ok
+test_each_version_rule_attempt_case_and_oracle_is_its_own_unit (test_release_closure_rc10.FullEvaluationKeyTests.test_each_version_rule_attempt_case_and_oracle_is_its_own_unit) ... ok
+test_mapping_id_binds_the_whole_key_and_sorted_claim_groups (test_release_closure_rc10.FullEvaluationKeyTests.test_mapping_id_binds_the_whole_key_and_sorted_claim_groups) ... ok
+test_a_v1_import_needs_the_pinned_full_head (test_release_closure_rc10.LayerSeparationTests.test_a_v1_import_needs_the_pinned_full_head) ... ok
+test_an_explicitly_empty_final_delivery_is_a_real_zero_finding_unit (test_release_closure_rc10.LayerSeparationTests.test_an_explicitly_empty_final_delivery_is_a_real_zero_finding_unit) ... ok
+test_an_unmatched_final_claim_stays_pending_and_blocks_formal_metrics (test_release_closure_rc10.LayerSeparationTests.test_an_unmatched_final_claim_stays_pending_and_blocks_formal_metrics) ... ok
+test_compare_import_cli_is_the_human_entrypoint (test_release_closure_rc10.LayerSeparationTests.test_compare_import_cli_is_the_human_entrypoint) ... ok
+test_raw_fp_is_not_the_final_result_and_real_delivery_wins (test_release_closure_rc10.LayerSeparationTests.test_raw_fp_is_not_the_final_result_and_real_delivery_wins) ... ok
+test_real_frozen_runs_are_imported_never_launched (test_release_closure_rc10.LayerSeparationTests.test_real_frozen_runs_are_imported_never_launched) ... ok
+test_the_automatic_runner_refuses_a_real_spec (test_release_closure_rc10.LayerSeparationTests.test_the_automatic_runner_refuses_a_real_spec) ... ok
+test_multiple_claims_for_one_point_keep_one_tp_and_all_evidence (test_release_closure_rc10.MultiClaimTests.test_multiple_claims_for_one_point_keep_one_tp_and_all_evidence) ... ok
+test_confirmed_empty_oracle_counts_reviewed_false_claims_as_fp (test_release_closure_rc10.OracleStateTests.test_confirmed_empty_oracle_counts_reviewed_false_claims_as_fp) ... ok
+test_confirmed_empty_oracle_is_zero_truth_not_missing (test_release_closure_rc10.OracleStateTests.test_confirmed_empty_oracle_is_zero_truth_not_missing) ... ok
+test_missing_oracle_is_not_available_and_not_zero (test_release_closure_rc10.OracleStateTests.test_missing_oracle_is_not_available_and_not_zero) ... ok
+test_partial_coverage_has_no_formal_precision (test_release_closure_rc10.OracleStateTests.test_partial_coverage_has_no_formal_precision) ... ok
+test_pending_ids_still_block_completion (test_release_closure_rc10.OracleStateTests.test_pending_ids_still_block_completion) ... ok
+
+----------------------------------------------------------------------
+Ran 17 tests in 0.597s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/benchmark -p test_followup_v6_evaluation_units.py -v
+test_a_confirmed_false_claim_is_a_false_positive (test_followup_v6_evaluation_units.FalsePositiveUnitTests.test_a_confirmed_false_claim_is_a_false_positive) ... ok
+test_a_rejected_mapping_is_not_automatically_a_false_positive (test_followup_v6_evaluation_units.FalsePositiveUnitTests.test_a_rejected_mapping_is_not_automatically_a_false_positive)
+A rejected mapping may be a matching error, not a false claim. ... ok
+test_a_complete_evaluation_with_no_findings_is_recall_zero (test_followup_v6_evaluation_units.IncompleteEvaluationTests.test_a_complete_evaluation_with_no_findings_is_recall_zero)
+完整评估无发现 → FN=all, recall 0 — not "no verdicts", not null. ... ok
+test_a_completed_evaluation_with_no_mapping_at_all_still_counts (test_followup_v6_evaluation_units.IncompleteEvaluationTests.test_a_completed_evaluation_with_no_mapping_at_all_still_counts)
+The completion names the unit — no mapping is needed to be scored. ... ok
+test_a_completion_cannot_assert_points_no_mapping_supports (test_followup_v6_evaluation_units.IncompleteEvaluationTests.test_a_completion_cannot_assert_points_no_mapping_supports)
+The completion VERIFIES its claims against the mapping store. ... ok
+test_a_fully_reviewed_oracle_reports_real_recall (test_followup_v6_evaluation_units.IncompleteEvaluationTests.test_a_fully_reviewed_oracle_reports_real_recall)
+Positive control: complete coverage must still compute a real number. ... ok
+test_completion_is_refused_while_points_are_unreviewed (test_followup_v6_evaluation_units.IncompleteEvaluationTests.test_completion_is_refused_while_points_are_unreviewed)
+A partial review cannot declare itself complete. ... ok
+test_completion_is_refused_with_pending_items (test_followup_v6_evaluation_units.IncompleteEvaluationTests.test_completion_is_refused_with_pending_items) ... ok
+test_the_completion_denominator_wins_over_the_callers_oracle (test_followup_v6_evaluation_units.IncompleteEvaluationTests.test_the_completion_denominator_wins_over_the_callers_oracle)
+A completed unit is scored against the oracle it was completed on. ... ok
+test_two_confirmed_of_ten_is_null_recall_not_twenty_percent (test_followup_v6_evaluation_units.IncompleteEvaluationTests.test_two_confirmed_of_ten_is_null_recall_not_twenty_percent)
+The exact S15 case: 10 oracle points, only 2 adjudicated. ... ok
+test_the_aggregate_counts_both_units (test_followup_v6_evaluation_units.PerTrialUnitTests.test_the_aggregate_counts_both_units) ... ok
+test_two_candidates_in_one_trial_are_two_units (test_followup_v6_evaluation_units.PerTrialUnitTests.test_two_candidates_in_one_trial_are_two_units)
+A and B answered the same trial; their results must not merge. ... ok
+test_two_trials_hitting_the_same_point_are_two_units (test_followup_v6_evaluation_units.PerTrialUnitTests.test_two_trials_hitting_the_same_point_are_two_units) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.357s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/benchmark -p test_followup_v6_profiles_trends.py -v
+test_track_profiles_exclude_ordinary_production_runs (test_followup_v6_profiles_trends.CohortIsolationInProfilesTests.test_track_profiles_exclude_ordinary_production_runs) ... ok
+test_track_trends_only_use_trial_linked_runs (test_followup_v6_profiles_trends.CohortIsolationInProfilesTests.test_track_trends_only_use_trial_linked_runs) ... ok
+test_a_sealed_blind_map_yields_no_attribution (test_followup_v6_profiles_trends.FormalRaceTests.test_a_sealed_blind_map_yields_no_attribution) ... ok
+test_a_tampered_scorecard_is_not_truth (test_followup_v6_profiles_trends.FormalRaceTests.test_a_tampered_scorecard_is_not_truth) ... ok
+test_winner_and_loser_come_from_the_frozen_scorecard (test_followup_v6_profiles_trends.FormalRaceTests.test_winner_and_loser_come_from_the_frozen_scorecard) ... ok
+test_incomplete_comparison_never_ranks (test_followup_v6_profiles_trends.LeaderboardGateTests.test_incomplete_comparison_never_ranks) ... ok
+test_ranking_is_deterministic_and_precision_first (test_followup_v6_profiles_trends.LeaderboardGateTests.test_ranking_is_deterministic_and_precision_first) ... ok
+test_thirty_launches_one_valid_sample_is_not_ranked (test_followup_v6_profiles_trends.LeaderboardGateTests.test_thirty_launches_one_valid_sample_is_not_ranked) ... ok
+test_launches_are_not_samples (test_followup_v6_profiles_trends.ProfileTests.test_launches_are_not_samples) ... ok
+test_profile_key_uses_frozen_facts_and_lists_what_is_missing (test_followup_v6_profiles_trends.ProfileTests.test_profile_key_uses_frozen_facts_and_lists_what_is_missing) ... ok
+test_profiles_report_real_quality_per_candidate (test_followup_v6_profiles_trends.ProfileTests.test_profiles_report_real_quality_per_candidate) ... ok
+test_runtime_and_cost_come_from_the_run_with_unknowns_labelled (test_followup_v6_profiles_trends.ProfileTests.test_runtime_and_cost_come_from_the_run_with_unknowns_labelled) ... ok
+test_unique_contribution_is_cohort_level (test_followup_v6_profiles_trends.ProfileTests.test_unique_contribution_is_cohort_level) ... ok
+test_a_metric_version_upgrade_archives_the_previous_report (test_followup_v6_profiles_trends.ReportParityTests.test_a_metric_version_upgrade_archives_the_previous_report) ... ok
+test_report_numbers_equal_the_aggregation_numbers (test_followup_v6_profiles_trends.ReportParityTests.test_report_numbers_equal_the_aggregation_numbers) ... ok
+test_sanitization_masks_the_human_actor_only (test_followup_v6_profiles_trends.ReportParityTests.test_sanitization_masks_the_human_actor_only) ... ok
+test_the_cli_report_export_is_the_same_entry (test_followup_v6_profiles_trends.ReportParityTests.test_the_cli_report_export_is_the_same_entry) ... ok
+test_a_tombstoned_point_is_invalidated_not_a_false_positive (test_followup_v6_profiles_trends.TombstoneInvalidationTests.test_a_tombstoned_point_is_invalidated_not_a_false_positive) ... ok
+test_an_uncomparable_unit_is_omitted_with_the_reason (test_followup_v6_profiles_trends.TrendTests.test_an_uncomparable_unit_is_omitted_with_the_reason) ... ok
+test_trend_bucket_carries_real_sums_and_its_own_week (test_followup_v6_profiles_trends.TrendTests.test_trend_bucket_carries_real_sums_and_its_own_week) ... ok
+
+----------------------------------------------------------------------
+Ran 20 tests in 2.167s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/integration -p test_v7_comparison.py -v
+test_a_missing_v1_baseline_is_blocked_not_faked (test_v7_comparison.BlockedEnvironmentTests.test_a_missing_v1_baseline_is_blocked_not_faked) ... ok
+test_a_v3_checkout_is_not_accepted_as_the_v1_baseline (test_v7_comparison.BlockedEnvironmentTests.test_a_v3_checkout_is_not_accepted_as_the_v1_baseline) ... ok
+test_an_agent_command_cannot_be_injected (test_v7_comparison.BlockedEnvironmentTests.test_an_agent_command_cannot_be_injected) ... ok
+test_an_existing_comparison_artifact_is_never_overwritten (test_v7_comparison.BlockedEnvironmentTests.test_an_existing_comparison_artifact_is_never_overwritten) ... ok
+test_real_model_mode_is_refused (test_v7_comparison.BlockedEnvironmentTests.test_real_model_mode_is_refused) ... ok
+test_unknown_spec_fields_are_refused (test_v7_comparison.BlockedEnvironmentTests.test_unknown_spec_fields_are_refused) ... ok
+test_a_tampered_scorecard_is_not_normalized (test_v7_comparison.NormalizerTests.test_a_tampered_scorecard_is_not_normalized) ... ok
+test_whitespace_is_normalized_before_matching (test_v7_comparison.NormalizerTests.test_whitespace_is_normalized_before_matching) ... ok
+test_repeated_trials_are_separate_rows (test_v7_comparison.RealThreeArmTests.test_repeated_trials_are_separate_rows) ... ok
+test_the_documented_recompute_command_reproduces_the_arm_numbers (test_v7_comparison.RealThreeArmTests.test_the_documented_recompute_command_reproduces_the_arm_numbers) ... ok
+test_three_arms_freeze_and_report_a_real_degradation (test_v7_comparison.RealThreeArmTests.test_three_arms_freeze_and_report_a_real_degradation) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 20.138s
+
+OK
+### exit:0

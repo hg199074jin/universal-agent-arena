@@ -1,0 +1,120 @@
+{
+  "evidence_kind": "g11_real_document_standard_attempt",
+  "g11_result": "NOT_PASSED",
+  "run_id": "20261205-134726-0980d6f9",
+  "run_root": "<external-synthetic-run-root>",
+  "workspace_type": "Document",
+  "race_type": "Mission",
+  "review_depth": "Standard",
+  "strategy": "race",
+  "config": {
+    "source": "external synthetic project-local config",
+    "agents_enabled": [
+      "claude",
+      "codex",
+      "agy",
+      "opencode"
+    ],
+    "http_api_configured": false,
+    "judge_configured": false
+  },
+  "judge_packet_ready": true,
+  "quorum": {
+    "status": "READY_FOR_JUDGE",
+    "partial_quorum": true,
+    "ranking_allowed": true,
+    "requested_count": 4,
+    "valid_count": 2
+  },
+  "workers": {
+    "agy": {
+      "public_slot": "C",
+      "status": "BLOCKED",
+      "eligible": false,
+      "result_sha256": null,
+      "result_findings": null,
+      "observed_model": {
+        "model": null,
+        "provider": null,
+        "reason": "cli_envelope_not_exposed"
+      },
+      "usage": {
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "total_tokens": 0
+      },
+      "final_message_kind": "authentication_failed_or_timed_out"
+    },
+    "claude": {
+      "public_slot": "B",
+      "status": "SUCCESS",
+      "eligible": true,
+      "result_sha256": "239e3eb90dbb1e8544592f7bae2ea8fb8d3f4a5233a32956189a83354d53383a",
+      "result_findings": 5,
+      "observed_model": {
+        "model": "workbuddy/hy4flash",
+        "provider": "firstParty",
+        "source": "cli_envelope"
+      },
+      "usage": {
+        "cache_read_input_tokens": 289984,
+        "input_tokens": 36475,
+        "output_tokens": 17627
+      },
+      "final_message_kind": "success"
+    },
+    "codex": {
+      "public_slot": "A",
+      "status": "SUCCESS",
+      "eligible": true,
+      "result_sha256": "e28e398ad271cb3f1efdee8820a93936854627b110ce718c8ee2002be21902d6",
+      "result_findings": 6,
+      "observed_model": {
+        "model": null,
+        "provider": null,
+        "reason": "cli_envelope_not_exposed"
+      },
+      "usage": {
+        "input_tokens": 222435,
+        "output_tokens": 2470,
+        "reasoning_output_tokens": 62
+      },
+      "final_message_kind": "success"
+    },
+    "opencode": {
+      "public_slot": "D",
+      "status": "TIMEOUT",
+      "eligible": false,
+      "result_sha256": "5f5de154a30d413e495cd00684257f46d5f198d88230a44c0374aa6f685e6f36",
+      "result_findings": 10,
+      "observed_model": {
+        "model": null,
+        "provider": null,
+        "reason": "cli_envelope_not_exposed"
+      },
+      "usage": {},
+      "final_message_kind": "worker_deadline_interrupted"
+    }
+  },
+  "reason_not_passed": [
+    "agy (public slot C) was BLOCKED: authentication failed or timed out",
+    "opencode (public slot D) exceeded the 900-second worker deadline and was marked TIMEOUT/INTERRUPTED although it had written a result file",
+    "the run reached READY_FOR_JUDGE with only 2 of 4 valid workers and no quorum completion; the authoritative event state is INTERRUPTED (lease_stale) while the compatibility view says AWAITING_JUDGE",
+    "no authorized judge_http_api endpoint/credential was configured, so the four-agent Deep role plan (challengers/evidence-domain/chief all use judge_http_api) could not run",
+    "no real Build or natural-language Skill operation was completed"
+  ],
+  "non_claims": [
+    "not a Document Standard acceptance",
+    "not a four-agent Deep acceptance",
+    "not evidence of real-model business accuracy"
+  ],
+  "run_state_view": "AWAITING_JUDGE",
+  "authoritative_event_state": "INTERRUPTED",
+  "compat_state_events": [
+    {
+      "type": "STATE_WRITE_UNVALIDATED",
+      "state": "AWAITING_JUDGE",
+      "detail": "AWAITING_JUDGE: illegal run transition: INTERRUPTED -> AWAITING_JUDGE"
+    }
+  ]
+}

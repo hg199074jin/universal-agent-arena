@@ -2,7 +2,7 @@
   "schema_version": 1,
   "baseline_sha": "2814b8ff1a81a373bf537570727d96fa62ac6fa3",
   "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
-  "release_status": "ROUND1_RC1_FROZEN",
+  "release_status": "ROUND2_EXECUTED_NO_GO_PENDING_REVIEW",
   "round": 1,
   "findings": [
     {
@@ -270,91 +270,124 @@
   "gates": [
     {
       "id": "G01",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PASS",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g01.log"
+      ],
       "reviewer": null
     },
     {
       "id": "G02",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PASS",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g02.log"
+      ],
       "reviewer": null
     },
     {
       "id": "G03",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PASS",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g03.log"
+      ],
       "reviewer": null
     },
     {
       "id": "G04",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PASS",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g04.log"
+      ],
       "reviewer": null
     },
     {
       "id": "G05",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PASS",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g05.log"
+      ],
       "reviewer": null
     },
     {
       "id": "G06",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PASS",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g06.log"
+      ],
       "reviewer": null
     },
     {
       "id": "G07",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PASS",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g07.log"
+      ],
       "reviewer": null
     },
     {
       "id": "G08",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PARTIAL",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g08.log",
+        "note: natural-language Skill trigger not executed; G11 blocked"
+      ],
       "reviewer": null
     },
     {
       "id": "G09",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PASS",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g09.log"
+      ],
       "reviewer": null
     },
     {
       "id": "G10",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PASS",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g10.log"
+      ],
       "reviewer": null
     },
     {
       "id": "G11",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "BLOCKED_EXTERNAL",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-g11-document-race.log",
+        "logs/round2-g11-document-race-summary.json",
+        "logs/round2-browser-seven-pages.log"
+      ],
       "reviewer": null
     },
     {
       "id": "G12",
-      "status": "TODO",
-      "code_sha": null,
-      "evidence": [],
+      "status": "PENDING_REVIEW",
+      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence": [
+        "logs/round2-unit-suite.log",
+        "logs/round2-integration-suite.log",
+        "logs/round2-security-suite.log",
+        "logs/round2-e2e-suite.log",
+        "logs/round2-compileall.log",
+        "file-review.jsonl",
+        "round2.md"
+      ],
       "reviewer": null
     }
   ],
   "environments": {
-    "mac_real": "PARTIAL_REAL_CLI_2_OF_4",
+    "mac_real": "PARTIAL_2_OF_4_G11_BLOCKED",
     "windows_real": "UNVERIFIED",
     "human_oracle": "NOT_RUN",
     "office_proprietary": "UNVERIFIED"
@@ -368,8 +401,9 @@
     },
     {
       "round": 2,
-      "status": "TODO",
-      "sha": null
+      "status": "IN_PROGRESS",
+      "sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "note": "no runtime file changed in Round 2; G11 blocked, independent review pending"
     }
   ]
 }

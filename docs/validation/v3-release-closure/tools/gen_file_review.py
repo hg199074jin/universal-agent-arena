@@ -22,6 +22,34 @@ SKIP_ROOTS = {
     "v9-delivery-page.png", "v9-evidence-page.png", "file-review.jsonl",
 }
 
+# Contextual disposition for the static `silent_pass` / `broad_exception` flags.
+# A regex flag alone is not a review; each production site below was read and
+# classified as bounded cleanup/fallback. None of these swallows a business
+# result: the authoritative event/artifact or the explicit refusal still wins.
+RISK_REVIEW = {
+    "scripts/arena.py": "KeyboardInterrupt cleanup only; CLI exit path is explicit",
+    "scripts/arena/adapters/base.py": "timeout/OSError during process cleanup; adapter status is recorded",
+    "scripts/arena/adapters/http_api.py": "defensive response-shape fallback; failures surface as known_failure",
+    "scripts/arena/delivery/build_apply.py": "best-effort mode/permission cleanup; apply verification is authoritative",
+    "scripts/arena/evidence/formats.py": "optional pypdf failure falls back to pdfinfo; parse refusal stays explicit",
+    "scripts/arena/manifest.py": "missing optional manifest is treated as absent, never fabricated",
+    "scripts/arena/preflight.py": "optional config read; absence is reported, not hidden",
+    "scripts/arena/process.py": "reap callback during the kill loop; process-tree termination still enforced",
+    "scripts/arena/results.py": "corrupt optional JSON is treated as absent; result validation decides",
+    "scripts/arena/review/baseline.py": "best-effort cleanup; baseline content is event-bound",
+    "scripts/arena/review/budget.py": "best-effort cache sync; authoritative usage is re-projected from events",
+    "scripts/arena/review/deep.py": "optional file cleanup; arbitration result is captured elsewhere",
+    "scripts/arena/review/tools.py": "optional tool-output cleanup; missing output is reported",
+    "scripts/arena/runner.py": "idempotency conflict means already applied; cleanup is best effort",
+    "scripts/arena/runtime/locks.py": "diagnostics-only close; lock acquisition failures propagate",
+    "scripts/arena/runtime/tickets.py": "derived-cache refresh only; reservation event is already durable",
+    "scripts/arena/storage/projection.py": "corrupt old index is discarded; rebuild path handles it",
+    "scripts/arena/strategy/escalation.py": "versioned record under escalations/ is the source of truth",
+    "scripts/arena/taskpacks/loader.py": "flock unlock/fsync best effort; lock acquisition errors propagate",
+    "scripts/arena/web/app.py": "missing optional state file is treated as empty; API errors are explicit",
+    "scripts/arena/workspaces.py": "ACL/cleanup best effort; a remaining gap surfaces as worker failure",
+}
+
 
 def _git(*args: str) -> str:
     return subprocess.check_output(["git", *args], cwd=REPO, text=True)
@@ -180,6 +208,8 @@ def _evidence_for(
             notes.append("no direct test reference")
         if risks:
             notes.append("flags: " + ", ".join(risks))
+            if path in RISK_REVIEW:
+                notes.append("risk review: " + RISK_REVIEW[path])
         if notes:
             return "PASS_WITH_NOTES", tests or ["static-scan"], "; ".join(notes)
         return "PASS_VERIFIED", tests, "compiled; direct test evidence present"
@@ -228,6 +258,7 @@ def main() -> int:
             ),
             "changed_under_rc": path in changed,
             "risks": risks,
+            "risk_review": RISK_REVIEW.get(path),
             "tests": tests,
             "decision": decision,
             "evidence_ref": evidence,

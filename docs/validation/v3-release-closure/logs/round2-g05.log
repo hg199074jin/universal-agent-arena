@@ -1,0 +1,93 @@
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/evidence -p test_release_closure_rc06.py -v
+test_pdf_ingest_has_real_page_locators (test_release_closure_rc06.Rc06IngestTests.test_pdf_ingest_has_real_page_locators) ... ok
+test_pdf_page_read_range_matches_the_anchor (test_release_closure_rc06.Rc06IngestTests.test_pdf_page_read_range_matches_the_anchor) ... ok
+test_scanned_pdf_without_text_is_honestly_unsupported (test_release_closure_rc06.Rc06IngestTests.test_scanned_pdf_without_text_is_honestly_unsupported) ... ok
+test_text_read_stops_at_the_byte_cap_without_reading_the_whole_file (test_release_closure_rc06.Rc06IngestTests.test_text_read_stops_at_the_byte_cap_without_reading_the_whole_file) ... ok
+test_xlsx_formula_cells_expose_cached_values_separately (test_release_closure_rc06.Rc06IngestTests.test_xlsx_formula_cells_expose_cached_values_separately) ... ok
+test_xlsx_is_ingested_as_real_sheet_and_cell_anchors (test_release_closure_rc06.Rc06IngestTests.test_xlsx_is_ingested_as_real_sheet_and_cell_anchors) ... ok
+test_xlsx_member_size_is_checked_before_decompression (test_release_closure_rc06.Rc06IngestTests.test_xlsx_member_size_is_checked_before_decompression) ... ok
+test_xlsx_read_range_returns_the_exact_cell (test_release_closure_rc06.Rc06IngestTests.test_xlsx_read_range_returns_the_exact_cell) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.997s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/evidence -p test_formats.py -v
+test_csv_column_value (test_formats.CsvFormatTests.test_csv_column_value) ... ok
+test_csv_out_of_range_row_is_rejected (test_formats.CsvFormatTests.test_csv_out_of_range_row_is_rejected) ... ok
+test_csv_rows_have_stable_hashes (test_formats.CsvFormatTests.test_csv_rows_have_stable_hashes) ... ok
+test_git_blob_locator_is_content_bound (test_formats.GitFormatTests.test_git_blob_locator_is_content_bound) ... ok
+test_pdf_page_cap (test_formats.PdfFormatTests.test_pdf_page_cap) ... ok
+test_pdf_text_extracts_literal_strings (test_formats.PdfFormatTests.test_pdf_text_extracts_literal_strings) ... ok
+test_pdf_unsupported_when_no_literals (test_formats.PdfFormatTests.test_pdf_unsupported_when_no_literals) ... ok
+test_read_markdown_section_extraction (test_formats.TextFormatTests.test_read_markdown_section_extraction) ... ok
+test_read_text_missing_file_fails_closed (test_formats.TextFormatTests.test_read_text_missing_file_fails_closed) ... ok
+test_read_text_truncates_rows_and_bytes (test_formats.TextFormatTests.test_read_text_truncates_rows_and_bytes) ... ok
+test_read_text_within_limits (test_formats.TextFormatTests.test_read_text_within_limits) ... ok
+test_xlsx_capped_members (test_formats.XlsxFormatTests.test_xlsx_capped_members) ... ok
+test_xlsx_compression_ratio_bomb_is_unsupported (test_formats.XlsxFormatTests.test_xlsx_compression_ratio_bomb_is_unsupported) ... ok
+test_xlsx_distinguishes_formula_cached_value (test_formats.XlsxFormatTests.test_xlsx_distinguishes_formula_cached_value) ... ok
+test_xlsx_reads_shared_and_raw_cells (test_formats.XlsxFormatTests.test_xlsx_reads_shared_and_raw_cells) ... ok
+
+----------------------------------------------------------------------
+Ran 15 tests in 0.208s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/evidence -p test_docx.py -v
+test_docx_anchor_resolves_exactly (test_docx.DocxIngestWiringTests.test_docx_anchor_resolves_exactly) ... ok
+test_docx_import_yields_docx_anchors (test_docx.DocxIngestWiringTests.test_docx_import_yields_docx_anchors) ... ok
+test_bomb_member_is_unsupported_not_truncated (test_docx.DocxReaderTests.test_bomb_member_is_unsupported_not_truncated) ... ok
+test_paragraph_and_table_mapping (test_docx.DocxReaderTests.test_paragraph_and_table_mapping) ... ok
+test_section_narrowing (test_docx.DocxReaderTests.test_section_narrowing) ... ok
+test_tracked_revisions_are_unsupported (test_docx.DocxReaderTests.test_tracked_revisions_are_unsupported) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.033s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/evidence -p test_ingest.py -v
+test_file_count_limit_is_enforced (test_ingest.IngestTests.test_file_count_limit_is_enforced) ... ok
+test_legacy_reference_stays_unverified (test_ingest.IngestTests.test_legacy_reference_stays_unverified) ... ok
+test_manifest_summary_hashes_and_no_source_mutation (test_ingest.IngestTests.test_manifest_summary_hashes_and_no_source_mutation) ... ok
+test_snapshot_hash_is_deterministic_and_content_bound (test_ingest.IngestTests.test_snapshot_hash_is_deterministic_and_content_bound) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.031s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/evidence -p test_anchors.py -v
+test_anchor_ids_stable_shape_and_bound (test_anchors.AnchorTests.test_anchor_ids_stable_shape_and_bound) ... ok
+test_make_evidence_ref_binds_anchor (test_anchors.AnchorTests.test_make_evidence_ref_binds_anchor) ... ok
+test_text_anchor_content_hash_matches_excerpt (test_anchors.AnchorTests.test_text_anchor_content_hash_matches_excerpt) ... ok
+test_unknown_anchor_resolves_to_none (test_anchors.AnchorTests.test_unknown_anchor_resolves_to_none) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.015s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/e2e -p test_s26_full_chain.py -v
+test_full_chain_recomputes_5000_and_165 (test_s26_full_chain.FullChainAuditTests.test_full_chain_recomputes_5000_and_165) ... S26 browser server http://127.0.0.1:50296 pid 44107
+S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261205-141353-c000c9ba v1 · READY","pdf_path":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/tmpatud8p79/browser-download/s26-browser-20261205-141353-c000c9ba.pdf","pdf_sha256":"2ecde0639b07b8787a538dd38f2aa127494e538fc0920e0d8a170db53c4ee478","page_errors":[]}
+ 
+ok
+
+----------------------------------------------------------------------
+Ran 1 test in 6.621s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/e2e -p test_s27_office_bundle.py -v
+test_office_packages_are_structurally_valid_and_parse_with_real_content (test_s27_office_bundle.LongOfficeBundleTests.test_office_packages_are_structurally_valid_and_parse_with_real_content) ... ok
+test_pdf_is_multi_page_text_extractable_and_font_is_reported (test_s27_office_bundle.LongOfficeBundleTests.test_pdf_is_multi_page_text_extractable_and_font_is_reported) ... ok
+test_word_excel_and_pdf_actually_render_to_pixels (test_s27_office_bundle.LongOfficeBundleTests.test_word_excel_and_pdf_actually_render_to_pixels) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 2.445s
+
+OK
+### exit:0
