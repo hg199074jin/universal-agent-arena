@@ -175,6 +175,45 @@ class ToolScopeTests(unittest.TestCase):
         with self.assertRaises(ToolError):
             scope.call("get_anchor", {"run_id": self.run_id, "anchor_id": "A-does-not-exist"})
 
+    def test_missing_hash_binding_and_arbitrary_git_commit_are_refused(self):
+        notes = self._file("notes.txt")
+        summary = json.loads(
+            (self.run.run_dir / "evidence" / "manifest-summary.json").read_text()
+        )
+        for record in summary["files"]:
+            if record["file_id"] == notes["file_id"]:
+                record["sha256"] = None
+        (self.run.run_dir / "evidence" / "manifest-summary.json").write_text(
+            json.dumps(summary), encoding="utf-8"
+        )
+        scope = EvidenceToolScope.for_run(self.run.run_dir, run_id=self.run_id)
+        with self.assertRaises(ToolError):
+            scope.call("read_range", {
+                "run_id": self.run_id,
+                "file_id": notes["file_id"],
+                "locator_type": "text",
+                "locator_payload": {"line_start": 1, "line_end": 2},
+            })
+
+        # A git locator may only read the run's frozen source head (or a commit
+        # cited by a frozen anchor), never arbitrary repository history.
+        scope = EvidenceToolScope.for_run(self.run.run_dir, run_id=self.run_id)
+        (self.run.run_dir / "worker-runtime.json").write_text(json.dumps({
+            "workers": [{"worker_id": "claude", "source_head": "a" * 40}],
+        }), encoding="utf-8")
+        with self.assertRaises(ToolError):
+            scope.call("read_range", {
+                "run_id": self.run_id,
+                "file_id": notes["file_id"],
+                "locator_type": "git",
+                "locator_payload": {
+                    "commit": "b" * 40,
+                    "relative_path": "notes.txt",
+                    "line_start": 1,
+                    "line_end": 2,
+                },
+            })
+
     def test_production_evaluator_passes_tools_and_executes_a_round(self):
         capture: list[dict] = []
         anchor = self.anchors[self.anchor_id]

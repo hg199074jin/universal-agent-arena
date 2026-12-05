@@ -260,6 +260,13 @@ class LockSemanticsTests(unittest.TestCase):
         with locks.StreamWriteLock(self.stream, timeout=1):
             pass
 
+    def test_lock_creates_a_private_parent_directory(self):
+        nested = Path(self.tmp.name) / "deliveries" / ".versions"
+        with locks.StreamWriteLock(nested, timeout=5):
+            pass
+        mode = nested.parent.stat().st_mode
+        self.assertEqual(mode & 0o077, 0, f"parent mode {oct(mode)} is group/world accessible")
+
     def test_forced_process_death_releases_lock(self):
         env = dict(os.environ, PYTHONPATH=str(ROOT / "scripts"))
         holder = subprocess.Popen(

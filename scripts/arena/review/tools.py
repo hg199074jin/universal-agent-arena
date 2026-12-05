@@ -380,6 +380,10 @@ class EvidenceToolScope:
     def _resolve_prepared_file(self, record: dict[str, Any]) -> Path:
         relative = self._safe_relative(str(record.get("relative_path") or ""))
         expected_hash = record.get("sha256")
+        if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", expected_hash):
+            # A frozen file without its content hash is not hash-bound: it is
+            # not trustworthy evidence, so refuse rather than read it.
+            raise ToolError("the frozen file record has no sha256 binding")
         roots = sorted((Path(self.run_dir) / "workspaces").glob("*"))
         candidates: list[Path] = []
         for root in roots:
@@ -399,7 +403,7 @@ class EvidenceToolScope:
                 digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
             except OSError:
                 continue
-            if not expected_hash or digest == expected_hash:
+            if digest == expected_hash.lower():
                 return candidate
             mismatched = True
         if mismatched:
@@ -478,6 +482,11 @@ class EvidenceToolScope:
                 raise ToolError("git commit must be a hex revision")
             if not isinstance(relative, str) or relative != record.get("relative_path"):
                 raise ToolError("git relative_path must equal the frozen file path")
+            # 10 §3 says CONTROLLED snapshot: only the run's frozen source head
+            # (or a commit already cited by that file's frozen anchors) may be
+            # read, never arbitrary history of the operator's repository.
+            if commit.lower() not in self._allowed_git_commits(file_id):
+                raise ToolError("git commit is not part of this run's frozen source")
             line_start = _bounded_int(locator_payload, "line_start", 1, 10_000_000)
             line_end = _bounded_int(locator_payload, "line_end", 1, 10_000_000)
             if line_start is not None and line_end is not None:
@@ -514,6 +523,29 @@ class EvidenceToolScope:
             if (candidate / ".git").exists():
                 return candidate
         raise ToolError("no frozen git worktree is available for this file")
+
+    def _allowed_git_commits(self, file_id: str) -> set[str]:
+        allowed: set[str] = set()
+        runtime_path = Path(self.run_dir) / "worker-runtime.json"
+        try:
+            runtime = json.loads(runtime_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            runtime = {}
+        if isinstance(runtime, dict):
+            for item in runtime.get("workers") or []:
+                head = item.get("source_head") if isinstance(item, dict) else None
+                if isinstance(head, str) and head.lower() in {"", "unknown"}:
+                    continue
+                if isinstance(head, str) and head.strip():
+                    allowed.add(head.strip().lower())
+        for anchor in self._anchor_doc().values():
+            if not isinstance(anchor, dict) or anchor.get("file_id") != file_id:
+                continue
+            locator = anchor.get("locator_payload")
+            commit = locator.get("commit") if isinstance(locator, dict) else None
+            if isinstance(commit, str) and commit.strip():
+                allowed.add(commit.strip().lower())
+        return allowed
 
     def _get_check(self, check_id: str) -> dict[str, Any]:
         candidates: list[dict[str, Any]] = []

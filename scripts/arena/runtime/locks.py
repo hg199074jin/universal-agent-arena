@@ -63,7 +63,9 @@ class _CompanionLock:
 
     def acquire(self) -> None:
         path = self.lock_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
+        # Locking a delivery/decision stream must not create its parent with a
+        # world-traversable default mode (reviewer P2-E).
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
         try:
             if os.name == "nt" and os.fstat(fd).st_size == 0:  # pragma: no cover

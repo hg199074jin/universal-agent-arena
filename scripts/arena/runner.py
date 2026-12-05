@@ -1401,9 +1401,8 @@ def run_existing(root: str | Path, run_id: str) -> None:
         except (OSError, ValueError):
             pass
 
-    heartbeat_stop, heartbeat_thread = _start_heartbeat(
-        run, attempt_ids, run.run_dir / "worker-pids.json", config.heartbeat_interval_seconds
-    )
+    heartbeat_stop = None
+    heartbeat_thread = None
 
     def on_result(result) -> None:
         worker = run.manifest["workers"][result.worker_id]
@@ -1414,6 +1413,9 @@ def run_existing(root: str | Path, run_id: str) -> None:
         run.save_manifest()
 
     try:
+        heartbeat_stop, heartbeat_thread = _start_heartbeat(
+            run, attempt_ids, run.run_dir / "worker-pids.json", config.heartbeat_interval_seconds
+        )
         if strategy in {"team", "hybrid"} and run.manifest.get("execution_plan"):
             # C-T04: DAG nodes execute in topological WAVES via the same
             # core (no second Runner); failure propagates as
@@ -1487,8 +1489,9 @@ def run_existing(root: str | Path, run_id: str) -> None:
         _cleanup_worker_groups(run)
         raise
     finally:
-        heartbeat_stop.set()
-        heartbeat_thread.join(timeout=2)
+        if heartbeat_stop is not None:
+            heartbeat_stop.set()
+            heartbeat_thread.join(timeout=2)
         for signum, previous in previous_handlers.items():
             try:
                 signal.signal(signum, previous)
