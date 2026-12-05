@@ -471,7 +471,7 @@
       "recorded_at": "2026-12-05"
     },
     "V4": {
-      "commit": "PENDING (this commit)",
+      "commit": "755d56e",
       "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
       "ran": 809,
       "skipped": 2,
