@@ -371,6 +371,27 @@ class StandardReviewTests(unittest.TestCase):
         self.assertFalse(report["completed"])
         self.assertIn("unusable", report["reason"])
 
+    def test_injected_evaluator_is_labelled_injected_not_http_api(self):
+        """P2-2: provenance must say where the evaluator actually came from.
+
+        A caller-supplied object is an injected double even when it arrives with
+        no reason attached. Labelling it "http_api" would claim a real endpoint
+        was exercised when no HTTP request was ever sent — the same class of
+        defect as a fabricated score, just in the audit trail.
+        """
+        slot = self.harness.slot_of("claude")
+        r1, r2 = self.harness.anchor_for_row("r1"), self.harness.anchor_for_row("r2")
+        evaluator = _Evaluator(_claims_answer({
+            f"{slot}:F-1": {"support": "supported", "sufficiency": "sufficient",
+                            "supporting_refs": [r1, r2], "counter_refs": [],
+                            "reason": "P001/P002 同票双付"},
+            f"{slot}:F-2": {"support": "insufficient", "sufficiency": "insufficient",
+                            "supporting_refs": [], "counter_refs": [], "reason": "资料限制"},
+        }))
+        # No evaluator_reason: the old code treated that as "http_api".
+        report = self._review(evaluator)
+        self.assertEqual(report["evidence_domain"]["evaluator_source"], "injected")
+
     def test_uncovered_claim_is_incomplete(self):
         slot = self.harness.slot_of("claude")
         evaluator = _Evaluator(_claims_answer({

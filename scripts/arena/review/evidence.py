@@ -444,10 +444,21 @@ def run_review(
     ai_refused: list[dict] = []
     uncovered: list[str] = []
     evaluator_source = "none"
+    # P2-2: provenance must describe where the evaluator ACTUALLY came from. A
+    # caller-supplied object is "injected" no matter what reason it did or did
+    # not come with — labelling an injected double "http_api" would claim a real
+    # endpoint was exercised when no HTTP request was ever made. Only the
+    # resolver can produce "http_api", and only when it returned no reason.
+    injected = evaluator is not None
     if evaluator is None:
         evaluator, evaluator_reason = _resolve_evaluator(run_dir, run=run, ledger=ledger)
     if evaluator is not None:
-        evaluator_source = "http_api" if evaluator_reason is None else "injected"
+        if injected:
+            evaluator_source = "injected"
+        elif evaluator_reason is None:
+            evaluator_source = "http_api"
+        else:
+            evaluator_source = "injected"
         # Only claims that carry a statement can be judged; ref-only records
         # are still resolved deterministically below.
         required = [claim["claim_id"] for claim in claims if claim.get("statement")]
