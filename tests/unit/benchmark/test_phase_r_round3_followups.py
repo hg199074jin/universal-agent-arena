@@ -8,91 +8,84 @@ import unittest
 from pathlib import Path
 
 from arena.benchmark.aggregation import resolve_oracle_points
-from arena.benchmark.comparison import V1_BASELINE_SHA, _git_head, run_three_arms
+from arena.benchmark.comparison import V1_BASELINE_SHA, v1_identity
 
 
 class N1V1IdentityTests(unittest.TestCase):
     """N1: path equality is NOT identity — the observed git HEAD must equal
-    the frozen baseline SHA, or arm B is BLOCKED (never V3-as-V1)."""
+    the frozen baseline SHA (full 40 chars), the tree must stay clean, and the
+    V1 CLI must exist, or arm B is BLOCKED (never V3-as-V1)."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        # Arms A/C run start_run, which reads the frozen task + source files.
-        (self.root / "t.md").write_text("# task\n")
-        src = self.root / "s.md"
-        src.mkdir()
-        (src / "input.txt").write_text("# source\n")
+        self.repo = self.root / "v1"
+        (self.repo / "scripts").mkdir(parents=True)
+        (self.repo / "scripts" / "arena.py").write_text("# v1 cli\n")
+        self._git("init", "-q")
+        self._git("config", "user.email", "t@t")
+        self._git("config", "user.name", "t")
+        self._git("add", ".")
+        self._git("commit", "-qm", "v1")
+        self.head = self._head()
 
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_git_head_reports_observed_sha(self):
-        # Fake runner seam: the reported SHA is whatever git observed.
-        calls = []
-
-        def fake_runner(cmd, **kw):
-            calls.append(cmd)
-            class R:
-                returncode = 0
-                stdout = "2a441d3deadbeef\n"
-            return R()
-
-        observed = _git_head(Path("/tmp/v1"), runner=fake_runner)
-        self.assertEqual(observed, "2a441d3deadbeef")
-        self.assertEqual(calls[0][:3], ["git", "-C", "/tmp/v1"])
-
-    def test_git_head_none_when_git_fails(self):
-        class Broken:
-            returncode = 128
-            stdout = ""
-
-        self.assertIsNone(_git_head(Path("/tmp/v1"), runner=lambda *a, **k: Broken()))
-
-    def test_sibling_checkout_of_this_repo_is_refused(self):
-        # A DIFFERENT path, SAME repo (any other checkout of universal-agent-
-        # arena) passes the old path-equality check but must be refused by the
-        # HEAD check: its HEAD is the V3 program head, not the frozen V1 SHA.
-        fake_v1 = Path(self.tmp.name) / "sibling-checkout"
-        fake_v1.mkdir()
-        (fake_v1 / "scripts").mkdir()
-        (fake_v1 / "scripts" / "arena.py").write_text("# sibling checkout\n")
-
-        def fake_runner(cmd, **kw):
-            class R:
-                returncode = 0
-                # The V3 program head — NOT the frozen V1 baseline.
-                stdout = "a06ff7e4ecd0622eac334e8a24feeacd5c056ebc\n"
-            return R()
-
-        arms = run_three_arms(
-            self.root, task=Path(self.root / "t.md"), source=Path(self.root / "s.md"),
-            v1_root=fake_v1, agent_command="/bin/true", _git_runner=fake_runner,
+    def _git(self, *args):
+        return subprocess.run(
+            ["git", "-C", str(self.repo), *args],
+            capture_output=True, text=True, check=True,
         )
-        v1 = arms["v1"]
-        self.assertEqual(v1["state"], "BLOCKED_EXTERNAL")
-        self.assertIn("a06ff7e4ecd0622eac334e8a24feeacd5c056ebc", v1["reason"])
-        self.assertIn(V1_BASELINE_SHA, v1["reason"])
 
-    def test_real_git_repo_with_wrong_head_is_refused(self):
-        # Integration with real git: a fresh repo whose HEAD is not the
-        # frozen baseline must never execute as arm B.
-        repo = Path(self.tmp.name) / "not-v1"
-        repo.mkdir()
-        subprocess.run(["git", "init", "-q", str(repo)], check=True)
-        subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@t"],
-                       check=True)
-        subprocess.run(["git", "-C", str(repo), "config", "user.name", "t"],
-                       check=True)
-        (repo / "f.txt").write_text("x")
-        subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
-        subprocess.run(["git", "-C", str(repo), "commit", "-qm", "x"], check=True)
-        arms = run_three_arms(
-            self.root, task=Path(self.root / "t.md"), source=Path(self.root / "s.md"),
-            v1_root=repo, agent_command="/bin/true",
-        )
-        self.assertEqual(arms["v1"]["state"], "BLOCKED_EXTERNAL")
-        self.assertNotIn("v1_sha", arms["v1"])
+    def _head(self) -> str:
+        return self._git("rev-parse", "HEAD").stdout.strip()
+
+    def test_the_frozen_baseline_is_a_full_sha(self):
+        # Identity is a full 40-hex commit, never a short prefix.
+        self.assertEqual(len(V1_BASELINE_SHA), 40)
+        int(V1_BASELINE_SHA, 16)
+
+    def test_identity_is_the_observed_full_head(self):
+        identity = v1_identity(self.repo, self.head)
+        self.assertTrue(identity["ok"], identity.get("reason"))
+        self.assertEqual(identity["head"], self.head)
+        self.assertTrue(identity["clean"])
+
+    def test_a_short_prefix_is_not_identity(self):
+        # The same commit by an abbreviated name is still refused.
+        short = v1_identity(self.repo, self.head[:7])
+        self.assertFalse(short["ok"])
+        self.assertIn("not the frozen baseline", short["reason"])
+        self.assertIn(self.head, short["reason"])
+
+    def test_another_checkout_at_a_different_head_is_refused(self):
+        # A DIFFERENT path holding another repo's HEAD (e.g. the V3 program
+        # head) passes any path check but must fail the HEAD check.
+        other_sha = "a06ff7e4ecd0622eac334e8a24feeacd5c056ebc"
+        identity = v1_identity(self.repo, other_sha)
+        self.assertFalse(identity["ok"])
+        self.assertIn(self.head, identity["reason"])
+        self.assertIn(other_sha, identity["reason"])
+
+    def test_a_dirty_baseline_is_refused(self):
+        (self.repo / "scripts" / "arena.py").write_text("# modified\n")
+        identity = v1_identity(self.repo, self.head)
+        self.assertFalse(identity["ok"])
+        self.assertIn("dirty", identity["reason"])
+
+    def test_a_checkout_without_the_v1_cli_is_refused(self):
+        (self.repo / "scripts" / "arena.py").unlink()
+        self._git("add", "-A")
+        self._git("commit", "-qm", "drop cli")
+        identity = v1_identity(self.repo, self._head())
+        self.assertFalse(identity["ok"])
+        self.assertIn("CLI not found", identity["reason"])
+
+    def test_a_missing_root_is_refused_with_a_reason(self):
+        identity = v1_identity(self.root / "absent", self.head)
+        self.assertFalse(identity["ok"])
+        self.assertIn("does not exist", identity["reason"])
 
 
 class N2N3ReaderLivenessTests(unittest.TestCase):

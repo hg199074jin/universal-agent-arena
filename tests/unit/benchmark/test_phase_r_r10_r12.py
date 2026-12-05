@@ -1,6 +1,5 @@
 """Phase R / R10-R12: persistent mappings, unified aggregation, three-arm."""
 import json
-import os
 import subprocess
 import sys
 import tempfile
@@ -274,92 +273,6 @@ class R11AggregationTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads((Path(self.tmp.name) / "report.json").read_text())
         self.assertEqual(payload["cohort"], "production")
-
-
-class R12ThreeArmTests(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-
-    def tearDown(self):
-        self.tmp.cleanup()
-
-    def test_comparison_runs_three_arms_when_v1_missing(self):
-        # The harness degrades arm B honestly (BLOCKED_EXTERNAL) while
-        # A and C still produce real observations.
-        from arena.benchmark.comparison import run_three_arms
-
-        root = Path(self.tmp.name) / "root"
-        root.mkdir()
-        (root / "task.md").write_text("# Task\nDo X.\n")
-        source = root / "source"
-        source.mkdir()
-        (source / "x.md").write_text("x")
-        arms = run_three_arms(
-            root, task=root / "task.md", source=source,
-            v1_root=Path(self.tmp.name) / "nonexistent",
-        )
-        self.assertEqual(sorted(arms), ["direct", "v1", "v3"])
-        self.assertEqual(arms["v1"]["state"], "BLOCKED_EXTERNAL")
-        self.assertIn("state", arms["direct"])
-        self.assertIn("state", arms["v3"])
-
-    def test_v1_arm_never_runs_v3_cli_from_repo_root(self):
-        # R12 C1 regression: with v1_root=None and ARENA_V1_BASELINE unset,
-        # Path("") must never become "." (which would execute the V3 CLI and
-        # label it as V1). The arm must be BLOCKED_EXTERNAL.
-        from arena.benchmark.comparison import run_three_arms
-
-        root = Path(self.tmp.name) / "root2"
-        root.mkdir()
-        (root / "task.md").write_text("# Task\nDo X.\n")
-        source = root / "source"
-        source.mkdir()
-        (source / "x.md").write_text("x")
-        saved_env = os.environ.pop("ARENA_V1_BASELINE", None)
-        saved_cwd = os.getcwd()
-        repo_root = Path(__file__).resolve().parents[3]
-        try:
-            os.chdir(repo_root)  # Path("") would resolve to the V3 repo here
-            arms = run_three_arms(root, task=root / "task.md", source=source)
-        finally:
-            os.chdir(saved_cwd)
-            if saved_env is not None:
-                os.environ["ARENA_V1_BASELINE"] = saved_env
-        self.assertEqual(arms["v1"]["state"], "BLOCKED_EXTERNAL", arms["v1"])
-        self.assertNotIn("v1_sha", arms["v1"])
-        self.assertIn("V1 worktree", arms["v1"]["reason"])
-
-    def test_v1_root_pointing_at_this_repo_is_refused(self):
-        # R12 C1b: an env var pointing back at the V3 repo must not run V3 as V1.
-        from arena.benchmark.comparison import run_three_arms
-
-        root = Path(self.tmp.name) / "root3"
-        root.mkdir()
-        (root / "task.md").write_text("# Task\nDo X.\n")
-        source = root / "source"
-        source.mkdir()
-        (source / "x.md").write_text("x")
-        arms = run_three_arms(
-            root, task=root / "task.md", source=source,
-            v1_root=Path(__file__).resolve().parents[3],
-        )
-        self.assertEqual(arms["v1"]["state"], "BLOCKED_EXTERNAL", arms["v1"])
-
-    def test_v1_arm_blocked_without_worktree(self):
-        # R-T38: without ARENA_V1_BASELINE the V1 arm is a structured BLOCKED,
-        # never a fabricated number — and never an unconditional skip.
-        env = dict(os.environ)
-        env.pop("ARENA_V1_BASELINE", None)
-        proc = subprocess.run(
-            [sys.executable, "-m", "unittest", "-v",
-             "tests.e2e.test_phase_d_acceptance.PhaseDAcceptanceTests."
-             "test_three_arm_comparison_with_v1_when_available"],
-            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
-            env={**env, "PYTHONPATH": "scripts"},
-        )
-        output = proc.stdout + proc.stderr
-        self.assertIn("BLOCKED: ARENA_V1_BASELINE worktree not provided", output)
-
 
 if __name__ == "__main__":
     unittest.main()

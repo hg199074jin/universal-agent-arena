@@ -137,6 +137,21 @@ def build_parser() -> argparse.ArgumentParser:
     report_export.add_argument("--cohort", required=True, choices=["production", "track"])
     report_export.add_argument("--out", default=None)
     report_export.add_argument("--root", default=".")
+    compare_parser = subparsers.add_parser(
+        "compare", help="Run the synthetic three-arm comparison (V1 baseline / V3 direct / V3 hybrid)",
+    )
+    compare_sub = compare_parser.add_subparsers(dest="compare_command", required=True)
+    compare_run = compare_sub.add_parser(
+        "run", help="Execute every arm in its own root, score the frozen oracle, write one report",
+    )
+    compare_run.add_argument("--spec", required=True, help="comparison spec JSON")
+    compare_run.add_argument("--root", required=True, help="base dir for arm roots, scoring and the report")
+    compare_run.add_argument("--v1-root", default=None, help="existing V1 worktree at the spec's full SHA")
+    compare_run.add_argument(
+        "--v1-worktree", default=None,
+        help="create a detached worktree of the spec's v1_sha at this path (never modifies the baseline)",
+    )
+    compare_run.add_argument("--json", action="store_true", help="print the full comparison report")
     eval_parser = subparsers.add_parser(
         "evaluation",
         help="Declare one evaluation COMPLETE (the only source of completeness)",
@@ -698,6 +713,55 @@ def main(argv=None) -> int:
         else:
             print(payload)
         return 0
+
+    if args.command == "compare":
+        import arena.benchmark.comparison as _comparison
+
+        # S18/S19: the real three-arm harness. Every arm runs in its own root;
+        # arm B executes the frozen V1 CLI natively; the oracle scoring is
+        # written back as mappings so `history` can recompute it.
+        try:
+            data = json.loads(Path(args.spec).read_text(encoding="utf-8"))
+            spec = _comparison.spec_from_dict(
+                data, base_dir=Path(args.spec).resolve().parent,
+            )
+            report = _comparison.run_comparison(
+                spec,
+                base_root=Path(args.root),
+                v1_root=Path(args.v1_root) if args.v1_root else None,
+                v1_worktree=Path(args.v1_worktree) if args.v1_worktree else None,
+            )
+        except (_comparison.ComparisonError, OSError, json.JSONDecodeError) as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        if args.json:
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+        else:
+            print(json.dumps({
+                "comparison_id": report["comparison_id"],
+                "artifact": report["artifact"],
+                "summary": report["summary"],
+                "arms": {
+                    trial: {
+                        "arm": record.get("arm"),
+                        "kind": record.get("kind"),
+                        "state": record.get("state"),
+                        "frozen": record.get("frozen"),
+                        "blocked": record.get("blocked", False),
+                        "evaluation": record.get("evaluation"),
+                    }
+                    for trial, record in report["arms"].items()
+                },
+                "v1": {
+                    "head": report["v1"].get("head"),
+                    "ok": report["v1"].get("ok"),
+                    "clean": report["v1"].get("clean"),
+                },
+                "limitations": report["limitations"],
+                "recompute": report["recompute"],
+            }, ensure_ascii=False))
+        partial = report["summary"]["blocked"] or report["summary"]["failed"]
+        return 0 if not partial else 3
 
     if args.command == "report":
         import arena.benchmark.backup as _backup

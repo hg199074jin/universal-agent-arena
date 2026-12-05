@@ -5,6 +5,7 @@ recorded BLOCKED, never fabricated (D30). Real-model and human-review arms stay
 BLOCKED/PARTIAL until operator confirmation.
 """
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -76,36 +77,40 @@ class PhaseDAcceptanceTests(unittest.TestCase):
             self.assertIsInstance(results[arm]["cost_status"], list)
             self.assertIn("unknown", results[arm]["cost_status"])
 
-    def test_three_arm_comparison_with_v1_when_available(self):
-        # R12: the V1 arm (baseline worktree) runs ONLY when the environment
-        # provides it — structured detection, never an unconditional skip.
-        # V1 baseline SHA: 2a441d3 (frozen V1 core; verified at docs/validation/program).
-        import os
+    def test_compare_cli_reports_a_blocked_v1_arm(self):
+        # S18: the SHIPPED CLI path (arena compare run). Without a V1 root arm
+        # B is a structured BLOCKED_EXTERNAL and the command exits 3 — the
+        # report is still written, and V3 is never passed off as V1.
+        import subprocess
 
-        v1_root = os.environ.get("ARENA_V1_BASELINE")
-        if not v1_root or not Path(v1_root).is_dir():
-            # Structured BLOCKED (external environment): recorded, loudly, with
-            # the exact missing input — enabling the arm is an env-var change.
-            self.skipTest(
-                "BLOCKED: ARENA_V1_BASELINE worktree not provided "
-                f"(got {v1_root!r}); V1 baseline SHA 2a441d3 — "
-                "set the env var to the V1 worktree root to enable arm B"
-            )
-        # When provided: the three arms run against the SAME frozen oracle;
-        # a V1 regression is reported honestly (V3 worse is kept, not hidden).
-        from arena.benchmark.comparison import run_three_arms
-
-        arms = run_three_arms(
-            self.root,
-            task=self.task,
-            source=self.source,
-            v1_root=Path(v1_root),
+        spec_path = self.root / "spec.json"
+        spec_path.write_text(json.dumps({
+            "comparison_id": "e2e-blocked-v1",
+            "task": {"text": TASK},
+            "source": str(self.source),
+            "workspace_type": "Document",
+            "case": {"case_id": "case-a", "version": "1.0", "oracle_version": "v1"},
+            "oracle": [{"point_id": "P-1", "claim": "seeded anomaly 165.00"}],
+            "arms": [
+                {"name": "A", "kind": "v3-direct", "workers": ["claude"],
+                 "statements": {"claude": ["seeded anomaly 165.00"]}},
+                {"name": "B", "kind": "v1", "workers": ["claude"],
+                 "statements": {"claude": ["seeded anomaly 165.00"]}},
+            ],
+            "synthetic": True,
+        }))
+        proc = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parents[2] / "scripts" / "arena.py"),
+             "compare", "run", "--spec", str(spec_path), "--root", str(self.root / "cmp")],
+            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[2],
+            env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
         )
-        self.assertEqual(
-            sorted(arms), ["direct", "v1", "v3"],
-            f"three-arm comparison missing an arm: {sorted(arms)}",
-        )
-
+        self.assertEqual(proc.returncode, 3, proc.stderr)
+        summary = json.loads(proc.stdout)
+        self.assertEqual(summary["arms"]["B-r1"]["state"], "BLOCKED_EXTERNAL")
+        self.assertTrue(summary["arms"]["B-r1"]["blocked"])
+        self.assertEqual(summary["v1"]["head"], None)
+        self.assertTrue((self.root / "cmp" / "comparison-e2e-blocked-v1.json").is_file())
 
 if __name__ == "__main__":
     unittest.main()

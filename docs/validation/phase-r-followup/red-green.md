@@ -798,3 +798,90 @@ FAIL test_track_profiles_exclude_ordinary_production_runs
 "同规则"排名在生产 cohort 目前只能 withheld；`task_family` 只在有冻结 golden case 时可解析；
 per-agent 成本没有任何记录，profile 只报 run 级成本状态与未知比例。
 
+
+### V7 — 三臂真实比较（S18–S19；05 §4、12 §V7）
+
+**旧实现的实际行为**（全部先读代码确认）：
+
+- `_run_arm` 默认 `agent_command="/bin/true"`：这是"跑通"但没有业务结果——`/bin/true`
+  不会写 result.json，arm 永远到不了 AWAITING_JUDGE。
+- `_run_v1_arm` 用 **`v3_wait`** 等待 V1 run（契约明确禁止），且只识别短 SHA `"2a441d3"`；
+  V1 没有自己的 `freeze/reveal` 调用。
+- 三臂共用同一个 `root`（无独立 root）；没有任何 normalizer、oracle 评分、写回或报告
+  ——`run_three_arms` 只是把三次 runner 调用的 state 拼起来。
+
+**实装**（`scripts/arena/benchmark/comparison.py` + `arena compare run` + 测试 worker）：
+
+- `ComparisonSpec` 冻结：task 文本 hash、input bytes hash、case/version/oracle/version、
+  oracle 点与已知错误主张、每臂 worker/声明、repeats、**full 40 位 V1 SHA**、timeout。
+- 每臂独立 root（`arm-<trial>/`），共享同一个只读 source；V1 臂由
+  `git worktree add --detach <path> <full_sha>` 创建，执行前验证
+  HEAD **完全等于** full SHA + 工作树干净 + CLI 存在，否则 `BLOCKED_EXTERNAL`。
+- V1 臂走 **V1 原生 CLI**：`start → wait → freeze → reveal`，与 V3 臂完全同协议；
+  测试断言 V1 run 的 `public-status.json` 含 V1 专有键 `judge_packet`（V3 是
+  `judge_packet_ready`），证明是 V1 runner 写的。
+- 合成只允许显式注入：`tests/support/synthetic_agent.py` 写 schema 合法 result.json；
+  spec 拒绝 `synthetic:false`（真实模型需授权，不自动跑），也拒绝任何
+  `agent_command` 注入（`/bin/true` 无从进入）。
+- `normalizer_version = 1`：只读冻结产物（`workers/*/snapshot/result.json`、
+  hash 校验过的 scorecard、verdict、reveal 后的 blind map），claim 与 oracle 按
+  "空白归一化后字符串相等"匹配；未匹配的 claim 单列 `unmatched`，**不自动计 FP**。
+- 评分独立于 judge：匹配结果写成真实 mapping（track/trial/run/candidate）+ 显式
+  `EVALUATION_COMPLETED(synthetic=true, actor=synthetic-oracle-scorer)`，数字由
+  `aggregation.evaluate` 产出；报告给出 `recompute` 命令，第三方可复算。
+- 重复 trial 用 `A-r1/A-r2...` 独立行，报告 artifact 同一 id **永不覆盖**。
+
+**实跑（示例 spec，真实 V1 CLI）**：
+
+```
+$ python3 scripts/arena.py compare run \
+    --spec docs/validation/phase-r-followup/v7-comparison-spec.json \
+    --root /tmp/v7-comparison --v1-worktree /tmp/v7-v1
+summary: {"frozen": 3, "blocked": 0, "failed": 0,
+          "degradation": "C-r1 recall 0.250 is below A-r1 recall 1.000"}
+A-r1 v3-direct  tp=2 fp=0 fn=0 recall=1.0
+B-r1 v1         tp=2 fp=0 fn=0 recall=1.0     # 真实 V1 CLI, HEAD=2a441d38…
+C-r1 v3-hybrid  tp=1 fp=1 fn=3 recall=0.25    # 人为退化，如实报告
+recompute = "python3 scripts/arena.py history --cohort track --root /tmp/v7-comparison/scoring --oracle-points P-1,P-2"
+```
+
+**过程中被真实执行打回的三处**（都不是设计假设能替代的）：
+
+1. Worker 把 `result.json` 写在 workspace 根 → `worker-prepared inputs changed during run`
+   （runner 只归档并校验 `output/`），且 result 不可见。改为写 `output/result.json`。
+2. `workspace_root` 指向 input 目录：runner 会在其下创建 workspace 子目录，
+   污染冻结输入并让 manifest 变化。改为每臂 `arm-<id>/workspaces/`。
+3. codex adapter 读 JSONL（`item.completed`/`turn.completed`），claude adapter 读单 JSON
+   envelope：合成 worker 只回 envelope 时 hybrid 的 codex worker FAILED（
+   `no_final_message`）即使 result.json 合法。worker 现按调用方协议回答。
+
+**Falsifiability**（逐项关闭 → 对应测试失败 → 恢复全绿）：
+
+```
+# 去掉 V1 HEAD 全等检查
+FAIL test_a_v3_checkout_is_not_accepted_as_the_v1_baseline
+# 允许 spec 注入 agent_command（/bin/true 入口）
+FAIL test_an_agent_command_cannot_be_injected        ComparisonError not raised
+# 去掉 scorecard 与 freeze 的哈希核对
+FAIL test_a_tampered_scorecard_is_not_normalized       {...} is not None
+# 去掉报告不可覆盖保护
+FAIL test_an_existing_comparison_artifact_is_never_overwritten   not raised
+```
+
+**回归**：`tests/integration/test_v7_comparison.py` 11 项全绿（含真实 V1 三臂 ≈20s）；
+全量见本节末尾。缺失 V1 时 3 项真实臂测试 **skip**（不是 PASS），并且
+`BlockedEnvironmentTests` 断言 BLOCKED_EXTERNAL 记录、退出码 3 语义与复现命令。
+
+**旧 API 的处置**：`run_three_arms` 与 `_git_head` 已删除（无其他生产调用者；CLI 与
+全部测试已迁移到 spec/`run_comparison`/`v1_identity`），旧 round-3 单测改写为直接
+验证 `v1_identity` 的 full-SHA 语义，而不是留着两个入口各说各话。
+
+
+**如实边界**：本切片的三臂是"真实 V1 CLI + 真实 V3 产品 + 显式合成 Worker/Judge"，
+不是真实模型比较；真实模型臂需要授权配置，`spec_from_dict` 直接拒绝 `synthetic:false`。
+`history` 的复算输出是全部臂的 micro 汇总，逐臂数字须按 `units[].trial` 分组读取
+（报告 `recompute` 字段已注明）。
+
+**全量回归：924 tests / 0 fail / 1 skip（253s）**；唯一 skip 是 Windows ACL 专属用例
+（`test_workspace_dirs_keep_acl_inheritance`），V7 的真实 V1 三臂 3 项**实际执行**而非 skip。
+

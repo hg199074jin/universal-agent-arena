@@ -1,0 +1,28 @@
+{
+  "comparison_id": "v7-synthetic-demo",
+  "task": "v7-fixture/task.md",
+  "source": "v7-fixture/input",
+  "workspace_type": "Document",
+  "case": {"case_id": "case-dup-payment", "version": "1.0", "oracle_version": "v1"},
+  "oracle": [
+    {"point_id": "P-1", "claim": "2025-11-03 向供应商 A 支付 5000 元，凭证号 P-001"},
+    {"point_id": "P-2", "claim": "同一凭证号 P-001 在 2025-11-05 再次入账 5000 元"}
+  ],
+  "false_claims": [
+    {"claim_id": "FC-1", "statement": "供应商 A 当期余额为零"}
+  ],
+  "arms": [
+    {"name": "A", "kind": "v3-direct", "strategy": "direct", "workers": ["claude"],
+     "statements": {"claude": ["2025-11-03 向供应商 A 支付 5000 元，凭证号 P-001",
+                               "同一凭证号 P-001 在 2025-11-05 再次入账 5000 元"]}},
+    {"name": "B", "kind": "v1", "workers": ["claude"],
+     "statements": {"claude": ["2025-11-03 向供应商 A 支付 5000 元，凭证号 P-001",
+                               "同一凭证号 P-001 在 2025-11-05 再次入账 5000 元"]}},
+    {"name": "C", "kind": "v3-hybrid", "strategy": "hybrid", "workers": ["claude", "codex"],
+     "statements": {"claude": ["2025-11-03 向供应商 A 支付 5000 元，凭证号 P-001"],
+                    "codex": ["供应商 A 当期余额为零"]}}
+  ],
+  "repeats": 1,
+  "synthetic": true,
+  "v1_sha": "2a441d38d054b4cfac9c5445514cae7ab7e48e9b"
+}
