@@ -1408,6 +1408,7 @@ def evaluate(
     all_raw = load_mappings(root)
     all_active = _active_mappings(Path(root))
     scope_set = {str(item) for item in scope} if scope is not None else None
+    scoped = scope_set is not None
 
     def _in_scope(mapping: dict) -> bool:
         if scope_set is None:
@@ -1490,7 +1491,9 @@ def evaluate(
         unit for unit in units if unit.get("oracle_state") == "confirmed_empty"
     ]
     if not units:
-        aggregate_oracle_state = "oracle" if has_oracle else "not_available"
+        # A scoped caller with no authorized units learns nothing about the
+        # global oracle set — not even whether one exists.
+        aggregate_oracle_state = "oracle" if (has_oracle and not scoped) else "not_available"
     elif unit_oracle_total:
         aggregate_oracle_state = "oracle"
     elif confirmed_empty_units and len(confirmed_empty_units) == len(units):
@@ -1641,8 +1644,8 @@ def evaluate(
         # S15: the denominators behind the numbers above, stated explicitly.
         "units_total": len(units),
         "units_complete": len(complete_units),
-        "oracle_points": unit_oracle_total if units else len(oracle),
-        "caller_oracle_points": len(oracle),
+        "oracle_points": unit_oracle_total if (scoped or units) else len(oracle),
+        "caller_oracle_points": unit_oracle_total if scoped else len(oracle),
         "adjudicated_points": adjudicated_points,
         "coverage": {
             "pending_points": pending_points,
@@ -1660,7 +1663,7 @@ def evaluate(
             "coverage": {
                 "units": len(units),
                 "complete_units": len(complete_units),
-                "oracle_points": unit_oracle_total if units else len(oracle),
+                "oracle_points": unit_oracle_total if (scoped or units) else len(oracle),
                 "adjudicated_points": adjudicated_points,
                 "pending_points": pending_points,
                 "invalidated_points": len(invalidated_here),

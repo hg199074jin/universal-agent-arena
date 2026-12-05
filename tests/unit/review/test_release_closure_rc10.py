@@ -232,6 +232,18 @@ class OracleStateTests(_Base):
         self.assertIsNone(result["precision"])
         self.assertIsNone(result["recall"])
 
+    def test_scoped_empty_evaluation_does_not_leak_global_oracle_count(self):
+        """P1: a scoped session with no authorized runs sees no global count."""
+        result = evaluate(
+            self.root, cohort="track", oracle_points=["O1", "O2"], scope=[],
+        )
+
+        self.assertEqual(result["oracle_points"], 0)
+        self.assertEqual(result["caller_oracle_points"], 0)
+        self.assertEqual(result["quality"]["coverage"]["oracle_points"], 0)
+        self.assertEqual(result["oracle_state"], "not_available")
+        self.assertEqual(result["units_total"], 0)
+
     def test_partial_coverage_has_no_formal_precision(self):
         self._mapping()
 

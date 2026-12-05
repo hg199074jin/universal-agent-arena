@@ -112,6 +112,25 @@ class ScopedWebTests(unittest.TestCase):
         for cohort in body["cohorts"]:
             self.assertEqual(cohort.get("scope") or [], [])
 
+    def test_empty_scoped_metrics_does_not_leak_global_oracle_count(self):
+        from arena.benchmark import aggregation
+
+        original = aggregation.resolve_oracle_points
+        aggregation.resolve_oracle_points = lambda _root: ["O1", "O2", "O3"]
+        self.addCleanup(setattr, aggregation, "resolve_oracle_points", original)
+        server = self._server("never-registered")
+        cookie, _ = self._exchange(server)
+        status, body, _ = self._request(
+            server, "GET", "/api/v1/history/metrics", cookie=cookie,
+        )
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["scoped"])
+        for cohort in body["cohorts"]:
+            self.assertEqual(cohort["oracle_points"], 0)
+            self.assertEqual(cohort["caller_oracle_points"], 0)
+            self.assertEqual(cohort["quality"]["coverage"]["oracle_points"], 0)
+            self.assertEqual(cohort["oracle_state"], "not_available")
+
     def test_valid_scoped_session_is_read_only_and_cannot_read_oracle(self):
         _seed_run(self.root, "cli-run-1")
         _seed_run(self.root, "other-run")

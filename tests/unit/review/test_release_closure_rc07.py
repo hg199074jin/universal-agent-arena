@@ -337,6 +337,48 @@ class Rc07SupportTests(unittest.TestCase):
             self.assertNotIn("确定从未审批", text, f"{fmt} carried the unsupported approval claim")
             self.assertIn("165.00", text, f"{fmt} lost the correct over-cap fact")
 
+    def test_repeating_the_same_payment_row_is_not_a_duplicate(self):
+        """P1: one payment cited twice is still one payment, not two payments."""
+        audit = _Audit(self.root / "duplicate-anchor")
+        self.addCleanup(audit.close)
+        valid = audit.finding("F-1", O1, [audit.row_ref("r1"), audit.row_ref("r2")], "5000.00")
+        repeated = audit.finding(
+            "F-2", ERROR, [audit.row_ref("r4"), audit.row_ref("r4")], "3800.00",
+        )
+        audit.write_result("claude", [valid, repeated])
+        report = audit.review(_AllSupported())
+        self.assertTrue(report["completed"], report.get("reason"))
+        snapshot = latest_snapshot(audit.run.run_dir)
+        claim_id = audit.claim_id("F-2")
+        record = load_support(audit.run.run_dir, claim_id, snapshot["snapshot_sha256"])
+        # The same source row is one payment; the duplicate-payment rule must
+        # not count its repeated citation as a second paid row.
+        self.assertEqual(record["support_status"], "contradicted")
+        self.assertEqual(record["sufficiency_status"], "insufficient")
+        self.assertIn("1 paid row", record["reason"])
+
+        audit.freeze()
+        context = RunContext(audit.run.run_dir)
+        for finding_id in ("F-1", "F-2"):
+            create_decision(
+                context, claim_id=audit.claim_id(finding_id),
+                decision_type="accept", reason="operator accepted the reviewed claim",
+            )
+        delivery = build_delivery(context, delivery_id="rc07-duplicate", delivery_strategy="fusion")
+        body_ids = {claim["claim_id"] for claim in delivery["body_claims"]}
+        self.assertIn(audit.claim_id("F-1"), body_ids)
+        self.assertNotIn(claim_id, body_ids)
+        exports = self.root / "duplicate-exports"
+        readers = {"word": _docx_text, "excel": _xlsx_text, "pdf": _pdf_text}
+        for fmt, reader in readers.items():
+            result = export_delivery(
+                delivery, output_dir=exports, fmt=fmt,
+                source_dir=audit.run.run_dir / "deliveries",
+            )
+            text = reader(exports / str(result["path"]))
+            self.assertNotIn("C03/INV003 存在重复支付", text, f"{fmt} carried the repeated-row claim")
+            self.assertIn("C01/INV001", text, f"{fmt} lost the genuine duplicate")
+
     def test_tampered_support_record_is_refused(self):
         self.audit.review(_AllSupported())
         snapshot = latest_snapshot(self.audit.run.run_dir)

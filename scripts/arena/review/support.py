@@ -159,6 +159,7 @@ def _row_from_anchor(anchor: dict, columns: list[str]) -> dict[str, Any] | None:
 
 def _rows(claim: dict, anchors: dict[str, Any], files: list[dict]) -> list[dict]:
     rows: list[dict] = []
+    seen: set[tuple[str, str]] = set()
     for ref in claim.get("evidence_refs") or claim.get("refs") or []:
         anchor_id = ref.get("anchor_id") if isinstance(ref, dict) else ref
         anchor = anchors.get(anchor_id) if isinstance(anchor_id, str) else None
@@ -166,8 +167,20 @@ def _rows(claim: dict, anchors: dict[str, Any], files: list[dict]) -> list[dict]
             continue
         path = str((anchor.get("locator_payload") or {}).get("path") or "")
         row = _row_from_anchor(anchor, _columns_for(files, path))
-        if row is not None:
-            rows.append(row)
+        if row is None:
+            continue
+        # A rule that counts source rows must count DISTINCT rows. Citing the
+        # same payment row twice is still one payment; otherwise a worker can
+        # turn a verbatim row into a "duplicate payment" by repeating its
+        # anchor. Two anchors resolving to the same (path, row_id) are also one
+        # source row. Rows without a usable identity fall back to the anchor id
+        # so an opaque anchor is never silently merged.
+        row_id = str(row.get("__row_id") or "")
+        identity = (path, row_id) if path and row_id else (path, str(anchor_id or ""))
+        if identity in seen:
+            continue
+        seen.add(identity)
+        rows.append(row)
     return rows
 
 
