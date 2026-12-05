@@ -311,7 +311,8 @@ class ProductionWiringTests(unittest.TestCase):
         from arena.review.evaluators import resolve_judge_evaluator
 
         config = default_config()
-        config.http_api = {"endpoint_env": "ARENA_JUDGE_ENDPOINT", "api_key_env": "ARENA_JUDGE_KEY"}
+        config.http_api = {"endpoint_env": "ARENA_JUDGE_ENDPOINT", "api_key_env": "ARENA_JUDGE_KEY",
+                           "provider": "openai"}
         os.environ["ARENA_JUDGE_ENDPOINT"] = "https://judge.example.com/v1"
         os.environ["ARENA_JUDGE_KEY"] = "test-key"
         evaluator, reason = resolve_judge_evaluator(config, self.root / "run")
@@ -783,7 +784,8 @@ class RunnerProductionChainTests(unittest.TestCase):
         from arena.runner import start_run, wait_run
 
         config = self._config()
-        config.http_api = {"endpoint_env": "ARENA_JUDGE_ENDPOINT", "api_key_env": "ARENA_JUDGE_KEY"}
+        config.http_api = {"endpoint_env": "ARENA_JUDGE_ENDPOINT", "api_key_env": "ARENA_JUDGE_KEY",
+                           "provider": "openai"}
         os.environ["ARENA_JUDGE_ENDPOINT"] = "http://127.0.0.1:9/v1"  # closed port: no retry
         os.environ["ARENA_JUDGE_KEY"] = "test-key"
         run_id = start_run(self.root, self.task, self.source, config, review_depth="Deep")

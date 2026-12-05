@@ -59,18 +59,26 @@
         "S05",
         "S06"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
-      "real_env_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED_PROTOCOL",
+      "automated_status": "S04_S05_S06_GREEN",
+      "real_env_status": "BLOCKED_EXTERNAL",
       "attempt": 0,
       "code_sha": null,
-      "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
+      "red_evidence": [
+        "red-green.md#F-R03-S04-S06"
+      ],
+      "green_evidence": [
+        "tests/security/test_followup_s04_s06_http_protocol.py"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/adapters/http_api.py"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/review/evaluators.py"
+      ],
       "business_output_refs": [],
       "reviewer": null,
-      "blocker": null,
+      "blocker": "real authorized endpoint/model probe not executed (no confirmed authorization)",
       "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
     },
     {

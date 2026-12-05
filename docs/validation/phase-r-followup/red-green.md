@@ -106,3 +106,31 @@ p2: file={"...","logical_stage_calls": 1,...}   ← 两进程读到同一权威�
 **测试**：`tests/unit/runtime/test_followup_s11_external_tickets.py`（8 项）——intent 先于结算且已扣账、
 单一结算、unknown 不退、重放不重复扣、同 op 异请求拒绝、超额时无 intent、intent 失败退还、
 非法 status 拒绝。命令 → 8 OK。**回归**：全量 **762 OK / 0 fail / 2 skips**。
+
+## F-R03 / S04–S06：真实 HTTP 协议、tool loop、intent 先于请求（V2 切片）
+
+**RED 事实（b78a032，读码确认）**：OpenAI 路径把整个 messages 再 `json.dumps` 成单条 user
+字符串；Anthropic 用 `Bearer` 而非 `x-api-key`/`anthropic-version`；usage 只读 header；
+`model=configured` 冒充 observed；无 tool loop；`max_output_bytes` 恰好读上限（截断被当成功）；
+audit 在请求之后才写；provider 未识别时默认 openai。
+
+**GREEN 实现**（`scripts/arena/adapters/http_api.py`）：
+- `HttpApiConfig.from_config`：**provider 必须显式**（openai/anthropic），未知 provider 拒绝；
+  endpoint 去尾斜杠；`request_url()` 避免 `/v1` 重复拼接。
+- `_openai_body` / `_anthropic_body`：真实 message 数组；Anthropic 使用 `system` 字段 +
+  content blocks + `max_tokens`。
+- `_headers`：OpenAI `Authorization: Bearer`；Anthropic `x-api-key` + `anthropic-version: 2023-06-01`。
+- `_send`：读取 `max_output_bytes + 1`，超限**拒绝**（不静默截断）。
+- `_extract_text(..., with_tool_calls=True)`：解析 OpenAI `tool_calls[]` 与 Anthropic
+  `tool_use` blocks。
+- `_classify_usage(headers, bytes, data)`：**body usage 优先**（`prompt_tokens/completion_tokens`
+  或 `input_tokens/output_tokens`），observed model 来自响应 `model`，缺失即 null。
+- `judge()`：每轮（含 tool 续轮）经 `reserve_external_call` 先落 durable intent 再发送；
+  每次结算一次；HTTPError → `known_failure`；传输异常 → `unknown`（保留预留、不重试）；
+  非 JSON/非对象 → `known_failure`；usage 跨轮累加。
+
+**测试**：`tests/security/test_followup_s04_s06_http_protocol.py`（10 项，真实 loopback server
+捕获线上字节）——OpenAI 真实消息数组、Anthropic 头与 system、`/v1` 不重复、tool 第二轮真实请求
+与结果回送、usage 累加 12、无 executor 拒绝、超限拒绝、429 known_failure 且只请求一次、
+非 JSON 拒绝、**server 收到请求前 intent 已落盘**、未知 provider 拒绝。
+命令 → 10 OK。**回归**：http_adapter + r08_real_review + r04 → 41 OK；全量 **772 OK / 2 skips**。

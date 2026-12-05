@@ -61,17 +61,37 @@ class HttpApiConfig:
             raise ExternalEgressUnauthorized(
                 "external endpoint requires allow_external_egress=true and explicit authorization"
             )
-        provider = raw.get("provider") or "openai"
+        provider = raw.get("provider")
+        if provider is None:
+            raise HttpApiError(
+                "http_api.provider must be set explicitly (openai | anthropic); "
+                "an unknown provider is never assumed to speak a verified protocol"
+            )
+        if provider not in PROFILES:
+            raise HttpApiError(
+                f"unsupported http_api.provider {provider!r}; supported: {sorted(PROFILES)}"
+            )
         return cls(
-            endpoint=endpoint,
+            endpoint=endpoint.rstrip("/"),
             api_key_env=raw["api_key_env"],
             model=raw.get("model"),
             provider=provider,
             timeout_seconds=float(raw.get("timeout_seconds", DEFAULT_TIMEOUT_SECONDS)),
             max_output_bytes=int(raw.get("max_output_bytes", DEFAULT_MAX_OUTPUT_BYTES)),
             allow_external_egress=bool(raw.get("allow_external_egress", False)),
-            profile=PROFILES.get(provider, "openai-compatible"),
+            profile=PROFILES[provider],
         )
+
+    def request_url(self, path: str) -> str:
+        """Join the base endpoint with a protocol path WITHOUT duplicating /v1.
+
+        A configured endpoint of ``https://host/api/v1`` or ``https://host/v1``
+        must not become ``.../v1/v1/chat/completions``.
+        """
+        base = self.endpoint
+        if base.endswith("/v1") and path.startswith("/v1/"):
+            path = path[3:]
+        return base + path
 
     def credential(self) -> str:
         key = os.environ.get(self.api_key_env, "")
@@ -101,75 +121,286 @@ class HttpApiAdapter(BaseAdapter):
     def build_argv(self, workspace: Path, config, workspace_type: str) -> list[str]:
         raise HttpApiError("http_api adapter is judge-only; it never builds worker argv")
 
-    def judge(self, *, messages: list[dict[str, Any]], run_dir: Path | None = None) -> Envelope:
-        """One budgeted request; never retries; records intent/result via runner lifecycle."""
-        payload: dict[str, Any]
+    # --- protocol body builders (F-R03) -------------------------------------
+    def _openai_body(self, messages, tools, responses) -> dict:
+        """OpenAI-compatible: real message array (never a re-serialized blob)."""
+        body: dict[str, Any] = {"model": self.config.model, "messages": list(messages)}
+        if tools:
+            body["tools"] = tools
+        if responses:
+            body["messages"] = list(messages) + list(responses)
+        return body
+
+    def _anthropic_body(self, messages, tools, responses) -> dict:
+        """Anthropic-compatible: system field + content-block messages."""
+        system_parts = [m["content"] for m in messages if m.get("role") == "system"]
+        convo = [m for m in messages if m.get("role") != "system"]
+        if responses:
+            convo = convo + list(responses)
+        body: dict[str, Any] = {
+            "model": self.config.model,
+            "max_tokens": int(self.config.max_output_bytes // 4 or 1024),
+            "messages": convo,
+        }
+        if system_parts:
+            body["system"] = "\n\n".join(system_parts)
+        if tools:
+            body["tools"] = tools
+        return body
+
+    def _headers(self) -> dict[str, str]:
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if self.config.profile == "anthropic-compatible":
-            payload = {"model": self.config.model, "messages": messages, "max_tokens": 4096}
-            path = "/v1/messages"
+            headers["x-api-key"] = self.config.credential()
+            headers["anthropic-version"] = "2023-06-01"
         else:
-            payload = {
-                "model": self.config.model,
-                "messages": [{"role": "user", "content": json.dumps(messages)}],
-            }
-            path = "/chat/completions"
-        body = json.dumps(payload).encode("utf-8")
+            headers["Authorization"] = f"Bearer {self.config.credential()}"
+        return headers
+
+    def _send(self, body: dict, path: str):
+        data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
-            self.config.endpoint.rstrip("/") + path,
-            data=body,
-            headers={
-                "Content-Type": "application/json",
-                "Authorization": f"Bearer {self.config.credential()}",
-            },
-            method="POST",
+            self.config.request_url(path), data=data, headers=self._headers(), method="POST"
         )
-        try:
-            with urllib.request.urlopen(request, timeout=self.config.timeout_seconds) as response:
-                raw = response.read(self.config.max_output_bytes)
-                usage = _classify_usage(response.headers, len(raw))
-        except urllib.error.HTTPError as exc:
-            raise HttpApiError(f"http api rejected the request: HTTP {exc.code}") from exc
-        except (urllib.error.URLError, OSError, TimeoutError) as exc:
-            raise HttpApiError(f"http api request failed (no retry): {exc}") from exc
-        try:
-            data = json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise HttpApiError("http api returned a non-JSON body") from exc
-        text = _extract_text(data, self.config.profile)
+        with urllib.request.urlopen(request, timeout=self.config.timeout_seconds) as response:
+            # Read max+1: an over-limit body is REFUSED, never silently truncated.
+            raw = response.read(self.config.max_output_bytes + 1)
+            if len(raw) > self.config.max_output_bytes:
+                raise HttpApiError(
+                    f"http api response exceeded max_output_bytes={self.config.max_output_bytes} "
+                    "(truncated bodies are refused, not accepted)"
+                )
+            return raw, response.headers
+
+    def judge(
+        self,
+        *,
+        messages: list[dict[str, Any]],
+        run_dir: Path | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        tool_responses: list[dict[str, Any]] | None = None,
+        tool_executor=None,
+        max_tool_rounds: int = 0,
+        ledger=None,
+        run=None,
+    ) -> Envelope:
+        """One logical judge call, possibly with a bounded tool round-loop.
+
+        F-R03: a real EXTERNAL_INTENT is reserved and durably recorded BEFORE
+        the first request leaves this process (via runtime.tickets); every
+        request — including each tool round — is charged to the shared ledger;
+        the outcome is settled exactly once, unknown stays reserved, and no
+        path ever re-sends after an unknown result.
+
+        ``tools``/``tool_executor`` implement the read-only evidence tools; each
+        round is a fresh request whose usage is added to the reported total.
+        """
+        from ..runtime.tickets import reserve_external_call, settle_external_call
+
+        if self.config.profile == "anthropic-compatible":
+            path = "/v1/messages"
+            build = self._anthropic_body
+        else:
+            path = "/chat/completions"
+            build = self._openai_body
+
+        total_usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "rounds": 0,
+                                       "classification": "unknown"}
+        observed_model = None
+        last_text = ""
+        responses: list[dict[str, Any]] = list(tool_responses or [])
+        rounds = 0
+
+        while True:
+            body = build(messages, tools, responses)
+            ticket = None
+            if run is not None and ledger is not None:
+                ticket = reserve_external_call(
+                    run, ledger, stage="judge", kind="api", request=body,
+                    operation_id=None if rounds == 0 else f"judge:{request_sha(body)}",
+                )
+                if ticket.is_replay and ticket.settled:
+                    # Never resend a call we already have an outcome for.
+                    return Envelope(
+                        status="BLOCKED",
+                        final_message="",
+                        reason=f"operation already settled as {ticket.outcome} (no resend)",
+                        usage=total_usage, model=observed_model, provider=self.config.provider,
+                    )
+            try:
+                raw, headers = self._send(body, path)
+            except urllib.error.HTTPError as exc:
+                if ticket is not None:
+                    settle_external_call(run, ticket, status="known_failure",
+                                         error_class=f"http_{exc.code}")
+                raise HttpApiError(f"http api rejected the request: HTTP {exc.code}") from exc
+            except (urllib.error.URLError, OSError, TimeoutError) as exc:
+                if ticket is not None:
+                    # Ambiguous transport: keep the reservation, never retry.
+                    settle_external_call(run, ticket, status="unknown", error_class=type(exc).__name__)
+                raise HttpApiError(f"http api request failed (no retry): {exc}") from exc
+
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                if ticket is not None:
+                    settle_external_call(run, ticket, status="known_failure",
+                                         error_class="non_json_body")
+                raise HttpApiError("http api returned a non-JSON body") from exc
+            if not isinstance(data, dict):
+                if ticket is not None:
+                    settle_external_call(run, ticket, status="known_failure",
+                                         error_class="non_object_body")
+                raise HttpApiError("http api returned a non-object JSON body")
+
+            usage = _classify_usage(headers, len(raw), data)
+            for key in ("prompt_tokens", "completion_tokens"):
+                value = usage.get(key)
+                if isinstance(value, int):
+                    total_usage[key] = total_usage.get(key, 0) + value
+            total_usage["rounds"] = rounds + 1
+            total_usage["classification"] = usage.get("classification", "unknown")
+            if usage.get("model"):
+                observed_model = usage["model"]
+            text, calls = _extract_text(data, self.config.profile, with_tool_calls=True)
+            if text:
+                last_text = text
+
+            if ticket is not None:
+                settle_external_call(
+                    run, ticket, status="success", usage=usage,
+                    observed_model=observed_model, response=data,
+                )
+
+            if not calls:
+                break
+            rounds += 1
+            if tool_executor is None or rounds > max_tool_rounds:
+                raise HttpApiError(
+                    f"model requested tools but no executor/rounds remain "
+                    f"(round {rounds} > max_tool_rounds={max_tool_rounds})"
+                )
+            responses = tool_executor(calls, responses)
+
         if run_dir is not None:
-            _record_intent_result(run_dir, text)
+            _record_intent_result(run_dir, last_text)
         return Envelope(
-            status="SUCCESS" if text else "BLOCKED",
-            final_message=text[: self.config.max_output_bytes],
-            reason=None if text else "empty response",
-            usage=usage,
-            model=self.config.model,
+            status="SUCCESS" if last_text else "BLOCKED",
+            final_message=last_text[: self.config.max_output_bytes],
+            reason=None if last_text else "empty response",
+            usage=total_usage,
+            model=observed_model,
             provider=self.config.provider,
         )
 
 
-def _extract_text(data: dict[str, Any], profile: str) -> str:
+def request_sha(payload) -> str:
+    from ..runtime.tickets import request_sha256
+
+    return request_sha256(payload)
+
+
+def _extract_text(data: dict[str, Any], profile: str, *, with_tool_calls: bool = False):
+    """Protocol-accurate text + tool-call extraction.
+
+    OpenAI: choices[0].message.{content, tool_calls[]}
+    Anthropic: content[] blocks of type text / tool_use
+
+    Returning the tool calls (not just text) is what makes a real tool round
+    possible; ``_tool(...)`` in the evaluator turns them into responses.
+    """
+    text_parts: list[str] = []
+    calls: list[dict[str, Any]] = []
     try:
         if profile == "anthropic-compatible":
-            return str(data["content"][0]["text"])
-        choices = data["choices"]
-        return str(choices[0]["message"]["content"])
-    except (KeyError, IndexError, TypeError):
-        return ""
+            for block in data.get("content") or []:
+                if not isinstance(block, dict):
+                    continue
+                if block.get("type") == "text" and isinstance(block.get("text"), str):
+                    text_parts.append(block["text"])
+                elif block.get("type") == "tool_use":
+                    calls.append({
+                        "id": block.get("id"),
+                        "name": block.get("name"),
+                        "arguments": block.get("input") or {},
+                    })
+        else:
+            message = (data.get("choices") or [{}])[0].get("message") or {}
+            content = message.get("content")
+            if isinstance(content, str):
+                text_parts.append(content)
+            for call in message.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                function = call.get("function") or {}
+                raw_args = function.get("arguments")
+                if isinstance(raw_args, str):
+                    try:
+                        parsed = json.loads(raw_args)
+                    except json.JSONDecodeError:
+                        parsed = {"_raw": raw_args}
+                elif isinstance(raw_args, dict):
+                    parsed = raw_args
+                else:
+                    parsed = {}
+                calls.append({
+                    "id": call.get("id"),
+                    "name": function.get("name"),
+                    "arguments": parsed,
+                })
+    except (AttributeError, IndexError, TypeError):
+        pass
+    text = "\n".join(part for part in text_parts if part)
+    if with_tool_calls:
+        return text, calls
+    return text
 
 
-def _classify_usage(headers, bytes_read: int) -> dict[str, Any]:
+def _classify_usage(headers, bytes_read: int, data: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Real usage from the RESPONSE BODY first; headers only supplement.
+
+    F-R03: header-only usage was wrong (most real providers report usage in the
+    body). ``configured`` model is never reported as ``observed`` — observed
+    comes from the response's own model field or is null.
+    """
+    result: dict[str, Any] = {}
+    if isinstance(data, dict):
+        usage = data.get("usage")
+        if isinstance(usage, dict):
+            prompt = usage.get("prompt_tokens")
+            if prompt is None:
+                prompt = usage.get("input_tokens")
+            completion = usage.get("completion_tokens")
+            if completion is None:
+                completion = usage.get("output_tokens")
+            if isinstance(prompt, int) and not isinstance(prompt, bool) and prompt >= 0:
+                result["prompt_tokens"] = prompt
+            if isinstance(completion, int) and not isinstance(completion, bool) and completion >= 0:
+                result["completion_tokens"] = completion
+        model = data.get("model")
+        if isinstance(model, str) and model.strip():
+            result["model"] = model.strip()
+    if "prompt_tokens" in result and "completion_tokens" in result:
+        result["classification"] = "real"
+        return result
     if headers is not None:
         try:
             prompt_tokens = int(headers.get("x-prompt-tokens", -1))
             completion_tokens = int(headers.get("x-completion-tokens", -1))
             if prompt_tokens >= 0 and completion_tokens >= 0:
-                return {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens, "classification": "real"}
+                result.update({
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "classification": "real",
+                })
+                return result
         except (TypeError, ValueError):
             pass
     if bytes_read > 0:
-        return {"bytes": bytes_read, "classification": "estimated"}
-    return {"classification": "unknown"}
+        result.update({"bytes": bytes_read, "classification": "estimated"})
+        return result
+    result["classification"] = "unknown"
+    return result
 
 
 def _record_intent_result(run_dir: Path, observed: str) -> None:

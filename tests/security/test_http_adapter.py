@@ -61,6 +61,7 @@ class CanaryAdapterTests(unittest.TestCase):
                 "endpoint_env": CANARY_ENDPOINT_ENV,
                 "api_key_env": CANARY_KEY_ENV,
                 "model": "synth-model",
+                "provider": "openai",
                 "timeout_seconds": 5,
                 "max_output_bytes": 1024,
             }
