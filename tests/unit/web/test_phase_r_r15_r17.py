@@ -220,22 +220,36 @@ class R11WebCliParityTests(unittest.TestCase):
         self.cookie = headers.get("Set-Cookie", "").split(";")[0]
         status, web, _ = self._request("GET", "/api/v1/history/metrics")
         self.assertEqual(status, 200, web)
-        proc = subprocess.run(
-            [sys.executable, str(Path(__file__).resolve().parents[3] / "scripts" / "arena.py"),
-             "history", "--cohort", "production", "--root", str(self.root)],
-            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
-            env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
-        )
-        self.assertEqual(proc.returncode, 0, proc.stderr)
-        cli = json.loads(proc.stdout)
-        web_production = next(c for c in web["cohorts"] if c["cohort"] == "production")
+        # S16: parity must hold for EVERY cohort, not just whichever one happens
+        # to be populated. Comparing only one side would let the two surfaces
+        # agree on an empty view while disagreeing about the real numbers.
+        for cohort_name in ("production", "track"):
+            proc = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve().parents[3] / "scripts" / "arena.py"),
+                 "history", "--cohort", cohort_name, "--root", str(self.root)],
+                capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
+                env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            cli = json.loads(proc.stdout)
+            web_cohort = next(c for c in web["cohorts"] if c["cohort"] == cohort_name)
+            self.assertEqual(
+                web_cohort, cli,
+                f"Web/CLI diverged for cohort {cohort_name!r}:\nweb={web_cohort}\ncli={cli}",
+            )
+        # The fixture is a CONTROLLED trial (it names a track and a trial), so
+        # its work belongs to the track cohort and must be absent from
+        # production — a cohort is a filter, not an output label.
+        track = next(c for c in web["cohorts"] if c["cohort"] == "track")
+        production = next(c for c in web["cohorts"] if c["cohort"] == "production")
+        self.assertEqual(track["tp"], 1)
+        self.assertEqual(track["fp"], 0)
+        self.assertEqual(track["precision"], 1.0)
         self.assertEqual(
-            web_production, cli,
-            f"Web/CLI diverged:\nweb={web_production}\ncli={cli}",
+            production["tp"], 0,
+            "a controlled trial leaked into the production cohort",
         )
-        self.assertEqual(cli["tp"], 1)
-        self.assertEqual(cli["fp"], 0)
-        self.assertEqual(cli["precision"], 1.0)
+        self.assertEqual(production["active_mappings"], 0)
 
     def test_confirmed_mapping_without_oracle_is_not_a_false_positive(self):
         # R11 C3b: with no oracle set at all, confirmed mappings are NOT FP.

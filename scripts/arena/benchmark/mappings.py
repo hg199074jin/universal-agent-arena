@@ -204,9 +204,17 @@ def complete_evaluation(
     # true positives out of nothing — the score would then disagree with every
     # mapping the review actually recorded. What the store confirms FOR THIS
     # UNIT is what the completion may declare.
+    #
+    # The unit is the ENTIRE evaluation identity (11 §1 includes run and
+    # attempt). Keying on only track/trial/candidate/oracle let a completion for
+    # one production run be supported by a DIFFERENT run's confirmed mapping
+    # (reproduced: run-b found P-1, run-a's completion was accepted), and let two
+    # production runs collapse into one unit.
     unit = (
         str(key.get("track_id") or ""),
         str(key.get("trial_id") or ""),
+        str(key.get("run_id") or ""),
+        str(key.get("attempt_id") or ""),
         str(key.get("candidate_id") or ""),
         str(key.get("oracle_version") or ""),
     )
@@ -216,6 +224,8 @@ def complete_evaluation(
         if (
             str(mapping.get("track_ref") or ""),
             str(mapping.get("trial") or ""),
+            str(mapping.get("run_id") or ""),
+            str(mapping.get("attempt_id") or ""),
             str(mapping.get("candidate") or ""),
             str(mapping.get("oracle_version") or ""),
         )
@@ -300,6 +310,8 @@ def _mapping_id(
     *,
     track_ref: str,
     trial: str,
+    run_id: str,
+    attempt_id: str | None,
     point_id: str | None,
     false_claim_id: str | None,
     candidate: str | None = None,
@@ -311,6 +323,12 @@ def _mapping_id(
     so the second propose collided with the first (``IdempotencyConflict``) and
     one candidate's work was silently lost — the "同 trial 两个候选命中同一
     point，可能冲突或覆盖" the review flagged.
+
+    F-R08: ``run_id``/``attempt_id`` are part of it for the same reason. 11 §1
+    puts both in the evaluation key, and two runs that each found the same point
+    are two independent samples. Without them the second run's propose collided
+    with the first and its finding could not be recorded at all (reproduced:
+    run-y proposing P-1 after run-x was refused with IdempotencyConflict).
     """
     if not point_id and not false_claim_id:
         raise MappingError("a mapping must bind an oracle point_id or a false_claim_id")
@@ -319,6 +337,8 @@ def _mapping_id(
             {
                 "track_ref": track_ref,
                 "trial": trial,
+                "run_id": run_id,
+                "attempt_id": attempt_id,
                 "candidate": candidate,
                 "point_id": point_id,
                 "false_claim_id": false_claim_id,
@@ -357,6 +377,8 @@ def propose_mapping(
     mapping_id = _mapping_id(
         track_ref=track_ref,
         trial=trial,
+        run_id=run_id,
+        attempt_id=attempt_id,
         candidate=candidate,
         point_id=point_id,
         false_claim_id=false_claim_id,

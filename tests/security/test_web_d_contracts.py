@@ -234,6 +234,38 @@ class HistoryMetricsTests(WebHarness):
         # No mappings at all: honestly no verdicts (never invented truth).
         self.assertIn("no_ver", cohort["status"])
 
+    def test_a_scoped_session_only_sees_its_own_runs(self):
+        # S16 / 11 §1: "scope 仅授权 Run 数据，不把全量统计给 scoped A". Until the
+        # cohort/scope parameters really filtered, a session granted one run
+        # received the whole cohort's aggregate numbers — every other run's
+        # existence and results leaked through arithmetic.
+        from arena.benchmark.mappings import confirm_mapping, propose_mapping
+
+        self._login()
+        for run_id in ("run-a", "run-b"):
+            mapping = propose_mapping(
+                self.root, track_ref="", trial="", run_id=run_id,
+                candidate="claude", point_id="P-1",
+            )
+            confirm_mapping(
+                self.root, mapping_id=mapping["mapping_id"], reviewer="op",
+                channel="tty", reviewed_hash="h" * 32, reason="checked",
+            )
+        self.server.app.sessions.grant_run(self.cookie.split("=", 1)[1], "run-a")
+
+        status, body, _ = self.request("GET", "/api/v1/history/metrics")
+
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["scoped"], "a run-granted session was served as unscoped")
+        production = next(c for c in body["cohorts"] if c["cohort"] == "production")
+        self.assertEqual(production["scope"], ["run-a"])
+        self.assertEqual(
+            production["active_mappings"], 1,
+            "a scoped session received another run's mapping",
+        )
+        self.assertEqual(production["counts"]["runs"], 0,
+                         "a scoped session received another run's catalog facts")
+
 
 if __name__ == "__main__":
     unittest.main()

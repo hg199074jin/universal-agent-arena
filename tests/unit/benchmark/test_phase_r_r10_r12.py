@@ -46,7 +46,7 @@ class R10MappingTests(unittest.TestCase):
         table = list_pending_review(self.root)
         self.assertEqual(len(table), 1)
         self.assertEqual(table[0]["status"], "proposed")
-        evaluation = evaluate(self.root, oracle_points=["P-1"])
+        evaluation = evaluate(self.root, cohort="track", oracle_points=["P-1"])
         self.assertEqual(evaluation["tp"], 0)
         self.assertEqual(evaluation["pending"], 1)
         # Pending-only is an INCOMPLETE evaluation: recall/FN are N/A, never 0.
@@ -59,7 +59,7 @@ class R10MappingTests(unittest.TestCase):
         second = self._confirm(mapping["mapping_id"])
         self.assertEqual(first["status"], "confirmed")
         self.assertEqual(second["mapping_id"], first["mapping_id"])
-        evaluation = evaluate(self.root, oracle_points=["P-1"])
+        evaluation = evaluate(self.root, cohort="track", oracle_points=["P-1"])
         self.assertEqual(evaluation["tp"], 1)
 
     def test_tp_never_exceeds_frozen_oracle(self):
@@ -73,7 +73,7 @@ class R10MappingTests(unittest.TestCase):
             if m["point_id"] == "P-outside"
         ][0]
         self._confirm(outside)
-        evaluation = evaluate(self.root, oracle_points=["P-1"])
+        evaluation = evaluate(self.root, cohort="track", oracle_points=["P-1"])
         self.assertEqual(evaluation["tp"], 1)
         self.assertEqual(evaluation["fp"], 1)
 
@@ -92,6 +92,7 @@ class R10MappingTests(unittest.TestCase):
             self.root,
             key=evaluation_key(
                 cohort="track", track_id="t1", trial_id="trial-1",
+                run_id="r1",  # the run whose mappings were reviewed (11 §1)
                 candidate_id="claude", oracle_version=None,
             ),
             oracle_points=["P-1", "P-2"],
@@ -102,7 +103,7 @@ class R10MappingTests(unittest.TestCase):
             channel="tty",
             reason="reviewed both oracle points, neither is supported",
         )
-        evaluation = evaluate(self.root, oracle_points=["P-1", "P-2"])
+        evaluation = evaluate(self.root, cohort="track", oracle_points=["P-1", "P-2"])
         self.assertEqual(evaluation["recall"], 0.0)
         self.assertEqual(evaluation["tp"], 0)
         self.assertEqual(evaluation["fn"], 2)
@@ -115,7 +116,7 @@ class R10MappingTests(unittest.TestCase):
         # It must still be bound to its own point and stay visible.
         mapping = self._propose()
         reject_mapping(self.root, mapping_id=mapping["mapping_id"], reviewer="a", reason="wrong")
-        evaluation = evaluate(self.root, oracle_points=["P-1"])
+        evaluation = evaluate(self.root, cohort="track", oracle_points=["P-1"])
         self.assertEqual(evaluation["fp"], 0, "a rejected mapping was counted as a false positive")
         self.assertEqual(evaluation["tp"], 0)
         unit = evaluation["units"][0]
@@ -129,7 +130,7 @@ class R10MappingTests(unittest.TestCase):
             self.root, mapping_id=mapping["mapping_id"], reason="v2",
             reviewer="a", channel="tty",
         )
-        evaluation = evaluate(self.root, oracle_points=["P-1"])
+        evaluation = evaluate(self.root, cohort="track", oracle_points=["P-1"])
         self.assertEqual(evaluation["tp"], 0)
 
     def test_two_trials_same_point_stay_separate(self):

@@ -1205,18 +1205,30 @@ A run that failed/was cancelled/tombstoned is never reported completed
     def _history_metrics_impl(self, session):
         """GET /history/metrics: cohort-split snapshots from the SAME
         aggregation core as CLI `arena history` (R11 C3: identical inputs,
-        identical keys — oracle resolution happens inside aggregation)."""
+        identical keys — oracle resolution happens inside aggregation).
+
+        S16: ``cohort`` now really filters the facts, and a session that holds
+        only scoped grants receives ONLY those runs. Handing a scoped session
+        the full cohort statistics would leak every other run's existence and
+        results through aggregate numbers (11 §1: "scope 仅授权 Run 数据，不把
+        全量统计给 scoped A").
+        """
         import arena.benchmark.aggregation as aggregation
 
         root = self.app.root
-        # Production and Controlled are mutually exclusive cohorts; the
-        # cohort name is the only input difference (attribution counts are
-        # derived inside aggregation from the same sources).
+        # A session with a restricted run set is scoped: it gets aggregate
+        # numbers for its own runs only. A full session (no per-run grant list)
+        # keeps the whole cohort.
+        scope = sorted(session.run_ids) if session.run_ids else None
         cohorts = [
-            aggregation.evaluate(root, cohort=cohort_name)
+            aggregation.evaluate(root, cohort=cohort_name, scope=scope)
             for cohort_name in ("production", "track")
         ]
-        return {"cohorts": cohorts, "metric_definition_version": aggregation.METRIC_DEFINITION_VERSION}
+        return {
+            "cohorts": cohorts,
+            "metric_definition_version": aggregation.METRIC_DEFINITION_VERSION,
+            "scoped": scope is not None,
+        }
 
     def _golden_propose_impl(self, session, body: dict):
         """POST /golden-cases: propose (pending) — Web interactive session only."""

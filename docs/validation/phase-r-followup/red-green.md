@@ -637,7 +637,67 @@ channel/reason/synthetic），实测：部分复核 exit 2 并说明缺 `O3`；�
 `metric_definition_version` 由 `"1.0"` → `"1.1"` 并改为引用模块常量（原先硬编码字符串）：
 S15 改的是**语义**，1.0 与 1.1 的数字不可比。
 
+### V6 / S16 — cohort/scope 必须真正过滤（05 §2、11 §1）
+
+**第一层（结构性）**：`cohort` 只是输出标签。`evaluate(root, cohort=...)` 两条路径返回
+**完全相同**的数字；更糟的是 `load_catalog_facts` 对 `discover_runs()` 返回的字符串做
+`run["run_id"]`，第一次遇到已登记 run 就 `TypeError`——它**从未被任何界面调用过**，
+cohort 分离因此长期没有任何事实来源。这正属于"把业务要求简化为结构实现"。
+
+**第二层（对账时发现的真实缺陷）**：为了让 cohort 真正过滤，评测单位的身份必须完整。
+11 §1 的 `evaluation_key` 含 `run_id`/`attempt_id`，但聚合与完成对账只用了
+`(track, trial, candidate, oracle)`。生产 cohort 没有 trial，于是**所有生产 run 塌缩成
+同一个单位**，实测三处后果（改动前，均为执行复现）：
+
+| 现象 | 复现输出 |
+| --- | --- |
+| 第二个 run 命中同一 point，propose 冲突、发现丢失 | `IdempotencyConflict: idempotency key 'mapping-proposed:mb308c6a44b32741c' already used at seq 1` |
+| run-a 的完成可被 run-b 的 confirmed mapping "支撑" | 伪造完成**被接受**；`units` 只有 1 个 `('', '', 'claude', 1, True)` |
+| 两次完成互相覆盖 | 4 维 key 下 `completed_evaluations` 只剩 1 |
+
+修法（两处身份必须一致，否则对账与评分会各说各话）：
+
+- `_mapping_id` 纳入 `run_id`/`attempt_id` —— 两个 run 各自命中同一点是**两个独立样本**，
+  第二条不得因 id 冲突被丢弃（与 F-R06 加 `candidate` 同一道理）。
+- `_unit_key` / `_completions_by_unit` / `complete_evaluation` 的对账单元统一为
+  6 维 `(track, trial, run, attempt, candidate, oracle_version)`。
+- scope 对完成的过滤补上 `run_id`：原先只查 track/trial，被授权的 scoped 会话**看不到
+  自己 run 上的完成**（未发现即完整评估会被整条丢掉）。
+
+Falsifiability（逐项关闭后重跑，均按预期失败，恢复后全绿）：
+
+```
+# 身份退回 4 维 + _mapping_id 去掉 run/attempt
+ERROR test_two_runs_may_record_the_same_point_and_are_two_units   IdempotencyConflict ...
+FAIL  test_a_completion_cannot_borrow_another_runs_mapping        AssertionError: MappingError not raised
+FAIL  test_a_scoped_caller_sees_its_own_completion                AssertionError: 0 != 1
+(4/4 ProductionUnitIdentityTests 失败)
+
+# 只退回完成侧的 scope 条件
+FAIL  test_a_scoped_caller_sees_its_own_completion                AssertionError: 0 != 1
+```
+
+（第一轮 falsification 里另两条报 ERROR 而非 FAIL，是我把 key 生成退回 4 维却没退回解包
+造成的自伤，不是旧行为的表现——如实记录，不当作旧缺陷证据。）
+
+**真实入口与业务输出**：
+
+- CLI：`arena history --cohort production|track` 走同一 `evaluate`。
+- Web：`GET /api/v1/history/metrics` 同一次 `evaluate` 调用两次（两 cohort），session 的
+  run 授权集作为 `scope`；`scoped` 标志显式回传。新增安全测试：授权 `run-a` 的会话只看到
+  `run-a`（`active_mappings=1`、`counts.runs=0`），不是全量统计。
+- Web/CLI 一致性测试改为**对每个 cohort 分别比对**（原先只比 production，控制组数据
+  会被两边"一致地"错算）：fixture 是受控 trial，断言 track `tp=1/fp=0`、production
+  `tp=0/active_mappings=0`——cohort 是过滤器，不是标签。
+- 事实层改用 R01 `canonical_state`（陈旧 manifest 谎报 COMPLETED 会被事件流否决），
+  费用未知记 null 而非 0，部分已知不冒充合计；失败/取消 run 留在分母。
+
+**残余假设（如实标注）**：`session.run_ids` 为空的会话按"操作员自身实例会话"处理，
+获得整实例视图；只有被授予具体 run 的会话才是 scoped。这是既有鉴权模型（`exchange`
+签发的空会话 + `grant_run` 追加授权），本轮未改；Web 仅绑定 loopback。
+
 ### 回归
 
-全量 **886 tests / 0 fail / 2 skips**（232s；上一轮 871）。unit 688、integration 105、
-security 81、e2e 12 分别通过。
+全量 **902 tests / 0 fail / 2 skips**（233s；上一轮 886）。benchmark 101、S16 新增 unit 4
+（`ProductionUnitIdentityTests`）+ security 1（scoped session）。
+

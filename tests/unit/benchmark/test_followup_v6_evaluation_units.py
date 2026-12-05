@@ -88,6 +88,7 @@ class _Base(unittest.TestCase):
         confirmed=(),
         candidate="claude",
         track="t1",
+        run_id=None,
         reason="reviewed every point",
     ):
         return complete_evaluation(
@@ -96,6 +97,9 @@ class _Base(unittest.TestCase):
                 cohort="track",
                 track_id=track,
                 trial_id=trial,
+                # The completion names the run whose mappings it reviewed —
+                # the unit identity includes run/attempt (11 §1).
+                run_id=run_id or f"run-{trial}",
                 candidate_id=candidate,
                 oracle_version="v1",
             ),
@@ -116,7 +120,7 @@ class IncompleteEvaluationTests(_Base):
         self._confirm("T1", "O1")
         self._confirm("T1", "O2")
 
-        result = evaluate(self.root, oracle_points=oracle)
+        result = evaluate(self.root, cohort="track", oracle_points=oracle)
 
         self.assertIsNone(
             result["recall"],
@@ -152,7 +156,7 @@ class IncompleteEvaluationTests(_Base):
             )
         self.assertIn("unreviewed", str(caught.exception))
         # And nothing was recorded: the unit is still incomplete.
-        self.assertEqual(evaluate(self.root, oracle_points=oracle)["status"], "incomplete")
+        self.assertEqual(evaluate(self.root, cohort="track", oracle_points=oracle)["status"], "incomplete")
 
     def test_completion_is_refused_with_pending_items(self):
         with self.assertRaises(MappingError) as caught:
@@ -181,7 +185,7 @@ class IncompleteEvaluationTests(_Base):
         self._reject("T1", "O3")
         self._complete("T1", oracle, confirmed=["O1", "O2"])
 
-        result = evaluate(self.root, oracle_points=oracle)
+        result = evaluate(self.root, cohort="track", oracle_points=oracle)
 
         self.assertEqual(result["tp"], 2)
         self.assertEqual(result["fn"], 1)
@@ -195,7 +199,7 @@ class IncompleteEvaluationTests(_Base):
             self._reject("T1", point)
         self._complete("T1", oracle, confirmed=[])
 
-        result = evaluate(self.root, oracle_points=oracle)
+        result = evaluate(self.root, cohort="track", oracle_points=oracle)
 
         self.assertEqual(result["tp"], 0)
         self.assertEqual(result["fn"], 3)
@@ -207,7 +211,7 @@ class IncompleteEvaluationTests(_Base):
         oracle = ["O1", "O2"]
         self._complete("T1", oracle, confirmed=[], reason="reviewed both, found nothing")
 
-        units = evaluate_units(self.root, oracle_points=oracle)
+        units = evaluate_units(self.root, cohort="track", oracle_points=oracle)
 
         self.assertEqual(len(units), 1, "a completed evaluation vanished because it found nothing")
         self.assertEqual(units[0]["fn"], 2)
@@ -223,7 +227,7 @@ class IncompleteEvaluationTests(_Base):
         with self.assertRaises(MappingError) as caught:
             self._complete("T1", ["O1", "O2"], confirmed=["O1", "O2"], reason="trust me")
         self.assertIn("no confirmed mapping supports", str(caught.exception))
-        self.assertEqual(evaluate(self.root, oracle_points=["O1", "O2"])["tp"], 0)
+        self.assertEqual(evaluate(self.root, cohort="track", oracle_points=["O1", "O2"])["tp"], 0)
 
     def test_the_completion_denominator_wins_over_the_callers_oracle(self):
         """A completed unit is scored against the oracle it was completed on.
@@ -234,7 +238,7 @@ class IncompleteEvaluationTests(_Base):
         self._confirm("T1", "O1")
         self._complete("T1", ["O1"], confirmed=["O1"])
 
-        units = evaluate_units(self.root, oracle_points=["O1", "O2", "O3"])
+        units = evaluate_units(self.root, cohort="track", oracle_points=["O1", "O2", "O3"])
 
         self.assertEqual(units[0]["oracle_points"], 1)
         self.assertEqual(units[0]["oracle_source"], "completion")
@@ -246,7 +250,7 @@ class PerTrialUnitTests(_Base):
         self._confirm("T1", "A")
         self._confirm("T2", "A")
 
-        units = evaluate_units(self.root, oracle_points=["A"])
+        units = evaluate_units(self.root, cohort="track", oracle_points=["A"])
 
         self.assertEqual(len(units), 2, "two trials collapsed into one evaluation unit")
         self.assertEqual([unit["tp"] for unit in units], [1, 1])
@@ -258,7 +262,7 @@ class PerTrialUnitTests(_Base):
         self._complete("T1", ["A"], confirmed=["A"])
         self._complete("T2", ["A"], confirmed=["A"])
 
-        result = evaluate(self.root, oracle_points=["A"])
+        result = evaluate(self.root, cohort="track", oracle_points=["A"])
 
         self.assertEqual(result["tp"], 2, "the aggregate lost a trial's true positive")
         self.assertEqual(result["units_complete"], 2)
@@ -268,7 +272,7 @@ class PerTrialUnitTests(_Base):
         self._confirm("T1", "A", candidate="claude")
         self._reject("T1", "A", candidate="codex")
 
-        units = evaluate_units(self.root, oracle_points=["A"])
+        units = evaluate_units(self.root, cohort="track", oracle_points=["A"])
 
         self.assertEqual(len(units), 2)
         by_candidate = {unit["candidate"]: unit for unit in units}
@@ -288,7 +292,7 @@ class FalsePositiveUnitTests(_Base):
         self._reject("T1", "O2")
         self._complete("T1", ["O1", "O2"], confirmed=["O1"])
 
-        result = evaluate(self.root, oracle_points=["O1", "O2"])
+        result = evaluate(self.root, cohort="track", oracle_points=["O1", "O2"])
 
         self.assertEqual(result["tp"], 1)
         self.assertEqual(result["fn"], 1)
@@ -317,7 +321,7 @@ class FalsePositiveUnitTests(_Base):
             reason="this claim is wrong",
         )
 
-        result = evaluate(self.root, oracle_points=["O1"])
+        result = evaluate(self.root, cohort="track", oracle_points=["O1"])
 
         self.assertEqual(result["fp"], 1)
         self.assertEqual(result["precision"], 0.0)
