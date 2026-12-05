@@ -1,0 +1,13 @@
+{
+  "name": "arena-browser-tests",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Repository-local Playwright workbench E2E for Universal Agent Arena (S25)",
+  "scripts": {
+    "test": "node run_workbench.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}

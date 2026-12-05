@@ -224,10 +224,15 @@
   </template>
   <template id="agents-template">
     <section aria-labelledby="agents-heading">
-      <h2 id="agents-heading">选手配置（脱敏视图）</h2>
-      <p>来自 GET /api/v1/agents：能力与安全限制，永不暴露凭据。</p>
+      <h2 id="agents-heading">选手配置（生效视图）</h2>
+      <p>来自 GET /api/v1/agents：requested / configured / observed 三个事实分开显示。observed 只来自真实 attempt 的 CLI envelope；没有运行证据时不宣称已验证。永不暴露命令、凭据或私有路径。</p>
       <button id="agents-load">加载选手</button>
-      <table id="agents-table" aria-live="polite"><thead><tr><th>队员</th><th>启用</th><th>模型</th><th>限制</th></tr></thead><tbody></tbody></table>
+      <p id="agents-config" role="status" aria-live="polite"></p>
+      <table id="agents-table" aria-live="polite">
+        <thead><tr><th>队员</th><th>启用</th><th>请求 model / effort</th><th>配置来源</th><th>期望 / 预检</th><th>观测（最近 Run）</th><th>验证状态</th><th>能力 / 限制</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p id="agents-note"></p>
     </section>
   </template>
   <template id="packs-template">

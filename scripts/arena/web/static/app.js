@@ -70,9 +70,15 @@ async function route() {
   // S22: leaving the evidence page must close its stream — a stale run's
   // events never keep arriving on the next page.
   if (state.evidenceSource) {
+    const previousRun = state.evidenceRun;
     state.evidenceSource.close();
     state.evidenceSource = null;
     state.evidenceRun = null;
+    // Observable close: a route switch must not leave the old run's stream
+    // alive. Tests listen for this event instead of guessing from timing.
+    document.dispatchEvent(new CustomEvent("arena:evidence-stream-closed", {
+      detail: { run_id: previousRun },
+    }));
   }
   const app = document.getElementById("app");
   app.replaceChildren();
@@ -359,7 +365,8 @@ async function renderHistory(app) {
       const metrics = await api("/api/v1/history/metrics");
       renderMetrics(metrics);
     } catch (err) {
-      document.getElementById("metrics-panel").textContent = `${err.code}: ${err.message}`;
+      const panel = document.getElementById("metrics-panel");
+      if (panel) panel.textContent = `${err.code}: ${err.message}`;
     }
   });
   const body = document.getElementById("history-body");
@@ -1139,25 +1146,80 @@ async function renderDelivery(app) {
 async function renderAgents(app) {
   app.appendChild(clone("agents-template"));
   const table = document.querySelector("#agents-table tbody");
-  try {
+  const configLine = document.getElementById("agents-config");
+  const note = document.getElementById("agents-note");
+  const fail = (err) => {
+    configLine.textContent = `${err.code || "ERROR"}: ${err.message}`;
+    configLine.className = "error";
+  };
+  const modelEffort = (value) => {
+    if (!value) return "-";
+    const model = value.model || "inherit";
+    const effort = value.effort ? ` / ${value.effort}` : "";
+    return `${model}${effort}${value.source ? `（${value.source}）` : ""}`;
+  };
+  async function loadAgents() {
+    table.replaceChildren();
+    try {
     const data = await api("/api/v1/agents");
+    configLine.className = data.config_error ? "error" : "";
+    configLine.textContent = data.config_error
+      ? `生效配置读取失败（${data.config_error}），当前显示安全默认值；不会假装已生效。`
+      : `生效配置来源：${data.config_source}（与 run start 的解析优先级一致）`;
     for (const agent of data.agents || []) {
       const row = document.createElement("tr");
-      for (const cell of [agent.agent_id, String(agent.enabled), agent.model || "-", JSON.stringify(agent.restrictions)]) {
+      const requested = agent.requested || {};
+      const configured = agent.configured || {};
+      const observed = agent.observed || {};
+      const verification = agent.verification || {};
+      const expectations = configured.expectation
+        ? Object.entries(configured.expectation).map(([key, value]) => `${key}=${value}`).join(" · ")
+        : "未配置";
+      const preflight = configured.preflight
+        ? JSON.stringify(configured.preflight).slice(0, 120)
+        : "无预检记录";
+      const observedText = observed.model
+        ? `${observed.model}${observed.provider ? ` / ${observed.provider}` : ""}（Run ${verification.run_id || "?"}）`
+        : `未观测：${observed.reason || verification.reason || "no_run_evidence"}`;
+      const status = verification.status === "observed"
+        ? "已观测"
+        : (verification.status === "configured_only" ? "仅配置，未观测" : "未配置也未观测");
+      const capabilities = agent.capabilities || {};
+      const restrictions = agent.restrictions || {};
+      const capabilityText = [
+        `probe ${capabilities.capability_probe ? "on" : "off"}`,
+        `env ${capabilities.environment_policy || "default"}`,
+        `shell ${restrictions.shell ? "allow" : "deny"}`,
+        `network ${restrictions.network ? "allow" : "deny"}`,
+        "private paths 不暴露",
+      ].join(" · ");
+      const cells = [
+        agent.agent_id,
+        String(agent.enabled),
+        modelEffort(requested),
+        `${configured.source || "unknown"}${agent.command_configured ? " · command 已配置" : " · 无 command"}`,
+        `${expectations} / ${preflight}`,
+        observedText,
+        status,
+        capabilityText,
+      ];
+      for (const cell of cells) {
         const td = document.createElement("td");
         td.textContent = cell;
         row.appendChild(td);
       }
       table.appendChild(row);
     }
-  } catch (err) {
-    const row = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 4;
-    td.textContent = `${err.code}: ${err.message}`;
-    row.appendChild(td);
-    table.appendChild(row);
+    note.textContent = data.evidence_note || "";
+    if (!(data.agents || []).length) {
+      note.textContent = "没有已配置的 Agent。";
+    }
+    } catch (err) {
+      fail(err);
+    }
   }
+  document.getElementById("agents-load").addEventListener("click", loadAgents);
+  await loadAgents();
 }
 
 function bytesToBase64(bytes) {

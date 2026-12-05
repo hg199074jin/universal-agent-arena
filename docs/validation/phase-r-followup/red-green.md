@@ -1015,3 +1015,49 @@ FAIL test_a_run_without_a_snapshot_projects_no_worker_claims
 `delivery_json_sha256`、`state` 并保持旧记录可选兼容。如实边界见
 `v9-evidence-delivery.md` §7（PDF 文本层非版式保真、无对象存储/分页、Windows 未验证、
 浏览器为合成数据）。
+
+## V10 — Agent 生效配置、七页联动与浏览器工程（S24–S25）
+
+**RED**：Agent 页只有启用/model/限制四列，没有 requested/configured/observed 与
+验证状态；无 `tests/browser/`，无法重复执行七页操作/下载解析/清理；Web 新建 run
+不自动出现在历史索引（需显式 doctor）；历史页错误分支引用不存在的 `#metrics-panel`，
+异步失败会抛 null page error；无 SPA 切换关闭 SSE、375px、跨实例、logout 的浏览器
+负例。
+
+**实装**：
+
+- `_agents_impl` 读取生效配置来源；requested/configured/observed 分离；优先取
+  worker attempt 级 model_evidence（manifest 的 run-start 副本仅回退）；只有真实
+  envelope 暴露 model 才 `observed`，否则 configured_only/unobserved；不返回命令/
+  私有路径。
+- Agent 页 8 列渲染 + 配置来源/失败提示；历史错误分支 optional 修复。
+- `tests/browser/`：Playwright 1.65.1 固定依赖、fixture 生成器（source/config/
+  handles/pack/合成 golden+mappings+evaluations）、真实 server helper、真实
+  Chromium 七页流程；fake worker 从 `input/ledger.csv` 派生真实 anchor；合法 CLI
+  freeze + snapshot_v1 + doctor --rebuild-index；失败路径 finally 清理只读 workspaces。
+- 流程实际断言：pack 预览/确认/任务 handoff；plan/persisted plan/manifest/workspace
+  的 pack hash 一致；证据 P001/P002 + L1–L4 + 页面 accept；v1→v2 READY、v1
+  SUPERSEDED；v2 Word/PDF 下载字节 sha 与记录一致，pandoc/pdftotext 解析
+  P001/P002/5000.00；v1 导出 EXPORT_REFUSED；Agent observed 原因；History 两 cohort
+  数字与样本展开；375px 无溢出；未授权/跨实例/logout/SPA 关闭 SSE/刷新。
+
+**浏览器实跑**：`cd tests/browser && npm ci --offline && node run_workbench.mjs`，
+最终 exit 0；run `20261205-084108-f994b663`，preview hash `eb8f1cc7…`，snapshot
+`ac0297f3…`，Word sha `af61e913…`，PDF sha `8693c550…`；日志
+`browser-v10/run.log`，截图 `browser-v10/01-task.png` … `08-evidence-narrow.png`。
+
+**Falsifiability**（逐项关闭 → 对应测试失败 → 恢复全绿）：
+
+```
+# H Agent 状态永远 observed
+FAIL test_no_run_evidence_never_claims_verified          observed != configured_only
+# I 不读 worker attempt 级证据
+FAIL test_attempt_evidence_wins_over_the_run_start_snapshot
+# J SPA 路由切换不关闭旧 SSE
+FAIL browser: old SSE stream was not closed on route switch (null)
+```
+
+**全量回归：983 tests / 0 fail / 1 skip（278s）**；skip 仍为 Windows ACL 用例。
+新增 4 个 Agent 生效视图安全测试；浏览器工程为 Node 验收，不计入 unittest 数字。
+如实边界见 `v10-pages-browser.md` §6（合成数据/fake worker、历史数字 synthetic、
+PDF 文本层非版式保真、浏览器二进制外部前置、doctor 索引仍显式）。

@@ -1845,34 +1845,126 @@ A run that failed/was cancelled/tombstoned is never reported completed
         return record
 
     def _agents_impl(self) -> dict:
-        """GET /agents: safe capability/config view — never secrets or private paths.
+        """GET /agents: effective, safe capability/config view.
 
-        Reads the EFFECTIVE config (same precedence as run start: explicit >
-        ARENA_CONFIG > root/config/agents.local.json > safe defaults) — never
-        just the defaults.
+        Three facts stay separate (T04), exactly as the runner records them per
+        run: ``requested`` (agent config), ``configured`` (model expectation /
+        preflight) and ``observed`` (the CLI envelope of a real attempt). A
+        directory entry or a configured model never implies the worker actually
+        ran that model; with no run evidence the status is ``configured_only``
+        or ``unobserved``, never "verified".
+
+        Never returns credentials, commands or private paths: only booleans and
+        the effective model/effort strings the operator already configured.
         """
-        from ..config import resolve_config
+        from ..config import default_config, resolve_config
 
+        config_source = "default"
+        config_error = None
+        expectations: dict = {}
         try:
-            agents_config = resolve_config(None, root=self.app.root).config.agents
-        except Exception:  # unreadable ambient config: honest fallback, noted below
-            from ..config import default_config
-
+            resolved = resolve_config(None, root=self.app.root)
+            agents_config = resolved.config.agents
+            config_source = resolved.source
+            expectations = resolved.config.model_expectations or {}
+            capability_probe = bool(getattr(resolved.config, "capability_probe", True))
+            environment_policy = getattr(resolved.config, "environment_policy", None)
+        except Exception as exc:  # unreadable ambient config: honest fallback
             agents_config = default_config().agents
+            config_error = type(exc).__name__
+            capability_probe = True
+            environment_policy = None
+
+        # Latest attempt evidence per agent, from the runs' frozen manifests.
+        latest: dict[str, dict] = {}
+        runs_root = Path(self.app.root) / "runs"
+        candidates = sorted(
+            runs_root.glob("*/manifest.json"), key=lambda path: path.stat().st_mtime, reverse=True
+        ) if runs_root.is_dir() else []
+        for manifest_path in candidates:
+            try:
+                manifest = json.loads(manifest_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            # Attempt-scoped evidence lives on the worker record (observed may
+            # differ per attempt); the manifest-level copy is the run-start
+            # snapshot. Prefer the worker's current record, fall back to the
+            # manifest one.
+            evidence: dict = {}
+            workers = manifest.get("workers") or {}
+            if isinstance(workers, dict):
+                for agent_id, worker in workers.items():
+                    if isinstance(worker, dict) and isinstance(worker.get("model_evidence"), dict):
+                        evidence[agent_id] = worker["model_evidence"]
+            manifest_evidence = manifest.get("model_evidence") or {}
+            if isinstance(manifest_evidence, dict):
+                for agent_id, record in manifest_evidence.items():
+                    evidence.setdefault(agent_id, record)
+            for agent_id, record in evidence.items():
+                if agent_id in latest or not isinstance(record, dict):
+                    continue
+                latest[agent_id] = {"run_id": manifest_path.parent.name, **record}
+            if len(latest) >= len(agents_config):
+                break
+
         agents = []
         for name, agent in agents_config.items():
+            requested = latest.get(name, {}).get("requested") or {
+                "model": getattr(agent, "model", None),
+                "effort": getattr(agent, "effort", None),
+                "source": "agent_config" if (getattr(agent, "model", None) or getattr(agent, "effort", None)) else "inherit",
+            }
+            configured = latest.get(name, {}).get("configured") or {
+                "expectation": expectations.get(name),
+                "preflight": None,
+                "source": "model_expectations" if name in expectations else "not_configured",
+            }
+            observed = latest.get(name, {}).get("observed") or {
+                "model": None, "provider": None, "reason": "no_run_evidence"
+            }
+            observed_model = observed.get("model") if isinstance(observed, dict) else None
+            if observed_model:
+                status = "observed"
+            elif configured.get("expectation") or requested.get("model"):
+                status = "configured_only"
+            else:
+                status = "unobserved"
             agents.append({
                 "agent_id": name,
                 "enabled": bool(getattr(agent, "enabled", True)),
+                "command_configured": bool(getattr(agent, "command", None)),
                 "model": getattr(agent, "model", None),
                 "effort": getattr(agent, "effort", None),
+                "requested": requested,
+                "configured": configured,
+                "observed": observed,
+                "verification": {
+                    "status": status,
+                    "observed_model": observed_model,
+                    "observed_provider": (observed or {}).get("provider") if isinstance(observed, dict) else None,
+                    "reason": (observed or {}).get("reason") if isinstance(observed, dict) else None,
+                    "run_id": (latest.get(name) or {}).get("run_id"),
+                },
+                "capabilities": {
+                    "capability_probe": capability_probe,
+                    "environment_policy": environment_policy,
+                    "structured_output": True,
+                },
                 "restrictions": {
                     "shell": False,
                     "network": False,
                     "private_paths": "never exposed",
                 },
             })
-        return {"agents": agents}
+        return {
+            "agents": agents,
+            "config_source": config_source,
+            "config_error": config_error,
+            "evidence_note": (
+                "observed 只来自真实 attempt 的 CLI envelope；没有运行证据时为 "
+                "configured_only/unobserved，不凭配置宣称已验证"
+            ),
+        }
 
     def _escalate_impl(self, root, run_id: str, body: dict):
         """POST /runs/{id}/escalate: versioned escalation inside VERIFYING/JUDGING."""
