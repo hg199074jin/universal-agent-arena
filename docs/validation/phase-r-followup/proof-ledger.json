@@ -178,19 +178,35 @@
       "test_ids": [
         "S16"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED_S16_COHORT_SCOPE",
+      "automated_status": "S16_GREEN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
-      "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "code_sha": "fdfd08a",
+      "red_evidence": [
+        "cohort was an output label: production and track returned identical numbers",
+        "load_catalog_facts raised TypeError on the first registered run and was never called",
+        "a scoped session received whole-cohort aggregate statistics"
+      ],
+      "green_evidence": [
+        "tests/unit/benchmark/test_followup_v6_cohorts.py",
+        "tests/security/test_web_d_contracts.py::test_a_scoped_session_only_sees_its_own_runs",
+        "docs/validation/phase-r-followup/red-green.md#v6--s16"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/benchmark/aggregation.py::load_catalog_facts (canonical_state, usage, week, workers, verdict)"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/benchmark/aggregation.py::evaluate(cohort, scope)",
+        "scripts/arena/web/app.py::_history_metrics_impl"
+      ],
+      "business_output_refs": [
+        "production tp=1/recall 0.5, track tp=2/recall 1.0 on the same fixture",
+        "scoped run-a session: active_mappings=1, counts.runs=0"
+      ],
+      "reviewer": "self (pending independent review at final SHA)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "S17 profiles/trends inherit the same cohort filter"
     },
     {
       "finding": "F-R07",
@@ -201,19 +217,41 @@
         "S17",
         "S24"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED_S17_ONE_ENTRY__S24_PARTIAL_HISTORY",
+      "automated_status": "S17_GREEN__S24_HISTORY_PROFILES_GREEN_AGENT_PACK_PAGES_PENDING",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
-      "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "code_sha": "28f217d",
+      "red_evidence": [
+        "metrics.py carried a second 1.0 score model (global dedup, FP = rejected) beside aggregation",
+        "the trend helper needed six dimensions no fact producer wrote (always empty in real use)",
+        "export_report counted confirmed golden cases as candidate findings and masked the reviewer into 'candidate'",
+        "a browser check showed the track cohort listing an ordinary production run's worker"
+      ],
+      "green_evidence": [
+        "tests/unit/benchmark/test_followup_v6_profiles_trends.py (20 tests)",
+        "tests/unit/benchmark/test_metrics.py::SingleDefinitionTests",
+        "tests/unit/web/test_web_pages.py::test_history_page_renders_real_tables_not_only_json",
+        "docs/validation/phase-r-followup/s17-history-page.png",
+        "docs/validation/phase-r-followup/red-green.md#v6--s17"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/benchmark/aggregation.py::build_profiles/build_leaderboard/build_trends",
+        "scripts/arena/benchmark/backup.py::export_report (archives a changed report)",
+        "scripts/arena.py::report export"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/web/app.py::_history_metrics_impl",
+        "scripts/arena/web/static/app.js::renderMetrics"
+      ],
+      "business_output_refs": [
+        "real 3-run probe: 9 profiles with real durations, cost unknown (3/3), no evaluation -> no precision/recall",
+        "leaderboard withheld: comparison_dimensions_missing (task_family/rule_version/track_version not recorded for production runs)",
+        "export quality/counts/trends identical to aggregation; actor masked, numbers untouched"
+      ],
+      "reviewer": "self (pending independent review at final SHA)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "S24 remains partial: Agents page effective config + Pack-built task still come with V8/V10"
     },
     {
       "finding": "F-R08",
@@ -223,19 +261,38 @@
       "test_ids": [
         "S15"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED_S15_EXPLICIT_COMPLETION",
+      "automated_status": "S15_GREEN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
-      "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "code_sha": "fb1ea6b",
+      "red_evidence": [
+        "recall was computed over the whole oracle with only 2 of 10 points reviewed (0.2 instead of null)",
+        "a complete evaluation that found nothing could never report recall 0 (no mapping to observe)",
+        "FP counted every rejected mapping, contradicting 11 §1",
+        "two production runs collapsed into one unit; run-a's completion was satisfied by run-b's mapping"
+      ],
+      "green_evidence": [
+        "tests/unit/benchmark/test_followup_v6_evaluation_units.py",
+        "tests/unit/benchmark/test_followup_v6_cohorts.py::ProductionUnitIdentityTests",
+        "docs/validation/phase-r-followup/red-green.md#V6--s15"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/benchmark/mappings.py::complete_evaluation (store-verified, refuses pending/unreviewed/unsupported)",
+        "scripts/arena/benchmark/mappings.py::evaluations_stream (separate EVALUATION_COMPLETED stream)"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/benchmark/aggregation.py::evaluate_units",
+        "scripts/arena.py::evaluation (CLI completion)"
+      ],
+      "business_output_refs": [
+        "T1 10-point oracle fully reviewed: tp=2 fn=8 recall=0.2",
+        "T2 complete with no findings: tp=0 fn=3 recall=0.0",
+        "forged completion refused: 'the completion claims points no confirmed mapping supports'"
+      ],
+      "reviewer": "self (pending independent review at final SHA)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "S17 reuses this unit identity; re-verify at final SHA"
     },
     {
       "finding": "F-R09",
@@ -405,19 +462,33 @@
       "test_ids": [
         "S14"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED_V5_APPLY_BINDING",
+      "automated_status": "S14_GREEN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
-      "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "attempt": 1,
+      "code_sha": "b2a6cf4",
+      "red_evidence": [
+        "nothing in the repository wrote run/apply/winner-binding.json — only the Web reader did, so a Web plan required a hand-written fixture",
+        "the frozen Build winner and the applied diff were not bound by a recorded hash at freeze time"
+      ],
+      "green_evidence": [
+        "tests/unit/delivery/test_winner_binding.py",
+        "docs/validation/phase-r-followup/red-green.md#V5"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/judge_packet.py::freeze_verdict/_produce_apply_binding",
+        "scripts/arena/delivery/winner_binding.py"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/web/app.py::_apply_impl",
+        "scripts/arena/delivery/version.py"
+      ],
+      "business_output_refs": [
+        "run/apply/winner-binding.json (winner slot + source head + diff hash)"
+      ],
+      "reviewer": "self (pending independent review at final SHA)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "re-verify at final SHA"
     }
   ],
   "cross_cutting": [
@@ -515,6 +586,87 @@
         "record_dispute/arbitrate raised on a repeated id, crashing a resumed Deep pass; now content-idempotent"
       ],
       "red_check": "removing the operator-gate guard makes test_operator_gate_state_in_the_view_is_never_interrupted fail ('INTERRUPTED' != 'AWAITING_INTEGRATION')",
+      "reviewer": "self (pending independent review at final SHA)",
+      "recorded_at": "2026-12-05"
+    },
+    "V5": {
+      "commit": "b2a6cf4",
+      "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
+      "ran": 871,
+      "skipped": 2,
+      "failures": 0,
+      "errors": 0,
+      "test_ids": [
+        "S14"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/judge_packet.py::_produce_apply_binding",
+        "scripts/arena/delivery/winner_binding.py"
+      ],
+      "business_output_refs": [
+        "run/apply/winner-binding.json written at freeze with the frozen winner and diff hash"
+      ],
+      "red_evidence": [
+        "no producer existed for winner-binding.json; the Web reader was the only writer"
+      ],
+      "green_evidence": [
+        "tests/unit/delivery/test_winner_binding.py",
+        "docs/validation/phase-r-followup/red-green.md#V5"
+      ],
+      "defects_found_and_fixed": [
+        "Web apply plan required a hand-written binding fixture"
+      ],
+      "red_check": "removing the binding producer makes the Web plan test fail on a missing winner-binding.json",
+      "reviewer": "self (pending independent review at final SHA)",
+      "recorded_at": "2026-12-05"
+    },
+    "V6": {
+      "commit": "28f217d",
+      "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
+      "ran": 914,
+      "skipped": 2,
+      "failures": 0,
+      "errors": 0,
+      "test_ids": [
+        "S15",
+        "S16",
+        "S17"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/benchmark/mappings.py::complete_evaluation/evaluation_key",
+        "scripts/arena/benchmark/aggregation.py::evaluate/evaluate_units/load_catalog_facts/build_profiles/build_leaderboard/build_trends",
+        "scripts/arena/benchmark/backup.py::export_report",
+        "scripts/arena.py::evaluation, report export"
+      ],
+      "business_output_refs": [
+        "explicit completion: partial review -> recall null; complete-with-no-findings -> recall 0",
+        "production vs track: different TP/FN on one fixture; scoped session sees only its runs",
+        "profiles/leaderboard/trends from real runs; exit/export numbers identical to CLI/Web",
+        "History page renders cards/profiles/leaderboard/trends/limitations with expandable samples"
+      ],
+      "red_evidence": [
+        "recall 0.2 from 2/10 reviewed points; complete-no-findings unreachable",
+        "cohort parameter only relabelled output; load_catalog_facts crashed and was never called",
+        "two production runs merged into one unit and a completion borrowed another run's mapping",
+        "second 1.0 score model; trend helper always empty; export counted golden cases as candidates"
+      ],
+      "green_evidence": [
+        "tests/unit/benchmark/test_followup_v6_evaluation_units.py",
+        "tests/unit/benchmark/test_followup_v6_cohorts.py",
+        "tests/unit/benchmark/test_followup_v6_profiles_trends.py",
+        "tests/security/test_web_d_contracts.py",
+        "docs/validation/phase-r-followup/s17-history-page.png",
+        "docs/validation/phase-r-followup/red-green.md#V6"
+      ],
+      "defects_found_and_fixed": [
+        "evaluation completeness was inferred from coverage instead of an explicit action",
+        "production run identity missing from the unit key -> forged TP and lost findings",
+        "cohort/scope were labels, not filters",
+        "a second score model (metrics 1.0) competed with the real one",
+        "tombstoning a case turned correct work into a false positive",
+        "profiles leaked the other cohort's runs (found by the browser check)"
+      ],
+      "red_check": "each guard was removed and its test failed: ranking gate, scorecard hash, tombstone invalidation, report archiving, cohort isolation",
       "reviewer": "self (pending independent review at final SHA)",
       "recorded_at": "2026-12-05"
     }
