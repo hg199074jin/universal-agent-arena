@@ -107,7 +107,7 @@
         "S11"
       ],
       "code_status": "TODO",
-      "automated_status": "PARTIAL_S10_GREEN",
+      "automated_status": "S10_S11_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 0,
       "code_sha": null,
@@ -115,14 +115,18 @@
         "red-green.md#F-R05a-S10"
       ],
       "green_evidence": [
-        "tests/unit/review/test_followup_s10_cross_process_budget.py"
+        "tests/unit/review/test_followup_s10_cross_process_budget.py",
+        "tests/unit/runtime/test_followup_s11_external_tickets.py"
       ],
       "producer_artifact_refs": [],
       "consumer_evidence_refs": [],
-      "business_output_refs": [],
+      "business_output_refs": [
+        "red-green.md#F-R05a-S10",
+        "red-green.md#F-R05a-S11"
+      ],
       "reviewer": null,
       "blocker": null,
-      "next_action": "S10 closed; S11 (per-request/worker/tool reserve + unknown recovery) next",
+      "next_action": "S10/S11 green; HTTP adapter must USE tickets (V2) and worker spawn must reserve before launch",
       "subitems": [
         {
           "id": "F-R05",
@@ -132,7 +136,7 @@
         {
           "id": "F-R05a",
           "scope": "cross-process budget",
-          "status": "GREEN_AUTOMATED"
+          "status": "GREEN_S10_S11"
         }
       ]
     },

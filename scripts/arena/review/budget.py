@@ -209,6 +209,53 @@ class BudgetLedger:
             self._reached.add("logical_stage_calls")
         self._persist_locked()
 
+    def release(self, **amounts: int) -> None:
+        """Undo a reservation that is PROVABLY unused (10 §2).
+
+        Only legal when the caller can show the external request was never sent
+        — e.g. the durable intent itself failed to append. A call with an
+        unknown outcome must keep its reservation, so this is deliberately not
+        a general "refund" API.
+        """
+        with self._lock:
+            if self._ledger_path is not None:
+                from ..runtime.locks import StreamWriteLock
+
+                with StreamWriteLock(self._ledger_path):
+                    self._reload_locked()
+                    for metric, amount in amounts.items():
+                        if metric not in self.metrics:
+                            raise BudgetError(f"unknown metric: {metric}")
+                        if not isinstance(amount, int) or isinstance(amount, bool) or amount < 0:
+                            raise BudgetError(f"invalid release amount for {metric}")
+                        if amount > self.metrics[metric]:
+                            raise BudgetError(
+                                f"cannot release {amount} of {metric}: only "
+                                f"{self.metrics[metric]} reserved"
+                            )
+                    for metric, amount in amounts.items():
+                        self.metrics[metric] -= amount
+                    # A released reservation no longer justifies a "reached" flag.
+                    for metric, amount in amounts.items():
+                        cap = self.metric_caps.get(metric)
+                        if cap is not None and self.metrics[metric] < cap:
+                            self._reached.discard(metric)
+                    if self.metrics["logical_stage_calls"] < self.planned_logical_calls:
+                        self._reached.discard("logical_stage_calls")
+                    self._persist_locked()
+            else:
+                for metric, amount in amounts.items():
+                    if metric not in self.metrics:
+                        raise BudgetError(f"unknown metric: {metric}")
+                    if not isinstance(amount, int) or isinstance(amount, bool) or amount < 0:
+                        raise BudgetError(f"invalid release amount for {metric}")
+                    if amount > self.metrics[metric]:
+                        raise BudgetError(
+                            f"cannot release {amount} of {metric}: only {self.metrics[metric]} reserved"
+                        )
+                for metric, amount in amounts.items():
+                    self.metrics[metric] -= amount
+
     def budget_reached(self, metric: str) -> bool:
         # Only logical stage calls are planned-budgeted; other metrics are
         # capped observations, not planned budgets.

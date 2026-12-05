@@ -86,3 +86,23 @@ p2: file={"...","logical_stage_calls": 1,...}   ← 两进程读到同一权威�
 **负控制**：略去 `expected_version` 传入（等价于旧行为）→ 跨进程测试变红。
 命令：`PYTHONPATH=scripts python3 -m unittest tests.unit.runtime.test_followup_s12_stream_cas -v` → 4 OK。
 **回归**：gate_a_fixes + state + phase_r_r01 + S12 → 43 OK；全量 754 OK / 2 skips。
+
+## F-R05a / S11：外部调用票据（intent 先于调用、单一结算、未知不重发）
+
+**RED**：worker spawn 在启动**之后**才写 `EXTERNAL_INTENT`，预算在 finalize 才补记；
+崩溃可导致"扣了额度无证据"或"有证据无额度"，未知结果也没有"保持预留"的路径。
+
+**GREEN**：新增 `scripts/arena/runtime/tickets.py`
+- `reserve_external_call()`：**先**在共享账本 reserve（跨进程 OS 锁内重读），**再**写
+  durable `EXTERNAL_INTENT`（operation_id / stage / kind / request_sha256 / reserved /
+  deadline_utc / config_fingerprint）。两步都在调用方发出请求之前完成。
+- 若 intent 写入失败：因**可以证明请求从未发出**，`ledger.release()` 安全退回（唯一合法释放场景）。
+- `settle_external_call()`：只允许一次 `EXTERNAL_RESULT`；status ∈ success/known_failure/unknown；
+  记录 observed_model / usage / response_sha256 / error_class。**unknown 保留预留**，不退。
+- 幂等：同 operation_id 且同 request hash → 返回 `is_replay=True` 与既有结算状态，**不重复预留**；
+  同 operation_id 但不同 request → `TicketError`。
+- `BudgetLedger.release()` 新增：仅在可证明未发出时使用，带"不得超额释放"守卫。
+
+**测试**：`tests/unit/runtime/test_followup_s11_external_tickets.py`（8 项）——intent 先于结算且已扣账、
+单一结算、unknown 不退、重放不重复扣、同 op 异请求拒绝、超额时无 intent、intent 失败退还、
+非法 status 拒绝。命令 → 8 OK。**回归**：全量 **762 OK / 0 fail / 2 skips**。
