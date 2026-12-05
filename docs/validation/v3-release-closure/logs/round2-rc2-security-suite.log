@@ -1,0 +1,135 @@
+test_anthropic_tool_round_uses_tool_use_and_tool_result_blocks (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_anthropic_tool_round_uses_tool_use_and_tool_result_blocks) ... ok
+test_anthropic_uses_x_api_key_and_anthropic_version (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_anthropic_uses_x_api_key_and_anthropic_version) ... ok
+test_endpoint_v1_is_not_duplicated (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_endpoint_v1_is_not_duplicated) ... ok
+test_http_429_is_a_known_failure_and_is_not_retried (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_http_429_is_a_known_failure_and_is_not_retried) ... ok
+test_intent_is_durable_before_the_server_sees_the_request (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_intent_is_durable_before_the_server_sees_the_request) ... ok
+test_non_json_body_is_refused (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_non_json_body_is_refused) ... ok
+test_openai_body_is_a_real_message_array_not_a_reserialized_blob (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_openai_body_is_a_real_message_array_not_a_reserialized_blob) ... ok
+test_redirect_is_refused_and_credentials_are_not_forwarded (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_redirect_is_refused_and_credentials_are_not_forwarded)
+10 §3: the resolved scheme/host/path is fixed; a 3xx must never ... ok
+test_tool_call_without_executor_is_refused (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_tool_call_without_executor_is_refused) ... ok
+test_tool_round_charges_api_requests_but_not_logical_twice (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_tool_round_charges_api_requests_but_not_logical_twice)
+10 §2: every request reserves API; a role's continuation does not ... ok
+test_tool_round_is_a_second_real_request_with_results (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_tool_round_is_a_second_real_request_with_results) ... ok
+test_truncated_body_is_refused_not_accepted (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_truncated_body_is_refused_not_accepted) ... ok
+test_unknown_provider_is_refused (test_followup_s04_s06_http_protocol.HttpProtocolTests.test_unknown_provider_is_refused) ... ok
+test_external_endpoint_without_egress_authorization_is_unauthorized (test_http_adapter.CanaryAdapterTests.test_external_endpoint_without_egress_authorization_is_unauthorized) ... ok
+/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 55644)>
+  for index, test in enumerate(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+test_judge_request_reaches_endpoint_and_never_logs_secret (test_http_adapter.CanaryAdapterTests.test_judge_request_reaches_endpoint_and_never_logs_secret) ... ok
+/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 55650)>
+  for index, test in enumerate(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+test_missing_credential_env_fails_closed (test_http_adapter.CanaryAdapterTests.test_missing_credential_env_fails_closed) ... ok
+/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 55657)>
+  for index, test in enumerate(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+test_userinfo_endpoint_rejected (test_http_adapter.CanaryAdapterTests.test_userinfo_endpoint_rejected) ... ok
+/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 55663)>
+  for index, test in enumerate(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+test_worker_argv_is_refused (test_http_adapter.CanaryAdapterTests.test_worker_argv_is_refused) ... ok
+/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 55669)>
+  for index, test in enumerate(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+test_workspace_env_never_carries_canary_key (test_http_adapter.CanaryAdapterTests.test_workspace_env_never_carries_canary_key) ... ok
+/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:84: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 55682)>
+  return self.run(*args, **kwds)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+test_empty_scoped_metrics_does_not_leak_global_oracle_count (test_release_closure_rc05.ScopedWebTests.test_empty_scoped_metrics_does_not_leak_global_oracle_count) ... ok
+test_invalid_scoped_run_never_becomes_a_full_session (test_release_closure_rc05.ScopedWebTests.test_invalid_scoped_run_never_becomes_a_full_session) ... ok
+test_scoped_session_cannot_list_instance_handles (test_release_closure_rc05.ScopedWebTests.test_scoped_session_cannot_list_instance_handles) ... ok
+test_valid_scoped_session_is_read_only_and_cannot_read_oracle (test_release_closure_rc05.ScopedWebTests.test_valid_scoped_session_is_read_only_and_cannot_read_oracle) ... ok
+test_concurrent_identical_create_key_creates_one_run (test_web_api.WebApiTests.test_concurrent_identical_create_key_creates_one_run) ... ok
+test_create_run_idempotent_and_read_has_no_identity (test_web_api.WebApiTests.test_create_run_idempotent_and_read_has_no_identity) ... ok
+test_exchange_cookie_attributes_and_replay (test_web_api.WebApiTests.test_exchange_cookie_attributes_and_replay) ... ok
+test_exchange_rejects_external_landing_path (test_web_api.WebApiTests.test_exchange_rejects_external_landing_path) ... ok
+test_exchange_wrong_origin_denied (test_web_api.WebApiTests.test_exchange_wrong_origin_denied) ... ok
+test_host_origin_and_unknown_paths (test_web_api.WebApiTests.test_host_origin_and_unknown_paths) ... ok
+test_mutation_requires_csrf_origin_and_authorized_run (test_web_api.WebApiTests.test_mutation_requires_csrf_origin_and_authorized_run) ... ok
+test_pending_candidates_verdict_and_blind_gate (test_web_api.WebApiTests.test_pending_candidates_verdict_and_blind_gate) ... ok
+test_run_scoped_get_authorization_matrix (test_web_api.WebApiTests.test_run_scoped_get_authorization_matrix) ... ok
+test_sse_replays_public_events_only (test_web_api.WebApiTests.test_sse_replays_public_events_only) ... ok
+test_unauthenticated_requests_are_401 (test_web_api.WebApiTests.test_unauthenticated_requests_are_401) ... ok
+test_second_session_cannot_preview_foreign_artifact (test_web_bb_security.ArtifactPreviewAuthTests.test_second_session_cannot_preview_foreign_artifact) ... ok
+test_bad_csrf_is_403_on_every_mutation_endpoint (test_web_bb_security.BbEndpointSecurityTests.test_bad_csrf_is_403_on_every_mutation_endpoint) ... ok
+test_cross_session_run_access_is_403_on_every_endpoint (test_web_bb_security.BbEndpointSecurityTests.test_cross_session_run_access_is_403_on_every_endpoint) ... ok
+test_mutation_endpoints_without_session_are_401 (test_web_bb_security.BbEndpointSecurityTests.test_mutation_endpoints_without_session_are_401) ... ok
+test_review_without_session_is_401 (test_web_bb_security.BbEndpointSecurityTests.test_review_without_session_is_401) ... ok
+test_wrong_origin_is_403_on_every_mutation_endpoint (test_web_bb_security.BbEndpointSecurityTests.test_wrong_origin_is_403_on_every_mutation_endpoint) ... ok
+test_escalate_missing_run_is_404 (test_web_c_contracts.PhaseCAuthNegatives.test_escalate_missing_run_is_404) ... ok
+test_escalate_requires_session_origin_csrf_and_authorized_run (test_web_c_contracts.PhaseCAuthNegatives.test_escalate_requires_session_origin_csrf_and_authorized_run) ... ok
+test_agents_hide_secrets_and_paths (test_web_c_contracts.PhaseCWebTests.test_agents_hide_secrets_and_paths) ... ok
+test_escalate_versioned_and_terminal_refused (test_web_c_contracts.PhaseCWebTests.test_escalate_versioned_and_terminal_refused) ... ok
+test_packs_preview_confirm_then_list_verifies (test_web_c_contracts.PhaseCWebTests.test_packs_preview_confirm_then_list_verifies) ... ok
+test_packs_refuse_path_escapes_before_any_write (test_web_c_contracts.PhaseCWebTests.test_packs_refuse_path_escapes_before_any_write) ... ok
+test_packs_refuse_tampering_and_replay (test_web_c_contracts.PhaseCWebTests.test_packs_refuse_tampering_and_replay) ... ok
+test_packs_reject_import_without_the_preview_protocol (test_web_c_contracts.PhaseCWebTests.test_packs_reject_import_without_the_preview_protocol) ... ok
+test_plans_preview_freezes_and_persists (test_web_c_contracts.PhaseCWebTests.test_plans_preview_freezes_and_persists) ... ok
+test_plans_reject_illegal_matrix (test_web_c_contracts.PhaseCWebTests.test_plans_reject_illegal_matrix) ... ok
+test_a_scoped_session_only_sees_its_own_runs (test_web_d_contracts.HistoryMetricsTests.test_a_scoped_session_only_sees_its_own_runs) ... ok
+test_history_metrics_payload (test_web_d_contracts.HistoryMetricsTests.test_history_metrics_payload) ... ok
+test_history_metrics_requires_session (test_web_d_contracts.HistoryMetricsTests.test_history_metrics_requires_session) ... ok
+test_confirm_path_conflict_is_409 (test_web_d_contracts.WebGoldenTests.test_confirm_path_conflict_is_409) ... ok
+test_confirm_requires_csrf_and_origin (test_web_d_contracts.WebGoldenTests.test_confirm_requires_csrf_and_origin) ... ok
+test_confirm_split_conflict_is_409_not_500 (test_web_d_contracts.WebGoldenTests.test_confirm_split_conflict_is_409_not_500) ... ok
+test_oracle_endpoint_reads_pending_proposal (test_web_d_contracts.WebGoldenTests.test_oracle_endpoint_reads_pending_proposal) ... ok
+test_propose_confirm_and_oracle_flow (test_web_d_contracts.WebGoldenTests.test_propose_confirm_and_oracle_flow) ... ok
+test_reasonless_confirm_refused (test_web_d_contracts.WebGoldenTests.test_reasonless_confirm_refused) ... ok
+test_tombstone_client_errors_are_422_not_500 (test_web_d_contracts.WebGoldenTests.test_tombstone_client_errors_are_422_not_500) ... ok
+test_tombstone_requires_authorization (test_web_d_contracts.WebGoldenTests.test_tombstone_requires_authorization) ... ok
+test_unauthorized_session_refused (test_web_d_contracts.WebGoldenTests.test_unauthorized_session_refused) ... ok
+test_build_apply_plan_approve_apply_verify (test_web_deep_review.BuildApplyWebTests.test_build_apply_plan_approve_apply_verify) ... ok
+test_build_apply_unapproved_is_refused (test_web_deep_review.BuildApplyWebTests.test_build_apply_unapproved_is_refused) ... ok
+test_build_apply_unknown_plan_hash_is_refused (test_web_deep_review.BuildApplyWebTests.test_build_apply_unknown_plan_hash_is_refused) ... ok
+test_deliver_refuses_absolute_and_nonstring_delivery_id (test_web_deep_review.BuildApplyWebTests.test_deliver_refuses_absolute_and_nonstring_delivery_id) ... ok
+test_deliver_refuses_traversal_delivery_id (test_web_deep_review.BuildApplyWebTests.test_deliver_refuses_traversal_delivery_id) ... ok
+test_deliver_refuses_versions_registry_collision (test_web_deep_review.BuildApplyWebTests.test_deliver_refuses_versions_registry_collision) ... ok
+test_web_verify_with_nonempty_persisted_plan (test_web_deep_review.BuildApplyWebTests.test_web_verify_with_nonempty_persisted_plan) ... ok
+test_apply_refuses_document_run (test_web_deep_review.DeepReviewApiTests.test_apply_refuses_document_run) ... ok
+test_exports_honor_requested_version (test_web_deep_review.DeepReviewApiTests.test_exports_honor_requested_version) ... ok
+test_exports_refuse_corrupt_version_json (test_web_deep_review.DeepReviewApiTests.test_exports_refuse_corrupt_version_json) ... ok
+test_exports_refuse_glob_and_traversal_delivery_id (test_web_deep_review.DeepReviewApiTests.test_exports_refuse_glob_and_traversal_delivery_id) ... ok
+test_exports_refuse_missing_version (test_web_deep_review.DeepReviewApiTests.test_exports_refuse_missing_version) ... ok
+test_exports_returns_201_for_a_ready_delivery (test_web_deep_review.DeepReviewApiTests.test_exports_returns_201_for_a_ready_delivery) ... ok
+test_exports_without_version_pick_highest_integer (test_web_deep_review.DeepReviewApiTests.test_exports_without_version_pick_highest_integer) ... ok
+test_review_payload_exposes_the_verified_claim_snapshot (test_web_deep_review.DeepReviewApiTests.test_review_payload_exposes_the_verified_claim_snapshot)
+V4: the reviewed claim set is the document every consumer reads. ... ok
+test_review_pending_projects_real_l3_l4_refs (test_web_deep_review.DeepReviewApiTests.test_review_pending_projects_real_l3_l4_refs) ... ok
+test_review_projection_and_exports (test_web_deep_review.DeepReviewApiTests.test_review_projection_and_exports) ... ok
+test_verify_then_deliver_execute (test_web_deep_review.VerifyThenDeliverWebTests.test_verify_then_deliver_execute) ... ok
+test_web_deep_run_accepts_review_strategy_from_config_ref (test_web_deep_review.WebDeepRunTests.test_web_deep_run_accepts_review_strategy_from_config_ref) ... ok
+test_web_deep_run_records_deep_events (test_web_deep_review.WebDeepRunTests.test_web_deep_run_records_deep_events) ... ok
+test_evidence_verify_deliver_decisions_flow (test_web_evidence_api.EvidenceApiTests.test_evidence_verify_deliver_decisions_flow) ... ok
+test_legacy_run_reports_unverified (test_web_evidence_api.EvidenceApiTests.test_legacy_run_reports_unverified) ... ok
+test_handles_api_never_exposes_paths (test_web_pages.WebPageTests.test_handles_api_never_exposes_paths) ... ok
+test_index_page_has_three_pages_and_no_third_party_resources (test_web_pages.WebPageTests.test_index_page_has_three_pages_and_no_third_party_resources) ... ok
+test_non_loopback_host_is_refused (test_web_pages.WebPageTests.test_non_loopback_host_is_refused) ... ok
+test_session_endpoint_returns_csrf (test_web_pages.WebPageTests.test_session_endpoint_returns_csrf) ... ok
+test_static_assets_are_whitelisted_and_xss_safe_by_construction (test_web_pages.WebPageTests.test_static_assets_are_whitelisted_and_xss_safe_by_construction) ... ok
+test_preview_invalidated_on_form_change (test_web_pages.WebUiPlanBindingStructureTests.test_preview_invalidated_on_form_change) ... ok
+test_preview_request_carries_config_ref (test_web_pages.WebUiPlanBindingStructureTests.test_preview_request_carries_config_ref) ... ok
+test_previewed_plan_hash_is_submitted_with_the_run (test_web_pages.WebUiPlanBindingStructureTests.test_previewed_plan_hash_is_submitted_with_the_run) ... ok
+test_attempt_evidence_wins_over_the_run_start_snapshot (test_web_v10_agents.AgentEffectiveConfigTests.test_attempt_evidence_wins_over_the_run_start_snapshot) ... ok
+test_no_run_evidence_never_claims_verified (test_web_v10_agents.AgentEffectiveConfigTests.test_no_run_evidence_never_claims_verified) ... ok
+test_requested_configured_observed_are_separate_and_safe (test_web_v10_agents.AgentEffectiveConfigTests.test_requested_configured_observed_are_separate_and_safe) ... ok
+test_unreadable_config_is_reported_not_hidden (test_web_v10_agents.AgentEffectiveConfigTests.test_unreadable_config_is_reported_not_hidden) ... ok
+test_a_second_version_supersedes_the_first_and_stale_export_is_refused (test_web_v9_delivery.DeliveryWorkbenchTests.test_a_second_version_supersedes_the_first_and_stale_export_is_refused) ... ok
+test_download_is_authorized_and_hash_checked (test_web_v9_delivery.DeliveryWorkbenchTests.test_download_is_authorized_and_hash_checked) ... ok
+test_draft_versions_never_become_exportable (test_web_v9_delivery.DeliveryWorkbenchTests.test_draft_versions_never_become_exportable) ... ok
+test_export_record_with_traversing_path_is_refused (test_web_v9_delivery.DeliveryWorkbenchTests.test_export_record_with_traversing_path_is_refused) ... ok
+test_preview_allocates_no_version_and_execute_produces_ready_v1 (test_web_v9_delivery.DeliveryWorkbenchTests.test_preview_allocates_no_version_and_execute_produces_ready_v1) ... ok
+test_word_excel_pdf_exports_parse_real_business_content (test_web_v9_delivery.DeliveryWorkbenchTests.test_word_excel_pdf_exports_parse_real_business_content) ... ok
+test_a_decision_is_versioned_idempotent_and_evented (test_web_v9_evidence.EvidenceWorkbenchTests.test_a_decision_is_versioned_idempotent_and_evented) ... ok
+test_a_pack_of_pdf_xlsx_is_reported_unsupported_not_fabricated (test_web_v9_evidence.EvidenceWorkbenchTests.test_a_pack_of_pdf_xlsx_is_reported_unsupported_not_fabricated) ... ok
+test_claims_come_from_the_snapshot_with_real_amounts_and_anchors (test_web_v9_evidence.EvidenceWorkbenchTests.test_claims_come_from_the_snapshot_with_real_amounts_and_anchors) ... ok
+test_clicking_the_claim_previews_p001_and_p002_with_context (test_web_v9_evidence.EvidenceWorkbenchTests.test_clicking_the_claim_previews_p001_and_p002_with_context) ... ok
+test_cross_run_same_anchor_id_never_mixes_content (test_web_v9_evidence.EvidenceWorkbenchTests.test_cross_run_same_anchor_id_never_mixes_content) ... ok
+test_the_right_pane_has_l1_to_l4_with_real_reasons (test_web_v9_evidence.EvidenceWorkbenchTests.test_the_right_pane_has_l1_to_l4_with_real_reasons) ... ok
+
+----------------------------------------------------------------------
+Ran 108 tests in 67.436s
+
+OK
+exit:0

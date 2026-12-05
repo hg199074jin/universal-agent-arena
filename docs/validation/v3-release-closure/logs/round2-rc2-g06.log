@@ -1,0 +1,46 @@
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/review -p test_release_closure_rc07.py -v
+test_a_v2_new_claim_needs_its_own_support_record (test_release_closure_rc07.Rc07SupportTests.test_a_v2_new_claim_needs_its_own_support_record) ... ok
+test_amount_165_passes_and_166_does_not (test_release_closure_rc07.Rc07SupportTests.test_amount_165_passes_and_166_does_not) ... ok
+test_approval_absence_is_not_proof_of_never_approved (test_release_closure_rc07.Rc07SupportTests.test_approval_absence_is_not_proof_of_never_approved) ... ok
+test_l1_l2_can_pass_while_l3_l4_fail (test_release_closure_rc07.Rc07SupportTests.test_l1_l2_can_pass_while_l3_l4_fail) ... ok
+test_rejected_claims_never_reach_delivery_or_office (test_release_closure_rc07.Rc07SupportTests.test_rejected_claims_never_reach_delivery_or_office) ... ok
+test_repeating_the_same_payment_row_is_not_a_duplicate (test_release_closure_rc07.Rc07SupportTests.test_repeating_the_same_payment_row_is_not_a_duplicate)
+P1: one payment cited twice is still one payment, not two payments. ... ok
+test_tampered_support_record_is_refused (test_release_closure_rc07.Rc07SupportTests.test_tampered_support_record_is_refused) ... ok
+test_variant_ledger_falsifies_the_same_errors (test_release_closure_rc07.Rc07VariantTests.test_variant_ledger_falsifies_the_same_errors) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.840s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/delivery -p test_synthesis.py -v
+test_a_chief_rejection_retires_the_claim_from_the_body (test_synthesis.SynthesisTests.test_a_chief_rejection_retires_the_claim_from_the_body)
+F8: a chief `rejected` verdict was never consumed by synthesis. ... ok
+test_a_decision_bound_to_another_snapshot_does_not_deliver (test_synthesis.SynthesisTests.test_a_decision_bound_to_another_snapshot_does_not_deliver)
+F13: a decision follows its claim ID onto content the operator never saw. ... ok
+test_a_verdict_for_another_snapshot_does_not_retire_a_claim (test_synthesis.SynthesisTests.test_a_verdict_for_another_snapshot_does_not_retire_a_claim)
+F8: a verdict binds the snapshot it was decided against. ... ok
+test_an_ambiguous_legacy_id_decision_is_not_guessed (test_synthesis.SynthesisTests.test_an_ambiguous_legacy_id_decision_is_not_guessed)
+F17/11 §1: two candidates reusing one legacy id cannot be matched. ... ok
+test_blind_compromised_is_recorded_not_blocking (test_synthesis.SynthesisTests.test_blind_compromised_is_recorded_not_blocking) ... ok
+test_md_and_json_are_consistent (test_synthesis.SynthesisTests.test_md_and_json_are_consistent) ... ok
+test_only_decided_claims_are_delivered (test_synthesis.SynthesisTests.test_only_decided_claims_are_delivered) ... ok
+test_validation_rejects_included_claim_without_decision (test_synthesis.SynthesisTests.test_validation_rejects_included_claim_without_decision) ... ok
+test_validation_reports_unresolved_without_blocking (test_synthesis.SynthesisTests.test_validation_reports_unresolved_without_blocking) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.526s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/e2e -p test_s27_office_bundle.py -v
+test_office_packages_are_structurally_valid_and_parse_with_real_content (test_s27_office_bundle.LongOfficeBundleTests.test_office_packages_are_structurally_valid_and_parse_with_real_content) ... ok
+test_pdf_is_multi_page_text_extractable_and_font_is_reported (test_s27_office_bundle.LongOfficeBundleTests.test_pdf_is_multi_page_text_extractable_and_font_is_reported) ... ok
+test_word_excel_and_pdf_actually_render_to_pixels (test_s27_office_bundle.LongOfficeBundleTests.test_word_excel_and_pdf_actually_render_to_pixels) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 2.056s
+
+OK
+### exit:0

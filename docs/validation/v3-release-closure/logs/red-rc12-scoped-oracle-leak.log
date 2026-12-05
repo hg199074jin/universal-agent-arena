@@ -1,0 +1,18 @@
+test_empty_scoped_metrics_does_not_leak_global_oracle_count (test_release_closure_rc05.ScopedWebTests.test_empty_scoped_metrics_does_not_leak_global_oracle_count) ... FAIL
+test_invalid_scoped_run_never_becomes_a_full_session (test_release_closure_rc05.ScopedWebTests.test_invalid_scoped_run_never_becomes_a_full_session) ... ok
+test_scoped_session_cannot_list_instance_handles (test_release_closure_rc05.ScopedWebTests.test_scoped_session_cannot_list_instance_handles) ... ok
+test_valid_scoped_session_is_read_only_and_cannot_read_oracle (test_release_closure_rc05.ScopedWebTests.test_valid_scoped_session_is_read_only_and_cannot_read_oracle) ... ok
+
+======================================================================
+FAIL: test_empty_scoped_metrics_does_not_leak_global_oracle_count (test_release_closure_rc05.ScopedWebTests.test_empty_scoped_metrics_does_not_leak_global_oracle_count)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/tests/security/test_release_closure_rc05.py", line 129, in test_empty_scoped_metrics_does_not_leak_global_oracle_count
+    self.assertEqual(cohort["oracle_points"], 0)
+AssertionError: 3 != 0
+
+----------------------------------------------------------------------
+Ran 4 tests in 2.222s
+
+FAILED (failures=1)
+exit:1

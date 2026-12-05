@@ -1,0 +1,66 @@
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/review -p test_release_closure_rc08.py -v
+test_build_baseline_uses_spec_head_and_acceptance_not_invoices (test_release_closure_rc08.BuildBaselineTests.test_build_baseline_uses_spec_head_and_acceptance_not_invoices) ... ok
+test_build_without_a_frozen_head_is_incomplete (test_release_closure_rc08.BuildBaselineTests.test_build_without_a_frozen_head_is_incomplete) ... ok
+test_build_without_acceptance_command_is_incomplete (test_release_closure_rc08.BuildBaselineTests.test_build_without_acceptance_command_is_incomplete) ... ok
+test_a_code_task_with_no_anomaly_is_not_missing_a_fact (test_release_closure_rc08.GenericBaselineTests.test_a_code_task_with_no_anomaly_is_not_missing_a_fact) ... ok
+test_a_plain_policy_memo_reaches_a_complete_baseline (test_release_closure_rc08.GenericBaselineTests.test_a_plain_policy_memo_reaches_a_complete_baseline) ... ok
+test_acceptance_requirements_are_pending_checks_not_verified_facts (test_release_closure_rc08.GenericBaselineTests.test_acceptance_requirements_are_pending_checks_not_verified_facts) ... ok
+test_an_unsupported_only_input_stays_incomplete (test_release_closure_rc08.GenericBaselineTests.test_an_unsupported_only_input_stays_incomplete) ... ok
+test_frozen_generic_content_is_bound_and_rewriting_it_is_refused (test_release_closure_rc08.GenericBaselineTests.test_frozen_generic_content_is_bound_and_rewriting_it_is_refused) ... ok
+test_one_frozen_baseline_reuses_the_same_generic_content (test_release_closure_rc08.GenericBaselineTests.test_one_frozen_baseline_reuses_the_same_generic_content) ... ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.220s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/review -p test_followup_v3_baseline_standard.py -v
+test_a_clean_ledger_is_a_complete_baseline (test_followup_v3_baseline_standard.BaselineDerivationTests.test_a_clean_ledger_is_a_complete_baseline)
+F5: 'no anomalies' is a legitimate result, not an empty baseline. ... ok
+test_a_fact_whose_source_row_does_not_support_it_is_rejected (test_followup_v3_baseline_standard.BaselineDerivationTests.test_a_fact_whose_source_row_does_not_support_it_is_rejected)
+F12/P3-1: the row-level check re-reads the raw cell by position. ... ok
+test_a_refunded_row_is_not_counted_as_paid (test_followup_v3_baseline_standard.BaselineDerivationTests.test_a_refunded_row_is_not_counted_as_paid)
+F12: the status column was parsed and then never applied. ... ok
+test_baseline_contains_the_real_5000_and_165_facts (test_followup_v3_baseline_standard.BaselineDerivationTests.test_baseline_contains_the_real_5000_and_165_facts) ... ok
+test_c04_is_a_documentation_gap_not_a_finding (test_followup_v3_baseline_standard.BaselineDerivationTests.test_c04_is_a_documentation_gap_not_a_finding) ... ok
+test_expected_checks_can_actually_falsify_a_fact (test_followup_v3_baseline_standard.BaselineDerivationTests.test_expected_checks_can_actually_falsify_a_fact)
+P3-1: an 'expected' check derived from the fact it verifies is a tautology. ... ok
+test_model_proposals_never_become_verified_facts (test_followup_v3_baseline_standard.BaselineDerivationTests.test_model_proposals_never_become_verified_facts) ... ok
+test_no_evidence_snapshot_is_incomplete_not_an_empty_pass (test_followup_v3_baseline_standard.BaselineDerivationTests.test_no_evidence_snapshot_is_incomplete_not_an_empty_pass) ... ok
+test_two_candidates_share_the_baseline_and_none_of_it_comes_from_them (test_followup_v3_baseline_standard.BaselineDerivationTests.test_two_candidates_share_the_baseline_and_none_of_it_comes_from_them) ... ok
+test_real_run_without_adapter_records_incomplete_review (test_followup_v3_baseline_standard.NoAdapterFreezeChainTests.test_real_run_without_adapter_records_incomplete_review) ... ok
+test_a_bare_fixture_directory_still_reviews (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_a_bare_fixture_directory_still_reviews)
+The compat path stays: a directory with no run authority artifacts. ... ok
+test_a_corrupt_manifest_never_falls_back_to_globbing_every_worker (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_a_corrupt_manifest_never_falls_back_to_globbing_every_worker)
+F10: a truncated/hand-edited manifest used to glob ALL workers. ... ok
+test_a_legacy_claim_id_finding_is_actually_reviewed (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_a_legacy_claim_id_finding_is_actually_reviewed)
+F17: a legacy-schema finding was snapshotted but never reviewed. ... ok
+test_a_manifest_that_cannot_enumerate_workers_is_corrupt (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_a_manifest_that_cannot_enumerate_workers_is_corrupt)
+A managed run's manifest must list workers; `{}` cannot be trusted. ... ok
+test_a_manifest_without_an_event_stream_is_not_reviewable (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_a_manifest_without_an_event_stream_is_not_reviewable)
+F10: an absent stream used to let a manifest flag alone authorize review. ... ok
+test_approval_enumeration_gap_cites_the_list_not_another_contract (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_approval_enumeration_gap_cites_the_list_not_another_contract) ... ok
+test_candidate_without_a_freeze_event_is_not_reviewed (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_candidate_without_a_freeze_event_is_not_reviewed) ... ok
+test_spec_approval_document_raises_only_the_c04_gap (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_spec_approval_document_raises_only_the_c04_gap) ... ok
+test_supported_on_unverifiable_evidence_never_completes (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_supported_on_unverifiable_evidence_never_completes) ... ok
+test_supported_without_supporting_refs_never_completes (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_supported_without_supporting_refs_never_completes) ... ok
+test_two_candidates_reusing_a_legacy_id_stay_distinct (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_two_candidates_reusing_a_legacy_id_stay_distinct)
+F17: two candidates commonly reuse "C1"; both must survive. ... ok
+test_two_separate_approval_notes_are_not_an_enumeration (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_two_separate_approval_notes_are_not_an_enumeration)
+F18: "two approvals exist somewhere" is not "a list omits C04". ... ok
+test_unreadable_stream_refuses_all_candidates (test_followup_v3_baseline_standard.ReviewFindingRegressionTests.test_unreadable_stream_refuses_all_candidates) ... ok
+test_bad_model_claim_shapes_are_refused_not_coerced (test_followup_v3_baseline_standard.StandardReviewTests.test_bad_model_claim_shapes_are_refused_not_coerced) ... ok
+test_evaluator_receives_claims_with_real_rubric_content (test_followup_v3_baseline_standard.StandardReviewTests.test_evaluator_receives_claims_with_real_rubric_content) ... ok
+test_ineligible_candidate_is_not_reviewed (test_followup_v3_baseline_standard.StandardReviewTests.test_ineligible_candidate_is_not_reviewed) ... ok
+test_injected_evaluator_is_labelled_injected_not_http_api (test_followup_v3_baseline_standard.StandardReviewTests.test_injected_evaluator_is_labelled_injected_not_http_api)
+P2-2: provenance must say where the evaluator actually came from. ... ok
+test_no_evaluator_means_incomplete_and_no_freeze (test_followup_v3_baseline_standard.StandardReviewTests.test_no_evaluator_means_incomplete_and_no_freeze) ... ok
+test_supported_claim_with_a_broken_citation_is_refused (test_followup_v3_baseline_standard.StandardReviewTests.test_supported_claim_with_a_broken_citation_is_refused) ... ok
+test_uncovered_claim_is_incomplete (test_followup_v3_baseline_standard.StandardReviewTests.test_uncovered_claim_is_incomplete) ... ok
+test_unusable_answer_is_incomplete (test_followup_v3_baseline_standard.StandardReviewTests.test_unusable_answer_is_incomplete) ... ok
+
+----------------------------------------------------------------------
+Ran 31 tests in 1.318s
+
+OK
+### exit:0

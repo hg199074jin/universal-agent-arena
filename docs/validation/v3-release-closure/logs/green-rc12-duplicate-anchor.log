@@ -1,0 +1,15 @@
+test_a_v2_new_claim_needs_its_own_support_record (test_release_closure_rc07.Rc07SupportTests.test_a_v2_new_claim_needs_its_own_support_record) ... ok
+test_amount_165_passes_and_166_does_not (test_release_closure_rc07.Rc07SupportTests.test_amount_165_passes_and_166_does_not) ... ok
+test_approval_absence_is_not_proof_of_never_approved (test_release_closure_rc07.Rc07SupportTests.test_approval_absence_is_not_proof_of_never_approved) ... ok
+test_l1_l2_can_pass_while_l3_l4_fail (test_release_closure_rc07.Rc07SupportTests.test_l1_l2_can_pass_while_l3_l4_fail) ... ok
+test_rejected_claims_never_reach_delivery_or_office (test_release_closure_rc07.Rc07SupportTests.test_rejected_claims_never_reach_delivery_or_office) ... ok
+test_repeating_the_same_payment_row_is_not_a_duplicate (test_release_closure_rc07.Rc07SupportTests.test_repeating_the_same_payment_row_is_not_a_duplicate)
+P1: one payment cited twice is still one payment, not two payments. ... ok
+test_tampered_support_record_is_refused (test_release_closure_rc07.Rc07SupportTests.test_tampered_support_record_is_refused) ... ok
+test_variant_ledger_falsifies_the_same_errors (test_release_closure_rc07.Rc07VariantTests.test_variant_ledger_falsifies_the_same_errors) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.966s
+
+OK
+exit:0

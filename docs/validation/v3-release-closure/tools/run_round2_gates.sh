@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Round-2 gate evidence runner (RC1 = 27bf2822e41c878d722a1613532741672eb003b3).
+# Round-2 gate evidence runner (set GATE_LOG_PREFIX per frozen SHA).
 # Runs the named focused tests for each automated gate, one log per gate.
 # G11 is intentionally absent: it requires real models/browser and is recorded
 # manually in round2.md. G12 consumes the full-suite logs separately.
@@ -8,6 +8,7 @@ set -u
 cd "$(dirname "$0")/../../../.." || exit 1
 [ -d scripts/arena ] || { echo "not at repository root"; exit 1; }
 LOG_DIR="docs/validation/v3-release-closure/logs"
+GATE_LOG_PREFIX="${GATE_LOG_PREFIX:-round2}"
 PYTHON="${PYTHON:-python3}"
 export PYTHONPATH="scripts:."
 
@@ -23,7 +24,7 @@ run_test() {
 
 run_gate() {
   local gate="$1" log
-  log="$LOG_DIR/round2-$gate.log"
+  log="$LOG_DIR/$GATE_LOG_PREFIX-$gate.log"
   : >"$log"
   shift
   while [ "$#" -gt 0 ]; do
