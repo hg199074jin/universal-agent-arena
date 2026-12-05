@@ -217,11 +217,11 @@
         "S17",
         "S24"
       ],
-      "code_status": "PASS_AUTOMATED_S17_ONE_ENTRY__S24_PARTIAL_HISTORY",
-      "automated_status": "S17_GREEN__S24_HISTORY_PROFILES_GREEN_AGENT_PACK_PAGES_PENDING",
-      "real_env_status": "NOT_RUN",
-      "attempt": 1,
-      "code_sha": "28f217d",
+      "code_status": "PASS_AUTOMATED_S17_S24",
+      "automated_status": "S17_S24_GREEN",
+      "real_env_status": "SYNTHETIC_BROWSER_RUN",
+      "attempt": 2,
+      "code_sha": "63fd8d9",
       "red_evidence": [
         "metrics.py carried a second 1.0 score model (global dedup, FP = rejected) beside aggregation",
         "the trend helper needed six dimensions no fact producer wrote (always empty in real use)",
@@ -232,7 +232,10 @@
         "tests/unit/benchmark/test_followup_v6_profiles_trends.py (20 tests)",
         "tests/unit/benchmark/test_metrics.py::SingleDefinitionTests",
         "tests/unit/web/test_web_pages.py::test_history_page_renders_real_tables_not_only_json",
+        "tests/security/test_web_v10_agents.py (4 tests)",
+        "tests/browser/run_workbench.mjs",
         "docs/validation/phase-r-followup/s17-history-page.png",
+        "docs/validation/phase-r-followup/browser-v10/07-history.png",
         "docs/validation/phase-r-followup/red-green.md#v6--s17"
       ],
       "producer_artifact_refs": [
@@ -242,16 +245,20 @@
       ],
       "consumer_evidence_refs": [
         "scripts/arena/web/app.py::_history_metrics_impl",
-        "scripts/arena/web/static/app.js::renderMetrics"
+        "scripts/arena/web/app.py::_agents_impl",
+        "scripts/arena/web/static/app.js::renderMetrics/renderAgents"
       ],
       "business_output_refs": [
         "real 3-run probe: 9 profiles with real durations, cost unknown (3/3), no evaluation -> no precision/recall",
         "leaderboard withheld: comparison_dimensions_missing (task_family/rule_version/track_version not recorded for production runs)",
-        "export quality/counts/trends identical to aggregation; actor masked, numbers untouched"
+        "export quality/counts/trends identical to aggregation; actor masked, numbers untouched",
+        "browser: pack preview/confirm -> task -> plan/manifest/workspace same pack hash -> run in history",
+        "browser: production TP1/FN2 and track TP2/FN1 with distinct denominators; sample row expands hist-* provenance",
+        "browser: agent requested browser-test-model/high, observed cli_envelope_not_exposed, configured_only"
       ],
       "reviewer": "self (pending independent review at final SHA)",
       "blocker": null,
-      "next_action": "S24 remains partial: Agents page effective config + Pack-built task still come with V8/V10"
+      "next_action": "V11 final review at the final SHA"
     },
     {
       "finding": "F-R08",
@@ -479,19 +486,40 @@
       "test_ids": [
         "S25"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
-      "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
-      "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "code_status": "PASS_AUTOMATED_BROWSER",
+      "automated_status": "S25_GREEN",
+      "real_env_status": "SYNTHETIC_BROWSER_RUN",
+      "attempt": 1,
+      "code_sha": "63fd8d9",
+      "red_evidence": [
+        "no tests/browser; only MCP screenshots and template reachability",
+        "no repeatable seven-page flow, download parsing, or failure cleanup",
+        "docs/validation/phase-r-followup/v10-pages-browser.md#2"
+      ],
+      "green_evidence": [
+        "tests/browser/README.md",
+        "tests/browser/fixture.py",
+        "tests/browser/run_workbench.mjs",
+        "docs/validation/phase-r-followup/browser-v10/run.log",
+        "docs/validation/phase-r-followup/browser-v10/"
+      ],
+      "producer_artifact_refs": [
+        "tests/browser/fixture.py::prepare/serve/finalize/cleanup",
+        "tests/browser/run_workbench.mjs",
+        "tests/fixtures/fake-cli/fake_ledger_agent.py"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/web/static/app.js::renderTask/renderReview/renderEvidence/renderDelivery/renderAgents/renderPacks/renderHistory"
+      ],
+      "business_output_refs": [
+        "real Chromium seven pages: pack -> task -> freeze -> review -> evidence decision -> READY v2 -> Word/PDF download -> agent/history",
+        "downloads hash-match records; pandoc/pdftotext parse P001/P002/5000.00",
+        "negatives: unauthorized 403/401, cross-instance rejected, logout 204 + session expired, 375px no overflow, SPA route closes SSE",
+        "cleanup removes the read-only workspace root; exit 0"
+      ],
+      "reviewer": "self (pending independent review at final SHA)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "V11 final review at the final SHA"
     },
     {
       "finding": "F-R14",
@@ -883,7 +911,53 @@
       ],
       "red_check": "seven guards removed one by one; each removal failed its own test (see red-green.md#V9)",
       "reviewer": "self (independent review at final SHA pending)",
+            "recorded_at": "2026-12-05"
+    },
+    "V10": {
+      "commit": "63fd8d9",
+      "command": "cd tests/browser && node run_workbench.mjs  # plus PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
+      "ran": 983,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0,
+      "browser_exit_code": 0,
+      "test_ids": [
+        "S24",
+        "S25"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/web/app.py::_agents_impl",
+        "tests/browser/fixture.py",
+        "tests/browser/run_workbench.mjs",
+        "tests/fixtures/fake-cli/fake_ledger_agent.py"
+      ],
+      "business_output_refs": [
+        "browser pack hash eb8f1cc7... == persisted plan == manifest == workspace RUBRIC",
+        "browser snapshot ac0297f3... claim A:F-1; decision accept; READY v2; v1 SUPERSEDED",
+        "Word sha af61e913..., PDF sha 8693c550...; pandoc/pdftotext parse P001/P002/5000.00",
+        "history production TP1/FN2, track TP2/FN1; agent configured_only with cli_envelope_not_exposed"
+      ],
+      "red_evidence": [
+        "Agent page lacked requested/configured/observed and effective source",
+        "no tests/browser; no repeatable seven-page flow, download parse, cleanup or negatives"
+      ],
+      "green_evidence": [
+        "tests/security/test_web_v10_agents.py",
+        "tests/browser/README.md",
+        "docs/validation/phase-r-followup/v10-pages-browser.md",
+        "docs/validation/phase-r-followup/browser-v10/run.log"
+      ],
+      "defects_found_and_fixed": [
+        "agent observed evidence taken from run-start manifest instead of the attempt record",
+        "agent status could present configured values as verified",
+        "history error branch referenced a missing #metrics-panel",
+        "Web-created run missing from history until an explicit doctor index rebuild (fixture now performs it)",
+        "no browser proof of SSE closure on SPA route switch; now emitted and asserted"
+      ],
+      "red_check": "three V10 guards removed; each failed its own unit/browser assertion (see red-green.md#V10)",
+      "reviewer": "self (independent review at final SHA pending)",
       "recorded_at": "2026-12-05"
+    }
   }
 }
-}
+
