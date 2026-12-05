@@ -228,7 +228,7 @@ def prepare(root: Path) -> dict:
     return summary
 
 
-def serve(root: Path) -> None:
+def serve(root: Path, grants: list[str] | None = None) -> None:
     from arena.web.app import create_server
     from arena.web.auth import cookie_name
 
@@ -240,8 +240,9 @@ def serve(root: Path) -> None:
         expected_origin=origin, landing_path="/",
     )
     # The fixture operator authorizes the synthetic history runs explicitly;
-    # metrics must never borrow another run's samples.
-    for historical in ("hist-prod", "hist-track"):
+    # metrics must never borrow another run's samples. A caller that builds a
+    # run itself (S26) passes it through --grant instead of reusing these.
+    for historical in [*("hist-prod", "hist-track"), *(grants or [])]:
         server.app.sessions.grant_run(session.session_token, historical)
     print(json.dumps({
         "port": port,
@@ -324,13 +325,15 @@ def main() -> int:
         command.add_argument("--root", required=True)
         if name == "finalize":
             command.add_argument("--run", required=True)
+        if name == "serve":
+            command.add_argument("--grant", action="append", default=[])
     args = parser.parse_args()
     root = Path(args.root).resolve()
     if args.command == "prepare":
         print(json.dumps(prepare(root), ensure_ascii=False), flush=True)
         return 0
     if args.command == "serve":
-        serve(root)
+        serve(root, grants=getattr(args, "grant", []))
         return 0
     if args.command == "cleanup":
         _purge(root)

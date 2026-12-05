@@ -22,7 +22,9 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
 const PYTHON = process.env.PYTHON || "python3";
 const FIXTURE = path.join(HERE, "fixture.py");
-const ARTIFACTS = path.join(REPO, "docs", "validation", "phase-r-followup", "browser-v10");
+const ARTIFACTS = process.env.ARENA_BROWSER_ARTIFACTS
+  ? path.resolve(process.env.ARENA_BROWSER_ARTIFACTS)
+  : path.join(REPO, "docs", "validation", "phase-r-followup", "browser-v10");
 const KEEP = process.env.ARENA_BROWSER_KEEP === "1";
 
 function log(step, data = {}) {

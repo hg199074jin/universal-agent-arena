@@ -183,6 +183,7 @@ class HttpApiAdapter(BaseAdapter):
         max_tool_rounds: int = 0,
         ledger=None,
         run=None,
+        charge_budget: bool = True,
     ) -> Envelope:
         """One logical judge call, possibly with a bounded tool round-loop.
 
@@ -190,7 +191,9 @@ class HttpApiAdapter(BaseAdapter):
         the first request leaves this process (via runtime.tickets); every
         request — including each tool round — is charged to the shared ledger;
         the outcome is settled exactly once, unknown stays reserved, and no
-        path ever re-sends after an unknown result.
+        path ever re-sends after an unknown result. ``charge_budget=False`` is
+        only for an orchestrator that already charged this call (Deep) — the
+        intent is still recorded, the ledger is not double-charged.
 
         ``tools``/``tool_executor`` implement the read-only evidence tools; each
         round is a fresh request whose usage is added to the reported total.
@@ -218,6 +221,7 @@ class HttpApiAdapter(BaseAdapter):
                 ticket = reserve_external_call(
                     run, ledger, stage="judge", kind="api", request=body,
                     operation_id=None if rounds == 0 else f"judge:{request_sha(body)}",
+                    charge_budget=charge_budget,
                 )
                 if ticket.is_replay and ticket.settled:
                     # Never resend a call we already have an outcome for.

@@ -1223,25 +1223,6 @@ def run_existing(root: str | Path, run_id: str) -> None:
             raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
     elif canonical not in {None, "QUEUED", "RUNNING"} and run.manifest.get("state") not in {"RUNNING", "STARTING"}:
         raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
-    # P2-4 (independent review): a RECOVERED runner must register ITSELF. The
-    # only other writer of manifest["runner"] is start_run, so after an operator
-    # `_run` recovery the recorded pid is the DEAD original — every reader would
-    # see "runner gone" while this process works, and the liveness recovery
-    # would mark a healthy run INTERRUPTED. Registering here (before any state
-    # transition) makes liveness observable for recovered runs too.
-    run.manifest["runner"] = {"pid": os.getpid(), "start_token": pid_start_token(os.getpid())}
-    run.save_manifest()
-    previous_handlers = {}
-    for signum in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)):  # SIGHUP is POSIX-only
-        if signum is None:
-            continue
-        def handler(signum, frame, _run=run):
-            _cleanup_worker_groups(_run)
-            raise SystemExit(128 + signum)
-        try:
-            previous_handlers[signum] = signal.signal(signum, handler)
-        except (OSError, ValueError):
-            pass
     runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
     config = config_from_dict(run.manifest["config"])
     strategy = str(run.manifest.get("strategy") or "race")
@@ -1274,6 +1255,26 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 "_run refused: intent(s) without result require explicit operator resolution "
                 f"(no auto-resend): {sorted(unknown)}"
             )
+
+    # P2-4: only a recovery that has passed every refusal check may register
+    # itself and take over SIGTERM/SIGINT. Registering (or installing handlers)
+    # before the checks left a declined recovery pointing at the caller's pid
+    # and a later cancel killed the caller's process group instead of the dead
+    # runner. The actual spawn happens after this point, so nothing is missed.
+    run.manifest["runner"] = {"pid": os.getpid(), "start_token": pid_start_token(os.getpid())}
+    run.save_manifest()
+    previous_handlers = {}
+    for signum in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)):  # SIGHUP is POSIX-only
+        if signum is None:
+            continue
+        def handler(signum, frame, _run=run):
+            _cleanup_worker_groups(_run)
+            raise SystemExit(128 + signum)
+        try:
+            previous_handlers[signum] = signal.signal(signum, handler)
+        except (OSError, ValueError):
+            pass
+
     specs: list[WorkerSpec] = []
     workspaces: dict[str, PreparedWorkspace] = {}
     for item in runtime["workers"]:
@@ -1605,6 +1606,10 @@ def run_existing(root: str | Path, run_id: str) -> None:
             report = run_review(
                 run.run_dir, root, strategy=strategy, budgets=review_budgets,
                 evaluator=review_evaluator, evaluator_reason=review_evaluator_reason,
+                evaluator_source=(
+                    "http_api" if review_evaluator is not None and review_evaluator_reason is None
+                    else None
+                ),
                 ledger=review_ledger, run=run,
             )
             run.manifest["review"] = {
@@ -1660,7 +1665,10 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 # the evaluator is None and Deep stays honestly INCOMPLETE.
                 from .review.evaluators import resolve_judge_evaluator
 
-                judge_evaluator, evaluator_reason = resolve_judge_evaluator(_frozen_config, run.run_dir)
+                judge_evaluator, evaluator_reason = resolve_judge_evaluator(
+                    _frozen_config, run.run_dir,
+                    run=run, ledger=strategy_led, charge_budget=False,
+                )
                 deep_report = run_deep_review(
                     run.run_dir,
                     ledger=strategy_led,

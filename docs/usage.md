@@ -152,7 +152,29 @@ python3 scripts/arena.py doctor --recover-run <run_id> --root . # 明确恢复 t
 - Worker 输出和输入都是不可信数据；
 - OpenCode 使用显式 `PWD`、私有 Server 和项目权限规则；
 - Agy 使用会话级 `--mode accept-edits` + `--sandbox` + 命令白名单，且工作区必须位于其已信任目录内；不修改 agy 全局配置、不使用全权限绕过；
-- V1 不实现 Deep 评审：配置 `review_depth=Deep` 在实现策略（review/debate/team/hybrid）下可用，不会静默当作 Standard 执行。
+- Deep 评审已实现：`review_depth=Deep` 必须配 `strategy=review|debate|team|hybrid`；未配置真实 judge adapter 时 Deep 保持 INCOMPLETE，不伪造分数；`http_api` endpoint/凭据只从命名 env 读取，loopback 默认，外部 egress 需显式授权。
+
+### 七页说明（2026-12，V3/V9/V10）
+
+- **任务页**：创建 run（策略/工作区/配置选择，计划哈希预览与 Web 同源）；Pack 预览/确认后可直接选版本建任务。
+- **评审页**：盲评候选、逐槽验证、冻结裁决。
+- **证据页**：ClaimSnapshot v1/v2 主张列表、点击定位真实原件/行上下文、L1–L4 检查/反证、授权改判（accept/reject/amend/withdraw）与新版本；SSE 事件流只读，CLI `arena replay` 等价。
+- **交付页**：verdict/scorecard + 交付预览（正文主张/validation/markdown）；有写权限的完整会话可执行 READY 版本、查看 DRAFT/READY/SUPERSEDED/TAMPERED 清单、导出并下载 Word/Excel/PDF/Markdown/JSON；旧版本导出由服务端拒绝。
+- **选手页**：`requested / configured / observed` 三个独立事实、生效配置来源、验证状态、能力/限制；不暴露命令/凭据/私有路径。
+- **Task Pack 页**：本地 pack 预览（manifest/hash/权限/警告）→确认→原子注册→任务页使用；未注册/被篡改 pack 不标 verified。
+- **历史页**：run 历史、production/track 两 cohort 的 TP/FP/FN、画像/趋势/排名、样本溯源；低样本/未知维度如实显示未排名原因。
+
+### 仓库内浏览器验收（S25/S26）
+
+```sh
+cd tests/browser
+npm ci --offline          # 固定 playwright 1.65.1（仓库隔离，不全局安装）
+node run_workbench.mjs    # 七页真实 Chromium 流程；失败自动清理；exit 0 为通过
+```
+
+- 需要本机 Chromium（README 记录实际版本/覆盖方式）；没有浏览器时脚本会明确失败，不把“已安装”写成仓库保证。
+- 测试生成隔离临时 root、合成 Document/Build、真实 HTTP server、一次性会话；检查实际 HTTP/文件内容/下载哈希，不以 DOM 存在代替业务结果。
+- S26 的 `tests/e2e/test_s26_full_chain.py` 使用同一 run 打开交付页并导出 PDF；其浏览器腿复用 `tests/browser/fixture.py` 的 `serve --grant <run_id>`。
 
 ## Phase D CLI（黄金集 / Track / 评测，2026-12，语法与 scripts/arena.py 一致）
 
@@ -165,13 +187,3 @@ python3 scripts/arena.py doctor --recover-run <run_id> --root . # 明确恢复 t
 - `arena backup --backup-dir DIR [--restore]`：备份权威流 + 哈希 manifest；`--restore` 从校验过的备份恢复（备份后发生的 tombstone 会被拒绝，绝不复活删除）。
 
 - CLI 策略选择：`arena start ... --strategy direct|review|race|debate|team|hybrid`（默认 race）；`--review-depth Standard|Deep`；`--pack <pack_id>` 使用已注册 Task Pack。
-
-### 七页说明（2026-12，V3）
-
-- **任务页**：创建 run（策略/工作区/配置选择，计划哈希预览与 Web 同源）。
-- **评审页**：盲评候选、逐槽验证、冻结裁决。
-- **证据页**：Run 权威事件流（SSE public_state/telemetry 命名事件，只读；CLI `arena replay` 等价）。
-- **交付页**：verdict/scorecard + 只读交付预览（决策主张；deliver execute/export/apply 为 CLI-only）。
-- **选手页**：脱敏 Agent 配置与安全限制（GET /agents）。
-- **Task Pack 页**：pack 目录（GET /packs；注册/结构校验见 CLI）。
-- **历史页**：run 历史一行 + cohort 指标（metric_definition_version 1.0）。

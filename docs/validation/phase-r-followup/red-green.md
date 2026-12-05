@@ -1061,3 +1061,56 @@ FAIL browser: old SSE stream was not closed on route switch (null)
 新增 4 个 Agent 生效视图安全测试；浏览器工程为 Node 验收，不计入 unittest 数字。
 如实边界见 `v10-pages-browser.md` §6（合成数据/fake worker、历史数字 synthetic、
 PDF 文本层非版式保真、浏览器二进制外部前置、doctor 索引仍显式）。
+
+## V11 — 合成全链、Office/长文与最终验收（S26–S28）
+
+**RED / 已在旧实现复现的真实缺陷**
+
+- `runner.py` 的 Deep 分支调用 `resolve_judge_evaluator(_frozen_config, run.run_dir)`
+  未绑定 run/ledger：真实 Deep 的 8 个 HTTP 请求没有 `EXTERNAL_INTENT`；而 Deep
+  编排器已对同一调用记账，直接把 ledger 传给 adapter 会重复计费。旧事件流只有
+  worker+Standard 2 个 intent，`CORRECTION/JUDGE/CHIEF` 请求先于任何 durable
+  intent。
+- `run_existing` 在通过“未知 intent 不自动重发”等拒绝检查**之前**就把
+  `manifest["runner"]` 改写为恢复进程 pid 并安装 SIGTERM handler；拒绝路径返回后
+  调用 `cancel_run` 会向**调用者自己的进程组**发 SIGTERM，触发 `SystemExit: 143`。
+  全量 suite 的真实 order-dependent 失败复现了该路径（单测单独跑曾偶然通过）。
+- Standard runner 把已解析的 `http_api` evaluator 传入 `run_review` 时一律标
+  `injected`，业务来源被误报。
+- S26 旧版手工调用 `run_deep_review`，没有生产 Standard/Deep 链；没有同一 run 的
+  浏览器导出；三臂 B 臂未执行真实 V1。
+
+**GREEN**
+
+- `charge_budget=False` 的 external intent：Deep 8 个请求先写 intent
+  （`reserved={}`），预算只由编排器记一次；S26 断言 10 intents/10 settlements、
+  9 个 HTTP request hash 全部命中。
+- `run_existing` 的 manifest 注册与 signal handler 移到所有拒绝检查之后；拒绝时
+  manifest 仍指向原 runner，不再劫持调用者进程组。`test_unknown_intent...` 增加
+  “拒绝后 runner pid 不变”的断言。
+- `run_review` 支持生产入口 `evaluator_source="http_api"`；测试注入仍为
+  `injected`；S26 manifest `review.evidence_domain_source == http_api`。
+- S26 生产链：真实 runner → Standard/Deep 真实 loopback server → V2 judge payload
+  → freeze/decisions/READY delivery → Word + 浏览器 PDF 下载 → oracle TP3/FP1、
+  history 复算 → A/B/C 三臂（B 为真实 V1 CLI clean worktree）。
+- S27：81 条中文长文 docx/xlsx/PDF 真实生成、officecli 校验、pandoc/openpyxl/
+  pdftotext 解析、Quick Look/pdftoppm 渲染；见 `office-v11/`。
+
+**Falsifiability**
+
+```
+# K 不写 Deep intent
+FAIL S26: expected 10 intents / request hash missing
+# L judge 只带 hash 不带 V2 claims
+FAIL S26: judge payload snapshot_sha256/claims
+# M 撤回的 X 复活
+FAIL S26 body/browser preview/PDF no-X assertions
+# N baseline 无业务事实
+FAIL S26 baseline 5000/165/refs/checks
+# O 拒绝的 recovery 仍写 manifest
+FAIL test_unknown_intent_refuses_recovery_without_respawn: runner pid changed
+# P Standard 生产 evaluator 误标 injected
+FAIL S26 manifest review.evidence_domain_source == "http_api"
+```
+
+**最终全量**：见 `final-report.md`；本文件不预先写 PASS。

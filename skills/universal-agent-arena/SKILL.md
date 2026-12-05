@@ -50,6 +50,15 @@ Ask only for missing items that change execution. Do not invent task scope or in
 - On WAITING, authentication, permission denial, timeout, integrity failure, or cleanup uncertainty: mark BLOCKED/FAILED, preserve evidence, and do not retry automatically.
 - Phase C (V2.5): six strategies — `direct` (single execution + deterministic verification), `review` (1+1), `race` (independent), `debate` (reuses Deep), `team` (subtasks, never ranked), `hybrid` (same-baseline sub-races only). CLI `arena plan --task T --input I --strategy S --review-depth D` previews the frozen plan (same hash as Web/Skill); `arena packs` lists built-in packs; `arena escalate run_id --reason R --trigger T` records a versioned escalation.
 
+## V3.0 workbench and delivery (Phase R follow-up)
+
+- **Review depth**: `Deep` is implemented; it requires one of `review`, `debate`, `team`, `hybrid`. Without a configured `http_api` judge adapter the chain stays `INCOMPLETE` with the real reason — never fabricate scores. Endpoint/credential come only from the named env vars; external egress needs explicit authorization.
+- **ClaimSnapshot is the only claim source**: evidence page shows the frozen v1/v2 claims, real anchors, L1–L4 checks and counter-evidence; a decision is versioned (`expected_snapshot_sha256`, `base_version`, idempotency key) and produces a new version. Never fall back to `workers/*`.
+- **Delivery**: only `READY` versions with matching artifact hashes export. The Web can execute a Document delivery and export Word/Excel/PDF/Markdown/JSON; old/superseded/tampered versions are refused by the server. Build apply remains CLI-only.
+- **Agent view**: `requested`, `configured` and `observed` are separate facts; `observed` only comes from a real attempt envelope. No commands, credentials or private paths in the payload.
+- **Pack**: preview (manifest/hash/permissions/warnings) → confirm → atomic registration → task use; unregistered/tampered packs are never labelled verified.
+- **Browser acceptance**: `tests/browser/` is the reproducible seven-page Playwright flow (`npm ci --offline && node run_workbench.mjs`); S26 additionally opens the SAME synthetic run's delivery page and downloads PDF. Synthetic data proves the software chain, not model quality. Real model/Windows/human items remain BLOCKED_EXTERNAL until actually executed.
+
 ## References
 
 - [Task brief](references/task-brief.md)

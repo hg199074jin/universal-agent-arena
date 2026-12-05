@@ -250,3 +250,11 @@
 
 - 合并 main（Windows 真机工作流）；results.py 冲突按交接原则解决；修复解冲突遗留的 SyntaxError；
   main 回归用例补 v3 `cleanup_verified`。五项修复就位，全量 631 OK（skipped=2）。
+
+## Phase R follow-up V0–V11（2026-12-05）
+
+- 旧 `5b570b7` 自报 CODE PASS 被外部复审重新打开；按 `docs/implementation/phase-r-followup/` 的 09–12 竖切片完成 V0–V11。
+- V1–V10 分别交付权威事务/协议/基线/Deep/授权/Build/指标/三臂/Pack/证据交付/Agent/浏览器；每片有实际 RED→GREEN、生产入口和业务产物。
+- V11 交付 S26 生产 runner 合成审计全链（Standard+Deep 真实 loopback server、V2→READY→Word+浏览器 PDF、oracle 三臂含真实 V1 CLI）、S27 Office/长文实际渲染、S28 最终回归/台账/独立终审。
+- 证据与未决：[phase-r-followup/final-report.md](../phase-r-followup/final-report.md)、[acceptance-evidence.md](../phase-r-followup/acceptance-evidence.md)、[unresolved.md](../phase-r-followup/unresolved.md)。
+- 真实模型/Windows/人工项仍 BLOCKED_EXTERNAL；未自动合并 main、未 force push、未部署。

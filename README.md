@@ -61,6 +61,8 @@ python3 scripts/arena.py start \
 - [CLI、Magpie 与 Orca 兼容性研究](docs/research/runtime-and-orca-compatibility.md)
 - [审阅意见裁定与修改记录](docs/reviews/2026-12-01-design-review-resolution.md)
 - [Phase 0 本机预检报告](docs/validation/local-preflight.md)
+- [Phase R follow-up 最终报告](docs/validation/phase-r-followup/final-report.md)
+- [Phase R follow-up 验收证据索引](docs/validation/phase-r-followup/acceptance-evidence.md)
 
 ## 重要设计决定
 
@@ -81,6 +83,8 @@ python3 scripts/arena.py start \
 ✅ 模型预检（preflight）：默认**只读校验**各 CLI 默认模型/思考强度并报告差异（不写全局文件，差异阻断启动）；用户明确授权后 `preflight --repair` 才执行加锁、备份、原子写与回读校验。可选按 `agents.<name>.model/effort` 在运行时显式传参。详见 [使用说明](docs/usage.md)。
 
 V3.0（Phase A–F）：追加式事件日志（hash 链/伴生锁/恢复）、catalog 注册与墓碑、SQLite 派生索引幂等重建、遥测分轨、Run/Attempt/BlindState 状态机、稳定匿名槽、单槽取消/重跑、一次性交换码认证、七页本地 Web 工作台（任务/评审/证据/交付/选手/Task Pack/历史）、六策略矩阵（direct/review/race/debate/team/hybrid）、Task Pack DAG、黄金集两步人工门禁、Track/试验、cohort 去重指标、de-identified 报告导出与备份恢复、`doctor` 诊断。真实 Mac CLI/HTTP 契约全链路通过；Windows 真机项（本机无环境）BLOCKED 如实记录。
+
+Phase R follow-up（2026-12-05）：在 V3 上完成 V0–V11 竖切片——内容基线 v2、真实 Standard/Deep 协议与证据修正、跨进程预算/CAS/intent、scoped 授权与 Build winner binding、trial/cohort 指标、真实 V1 三臂、两阶段 Pack、ClaimSnapshot 证据工作台与 READY 交付、Agent 生效视图、仓库内 Playwright 七页验收，以及 S26 合成审计全链（生产 runner→local protocol server→V2→交付→oracle→三臂→同一 run 浏览器导出）和 S27 Office/长文实际渲染。证据台账与外部阻断见 [Phase R follow-up 最终报告](docs/validation/phase-r-followup/final-report.md)；真实模型/Windows/人工项仍按 BLOCKED_EXTERNAL 分列，未冒充通过。
 
 Linux、Orca 适配器暂缓。Track/Trial 黄金集、指标与报告导出（D 阶段）已实现。
 

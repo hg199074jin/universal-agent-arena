@@ -479,6 +479,7 @@ def run_review(
     budgets: dict[str, Any] | None = None,
     evaluator: Any = None,
     evaluator_reason: str | None = None,
+    evaluator_source: str | None = None,
     ledger: Any = None,
     run: Any = None,
 ) -> dict[str, Any]:
@@ -488,7 +489,12 @@ def run_review(
     evidence resolution complete, an actual evaluator answer covering every
     required claim, and no unresolved citation that the model claimed to
     support. Any missing piece is ``REVIEW_INCOMPLETE`` with the real reason.
+
+    ``evaluator_source`` lets the production runner state that the evaluator it
+    resolved actually came from ``http_api``; an injected test double stays
+    ``injected`` (the label describes provenance, not truth).
     """
+    source_override = evaluator_source
     run_dir = Path(run_dir)
     # R06: budgets come from the FROZEN RUN config, never a fresh default —
     # a run configured with tighter caps must not silently get defaults.
@@ -529,7 +535,9 @@ def run_review(
     if evaluator is None:
         evaluator, evaluator_reason = _resolve_evaluator(run_dir, run=run, ledger=ledger)
     if evaluator is not None:
-        if injected:
+        if source_override:
+            evaluator_source = source_override
+        elif injected:
             evaluator_source = "injected"
         elif evaluator_reason is None:
             evaluator_source = "http_api"

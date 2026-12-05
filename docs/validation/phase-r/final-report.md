@@ -163,3 +163,18 @@ I5 生产载荷不含证据内容（真实模型引用全部"未验证"）。全
   未降标准——这些需操作员授权/真机执行，不属于代码整改可关闭范围。
   按 08-acceptance-matrix 门禁：R6 的 "Gate R CODE PASS" 成立；原 Gate F
   必选真实项全部通过前 **不得宣告 FULL PASS**。
+
+## Phase R follow-up 状态指针（2026-12-05，不改写上文历史事实）
+
+上文 `5b570b7` 的 CODE PASS 自报已被外部复审（`b70b215`）重新打开。随后的
+Phase R follow-up 按 `docs/implementation/phase-r-followup/` 的 09–12 竖切片
+完成 V0–V11 整改；新的证据台账、28 项追加验收、外部阻断和最终独立终审结论见：
+
+- [phase-r-followup/final-report.md](../phase-r-followup/final-report.md)
+- [phase-r-followup/progress.md](../phase-r-followup/progress.md)
+- [phase-r-followup/acceptance-evidence.md](../phase-r-followup/acceptance-evidence.md)
+- [phase-r-followup/review.md](../phase-r-followup/review.md)
+
+本文件上文的 20 项/50 项历史状态与提交序列保留，不因新报告而回溯改写；新的
+Gate R 结论只以 follow-up 的最终代码 SHA 和独立终审为准。真实模型/Windows/
+人工项仍为 BLOCKED_EXTERNAL，不能由本指针推断为 FULL PASS。

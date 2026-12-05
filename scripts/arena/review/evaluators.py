@@ -553,10 +553,14 @@ class HttpJudgeEvaluator:
     supports_correction = True
     supports_chief = True
 
-    def __init__(self, adapter, *, run=None, ledger=None) -> None:
+    def __init__(self, adapter, *, run=None, ledger=None, charge_budget: bool = True) -> None:
         self.adapter = adapter
         self.run = run
         self.ledger = ledger
+        # The Deep orchestrator charges each logical role before it calls the
+        # evaluator; passing charge_budget=False still records the durable
+        # EXTERNAL_INTENT but avoids charging the same call twice.
+        self.charge_budget = charge_budget
 
     def __call__(self, *, role: str | None = None, kind: str = "judge", run_dir: Path | None = None,
                  **payload: Any) -> dict:
@@ -597,6 +601,7 @@ class HttpJudgeEvaluator:
         if self.run is not None and self.ledger is not None:
             call_kwargs["ledger"] = self.ledger
             call_kwargs["run"] = self.run
+            call_kwargs["charge_budget"] = self.charge_budget
         envelope = self.adapter.judge(**call_kwargs)
         status = getattr(envelope, "status", "SUCCESS")
         if status != "SUCCESS":
@@ -619,6 +624,7 @@ def resolve_judge_evaluator(
     *,
     run: Any = None,
     ledger: Any = None,
+    charge_budget: bool = True,
 ) -> tuple[Any, str | None]:
     """Build the production evaluator from ``config.http_api``, or explain why not.
 
@@ -638,4 +644,6 @@ def resolve_judge_evaluator(
         adapter = HttpApiAdapter(config)
     except HttpApiError as exc:
         return None, f"http_api judge adapter unavailable: {exc}"
-    return HttpJudgeEvaluator(adapter, run=run, ledger=ledger), None
+    return HttpJudgeEvaluator(
+        adapter, run=run, ledger=ledger, charge_budget=charge_budget,
+    ), None

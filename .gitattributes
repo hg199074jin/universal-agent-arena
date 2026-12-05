@@ -1,0 +1,5 @@
+# Review artifacts are binary; never apply text whitespace rules to them.
+*.pdf binary
+*.docx binary
+*.xlsx binary
+*.png binary

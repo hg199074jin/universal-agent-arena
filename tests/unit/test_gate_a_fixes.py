@@ -600,9 +600,18 @@ class AttemptImmutabilityTests(unittest.TestCase):
             self.assertIn(
                 run.manifest["workers"]["claude"]["status"], {"PENDING", "STARTING", "RUNNING"}
             )
+            original_runner_pid = run.manifest["runner"]["pid"]
             with self.assertRaises(runner_module.RunRecoveryError) as ctx:
                 runner_module.run_existing(self.root, run_id)
             self.assertIn("no auto-resend", str(ctx.exception))
+            # A declined recovery must not claim the run: the manifest still
+            # points at the real (dead) runner, and no SIGTERM handler was
+            # installed in this caller. This is what makes the subsequent
+            # cancel target the runner instead of the caller's process group.
+            self.assertEqual(
+                runner_module.load_run(self.root, run_id).manifest["runner"]["pid"],
+                original_runner_pid,
+            )
             runner_module.cancel_run(self.root, run_id)
         finally:
             os.environ.pop("FAKE_SLEEP_SECONDS", None)

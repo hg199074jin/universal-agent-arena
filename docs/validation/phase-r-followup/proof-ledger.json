@@ -108,19 +108,32 @@
       "test_ids": [
         "S07"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED_S07",
+      "automated_status": "S07_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 0,
-      "code_sha": null,
+      "code_sha": "PENDING_FINAL_SHA",
       "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
+      "green_evidence": [
+        "tests/unit/review/test_followup_v4_deep_delivery.py::test_v1_snapshot_is_materialised_with_real_content_and_hash",
+        "tests/unit/review/test_followup_v4_deep_delivery.py::test_v2_withdraws_x_and_accepts_only_verified_new_claim_y",
+        "tests/unit/review/test_followup_v4_deep_delivery.py::test_judge_and_correction_receive_the_snapshot_not_the_worker_glob",
+        "tests/e2e/test_s26_full_chain.py"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/review/claims.py::snapshot_v1/snapshot_v2/load_snapshot",
+        "scripts/arena/review/deep.py::run_deep_review/_consolidated_correction/_run_challengers/_arbitrate_disputes"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/review/evaluators.py::HttpJudgeEvaluator (judge payload carries snapshot_sha256 and claims)"
+      ],
+      "business_output_refs": [
+        "review/claims/v2.json: previous_sha256==v1, X withdrawn, O2 amount=165.00",
+        "judge requests in S26 carry v2.snapshot_sha256 and revised claims"
+      ],
       "reviewer": null,
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "re-verify at final SHA; independent review pending"
     },
     {
       "finding": "F-R05",
@@ -133,40 +146,48 @@
         "S10",
         "S11"
       ],
-      "code_status": "PARTIAL_FR05a_S10_S11_GREEN__FR05b_READER_RACE_FIXED",
-      "automated_status": "S10_S11_GREEN_S08_S09_NOT_RUN",
+      "code_status": "PASS_AUTOMATED_S08_S09_S10_S11",
+      "automated_status": "S08_S09_S10_S11_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 1,
-      "code_sha": "d8431d8",
+      "code_sha": "PENDING_FINAL_SHA",
       "red_evidence": [
         "red-green.md#F-R05a-S10"
       ],
       "green_evidence": [
+        "tests/unit/review/test_followup_v4_deep_delivery.py::test_single_accuracy_number_is_not_a_legal_score",
+        "tests/unit/review/test_followup_v4_deep_delivery.py::test_full_valid_scores_with_real_rubric_are_accepted",
+        "tests/unit/review/test_phase_r_r08_real_review.py::test_chief_arbitration_is_evidence_based_not_majority_vote",
+        "tests/unit/review/test_phase_r_r08_real_review.py::test_chief_resolution_without_verifiable_evidence_is_unresolved",
         "tests/unit/runtime/test_followup_s11_external_tickets.py",
-        "tests/unit/runtime/test_reader_liveness_race.py"
+        "tests/e2e/test_s26_full_chain.py"
       ],
       "producer_artifact_refs": [
-        "scripts/arena/runner.py::refresh_run_state"
+        "scripts/arena/review/baseline.py::judge_review/ScoreError",
+        "scripts/arena/review/deep.py::_arbitrate_disputes",
+        "scripts/arena/runtime/tickets.py::reserve_external_call"
       ],
       "consumer_evidence_refs": [
-        "scripts/arena/runner.py::status_run / wait_run"
+        "scripts/arena/review/evaluators.py::HttpJudgeEvaluator",
+        "scripts/arena/runner.py::resolve_judge_evaluator (Deep charge_budget=False)"
       ],
       "business_output_refs": [
-        "run survives stale reader probe (AWAITING_JUDGE preserved)"
+        "review/judges/*.json: 4 judges x full rubric dimensions",
+        "S26: 4 judge requests consume V2; 8 Deep intents reserved={} before requests"
       ],
       "reviewer": "self (pending independent review at final SHA)",
       "blocker": null,
-      "next_action": "S08/S09 (Deep+delivery real calls) belong to V4",
+      "next_action": "re-verify at final SHA; independent review pending",
       "subitems": [
         {
           "id": "F-R05",
           "scope": "rubric/arbitration",
-          "status": "TODO"
+          "status": "GREEN_S08_S09"
         },
         {
           "id": "F-R05a",
-          "scope": "cross-process budget",
-          "status": "GREEN_S10_S11"
+          "scope": "cross-process budget/intent",
+          "status": "GREEN_S10_S11_AND_DEEP_INTENT"
         }
       ]
     },
@@ -529,23 +550,33 @@
       "test_ids": [
         "S12"
       ],
-      "code_status": "PARTIAL_S12_GREEN",
-      "automated_status": "PARTIAL",
+      "code_status": "PASS_AUTOMATED_S12",
+      "automated_status": "S12_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 0,
-      "code_sha": null,
+      "code_sha": "3aa015f",
       "red_evidence": [
         "red-green.md#F-R14-S12"
       ],
       "green_evidence": [
-        "tests/unit/runtime/test_followup_s12_stream_cas.py"
+        "tests/unit/runtime/test_followup_s12_stream_cas.py::test_two_os_processes_same_version_append_at_most_once",
+        "tests/unit/runtime/test_followup_s12_stream_cas.py::test_replay_returns_original_even_when_version_moved",
+        "tests/security/test_web_v9_evidence.py::test_a_decision_is_versioned_idempotent_and_evented"
       ],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
+      "producer_artifact_refs": [
+        "scripts/arena/runtime/events.py::append (CAS)",
+        "scripts/arena/runtime/lifecycle.py::transition_run"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/web/app.py::_decisions_impl",
+        "scripts/arena/delivery/version.py::create_decision"
+      ],
+      "business_output_refs": [
+        "two independent OS processes append one version; replay returns original; Web decision 201 then idempotent replay"
+      ],
       "reviewer": null,
       "blocker": null,
-      "next_action": "S12 stream CAS green; Web/CLI mutation routes must pass expected_version through (next)"
+      "next_action": "re-verify at final SHA; independent review pending"
     },
     {
       "finding": "F-R15",
@@ -555,19 +586,32 @@
       "test_ids": [
         "S13"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED_S13",
+      "automated_status": "S13_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 0,
-      "code_sha": null,
+      "code_sha": "PENDING_FINAL_SHA",
       "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
+      "green_evidence": [
+        "tests/unit/web/test_phase_r_r13_r14.py::test_scoped_grant_is_read_only_for_writes",
+        "tests/unit/web/test_phase_r_r13_r14.py::test_grant_never_widens_to_other_runs",
+        "tests/unit/web/test_phase_r_r13_r14.py::test_scoped_session_cannot_create_runs_or_write_instance_state",
+        "tests/security/test_web_v9_delivery.py"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/web/auth.py::SessionRegistry.grant_run",
+        "scripts/arena/web/app.py::_require_authorized"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/web/app.py::_require_instance_write",
+        "scripts/arena/delivery/build_apply.py"
+      ],
+      "business_output_refs": [
+        "scoped session sees only its runs; write 403; Document write only in full session; Build apply Web 403 CLI-only"
+      ],
       "reviewer": null,
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "re-verify at final SHA; independent review pending"
     },
     {
       "finding": "F-R16",
@@ -609,18 +653,29 @@
   "cross_cutting": [
     {
       "test_id": "S26",
-      "status": "NOT_RUN",
-      "evidence_refs": []
+      "status": "PASS_AUTOMATED",
+      "evidence_refs": [
+        "tests/e2e/test_s26_full_chain.py",
+        "docs/validation/phase-r-followup/v11-full-chain-and-final-review.md",
+        "docs/validation/phase-r-followup/browser-v11/run.log"
+      ]
     },
     {
       "test_id": "S27",
-      "status": "NOT_RUN",
-      "evidence_refs": []
+      "status": "PARTIAL_EXTERNAL",
+      "evidence_refs": [
+        "tests/e2e/test_s27_office_bundle.py",
+        "docs/validation/phase-r-followup/office-v11/render-status.json",
+        "docs/validation/phase-r-followup/unresolved.md"
+      ]
     },
     {
       "test_id": "S28",
-      "status": "NOT_RUN",
-      "evidence_refs": []
+      "status": "PENDING_REVIEW",
+      "evidence_refs": [
+        "docs/validation/phase-r-followup/final-report.md",
+        "docs/validation/phase-r-followup/review.md"
+      ]
     }
   ],
   "baseline": {
@@ -877,41 +932,41 @@
       "failures": 0,
       "errors": 0,
       "test_ids": [
-          "S22",
-          "S23"
+        "S22",
+        "S23"
       ],
       "producer_artifact_refs": [
-          "scripts/arena/web/app.py::_claims_payload/_deliveries_impl/_send_export_download",
-          "scripts/arena/delivery/version.py::create_decision/mark_delivery_ready",
-          "scripts/arena/delivery/synthesis.py::assemble_delivery/build_delivery",
-          "scripts/arena/delivery/export.py::export_delivery",
-          "scripts/arena.py::deliver"
+        "scripts/arena/web/app.py::_claims_payload/_deliveries_impl/_send_export_download",
+        "scripts/arena/delivery/version.py::create_decision/mark_delivery_ready",
+        "scripts/arena/delivery/synthesis.py::assemble_delivery/build_delivery",
+        "scripts/arena/delivery/export.py::export_delivery",
+        "scripts/arena.py::deliver"
       ],
       "business_output_refs": [
-          "browser evidence: snapshot v1; A:F001 5000.00; P001/P002 row context; L1-L4 verified; amend v2",
-          "browser delivery: v1/v2 READY; v1 SUPERSEDED; stale export EXPORT_REFUSED",
-          "downloaded docx/pdf hashes match records; pandoc/openpyxl/pdftotext read P001/P002/5000.00"
+        "browser evidence: snapshot v1; A:F001 5000.00; P001/P002 row context; L1-L4 verified; amend v2",
+        "browser delivery: v1/v2 READY; v1 SUPERSEDED; stale export EXPORT_REFUSED",
+        "downloaded docx/pdf hashes match records; pandoc/openpyxl/pdftotext read P001/P002/5000.00"
       ],
       "red_evidence": [
-          "worker-glob claims fallback, fake claims_preview, no decision idempotency",
-          "DRAFT export, caller-dict rendering, invalid docx/xlsx, HTML PDF, no download endpoint"
+        "worker-glob claims fallback, fake claims_preview, no decision idempotency",
+        "DRAFT export, caller-dict rendering, invalid docx/xlsx, HTML PDF, no download endpoint"
       ],
       "green_evidence": [
-          "tests/security/test_web_v9_evidence.py",
-          "tests/security/test_web_v9_delivery.py",
-          "tests/unit/delivery/test_export.py",
-          "docs/validation/phase-r-followup/v9-evidence-delivery.md"
+        "tests/security/test_web_v9_evidence.py",
+        "tests/security/test_web_v9_delivery.py",
+        "tests/unit/delivery/test_export.py",
+        "docs/validation/phase-r-followup/v9-evidence-delivery.md"
       ],
       "defects_found_and_fixed": [
-          "claims projected from raw worker glob when no snapshot existed",
-          "decision replay returned 409 instead of the original record",
-          "exports could render unvalidated/in-memory content and DRAFT versions",
-          "docx/xlsx packages unreadable; PDF was HTML",
-          "no authenticated, hash-checked download or version inventory"
+        "claims projected from raw worker glob when no snapshot existed",
+        "decision replay returned 409 instead of the original record",
+        "exports could render unvalidated/in-memory content and DRAFT versions",
+        "docx/xlsx packages unreadable; PDF was HTML",
+        "no authenticated, hash-checked download or version inventory"
       ],
       "red_check": "seven guards removed one by one; each removal failed its own test (see red-green.md#V9)",
       "reviewer": "self (independent review at final SHA pending)",
-            "recorded_at": "2026-12-05"
+      "recorded_at": "2026-12-05"
     },
     "V10": {
       "commit": "63fd8d9",
@@ -957,7 +1012,35 @@
       "red_check": "three V10 guards removed; each failed its own unit/browser assertion (see red-green.md#V10)",
       "reviewer": "self (independent review at final SHA pending)",
       "recorded_at": "2026-12-05"
+    },
+    "V11": {
+      "commit": "PENDING_FINAL_SHA",
+      "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
+      "ran": 987,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0,
+      "test_ids": [
+        "S26",
+        "S27",
+        "S28"
+      ],
+      "browser_exit_code": 0,
+      "browser_run": "20261205-092717-2746b753",
+      "producer_artifact_refs": [
+        "scripts/arena/runner.py (review/Deep production path)",
+        "scripts/arena/runtime/tickets.py::reserve_external_call(charge_budget=False)",
+        "tests/e2e/test_s26_full_chain.py",
+        "tests/e2e/test_s27_office_bundle.py"
+      ],
+      "business_output_refs": [
+        "S26: Standard+Deep over real loopback server; V2 consumed by judges; READY delivery; browser PDF 5000/165; A/B/C with real V1",
+        "S27: 81-claim docx/xlsx/pdf parsed + rendered; 9 PDF pages; fonts reported not embedded",
+        "V11 browser: PASS, wordSha 6d1dd219..., pdfSha c47abcdf..."
+      ],
+      "blocker": null,
+      "recorded_at": "2026-12-05",
+      "next_action": "final SHA backfill + independent review"
     }
   }
 }
-

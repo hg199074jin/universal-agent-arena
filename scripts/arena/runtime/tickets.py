@@ -81,6 +81,7 @@ def reserve_external_call(
     config_fingerprint: str | None = None,
     authorized_scope_ref: str | None = None,
     counters: dict[str, int] | None = None,
+    charge_budget: bool = True,
 ) -> ExternalTicket:
     """Atomically reserve budget AND record the durable intent BEFORE the call.
 
@@ -91,6 +92,12 @@ def reserve_external_call(
       1. reserve the caller-declared counters on the shared ledger (cross-process
          safe, re-reads under an OS lock) — this is the authoritative budget;
       2. append EXTERNAL_INTENT with the same operation_id and request hash.
+
+    ``charge_budget=False`` is for an orchestrator (the Deep chain) that has
+    already charged this logical call to the same ledger before calling the
+    adapter. The durable INTENT is still recorded with an empty reservation —
+    the request never leaves without evidence — while the budget is not
+    silently double-charged.
 
     If step 2 fails, the reservation is released only when we can prove the
     request was never sent (it never was — we have not left this function), so
@@ -134,7 +141,8 @@ def reserve_external_call(
             )
 
     try:
-        ledger.record(**counters)
+        if charge_budget:
+            ledger.record(**counters)
     except BudgetError:
         raise
 
@@ -144,7 +152,7 @@ def reserve_external_call(
         stage=stage,
         kind=kind,
         request_sha256=request_hash,
-        reserved=counters,
+        reserved=counters if charge_budget else {},
         deadline_utc=deadline,
         config_fingerprint=config_fingerprint,
         authorized_scope_ref=authorized_scope_ref,
