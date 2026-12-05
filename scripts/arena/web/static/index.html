@@ -85,10 +85,37 @@
     <section aria-labelledby="history-heading">
       <h2 id="history-heading">历史运行</h2>
       <p id="index-state" class="note"></p>
-      <button id="metrics-btn" type="button">加载评测指标（cohort 分列，样本量/未知覆盖可见）</button>
+      <button id="metrics-btn" type="button">加载评测指标（cohort 分列，分母/来源/样本可展开）</button>
       <section id="history-metrics" hidden>
-        <h3>评测指标（cohort 分列，未知如实）</h3>
-        <pre id="metrics-panel"></pre>
+        <h3>评测指标（每个 cohort 的真实数据；未知如实显示）</h3>
+        <div id="cohort-cards"></div>
+        <h4>Agent 画像（点击“样本”展开每次评测的溯源）</h4>
+        <table>
+          <thead>
+            <tr>
+              <th>Agent</th><th>比较键</th><th>评测/完整</th><th>TP</th><th>FP</th>
+              <th>FN</th><th>Precision</th><th>Recall</th><th>独有贡献</th>
+              <th>尝试(失败)</th><th>耗时/Token</th><th>成本</th><th>正式胜率</th><th>样本</th>
+            </tr>
+          </thead>
+          <tbody id="profiles-body"></tbody>
+        </table>
+        <h4>正式排名（仅完整比较键 + 完整评测样本 ≥ 30）</h4>
+        <table>
+          <thead><tr><th>排名</th><th>Agent</th><th>比较键</th><th>Precision</th><th>可评样本</th><th>未排名原因</th></tr></thead>
+          <tbody id="leaderboard-body"></tbody>
+        </table>
+        <h4>趋势（比较键 + 周；缺维度不混桶）</h4>
+        <table>
+          <thead><tr><th>周</th><th>比较键</th><th>样本/完整</th><th>TP</th><th>FP</th><th>FN</th><th>耗时/Token</th><th>成本</th><th>备注</th></tr></thead>
+          <tbody id="trends-body"></tbody>
+        </table>
+        <h4>限制与未知（为什么某些数字不可给）</h4>
+        <ul id="limitations-list"></ul>
+        <details>
+          <summary>原始 JSON（与 CLI/导出同一口径，仅供核查）</summary>
+          <pre id="metrics-panel"></pre>
+        </details>
       </section>
       <table>
         <thead><tr><th>Run</th><th>状态</th><th>类型</th><th>最后序号</th></tr></thead>

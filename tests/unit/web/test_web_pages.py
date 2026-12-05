@@ -76,6 +76,20 @@ class SevenPageStructureTests(unittest.TestCase):
         self.assertIn("renderAgents", js)
         self.assertIn("renderPacks", js)
 
+    def test_history_page_renders_real_tables_not_only_json(self):
+        # S17: profiles/leaderboard/trends must be rendered with denominators and
+        # an expandable sample provenance — a raw JSON dump is not the UI.
+        html = INDEX.read_text(encoding="utf-8")
+        for element_id in ("cohort-cards", "profiles-body", "leaderboard-body",
+                           "trends-body", "limitations-list"):
+            self.assertIn(f'id="{element_id}"', html, f"missing container: {element_id}")
+        js = APP_JS.read_text(encoding="utf-8")
+        self.assertIn("function renderMetrics", js)
+        self.assertIn("cohort.profiles", js)
+        self.assertIn("profile.samples", js)
+        self.assertIn("bucket.unknown_dimensions", js)
+        self.assertIn("detailRow.hidden = !detailRow.hidden", js)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -224,7 +224,10 @@ class HistoryMetricsTests(WebHarness):
         # 1.1: S15 changed the metric SEMANTICS (per-evaluation units, explicit
         # completion, FP = confirmed false claims only), so the version moves
         # with the formula — a 1.0 and a 1.1 number are not comparable.
-        self.assertEqual(body["cohorts"][0]["metric_definition_version"], "1.1")
+        # 1.2: S17 added real profiles/leaderboard/trends and moved the ranking
+        # gate onto evaluable samples, so the payload is not a 1.1 payload; the
+        # assertion reads the module constant below.
+        self.assertEqual(body["cohorts"][0]["metric_definition_version"], "1.2")
         cohort = body["cohorts"][0]
         self.assertIn("tp", cohort)
         self.assertIn("fp", cohort)

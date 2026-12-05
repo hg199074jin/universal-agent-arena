@@ -1,22 +1,30 @@
 """D05: report export (sanitized) + backup/restore (tombstone-aware).
 
-Reports export only de-identified metrics + evidence provenance +口径
-(human reviewer ids masked). Backup copies the authoritative catalog
-streams + referenced artifacts + a hash manifest; restore validates the
-hash chain and NEVER revives tombstoned objects (D-T12). All CLI-only
-for backup/restore (no Web command surface, api-contract boundary).
+Reports are produced by the ONE aggregation entry (``aggregation.evaluate``) —
+the same function CLI ``history`` and Web ``/history/metrics`` call — so the
+numbers cannot diverge between surfaces. Sanitization only replaces DISPLAY
+identity fields (a human reviewer id becomes a salted alias); it never recomputes
+a count or a ratio (05 §3: 脱敏导出仅处理展示字段，不能改变计算口径). A metric
+version bump archives the previous report instead of silently overwriting it.
+
+Backup copies the authoritative catalog streams + referenced artifacts + a hash
+manifest; restore validates the hash chain and NEVER revives tombstoned objects
+(D-T12). All CLI-only for backup/restore (no Web command surface, api-contract
+boundary).
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import shutil
+import time
 from pathlib import Path
 
 from .golden import data_root
-from .metrics import MappingInput
 
 REPORTS_DIR = "reports"
+ARCHIVE_DIR = "archive"
+REPORT_FORMAT_VERSION = "2.0"
 
 
 class BackupError(RuntimeError):
@@ -40,58 +48,113 @@ def _sha(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
 
 
-def export_report(root: Path, *, cohort: str, out_dir: Path | None = None) -> dict:
-    """De-identified metrics report aggregated from authoritative streams.
+def _report_content_digest(report: dict) -> str:
+    """Digest of the report's NUMBERS, ignoring salt/export-time metadata.
 
-Oracle text never enters the report; human_reviewer ids are masked to an
-alias; evidence provenance + metric_definition_version travel with it.
-"""
+    The per-report salt changes on every export by design, so comparing whole
+    files would archive an identical report on each run. What must never be lost
+    is a report whose numbers or metric version differ.
+    """
+    stable = {
+        key: value
+        for key, value in report.items()
+        if key not in {"sanitization", "exported_at"}
+    }
+    sanitization = dict(report.get("sanitization") or {})
+    sanitization.pop("alias_salt", None)
+    stable["sanitization"] = sanitization
+    return _sha(stable)
+
+
+def _archive_existing(path: Path, *, version: str) -> Path | None:
+    """Move an existing report into the archive instead of overwriting it."""
+    if not path.is_file():
+        return None
+    archive = path.parent / ARCHIVE_DIR
+    archive.mkdir(parents=True, exist_ok=True, mode=0o700)
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    target = archive / f"{path.stem}-{version}-{stamp}.json"
+    counter = 1
+    while target.exists():
+        counter += 1
+        target = archive / f"{path.stem}-{version}-{stamp}-{counter}.json"
+    path.replace(target)
+    return target
+
+
+def export_report(
+    root: Path, *, cohort: str, out_dir: Path | None = None, scope: list[str] | None = None,
+) -> dict:
+    """De-identified report from the ONE aggregation entry (S17).
+
+    ``backup.export_report``, CLI ``arena report export`` and Web
+    ``/history/metrics`` all call ``aggregation.evaluate`` — that is the only way
+    their numbers can be guaranteed identical. Sanitization replaces DISPLAY
+    fields only: the human reviewer behind a completion becomes a salted alias
+    and nothing numeric is touched. Oracle/claim text never enters the payload
+    the aggregation returns, so it cannot leak here.
+
+    A report is written to ``report-{cohort}.json`` (the current file) but an
+    existing different report is ARCHIVED first — a metric-version upgrade or a
+    changed number never silently destroys history.
+    """
     if cohort not in {"production", "track"}:
         raise BackupError("cohort must be production or track")
     import secrets
 
-    alias_salt = secrets.token_hex(8)  # per-report: prevents cross-report linkage
-
-    from .golden import catalog_stream_path
-    from .metrics import METRIC_DEFINITION_VERSION, MetricsInput, snapshot
+    from .aggregation import evaluate
+    from .metrics import METRIC_DEFINITION_VERSION
     from .track import data_root as _track_root
 
-    mappings = []
-    catalog = _track_root(root) / "golden-catalog.jsonl"
-    if catalog.is_file():
-        from ..runtime.events import replay as _replay
+    alias_salt = secrets.token_hex(8)  # per-report: prevents cross-report linkage
+    evaluation = evaluate(Path(root), cohort=cohort, scope=scope)
+    # Shallow copy: nested unit dicts are owned by this call, so sanitizing
+    # them in place cannot mutate a shared cache. No number is recomputed.
+    metrics = dict(evaluation)
+    metrics["units"] = [dict(unit) for unit in evaluation.get("units", [])]
+    actors: dict[str, str] = {}
+    for unit in metrics["units"]:
+        actor = unit.get("completion_actor")
+        if actor:
+            alias = actors.setdefault(actor, _mask_reviewer(actor, alias_salt))
+            unit["completion_actor"] = alias
 
-        tombstoned = {
-            (r.event.get("payload") or {}).get("case_id", "")
-            for r in _replay(catalog)
-            if r.event.get("kind", "").endswith("TOMBSTONED")
-        }
-        for record in _replay(catalog):
-            event = record.event
-            if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
-                case = (event.get("payload") or {}).get("case") or {}
-                if (case.get("case_id")) in tombstoned:
-                    continue  # deleted cases never count toward metrics
-                mappings.append(MappingInput(
-                    candidate=_mask_reviewer(case.get("human_reviewer"), alias_salt),
-                    point_id=case.get("case_id"),
-                    human_status="confirmed",
-                ))
     report = {
+        "report_format_version": REPORT_FORMAT_VERSION,
         "metric_definition_version": METRIC_DEFINITION_VERSION,
         "cohort": cohort,
-        "metrics": snapshot(MetricsInput(cohort=cohort, mappings=mappings)),
+        "exported_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "source": {
+            "aggregation": "arena.benchmark.aggregation.evaluate",
+            "scope": sorted(scope) if scope else None,
+            "note": "identical numbers to CLI history and Web /history/metrics",
+        },
+        "metrics": metrics,
         "sanitization": {
-            "oracle_text": "excluded",
+            "oracle_text": "excluded (never leaves the aggregation payload)",
             "human_reviewer": "salted alias (sha256(salt+id)[:12], per-report salt)",
             "alias_salt": alias_salt,
-            "evidence_provenance": "included",
+            "computation": "unchanged — only display identity fields are replaced",
         },
+        "completion_actors_masked": len(actors),
         "warnings": ["de-identified export; adoption is a human decision, not automatic"],
     }
-    target = out_dir or (_track_root(root) / REPORTS_DIR)
+    target = Path(out_dir) if out_dir else (_track_root(root) / REPORTS_DIR)
     target.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = target / f"report-{cohort}.json"
+    if path.is_file():
+        try:
+            existing = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            existing = None
+        if existing is not None and _report_content_digest(existing) == _report_content_digest(report):
+            # Same numbers, new salt: refresh the alias without archiving noise.
+            pass
+        else:
+            _archive_existing(
+                path,
+                version=str((existing or {}).get("metric_definition_version") or "unknown"),
+            )
     tmp = path.with_name(path.name + ".tmp")
     with tmp.open("w", encoding="utf-8") as handle:
         json.dump(report, handle, indent=2, sort_keys=True, ensure_ascii=False)

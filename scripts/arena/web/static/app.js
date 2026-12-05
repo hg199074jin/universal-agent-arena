@@ -325,13 +325,12 @@ async function renderHistory(app) {
   app.appendChild(clone("history-template"));
   const metricsBtn = document.getElementById("metrics-btn");
   metricsBtn?.addEventListener("click", async () => {
+    document.getElementById("history-metrics").hidden = false;
     try {
       const metrics = await api("/api/v1/history/metrics");
-      document.getElementById("metrics-panel").textContent = JSON.stringify(metrics, null, 2);
-      document.getElementById("history-metrics").hidden = false;
+      renderMetrics(metrics);
     } catch (err) {
       document.getElementById("metrics-panel").textContent = `${err.code}: ${err.message}`;
-      document.getElementById("history-metrics").hidden = false;
     }
   });
   const body = document.getElementById("history-body");
@@ -362,6 +361,214 @@ async function renderHistory(app) {
   } catch (err) {
     note.textContent = `历史读取失败：${err.message}`;
   }
+}
+
+// S17: the history page renders the REAL aggregation output — cohort numbers
+// with their denominators, per-agent profiles whose samples can be expanded, the
+// formal leaderboard (including the reason a row was NOT ranked) and week
+// buckets. The raw JSON stays available for audit, but it is no longer the UI.
+function metricValue(value, digits = 3) {
+  if (value === null || value === undefined) return "N/A";
+  if (typeof value === "number") {
+    return Number.isInteger(value) ? String(value) : value.toFixed(digits);
+  }
+  return String(value);
+}
+
+function comparisonLabel(comparison, unknownDimensions = []) {
+  if (!comparison) return "unknown";
+  const order = [
+    ["config_fingerprint", "cfg"],
+    ["task_family", "family"],
+    ["race_type", "race"],
+    ["rule_version", "rule"],
+    ["track_version", "track"],
+    ["workspace_type", "workspace"],
+    ["strategy", "strategy"],
+  ];
+  return order.map(([key, label]) => {
+    const value = comparison[key];
+    return value ? `${label}: ${String(value).slice(0, 18)}` : `${label}: unknown`;
+  }).join(" · ");
+}
+
+function metricCell(text) {
+  return el("td", text);
+}
+
+function renderMetrics(metrics) {
+  const cards = document.getElementById("cohort-cards");
+  cards.replaceChildren();
+  for (const cohort of metrics.cohorts || []) {
+    const card = el("div", undefined, { class: "cohort-card" });
+    const quality = cohort.quality || {};
+    const counts = cohort.counts || {};
+    const coverage = quality.coverage || {};
+    card.appendChild(el("h4", `${cohort.cohort}（metric ${cohort.metric_definition_version}）`));
+    const list = el("ul");
+    const lines = [
+      `TP ${metricValue(quality.tp)} / FP ${metricValue(quality.fp)} / FN ${metricValue(quality.fn)}`,
+      `Precision ${metricValue(quality.precision)} · Recall ${metricValue(quality.recall)}（仅完整评测给 FN/Recall）`,
+      `评测单位 ${metricValue(counts.evaluations)}，其中完整 ${metricValue(counts.completed_evaluations)}`,
+      `Run ${metricValue(counts.runs)}（完成 ${metricValue(counts.runs_complete)} / 失败 ${metricValue(counts.failed)} / 未知 ${metricValue(counts.unknown)}）· 尝试 ${metricValue(counts.attempts)}`,
+      (counts.evaluations || 0) > 0
+        ? `覆盖：oracle ${metricValue(coverage.oracle_points)} 点，已裁定 ${metricValue(coverage.adjudicated_points)}，待核对 ${metricValue(coverage.pending_points)}，已失效 ${metricValue(coverage.invalidated_points)}`
+        : "覆盖：本 cohort 尚无评测单位（不借用另一 cohort 的样本）",
+      `状态：${cohort.status}${metrics.scoped ? "（本会话仅授权 Run，已按 scope 过滤）" : ""}`,
+    ];
+    for (const line of lines) list.appendChild(el("li", line));
+    card.appendChild(list);
+    cards.appendChild(card);
+  }
+
+  const profilesBody = document.getElementById("profiles-body");
+  profilesBody.replaceChildren();
+  let profileCount = 0;
+  for (const cohort of metrics.cohorts || []) {
+    for (const profile of cohort.profiles || []) {
+      profileCount += 1;
+      const row = el("tr");
+      row.appendChild(metricCell(profile.agent));
+      row.appendChild(metricCell(comparisonLabel(profile.comparison)));
+      row.appendChild(metricCell(`${profile.evaluations_total}/${profile.evaluable_samples}`));
+      row.appendChild(metricCell(metricValue(profile.tp)));
+      row.appendChild(metricCell(metricValue(profile.fp)));
+      row.appendChild(metricCell(metricValue(profile.fn)));
+      row.appendChild(metricCell(metricValue(profile.precision)));
+      row.appendChild(metricCell(metricValue(profile.recall)));
+      const unique = profile.unique_contribution || {};
+      row.appendChild(metricCell(`${metricValue(unique.unique_points)}/${metricValue(unique.denominator)}`));
+      const runtime = profile.runtime || {};
+      row.appendChild(metricCell(`${metricValue(runtime.attempts)}(${metricValue(runtime.attempts_failed)})`));
+      row.appendChild(metricCell(`${metricValue(runtime.duration_seconds)}s / ${metricValue(runtime.tokens)} tok`));
+      const cost = runtime.run_cost || {};
+      row.appendChild(metricCell(cost.status === "actual"
+        ? `${metricValue(cost.usd)} USD（run 级）`
+        : `${cost.status || "unknown"}（${metricValue(cost.unknown_runs)} run 未知）`));
+      const formal = profile.formal || {};
+      const formalReason = (formal.reason || []).join("/") || formal.status || "no_race";
+      row.appendChild(metricCell(formal.win_rate === null || formal.win_rate === undefined
+        ? `N/A（${formalReason}）`
+        : `${metricValue(formal.win_rate)}（${formal.wins}/${formal.decided}）`));
+      const samples = profile.samples || [];
+      const toggle = el("button", `样本 ${samples.length}`, { type: "button" });
+      const toggleCell = el("td");
+      toggleCell.appendChild(toggle);
+      row.appendChild(toggleCell);
+      profilesBody.appendChild(row);
+
+      const detailRow = el("tr");
+      detailRow.hidden = true;
+      const detailCell = el("td");
+      detailCell.colSpan = 14;
+      const table = el("table");
+      const head = el("tr");
+      for (const label of ["Run", "Trial/Attempt", "Case", "状态", "完整", "TP", "FP", "FN", "待核对", "周", "真实性"]) {
+        head.appendChild(el("th", label));
+      }
+      table.appendChild(head);
+      const detailBody = el("tbody");
+      for (const sample of samples) {
+        const sampleRow = el("tr");
+        sampleRow.appendChild(metricCell(sample.run_id || "unknown"));
+        sampleRow.appendChild(metricCell([sample.trial, sample.attempt_id].filter(Boolean).join(" / ") || "-"));
+        sampleRow.appendChild(metricCell(sample.case_id || "unknown"));
+        sampleRow.appendChild(metricCell(`${sample.status}（run ${sample.run_state || "unknown"}）`));
+        sampleRow.appendChild(metricCell(sample.complete ? "是" : "否"));
+        sampleRow.appendChild(metricCell(metricValue(sample.tp)));
+        sampleRow.appendChild(metricCell(metricValue(sample.fp)));
+        sampleRow.appendChild(metricCell(metricValue(sample.fn)));
+        sampleRow.appendChild(metricCell(metricValue(sample.pending_points)));
+        sampleRow.appendChild(metricCell(sample.week || "unknown"));
+        sampleRow.appendChild(metricCell(sample.synthetic ? "synthetic（测试）" : "真实"));
+        detailBody.appendChild(sampleRow);
+      }
+      if (!samples.length) {
+        const empty = el("tr");
+        const cell = el("td", "该画像尚无评测样本（只有启动，不算样本）。");
+        cell.colSpan = 11;
+        empty.appendChild(cell);
+        detailBody.appendChild(empty);
+      }
+      table.appendChild(detailBody);
+      detailCell.appendChild(table);
+      detailRow.appendChild(detailCell);
+      profilesBody.appendChild(detailRow);
+      toggle.addEventListener("click", () => { detailRow.hidden = !detailRow.hidden; });
+    }
+  }
+  if (!profileCount) {
+    const row = el("tr");
+    const cell = el("td", "暂无 Agent 画像：没有任何评测样本。");
+    cell.colSpan = 14;
+    row.appendChild(cell);
+    profilesBody.appendChild(row);
+  }
+
+  const leaderboardBody = document.getElementById("leaderboard-body");
+  leaderboardBody.replaceChildren();
+  let leaderboardCount = 0;
+  for (const cohort of metrics.cohorts || []) {
+    for (const entry of cohort.leaderboard || []) {
+      leaderboardCount += 1;
+      const row = el("tr");
+      row.appendChild(metricCell(entry.rank === null ? "-" : `#${entry.rank}`));
+      row.appendChild(metricCell(entry.agent));
+      row.appendChild(metricCell(comparisonLabel(entry.comparison, entry.missing_dimensions)));
+      row.appendChild(metricCell(metricValue(entry.precision)));
+      row.appendChild(metricCell(metricValue(entry.evaluable_samples)));
+      row.appendChild(metricCell(entry.reason || "—"));
+      leaderboardBody.appendChild(row);
+    }
+  }
+  if (!leaderboardCount) {
+    const row = el("tr");
+    const cell = el("td", "暂无可排名样本：没有可比较分组。");
+    cell.colSpan = 6;
+    row.appendChild(cell);
+    leaderboardBody.appendChild(row);
+  }
+
+  const trendsBody = document.getElementById("trends-body");
+  trendsBody.replaceChildren();
+  let trendCount = 0;
+  for (const cohort of metrics.cohorts || []) {
+    for (const bucket of cohort.trends || []) {
+      trendCount += 1;
+      const row = el("tr");
+      row.appendChild(metricCell(bucket.week));
+      row.appendChild(metricCell(comparisonLabel(bucket.comparison, bucket.unknown_dimensions)));
+      row.appendChild(metricCell(`${bucket.sample_size}/${bucket.evaluable_samples}`));
+      row.appendChild(metricCell(metricValue(bucket.tp)));
+      row.appendChild(metricCell(metricValue(bucket.fp)));
+      row.appendChild(metricCell(metricValue(bucket.fn)));
+      const runtime = bucket.runtime || {};
+      row.appendChild(metricCell(`${metricValue(runtime.duration_seconds)}s / ${metricValue(runtime.tokens)} tok`));
+      row.appendChild(metricCell(runtime.cost_status === "actual"
+        ? "actual"
+        : `${runtime.cost_status}（${metricValue(runtime.unknown_cost_runs)} run 未知）`));
+      row.appendChild(metricCell((bucket.notes || []).join("；") || "—"));
+      trendsBody.appendChild(row);
+    }
+  }
+  if (!trendCount) {
+    const row = el("tr");
+    const cell = el("td", "暂无趋势桶：需要完整比较键 + 周。");
+    cell.colSpan = 9;
+    row.appendChild(cell);
+    trendsBody.appendChild(row);
+  }
+
+  const limitations = document.getElementById("limitations-list");
+  limitations.replaceChildren();
+  for (const cohort of metrics.cohorts || []) {
+    for (const line of cohort.limitations || []) {
+      limitations.appendChild(el("li", `[${cohort.cohort}] ${line}`));
+    }
+  }
+  if (!limitations.children.length) limitations.appendChild(el("li", "无额外限制记录。"));
+
+  document.getElementById("metrics-panel").textContent = JSON.stringify(metrics, null, 2);
 }
 
 boot().catch((err) => {

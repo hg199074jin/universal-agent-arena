@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from arena.benchmark.aggregation import evaluate, load_catalog_facts, trend_buckets
+from arena.benchmark.aggregation import evaluate, load_catalog_facts
 from arena.benchmark.mappings import list_mappings
 from arena.benchmark.mappings import (
     confirm_mapping,
@@ -171,26 +171,88 @@ class R11AggregationTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_trend_requires_all_dimensions(self):
-        # R11: a fact row missing ANY of the six dimensions never lands in a
-        # bucket; a complete row DOES (positive control), and each dimension
-        # dropped individually yields no bucket.
-        dims = {
-            "config_fingerprint": "cfg1", "task_family": "fam",
-            "race_type": "Mission", "rule_version": "r1",
-            "track_version": "t1", "week": "2026-W49",
+        # R11/S17: a sample missing ANY comparison dimension (or the week) never
+        # lands in a bucket; a complete sample DOES (positive control), and each
+        # dimension dropped individually yields no bucket. Driven through the
+        # real builder — the old test-only trend helper was removed.
+        from arena.benchmark.aggregation import build_trends
+
+        unit = {
+            "candidate": "claude", "run_id": "r1", "trial": "T1",
+            "attempt_id": None, "case_id": "case-a", "complete": True,
+            "tp": 1, "fp": 0, "fn": 0, "pending_points": 0,
+            "oracle_points": 1, "adjudicated_points": 1,
         }
-        complete = trend_buckets([{**dims, "state": "COMPLETED"}], [])
-        self.assertEqual(len(complete), 1)
-        self.assertEqual(complete[0]["sample_size"], 1)
-        for missing in dims:
-            row = {k: v for k, v in dims.items() if k != missing}
-            self.assertEqual(
-                trend_buckets([row], []), [],
-                f"bucket formed without {missing}",
+        fact = {
+            "run_id": "r1", "week": "2026-W49", "race_type": "Mission",
+            "workspace_type": "Document", "strategy": "race",
+            "rule_version": "r1", "config_fingerprint": None,
+            "workers": {"claude": {"elapsed_seconds": 1.0, "tokens": 10}},
+            "frozen_verdict": None, "blind_map": None,
+            "cost_status": "unknown", "state": "COMPLETED", "business_complete": True,
+        }
+        trial = {
+            "trial_id": "T1", "config_fingerprint": "cfg1", "track_version": "t1",
+            "case_id": "case-a", "recorded_at": "2026-12-01T00:00:00+00:00",
+        }
+        families = {"case-a": "fam"}
+
+        def build(*, unit=None, fact=None, trial=None, families=None):
+            return build_trends(
+                [unit or {}],
+                facts_by_run={"r1": fact},
+                trials={"T1": trial},
+                families=families,
             )
-        # Empty-string dimensions are treated as missing too.
-        blank = {**dims, "task_family": ""}
-        self.assertEqual(trend_buckets([blank], []), [])
+
+        complete = build(unit=unit, fact=fact, trial=trial, families=families)
+        self.assertEqual(len(complete["buckets"]), 1)
+        self.assertEqual(complete["buckets"][0]["sample_size"], 1)
+
+        cases = {
+            # These DECIDE comparability: without one there is no bucket at all.
+            "config_fingerprint": dict(
+                trial={**trial, "config_fingerprint": None},
+                fact={**fact, "workers": {"claude": {}}},
+                blocking=True,
+            ),
+            "task_family": dict(families={}, blocking=True),
+            "race_type": dict(fact={**fact, "race_type": None}, blocking=True),
+            "workspace_type": dict(fact={**fact, "workspace_type": None}, blocking=True),
+            "strategy": dict(fact={**fact, "strategy": None}, blocking=True),
+            "week": dict(
+                fact={**fact, "week": None},
+                trial={**trial, "recorded_at": "not-a-timestamp"},
+                blocking=True,
+            ),
+            # These are provenance a whole population can lack: the bucket
+            # exists, keyed as an explicit unknown, and says so.
+            "rule_version": dict(fact={**fact, "rule_version": None}),
+            "track_version": dict(trial={**trial, "track_version": None}),
+        }
+        for dimension, overrides in cases.items():
+            result = build(
+                unit=unit,
+                fact=overrides.get("fact", fact),
+                trial=overrides.get("trial", trial),
+                families=overrides.get("families", families),
+            )
+            if overrides.get("blocking"):
+                self.assertEqual(
+                    result["buckets"], [],
+                    f"bucket formed without {dimension}",
+                )
+                self.assertTrue(
+                    any(dimension in line for line in result["limitations"]),
+                    f"missing {dimension} was not reported: {result['limitations']}",
+                )
+            else:
+                self.assertEqual(len(result["buckets"]), 1, dimension)
+                self.assertIn(dimension, result["buckets"][0]["unknown_dimensions"])
+                self.assertTrue(
+                    any(dimension in note for note in result["buckets"][0]["notes"]),
+                    result["buckets"][0]["notes"],
+                )
 
     def test_oracle_required_for_recall(self):
         # Without the frozen oracle set recall is honestly N/A — never 0.

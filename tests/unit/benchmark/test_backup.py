@@ -33,6 +33,7 @@ class BackupTests(unittest.TestCase):
     def test_export_report_is_sanitized(self):
         report = export_report(self.root, cohort="track")
         self.assertEqual(report["cohort"], "track")
+        self.assertEqual(report["metric_definition_version"], "1.2")
         self.assertNotIn("secret claim", str(report))
         path = self.root / "benchmark" / "reports" / "report-track.json"
         self.assertTrue(path.is_file())
@@ -60,30 +61,51 @@ class BackupTests(unittest.TestCase):
 
 
     def test_export_masks_human_reviewer(self):
-        # I6: de-identification is PROVABLE — alias equals sha256(id)[:12],
-        # the raw reviewer id appears nowhere in the report or the file.
+        # I6: de-identification is PROVABLE — the completion actor (a human id)
+        # is replaced by sha256(salt+id)[:12] and the raw id appears nowhere,
+        # while every numeric field is left exactly as the aggregation produced.
         import hashlib
 
+        from arena.benchmark.mappings import (
+            complete_evaluation, confirm_mapping, evaluation_key, propose_mapping,
+        )
+
         unique_reviewer = "reviewer-7f3a-ops-42"
-        record = propose(self.root, case_id="case-b", version="1.0.0",
-                        input_hash="a" * 64, oracle_version="v1", split="dev",
-                        claim="secret claim")
-        confirm(self.root, case_id="case-b", version="1.0.0", redaction_confirmed=True,
-                authorization_ref="auth", reason="r", oracle_reviewed_hash=_oracle_content_hash(record),
-                channel="cli_tty", actor="human", human_reviewer=unique_reviewer)
-        report = export_report(self.root, cohort="track")
+        self._seed()  # confirms case-b@1.0.0 as frozen oracle (claim text present)
+        mapping = propose_mapping(
+            self.root, track_ref="", trial="", run_id="run-x",
+            candidate="claude", point_id="case-b@1.0.0", oracle_version="v1",
+        )
+        confirm_mapping(
+            self.root, mapping_id=mapping["mapping_id"], reviewer="op",
+            channel="tty", reviewed_hash="h" * 32, reason="checked",
+        )
+        complete_evaluation(
+            self.root,
+            key=evaluation_key(
+                cohort="production", run_id="run-x", candidate_id="claude",
+                oracle_version="v1", case_id="case-b",
+            ),
+            oracle_points=["case-b@1.0.0"],
+            reviewed_point_ids=["case-b@1.0.0"],
+            confirmed_point_ids=["case-b@1.0.0"],
+            confirmed_false_claim_ids=[],
+            actor=unique_reviewer,
+            channel="cli_tty",
+            reason="reviewed",
+        )
+        report = export_report(self.root, cohort="production")
         serialized = json.dumps(report)
-        rows = report["metrics"]["unique_contribution"]["rows"]
         salt = report["sanitization"]["alias_salt"]
         expected_alias = hashlib.sha256((salt + unique_reviewer).encode()).hexdigest()[:12]
-        self.assertEqual(rows[0]["candidate"], expected_alias)
-        # per-report salt prevents cross-report linkage of the same reviewer
-        second = export_report(self.root, cohort="track")
-        self.assertNotEqual(second["sanitization"]["alias_salt"], salt)
+
+        self.assertEqual(report["metrics"]["units"][0]["completion_actor"], expected_alias)
         self.assertNotIn(unique_reviewer, serialized)  # raw reviewer id never exported
         self.assertNotIn("secret claim", serialized)  # oracle text never exported
-        path = self.root / "benchmark" / "reports" / "report-track.json"
-        self.assertNotIn(unique_reviewer, path.read_text())
+        self.assertEqual(report["metrics"]["quality"]["tp"], 1)
+        # per-report salt prevents cross-report linkage of the same reviewer
+        second = export_report(self.root, cohort="production")
+        self.assertNotEqual(second["sanitization"]["alias_salt"], salt)
 
     def test_restore_refuses_any_post_backup_divergence(self):
         # P2-2: not only tombstones — ANY event after the backup would be
@@ -104,8 +126,9 @@ class BackupTests(unittest.TestCase):
             backup_root(self.root, backup_dir=self.root / "benchmark" / "snap-inside")
 
     def test_export_excludes_tombstoned_case(self):
-        # M1: a tombstoned case must contribute nothing to the export —
-        # confirmation events past deletion never count toward metrics.
+        # M1 / 05 §1: a tombstoned case keeps its frozen history but leaves the
+        # ACTIVE statistics — its oracle text must not appear and it must count
+        # for nothing (and must not be re-charged as a false positive either).
         record = propose(self.root, case_id="case-t", version="1.0.0",
                         input_hash="a" * 64, oracle_version="v1", split="dev",
                         claim="will be deleted")
@@ -115,8 +138,9 @@ class BackupTests(unittest.TestCase):
         tombstone(self.root, case_id="case-t", version="1.0.0",
                   authorization_ref="a2", reason="obsolete")
         report = export_report(self.root, cohort="track")
-        rows = report["metrics"]["unique_contribution"]["rows"]
-        self.assertEqual(rows, [])  # deleted case contributes nothing
+        quality = report["metrics"]["quality"]
+        self.assertEqual(quality["tp"], 0)
+        self.assertEqual(quality["fp"], 0)
         self.assertNotIn("will be deleted", json.dumps(report))
 
 

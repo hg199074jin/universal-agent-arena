@@ -31,6 +31,16 @@ textarea { width: 100%; }
 button { padding: 0.5rem 1rem; }
 .error { color: var(--danger); }
 .note { color: var(--muted); }
+/* S17 history: one real-metrics card per cohort; the sample tables nest. */
+.cohort-card {
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  padding: 0.5rem 1rem;
+  margin: 0.75rem 0;
+}
+.cohort-card h4 { margin: 0.25rem 0; }
+#history-metrics table { margin-top: 0.5rem; }
+#history-metrics td table { border-collapse: collapse; width: 100%; }
 .badge {
   display: inline-block;
   border: 1px solid currentColor;

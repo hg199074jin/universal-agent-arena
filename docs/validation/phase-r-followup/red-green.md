@@ -701,3 +701,100 @@ FAIL  test_a_scoped_caller_sees_its_own_completion                AssertionError
 全量 **902 tests / 0 fail / 2 skips**（233s；上一轮 886）。benchmark 101、S16 新增 unit 4
 （`ProductionUnitIdentityTests`）+ security 1（scoped session）。
 
+### V6 / S17 — 真实画像/趋势/排名 + 唯一报告入口（05 §3、11 §21）
+
+**三处独立缺陷，全部先复现再修**：
+
+1. **两套评分模型并存**。`metrics.py` 自带 `MetricsInput/snapshot`（1.0 语义：TP 全局去重、
+   FP=所有 rejected），与 `aggregation.evaluate`（1.1：按评测单位、FP=确认的错误主张）同时
+   存在。同一份数据走两条路会得到不同答案——正是"两个不同业务实现"。
+2. **趋势函数只有测试调用**。`trend_buckets` 要求 6 个维度，但 `load_catalog_facts` 从不产出
+   `rule_version`/`track_version`/`week`，真实调用永远返回空。
+3. **导出把 golden case 当候选**。`backup.export_report` 用"确认的 golden case 数"当 TP，
+   把 `human_reviewer` 掩码后**当作 candidate**——既不是脱敏（它改了计算口径），也不是评测。
+
+**修法（单一入口 + 真实事实来源）**：
+
+- `metric_definition_version` 只在 `metrics.py` 定义一次（1.2），`aggregation` 导入它；
+  `test_metrics.py::SingleDefinitionTests` 用 `assertIs` 锁死（防止再次出现第二个常量）。
+- 删除 1.0 的 `snapshot/precision_recall/agent_profiles/private_leaderboard/track_record_trend/
+  recommendation_boundaries` 与只服务它们的测试；保留并真实接入 5 个原语
+  （`unique_contribution`、`win_rate`、`attempt_denominators`、`MappingInput`、常量）。
+  "小样本不推荐"的规则改由 leaderboard 的 `evaluable_samples` 闸门执行（有测试），
+  不再是无人调用的辅助函数。
+- 事实来源逐个落地，缺就记 null：
+  - `week` ← run 事件流最后一条 `occurred_at`（不是 manifest 时间戳）；
+  - `config_fingerprint` ← track trial 的冻结值；生产 run 用**该 run 自己**的
+    `model_evidence.observed` + `capability.version` 派生（未暴露 model 时仍可比较 CLI 版本，
+    但 profile 标注 unknown 维度，不排名）；
+  - `task_family` ← 冻结 golden case（case 定义自己的 family）；
+  - `rule_version` ← 冻结的 `review/baseline/baseline.json`（只有 review/debate 才有）；
+  - `track_version` ← trial 或 `manifest.trial_ref`；
+  - `frozen_verdict` ← `judge/scorecard.json`，**必须**与 `freeze.json.scorecard_sha256`
+    哈希一致；`blind_map` 只在 `blind_state=REVEALED` 后读取（未揭示不得反匿名）；
+  - 尝试/成功/失败/耗时/token ← run manifest 的 worker 条目（真实 elapsed/usage）。
+- **排名闸门**：只在该分组可比较 + 完整评测样本 ≥ 30 + 至少两个可排名候选时给 rank；
+  否则 `insufficient_evaluable_samples` / `comparison_dimensions_missing` / `no_peer_in_group`。
+  "30 启动 1 有效"因此永远不是一个样本量 30 的排名。
+- **趋势桶**：`config_fingerprint/task_family/race_type/workspace_type/strategy/week` 缺一不建桶
+  （计入 limitations）；`rule_version/track_version` 是整个群体都没有的来源，按 null 建**独立的**
+  未知桶并标注 `unknown_dimensions`（已知值绝不与未知混桶）。
+- **墓碑**：05 §1 要求"保留冻结历史证据但排除当前 active 统计或标失效"。`confirmed_oracle_points`
+  增 `include_tombstoned`，聚合用"历史 oracle − active oracle"得出失效点集；失效点**不计 TP 也
+  不计 FP**——否则撤回一个 case 会把候选已完成的正确工作变成假阳性。
+- **报告**：`export_report` 调同一个 `evaluate`，只把 `completion_actor` 换成按报告加盐的别名，
+  数字不动；写入前若已有不同内容的报告，**先归档**再写（`reports/archive/`），版本升级或数字
+  变化都不再无声覆盖。新增真实 CLI 入口 `arena report export --cohort --out --root`。
+
+**真实数据探针**（v3 worktree 的 3 个真实 E2E run，无任何人工 fixture）：
+
+```
+$ arena report export --cohort production --root . --out /tmp/...
+{"metric_definition_version": "1.2", "tp": 0, "fp": 0, "fn": null,
+ "evaluable_samples": 0, "profiles": 9, "trends": 0,
+ "limitations": ["no trend bucket can be formed: …",
+                 "leaderboard rows withheld: comparison_dimensions_missing=9",
+                 "cost unknown or partial for 3/3 run(s) — never reported as 0",
+                 "no evaluation unit exists: no recall/precision can be claimed"]}
+counts: {"runs": 3, "attempts": 9, "trials": 0, "evaluations": 0, "failed": 0, "unknown": 1}
+claude  | cfg cfge3c613536 | race Mission | ws Document | runs 1 | dur 82.372s | cost unknown
+opencode| cfg cfg75fd3cdda | race Mission | ws Document | runs 1 | dur 290.328s | cost unknown
+```
+
+即：真实 run 的 agent 配置、耗时、尝试数被如实列出；没有评测样本所以不报 precision/recall；
+成本未知不写 0；排名因比较键缺 `task_family/rule_version/track_version` 而全部 withheld
+（生产 run 目前不记录这三项——这是**对操作员可见的缺口**，不是伪造排名）。
+
+**浏览器验证（真实 Web，非静态字符串）**：起 `arena web` → 一次性码换会话 → 点"历史" →
+"加载评测指标" → 展开"样本 1"。页面渲染 cohort 卡（TP/FP/FN/分母/覆盖）、Agent 画像表
+（比较键、评测/完整、独有贡献、尝试(失败)、耗时/token、成本、正式胜率）、正式排名（含未排名
+原因）、趋势桶（周/样本/TP/FP/成本/备注）、限制列表，样本行可展开到 run/case/状态/周/真实性。
+截图：`docs/validation/phase-r-followup/s17-history-page.png`。控制台仅 favicon 404。
+
+**浏览器验证抓到一个真实缺陷**：track cohort 的画像里出现了普通生产 run 的 worker——run 富集
+pass 扫了整份 catalog。已在 `evaluate` 按 `trial_ref` 划分 cohort 目录（有 trial → controlled，
+无 trial → production），并加 `CohortIsolationInProfilesTests` 锁死。
+
+**Falsifiability（逐项关闭后重跑，均按预期失败，恢复后全绿）**：
+
+```
+# A 排名闸门改用"永远通过"
+FAIL test_thirty_launches_one_valid_sample_is_not_ranked   AssertionError: 2 is not None
+# B 去掉 scorecard 与 freeze 的哈希核对
+FAIL test_a_tampered_scorecard_is_not_truth                AssertionError: True is not false
+# C 失效点集返回空（墓碑点重新计入 FP）
+FAIL test_a_tombstoned_point_is_invalidated_not_a_false_positive   AssertionError: 0 != 1
+# D 报告直接覆盖（不归档）
+FAIL test_a_metric_version_upgrade_archives_the_previous_report    AssertionError: 0 != 1
+# E 去掉 cohort 目录过滤（浏览器发现的泄漏）
+FAIL test_track_profiles_exclude_ordinary_production_runs
+```
+
+**回归**：全量 **914 tests / 0 fail / 2 skips**（236s）。新增 S17 单测 20
+（`test_followup_v6_profiles_trends.py`）+ Web 静态验收 1；`PERF metrics profiles/trends
+2000 units: 0.027s`。
+
+**如实保留的边界**：`rule_version` 对普通 race 仍为 null（平台不持久化该版本），因此
+"同规则"排名在生产 cohort 目前只能 withheld；`task_family` 只在有冻结 golden case 时可解析；
+per-agent 成本没有任何记录，profile 只报 run 级成本状态与未知比例。
+

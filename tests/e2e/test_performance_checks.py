@@ -9,7 +9,7 @@ import time
 import unittest
 from pathlib import Path
 
-from arena.benchmark.metrics import MetricsInput, MappingInput, snapshot
+from arena.benchmark import aggregation
 from arena.runtime.events import append, replay
 from arena.storage import catalog, projection
 
@@ -63,18 +63,64 @@ class PerformanceChecks(unittest.TestCase):
         self.assertLess(elapsed, 30.0, "index rebuild regressed beyond 30s/30 runs")
 
     def test_metrics_aggregation_time(self):
-        mappings = [
-            MappingInput(candidate=f"agent-{i % 4}", point_id=f"p{i}",
-                         human_status="confirmed" if i % 3 else "rejected")
+        # The REAL scoring path (S17: no second score model exists): 2000
+        # evaluation units through the profile/leaderboard/trend core, with
+        # 200 tracked runs whose facts they are joined to.
+        units = [
+            {
+                "candidate": f"agent-{i % 4}",
+                "track_ref": "", "trial": "", "run_id": f"run-{i % 200}",
+                "attempt_id": None, "case_id": f"case-{i % 50}",
+                "status": "ok" if i % 3 else "incomplete",
+                "complete": bool(i % 3), "tp": 1 if i % 3 else 0, "fp": 0,
+                "fn": 0 if i % 3 else None, "precision": 1.0, "recall": 1.0,
+                "oracle_points": 1, "adjudicated_points": 1,
+                "pending_points": 0 if i % 3 else 1,
+                "confirmed_points": [f"p{i}"] if i % 3 else [],
+                "rejected_points": [], "false_claims": [],
+                "invalidated_points": [], "mappings": 1,
+            }
             for i in range(2000)
         ]
+        trials = {
+            f"T{i}": {
+                "trial_id": f"T{i}", "config_fingerprint": f"cfg{i % 4}",
+                "track_version": "1.0", "case_id": f"case-{i % 50}",
+                "recorded_at": "2026-12-01T00:00:00+00:00",
+            }
+            for i in range(50)
+        }
+        facts = {
+            f"run-{i}": {
+                "run_id": f"run-{i}", "state": "COMPLETED", "business_complete": True,
+                "strategy": "race", "race_type": "Mission", "workspace_type": "Document",
+                "task_family": "fam", "config_fingerprint": None, "week": "2026-W49",
+                "rule_version": None, "track_version": None, "trial_id": None,
+                "duration_seconds": 10.0, "cost_status": "actual", "cost_usd": 0.01,
+                "workers": {f"agent-{j}": {"status": "SUCCESS", "elapsed_seconds": 5.0,
+                                           "tokens": 100, "observed_model": f"m{j}",
+                                           "cli_version": "1.0"}
+                            for j in range(4)},
+                "frozen_verdict": None, "blind_map": None,
+            }
+            for i in range(200)
+        }
+        families = {f"case-{i}": "fam" for i in range(2000)}
         started = time.monotonic()
-        result = snapshot(MetricsInput(cohort="track", mappings=mappings,
-                                       verified_points=[f"p{i}" for i in range(2500)]))
+        profiles = aggregation.build_profiles(
+            units, facts_by_run=facts, trials=trials, families=families,
+        )
+        leaderboard = aggregation.build_leaderboard(profiles)
+        trends = aggregation.build_trends(
+            units, facts_by_run=facts, trials=trials, families=families,
+        )
         elapsed = time.monotonic() - started
-        self.assertEqual(result["metric_definition_version"], "1.0")
-        print(f"PERF metrics snapshot 2000 mappings: {elapsed:.3f}s")
-        self.assertLess(elapsed, 2.0, "metrics aggregation regressed beyond 2s/2000 mappings")
+        self.assertEqual(aggregation.METRIC_DEFINITION_VERSION, "1.2")
+        self.assertGreaterEqual(len(profiles), 4)
+        self.assertGreaterEqual(len(leaderboard), 4)
+        self.assertGreaterEqual(len(trends["buckets"]), 1)
+        print(f"PERF metrics profiles/trends 2000 units: {elapsed:.3f}s")
+        self.assertLess(elapsed, 2.0, "metrics aggregation regressed beyond 2s/2000 units")
 
 
 if __name__ == "__main__":

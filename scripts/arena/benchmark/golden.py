@@ -310,12 +310,17 @@ def _is_tombstoned(root: Path, case_id: str, version: str | None = None) -> bool
     return False
 
 
-def confirmed_oracle_points(root: Path) -> list[str]:
-    """Frozen oracle point set from CONFIRMED, non-tombstoned golden cases.
+def confirmed_oracle_points(root: Path, *, include_tombstoned: bool = False) -> list[str]:
+    """Frozen oracle point set from CONFIRMED golden cases.
 
     R11: this is the single oracle resolution shared by CLI history and Web
     /history/metrics. Pending proposals never enter truth; tombstoned cases
     are removed from the active projection.
+
+    ``include_tombstoned=True`` returns the HISTORICAL point set (05 §1: 保留
+    冻结历史证据). Aggregation subtracts the active set from it to learn which
+    points a retraction invalidated, so a tombstone excludes a point from
+    current statistics instead of silently turning work into a false positive.
     """
     path = catalog_stream_path(Path(root))
     if not path.exists():
@@ -337,7 +342,9 @@ def confirmed_oracle_points(root: Path) -> list[str]:
     for (case_id, version), payload in sorted(
         confirmed.items(), key=lambda kv: (kv[0][0], kv[0][1] or "")
     ):
-        if (case_id, version) in tombstoned or (case_id, None) in tombstoned:
+        if not include_tombstoned and (
+            (case_id, version) in tombstoned or (case_id, None) in tombstoned
+        ):
             continue
         case = payload.get("case") or {}
         # The golden unit is (case_id, version); an explicit point_id wins when

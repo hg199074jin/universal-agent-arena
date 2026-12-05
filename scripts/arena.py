@@ -127,6 +127,16 @@ def build_parser() -> argparse.ArgumentParser:
     history_parser.add_argument("--root", default=".")
     history_parser.add_argument("--oracle-points", default=None,
                                help="frozen oracle point set (comma-separated); when omitted it is resolved from confirmed golden cases (recall honestly N/A when none exist)")
+    report_parser = subparsers.add_parser(
+        "report", help="Sanitized report (same aggregation entry as history and Web)",
+    )
+    report_sub = report_parser.add_subparsers(dest="report_command", required=True)
+    report_export = report_sub.add_parser(
+        "export", help="Write the de-identified cohort report",
+    )
+    report_export.add_argument("--cohort", required=True, choices=["production", "track"])
+    report_export.add_argument("--out", default=None)
+    report_export.add_argument("--root", default=".")
     eval_parser = subparsers.add_parser(
         "evaluation",
         help="Declare one evaluation COMPLETE (the only source of completeness)",
@@ -687,6 +697,34 @@ def main(argv=None) -> int:
             print(json.dumps({"cohort": args.cohort, "out": str(out_path), "tp": evaluation["tp"]}, ensure_ascii=False))
         else:
             print(payload)
+        return 0
+
+    if args.command == "report":
+        import arena.benchmark.backup as _backup
+
+        # S17: the sanitized report is produced by backup.export_report, which
+        # calls the SAME aggregation entry as history/Web — this command is the
+        # real user path to it, not a library function only tests can reach.
+        report = _backup.export_report(
+            Path(args.root),
+            cohort=args.cohort,
+            out_dir=Path(args.out) if args.out else None,
+        )
+        metrics = report["metrics"]
+        quality = metrics.get("quality") or {}
+        print(json.dumps({
+            "cohort": args.cohort,
+            "metric_definition_version": report["metric_definition_version"],
+            "tp": quality.get("tp"),
+            "fp": quality.get("fp"),
+            "fn": quality.get("fn"),
+            "precision": quality.get("precision"),
+            "recall": quality.get("recall"),
+            "evaluable_samples": (metrics.get("counts") or {}).get("completed_evaluations"),
+            "profiles": len(metrics.get("profiles") or []),
+            "trends": len(metrics.get("trends") or []),
+            "limitations": metrics.get("limitations") or [],
+        }, ensure_ascii=False))
         return 0
 
     if args.command == "backup":
