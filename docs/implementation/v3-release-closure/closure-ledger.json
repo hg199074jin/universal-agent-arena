@@ -1,0 +1,335 @@
+{
+  "schema_version": 1,
+  "baseline_sha": "2814b8ff1a81a373bf537570727d96fa62ac6fa3",
+  "code_sha": "5708fa4395b9923dda2a41269a2a5ed1f57a3022",
+  "release_status": "NO_GO_PENDING_CLOSURE",
+  "round": 0,
+  "findings": [
+    {
+      "id": "RC01",
+      "severity": "P0",
+      "title": "外部调用只执行一次",
+      "paths": [
+        "runtime/tickets.py",
+        "adapters/http_api.py",
+        "scheduler.py"
+      ],
+      "gate": "G01",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    },
+    {
+      "id": "RC02",
+      "severity": "P1",
+      "title": "冻结预算、账本恢复、期限及用量",
+      "paths": [
+        "review/budget.py",
+        "strategy/budget.py",
+        "runner.py",
+        "adapters/http_api.py"
+      ],
+      "gate": "G01",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    },
+    {
+      "id": "RC03",
+      "severity": "P1",
+      "title": "事件事务与不可变产物、交付幂等",
+      "paths": [
+        "runtime/events.py",
+        "runtime/lifecycle.py",
+        "review/claims.py",
+        "review/baseline.py",
+        "delivery/version.py",
+        "delivery/synthesis.py",
+        "delivery/export.py",
+        "web/app.py"
+      ],
+      "gate": "G02",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    },
+    {
+      "id": "RC04",
+      "severity": "P0",
+      "title": "Build 审批绑定及安全应用",
+      "paths": [
+        "delivery/build_apply.py",
+        "delivery/winner_binding.py",
+        "scripts/arena.py",
+        "web/app.py"
+      ],
+      "gate": "G03",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    },
+    {
+      "id": "RC05",
+      "severity": "P1",
+      "title": "Web 最小授权、Oracle 隔离及跨面安全",
+      "paths": [
+        "web/auth.py",
+        "web/app.py",
+        "benchmark/aggregation.py",
+        "scripts/arena.py"
+      ],
+      "gate": "G04",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    },
+    {
+      "id": "RC06",
+      "severity": "P1",
+      "title": "Excel/PDF 生产证据及解析资源边界",
+      "paths": [
+        "evidence/ingest.py",
+        "evidence/formats.py",
+        "evidence/docx.py",
+        "review/tools.py",
+        "web/app.py"
+      ],
+      "gate": "G05",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    },
+    {
+      "id": "RC07",
+      "severity": "P1",
+      "title": "L1–L4 专业支持、反证与交付门禁",
+      "paths": [
+        "evidence/claims.py",
+        "review/evidence.py",
+        "review/claims.py",
+        "review/deep.py",
+        "review/evaluators.py",
+        "delivery/synthesis.py"
+      ],
+      "gate": "G06",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    },
+    {
+      "id": "RC08",
+      "severity": "P1",
+      "title": "通用独立基线与无发现任务",
+      "paths": [
+        "review/baseline.py",
+        "review/evaluators.py",
+        "runner.py",
+        "judge_packet.py",
+        "packs/"
+      ],
+      "gate": "G07",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    },
+    {
+      "id": "RC09",
+      "severity": "P1",
+      "title": "策略、Deep 冻结角色计划及 Skill 接线",
+      "paths": [
+        "review/panel.py",
+        "review/deep.py",
+        "runner.py",
+        "strategy/planner.py",
+        "strategy/gate.py",
+        "config.py",
+        "skills/"
+      ],
+      "gate": "G08",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    },
+    {
+      "id": "RC10",
+      "severity": "P1",
+      "title": "评测对象、版本主键及完整评价",
+      "paths": [
+        "benchmark/comparison.py",
+        "benchmark/mappings.py",
+        "benchmark/aggregation.py",
+        "benchmark/metrics.py",
+        "schemas/"
+      ],
+      "gate": "G09",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    },
+    {
+      "id": "RC11",
+      "severity": "P1",
+      "title": "完整备份恢复与可重建性",
+      "paths": [
+        "benchmark/backup.py",
+        "benchmark/golden.py",
+        "benchmark/track.py",
+        "benchmark/mappings.py",
+        "storage/",
+        "runtime/"
+      ],
+      "gate": "G10",
+      "source_status": "STATIC_FINDING_REQUIRES_RED",
+      "implementation_status": "TODO",
+      "test_status": "NOT_RUN",
+      "review_status": "PENDING",
+      "commit": null,
+      "evidence": [],
+      "residual": null
+    }
+  ],
+  "gates": [
+    {
+      "id": "G01",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G02",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G03",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G04",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G05",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G06",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G07",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G08",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G09",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G10",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G11",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    },
+    {
+      "id": "G12",
+      "status": "TODO",
+      "code_sha": null,
+      "evidence": [],
+      "reviewer": null
+    }
+  ],
+  "environments": {
+    "mac_real": "NOT_RUN",
+    "windows_real": "UNVERIFIED",
+    "human_oracle": "NOT_RUN",
+    "office_proprietary": "UNVERIFIED"
+  },
+  "rounds": [
+    {
+      "round": 1,
+      "status": "TODO",
+      "sha": null
+    },
+    {
+      "round": 2,
+      "status": "TODO",
+      "sha": null
+    }
+  ]
+}

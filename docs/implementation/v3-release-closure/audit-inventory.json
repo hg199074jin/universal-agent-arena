@@ -1,0 +1,3403 @@
+{
+  "schema_version": 1,
+  "base_sha": "2814b8ff1a81a373bf537570727d96fa62ac6fa3",
+  "code_sha": "5708fa4395b9923dda2a41269a2a5ed1f57a3022",
+  "coverage_note": "Remote inventory and risk screening, not line-by-line independent execution. All entries need local Round1 file-level review as applicable. Empty files and non-code artifacts inventoried.",
+  "files": [
+    {
+      "path": ".gitattributes",
+      "sha": "aa8129e370762ef8a311053f5786705b8e3743f8",
+      "size": 128,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": ".gitignore",
+      "sha": "36207345bdb84df682c8c286613eaa72c5042ca4",
+      "size": 275,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "README.md",
+      "sha": "52f653d95f9847e4391f1e5d9a5093bcd17194db",
+      "size": 6352,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "config/agents.example.json",
+      "sha": "178e7e14e5f7b1f91f80efb6cf22d2b3cba6ceb5",
+      "size": 1692,
+      "remote_status": "REMOTE_CONTRACT_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/handoff/2026-12-04-windows-reliability.md",
+      "sha": "37181f49d8249b86bfd29a0266273979c8dfba3a",
+      "size": 7420,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/full-program/01-program-control.md",
+      "sha": "b652aa0a87dd19fe0a54ff5142c337ef42a7a8e0",
+      "size": 5122,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/full-program/02-phase-b-a.md",
+      "sha": "4cdec9cb9fe86c1e51b2af2ff8de2f6985180c0d",
+      "size": 6239,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/full-program/03-phase-b-b.md",
+      "sha": "3c8af5bd4593808099f55b0b4cfc333716273508",
+      "size": 5594,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/full-program/04-phase-c.md",
+      "sha": "2bf3ed94af0b01fc254fdbd58fd4f77c8b03854b",
+      "size": 4844,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/full-program/05-phase-d.md",
+      "sha": "230d2f4cf4c06ed356ee0c345cbbeafabee95a5b",
+      "size": 5591,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/full-program/06-final-integration.md",
+      "sha": "95671285a71dd9aa00c3354596bc2f2bc7ed7c42",
+      "size": 3882,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/full-program/GOAL.md",
+      "sha": "2c22a6d5de26fea89bb38a606be8a8c25c06504f",
+      "size": 4320,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/full-program/README.md",
+      "sha": "2aed16d99fd0dc85a777abac1eb494fa58cb5e8a",
+      "size": 2746,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/01-task-brief.md",
+      "sha": "5b3eb9ec99e5f2768bf8a40e561944c2a3118a00",
+      "size": 4397,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/02-acceptance.md",
+      "sha": "6411f37ef481ad822b4d3eca07da7e7a95b22968",
+      "size": 8537,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/03-implementation-design.md",
+      "sha": "fee7ed7e1da361c2f8aad0a18f8a9279bcc6f623",
+      "size": 7517,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/04-environment.md",
+      "sha": "69de3612118d5529b331dafc7e5c38432363d8e9",
+      "size": 5974,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/05-engineering-conventions.md",
+      "sha": "0b2a60f49096e09295917225adb5d80b28c7888a",
+      "size": 3378,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/06-contracts.md",
+      "sha": "007bcbfeb689fb5c936ac07d3be8c42451482fce",
+      "size": 13385,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/07-testing.md",
+      "sha": "36f7699c04e288437d3388693c881528548021ba",
+      "size": 5115,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/08-review-and-communication.md",
+      "sha": "3c67be051035fb5e75c9c1ef61335f6cc0a7f194",
+      "size": 3390,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/09-milestones.md",
+      "sha": "d2a81d9fe4a056eee188540c604a03bd812cdebf",
+      "size": 3777,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/10-reference-safety-release.md",
+      "sha": "d150a706ae186cdad6f0068284732e66a28cd7c6",
+      "size": 7071,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/GOAL.md",
+      "sha": "560f76bf9d93513e351612d8a4fb3ab3ee919044",
+      "size": 3516,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-a/README.md",
+      "sha": "a045ee6d377f78d6f4024d7d6b31bfee7cba71e7",
+      "size": 3086,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/01-review-disposition.md",
+      "sha": "8ab97d25ed90d4ed670bae4b4f564e2ea171a987",
+      "size": 6461,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/02-execution-and-gates.md",
+      "sha": "5c00bb807d6cc1c4510dd04ae241b75ea005a8b9",
+      "size": 5834,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/03-wp1-review.md",
+      "sha": "9820ddaf49e49fd727ceb0f595133efec325c5d3",
+      "size": 10785,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/04-wp2-security.md",
+      "sha": "c97d094e392e2712ee49120a195ea65df286e954",
+      "size": 7230,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/05-wp3-benchmark.md",
+      "sha": "c0992f55074cfb8b3cb62e6f8df3dc58ea07813d",
+      "size": 7530,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/06-wp4-workbench.md",
+      "sha": "9ae923cbb788ff7d5c1e031e3c187f654456407a",
+      "size": 6958,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/07-wp5-acceptance.md",
+      "sha": "168874dd5486ffadc9dd87a18671a21e8bdec51a",
+      "size": 6314,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/08-acceptance-proof.md",
+      "sha": "00730b5de24b717bf205ea4bac68abdc67547daa",
+      "size": 5671,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/09-owner-self-review.md",
+      "sha": "dd8e22341518084dd3173eda1de8940270ce3377",
+      "size": 5644,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/10-core-contracts.md",
+      "sha": "d72bd79580e70f8f59e18a3b37d62de1d8aa6b81",
+      "size": 15192,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/11-data-web-contracts.md",
+      "sha": "275b9a487bb477e3e71402615216bba52a6f014a",
+      "size": 9753,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/12-vertical-slices-and-golden-output.md",
+      "sha": "f075bfc53b84fcf523b4d794d17db291e660f9b5",
+      "size": 8440,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/GOAL.md",
+      "sha": "6430b6778b3a9ad9812ec5f0a8d2babbe99bec31",
+      "size": 3801,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/README.md",
+      "sha": "774d2f35f06e7b28122819b0160421afffe783c4",
+      "size": 3908,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r-followup/proof-ledger.template.json",
+      "sha": "40aea671f7425afac3c82d7f30a6d8a17bc90367",
+      "size": 10922,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/01-joint-review.md",
+      "sha": "5482117f077e9abc3c6ea26801093c92d9d0d5f4",
+      "size": 6542,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/02-program-control.md",
+      "sha": "2249949699a01125dfcdc830d0e60bca237282de",
+      "size": 4919,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/03-runtime-security.md",
+      "sha": "ab069dc6c5691b6d257bc80300b5956413836a23",
+      "size": 5737,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/04-review-engine.md",
+      "sha": "f059eba86432b1aa8088d80869ad3ab47bb5b644",
+      "size": 8983,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/05-benchmark-metrics.md",
+      "sha": "0f0a5b526071c9ccfe2716a8843151e2db9e2ef2",
+      "size": 6609,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/06-web-workbench.md",
+      "sha": "551d7584110daba798108f2f3e50581282aaca88",
+      "size": 6828,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/07-real-acceptance.md",
+      "sha": "05bc4e44754f84905d28b80af3705878dd38299f",
+      "size": 4870,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/08-acceptance-matrix.md",
+      "sha": "645f13838a914bbd615747976e0826222379e789",
+      "size": 7250,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/09-release-and-handoff.md",
+      "sha": "5180b0462e2db7e956cbc3f566f86721c8e34cf7",
+      "size": 3387,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/10-fixtures-and-contracts.md",
+      "sha": "e7579e32a5648dae3d08c023b8a026b616fda49e",
+      "size": 5426,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/GOAL.md",
+      "sha": "8af856a358cf092633e5f01bed778354d2a480d5",
+      "size": 3045,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/README.md",
+      "sha": "8994c0b369d7f63dedc9a794ca58c776ab43f66f",
+      "size": 3163,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/implementation/phase-r/task-ledger.template.json",
+      "sha": "7576d5dbf6bea0c767e292100452f359fbfc586c",
+      "size": 9013,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/research/runtime-and-orca-compatibility.md",
+      "sha": "d2ea6f3f9de6e506c8af91703568d67c422aa8ad",
+      "size": 6817,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/reviews/2026-12-01-design-review-resolution.md",
+      "sha": "170792344e984a545f8e079e32f156ca70904f31",
+      "size": 2890,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/reviews/2026-12-03-phase-a-preflight-addendum.md",
+      "sha": "da2cdee335d98a28e524227a8e08c95ebb427278",
+      "size": 9540,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/reviews/2026-12-03-v2-v3-architecture-review-resolution.md",
+      "sha": "bda2934752492ffec450e6a86e2ef0ddf9992b86",
+      "size": 6968,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/superpowers/plans/2026-12-01-universal-agent-arena.md",
+      "sha": "22a664a1971f030edda93ad9afebd1fc4a5db9f1",
+      "size": 18401,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-12-01-universal-agent-arena-design.md",
+      "sha": "88a14fe5896911f34d52eeaf6f4c45b971377dcf",
+      "size": 35087,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/superpowers/specs/2026-12-03-universal-agent-arena-v2-v3-product-architecture.md",
+      "sha": "43aaca8221c208d42cf5987d7f0ced033e4449a0",
+      "size": 64768,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/usage.md",
+      "sha": "5e18f206c0c89d719777d962e88014c9479d11e7",
+      "size": 13177,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/core-acceptance.md",
+      "sha": "6b30d5445e6649f5dadd1aad2da67952c100f441",
+      "size": 6637,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/local-preflight.md",
+      "sha": "2bba00c388be4891fc9e7b61f0dd10992ad84eed",
+      "size": 13514,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-b-a/README.md",
+      "sha": "1adf2e424718d0bd0b44eb3ae2a54e0432e85a0d",
+      "size": 3984,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-b-b/README.md",
+      "sha": "19d3bad4538e2ff17d22149e666f4e2093f1319c",
+      "size": 2543,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-c/README.md",
+      "sha": "2ee2a21df3541376928358f6a80e35557aee1d88",
+      "size": 1272,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-d/README.md",
+      "sha": "78b96cc14a91804b1ad67509bf0f2dca3c56ef9a",
+      "size": 2321,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/acceptance-evidence.md",
+      "sha": "85b792f2e4180c5065905ca8edcf1ebf994d8280",
+      "size": 8018,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v10/01-task.png",
+      "sha": "7f781e5d4af5e8ea861330a0a8f3b8b57d15d43a",
+      "size": 67626,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v10/02-packs.png",
+      "sha": "77522ebe58ef87f4a404afd155abb755d7a8eb46",
+      "size": 177791,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v10/03-review.png",
+      "sha": "0808c142dad2d1d1db41cbcc444e5006eedc6c7c",
+      "size": 186520,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v10/04-evidence.png",
+      "sha": "cc61ad1ebb55965bc70f2c3807686b62fc3feaf4",
+      "size": 223123,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v10/05-delivery.png",
+      "sha": "3bda7ec6ac3c4e0351d7d84f509b819f6acef950",
+      "size": 161190,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v10/06-agents.png",
+      "sha": "cc85b8caf1ff0269dd743c48c98736fef7dd1869",
+      "size": 116029,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v10/07-history.png",
+      "sha": "1e0c574a793a8cc93f113e318336a95bb29e3c07",
+      "size": 397836,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v10/08-evidence-narrow.png",
+      "sha": "b7384fc9624c409ea733c0ce8970fc22a00e1f9a",
+      "size": 69348,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v10/run.log",
+      "sha": "778f0e341e917d2bd4d366eee6a66407fda2f952",
+      "size": 2113,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v11/01-task.png",
+      "sha": "7f781e5d4af5e8ea861330a0a8f3b8b57d15d43a",
+      "size": 67626,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v11/02-packs.png",
+      "sha": "77522ebe58ef87f4a404afd155abb755d7a8eb46",
+      "size": 177791,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v11/03-review.png",
+      "sha": "0808c142dad2d1d1db41cbcc444e5006eedc6c7c",
+      "size": 186520,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v11/04-evidence.png",
+      "sha": "184785bf972333bfd3f1e05b367194f3a50bb41f",
+      "size": 221700,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v11/05-delivery.png",
+      "sha": "16ca3e0c0b9812ee2860128a44dd7e6bc3b575ee",
+      "size": 159441,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v11/06-agents.png",
+      "sha": "cc85b8caf1ff0269dd743c48c98736fef7dd1869",
+      "size": 116029,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v11/07-history.png",
+      "sha": "f70e352ccf7d8ed1184cf856b678badc8b561812",
+      "size": 397196,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v11/08-evidence-narrow.png",
+      "sha": "28ff082f76bbeb6a7c03f9cba0fee093bc30b48f",
+      "size": 68708,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/browser-v11/run.log",
+      "sha": "c4436a107de38219cce75c2a2eb763bbc081c84c",
+      "size": 2113,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/final-report.md",
+      "sha": "4ba5fb477c80da31b7ab8415c9808b27423a540c",
+      "size": 8672,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/office-v11/excel-preview.png",
+      "sha": "56808a9642982c0154d242d03c3286f4647ab70b",
+      "size": 293940,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/office-v11/pdf-page-1.png",
+      "sha": "8491a6597de3adccb4a8004f1bbb7419cd8462db",
+      "size": 146592,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/office-v11/pdf-page-2.png",
+      "sha": "74203d22044a05b6dbcedc38234e99d120168f7b",
+      "size": 143966,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/office-v11/render-status.json",
+      "sha": "718c58f4b392db6ac086a3f1b48e74d9c771d343",
+      "size": 224,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/office-v11/s27-long.docx",
+      "sha": "65e5ce517d07050e080203ef9ab061be70ab6d49",
+      "size": 22551,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/office-v11/s27-long.pdf",
+      "sha": "c900b1fe61f2c0a0942607dd528eda5d25e9facc",
+      "size": 40612,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/office-v11/s27-long.xlsx",
+      "sha": "20d20df6726b47daf9c614c9d2df051262abc2ec",
+      "size": 46966,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/office-v11/word-preview.png",
+      "sha": "748b26974d01b7c75fce815e84d45e1afaaa7e5d",
+      "size": 478014,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/progress.md",
+      "sha": "b5a160c510c82a1acef014a1e53f55fea7eda1f0",
+      "size": 6315,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/proof-ledger.json",
+      "sha": "21492f04a6c8a0d7b54043bd86e310d971d20dff",
+      "size": 49772,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/red-green.md",
+      "sha": "83874d3c8999a0dd39ed1bf3c25fb47262ab7cc1",
+      "size": 80646,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/review.md",
+      "sha": "b0d9f9d831ea6ff2537d6a7a4f1b5e83b3b25303",
+      "size": 6808,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/s17-history-page.png",
+      "sha": "0e76eca70f7da15a3828aa4088ab481392ec60b7",
+      "size": 374612,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/unresolved.md",
+      "sha": "2d36e7acbd91bf65e150b33d101c771565677f34",
+      "size": 4924,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v10-pages-browser.md",
+      "sha": "cdeed4215af41790e5da32dc9a887ad24e3bc18a",
+      "size": 8127,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v11-full-chain-and-final-review.md",
+      "sha": "af18b90a6c5692ced10963c3b73cb4050e9c6b2f",
+      "size": 6517,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v11-full-suite.log",
+      "sha": "389bf78adfb3a1bed589e5203ceea0330244cd5d",
+      "size": 3594,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v11-s26.log",
+      "sha": "b82b95b4774e3685ee6f625210efec3ec15b3393",
+      "size": 620,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v7-comparison-spec.json",
+      "sha": "65ea812e165ac66b791ea846a419a9421b2ac5fd",
+      "size": 1415,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v7-fixture/input/input.md",
+      "sha": "2648defbc21e2434364d2146b5d0914589e07c2c",
+      "size": 136,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v7-fixture/task.md",
+      "sha": "3ffef5c627cd143111475047bcd31f89874b46bb",
+      "size": 66,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v7-three-arm.md",
+      "sha": "a0269f6c596f425ccb32afe27c71a5ab074bf691",
+      "size": 4283,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v8-pack-import.md",
+      "sha": "43f32d56c177a16d8e9bb51cd1163622f03d5b73",
+      "size": 6640,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v8-pack-page.png",
+      "sha": "e62f6d8d184a315b8f29125afd8086ba1b10c930",
+      "size": 169290,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v9-delivery-page.png",
+      "sha": "b039330c55e0a55bcb5ad9b11cfcd41a063834d8",
+      "size": 142481,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v9-evidence-delivery.md",
+      "sha": "0c063b65b34125395f462b3269fb2b16f60b5834",
+      "size": 10786,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r-followup/v9-evidence-page.png",
+      "sha": "97122eed2ef8ad105ec9843f4bce3249a32588ca",
+      "size": 226995,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r/evidence-index.md",
+      "sha": "2281448a18014dc420572b3970f71970161f22b4",
+      "size": 721,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r/final-report.md",
+      "sha": "057cd1785f07f206d2a69b03eb6527adead3f564",
+      "size": 13619,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r/joint-review.md",
+      "sha": "5149e207b8660450dce4d72e2a2e0979c03e7bd5",
+      "size": 8041,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r/progress.md",
+      "sha": "59ec2c8948ab0ace45fd5d147828cf3c34d618b2",
+      "size": 2894,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r/r18-dom-runbook.md",
+      "sha": "e4eb98d51edef397deb05c6f12c6513b814a3f0f",
+      "size": 1767,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r/r19-real-acceptance-prep.md",
+      "sha": "9d711abba97141b8b8509de64b89edc1f949ee2b",
+      "size": 2456,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r/red-evidence.md",
+      "sha": "59a43513d4157e0d89dd2352b981c334c53a7b2a",
+      "size": 18297,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r/remediation-plan.md",
+      "sha": "9ead20a8949794180388bc23f4f4b9c24d5ed0fd",
+      "size": 2709,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r/task-ledger.json",
+      "sha": "535242e72230b2f7905db503c5ee7b18b7183c47",
+      "size": 11392,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/phase-r/unresolved.md",
+      "sha": "8f6344bb025b2b44b5c9dbf3c444bef61bf9b636",
+      "size": 3746,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/api-contract.md",
+      "sha": "212828f60cdd60ecda59272ef1be23b4f7fcef05",
+      "size": 13232,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/backlog.md",
+      "sha": "d9f818689cd604c3be5ad64dcead935531c8f9e7",
+      "size": 9350,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/browser-smoke/README.md",
+      "sha": "d1eedd9e6a9030f9cb69127383cd7017f97526dc",
+      "size": 4051,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/browser-smoke/history.png",
+      "sha": "9b646494b45a7485f4feea745a072dc4dda77e8c",
+      "size": 33645,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/browser-smoke/review.png",
+      "sha": "33049cd76022916be4a979ee5d12c0f41d5400de",
+      "size": 35353,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/browser-smoke/task-narrow.png",
+      "sha": "3430f8178c181378583b56c0fbac49c4488419a8",
+      "size": 40071,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/browser-smoke/task.png",
+      "sha": "a111eb5d0610caeb8e1a6d7ae4b244c1e6cf9fac",
+      "size": 49150,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/decisions.md",
+      "sha": "9548809b1e82aa42c8f07dc7c3d86bd5c5012d82",
+      "size": 29724,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/evidence-index.md",
+      "sha": "f1d2a5ce21a887e082ce2191b3db6de4f642d60b",
+      "size": 12185,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/final-report.md",
+      "sha": "d55a38fe907d86f1a6229d5ef83f83e7a6130d97",
+      "size": 10722,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/g0-closure.md",
+      "sha": "fcb4979bf2ce29f6dcf8a1d460e0312c17472156",
+      "size": 8627,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/gate-f-plan.md",
+      "sha": "2c007f319552334565df0186e1e3abc4153dbe26",
+      "size": 3577,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/gate-matrix.md",
+      "sha": "f198d179d1785aa77bff77fe13112beff51b16ef",
+      "size": 6181,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/phase-a-evidence.md",
+      "sha": "cbce4945327b247a7bf0bf6777dc2f46d36f976f",
+      "size": 9290,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/phase-b-a-plan.md",
+      "sha": "2abe264e77c9667ecb561a0b41c18414428abce7",
+      "size": 22065,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/phase-b-b-plan.md",
+      "sha": "6d0cee5fd6b797ca6d971844c0d79a50767c1f03",
+      "size": 16561,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/phase-c-plan.md",
+      "sha": "667501d7e22f9c2b644196427fde963cd11c9293",
+      "size": 15885,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/phase-d-plan.md",
+      "sha": "9a659a22ac83536713311973617bf4988adbae66",
+      "size": 16208,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/plan-task-details.md",
+      "sha": "bce444dc6f29769db7b10c6fd2d51bc54a63e91c",
+      "size": 6722,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/preflight.md",
+      "sha": "b4c3e6011f5ce8b04ceb5fea0d4c6f3a9d8b2cce",
+      "size": 2233,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/progress.md",
+      "sha": "0067b768b9218358267d0c8df2b478328f975e7c",
+      "size": 25996,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/red-probes/b-red-probes.py",
+      "sha": "49f49be67047e40a0f898bfe2e4b3bde2e5c2dbe",
+      "size": 12231,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/release.md",
+      "sha": "5321229139c3dbba26f8687d60fb0ff136e34d46",
+      "size": 1746,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/state-machines.md",
+      "sha": "3927549f2f6a2c8d6b8af4c4908a72c1b6fb8bd8",
+      "size": 5534,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/task-ledger.json",
+      "sha": "8f9b7de65b98878a0d6caa3f39532c95fffe00b8",
+      "size": 20465,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "docs/validation/program/traceability.md",
+      "sha": "96732ac33a2b21605590afbf7d3e0df179b7356f",
+      "size": 6851,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/acceptance/checklist.md",
+      "sha": "1426c2e455402a182e13ce8e6b4cbd0ee16356fa",
+      "size": 191,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/fixtures/counter/audit-clean.md",
+      "sha": "b528fc9a8700951da6318042558b0e1a5d8c7963",
+      "size": 81,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/fixtures/counter/clean.md",
+      "sha": "6e3d4fbc97871d8077c7442640e1bcbf03c5221a",
+      "size": 77,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/fixtures/typical/audit-draft.md",
+      "sha": "db6b5ed145e1dc061e1fd7385d5d76d518a44965",
+      "size": 167,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/golden-cases/README.md",
+      "sha": "8bba3c63255d826c61cc9c21ab9087e1959768e6",
+      "size": 47,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/oracle/README.md",
+      "sha": "f06b16608970aace4a447e37fd649e47c33f9b18",
+      "size": 96,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/output-templates/report.md",
+      "sha": "f8b56240433a378969610553da2076c7d3259307",
+      "size": 60,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/output-templates/result.json",
+      "sha": "6963d893b01a4da245243fc425596ff96f38ecaa",
+      "size": 53,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/pack.yaml",
+      "sha": "2ddbb08fb9e8c6b0765c03c90c1efc74de1f34e6",
+      "size": 667,
+      "remote_status": "REMOTE_MANIFEST_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/task-template.md",
+      "sha": "0a5e4da566af594689f2ab16a9a712783b58e4da",
+      "size": 354,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/audit-report-review/1.0.0/worker-instructions.md",
+      "sha": "e9d2c8ed84bd8bfa6913e95e675ebb0c1a345d83",
+      "size": 202,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/acceptance/checklist.md",
+      "sha": "77db3f7afaaddb291656e4183ce1a1ca32515e81",
+      "size": 197,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/fixtures/counter/clean.md",
+      "sha": "efb62da3b5d1142aebc5ad31442d695efa55fd7d",
+      "size": 83,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/fixtures/counter/module-clean.md",
+      "sha": "f33bb130f9deeb925984f788c1655d9ce7f4feaf",
+      "size": 87,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/fixtures/typical/module-review.md",
+      "sha": "6a7770cdbd14e351cdfbd80e7812ab2524006d30",
+      "size": 126,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/golden-cases/README.md",
+      "sha": "8bba3c63255d826c61cc9c21ab9087e1959768e6",
+      "size": 47,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/oracle/README.md",
+      "sha": "f06b16608970aace4a447e37fd649e47c33f9b18",
+      "size": 96,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/output-templates/report.md",
+      "sha": "f8b56240433a378969610553da2076c7d3259307",
+      "size": 60,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/output-templates/result.json",
+      "sha": "6963d893b01a4da245243fc425596ff96f38ecaa",
+      "size": 53,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/pack.yaml",
+      "sha": "c5f3277dfa73445b785ff41113a391396a65d37a",
+      "size": 655,
+      "remote_status": "REMOTE_MANIFEST_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/task-template.md",
+      "sha": "b097e00dc3f4ddea107ff67c532ef75512218aad",
+      "size": 317,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-arch-security-review/1.0.0/worker-instructions.md",
+      "sha": "e9d2c8ed84bd8bfa6913e95e675ebb0c1a345d83",
+      "size": 202,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/acceptance/checklist.md",
+      "sha": "666a81729ef0fbf3ce623557228149059760724f",
+      "size": 193,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/fixtures/counter/clean.md",
+      "sha": "1d0ddcb7f38c2e319031afdcb5eb3236552f767a",
+      "size": 79,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/fixtures/counter/spec-minimal.md",
+      "sha": "635faac23993fa5217c92a8498a9d8aac4b675aa",
+      "size": 83,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/fixtures/typical/spec-module.md",
+      "sha": "1ceff554849fa0e2259412a75a30b0ea017f87a7",
+      "size": 147,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/golden-cases/README.md",
+      "sha": "8bba3c63255d826c61cc9c21ab9087e1959768e6",
+      "size": 47,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/oracle/README.md",
+      "sha": "f06b16608970aace4a447e37fd649e47c33f9b18",
+      "size": 96,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/output-templates/report.md",
+      "sha": "f8b56240433a378969610553da2076c7d3259307",
+      "size": 60,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/output-templates/result.json",
+      "sha": "6963d893b01a4da245243fc425596ff96f38ecaa",
+      "size": 53,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/pack.yaml",
+      "sha": "bda479d1bc4657c923fb5f6ad802b2ddd5d622a4",
+      "size": 651,
+      "remote_status": "REMOTE_MANIFEST_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/task-template.md",
+      "sha": "575df8acce59ed5e468b27f6e7960cc6fda4bc7a",
+      "size": 329,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/code-requirement-impl/1.0.0/worker-instructions.md",
+      "sha": "e9d2c8ed84bd8bfa6913e95e675ebb0c1a345d83",
+      "size": 202,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/acceptance/checklist.md",
+      "sha": "21515331a58bc1b9bf90f063b3f39a70a17aaa09",
+      "size": 185,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/fixtures/counter/clean.md",
+      "sha": "cfdf3ddc6c364e299b3abdd07b952989e27fdd8b",
+      "size": 71,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/fixtures/counter/consumer-contract.md",
+      "sha": "572d571e6e8ff0df78e066611bc6b8f8de2c450d",
+      "size": 75,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/fixtures/typical/service-contract.md",
+      "sha": "4aecc717059c9f5b8510be86144d5c0a600a9eab",
+      "size": 166,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/golden-cases/README.md",
+      "sha": "8bba3c63255d826c61cc9c21ab9087e1959768e6",
+      "size": 47,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/oracle/README.md",
+      "sha": "f06b16608970aace4a447e37fd649e47c33f9b18",
+      "size": 96,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/output-templates/report.md",
+      "sha": "f8b56240433a378969610553da2076c7d3259307",
+      "size": 60,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/output-templates/result.json",
+      "sha": "6963d893b01a4da245243fc425596ff96f38ecaa",
+      "size": 53,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/pack.yaml",
+      "sha": "aff41c0bd46e88f5579bfb5ee0e2363d1e3a418d",
+      "size": 638,
+      "remote_status": "REMOTE_MANIFEST_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/task-template.md",
+      "sha": "0629d5a7d3c08c9d738ceff55a4e2802a8a7ed07",
+      "size": 332,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/contract-risk/1.0.0/worker-instructions.md",
+      "sha": "e9d2c8ed84bd8bfa6913e95e675ebb0c1a345d83",
+      "size": 202,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/acceptance/checklist.md",
+      "sha": "37c8aee5a655b9f876c88d08f2b91a0b0925d1cc",
+      "size": 196,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/fixtures/counter/clean.md",
+      "sha": "83ef42c36b953f5eda4caf5235295611e0368118",
+      "size": 82,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/fixtures/counter/contract-no-issue.md",
+      "sha": "19d809011ca4433b3b849130b576f0ca8fb87011",
+      "size": 86,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/fixtures/typical/contract-v1.md",
+      "sha": "9d64179cf9c711d5ccff9915eabe54d22595df81",
+      "size": 174,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/golden-cases/README.md",
+      "sha": "8bba3c63255d826c61cc9c21ab9087e1959768e6",
+      "size": 47,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/oracle/README.md",
+      "sha": "f06b16608970aace4a447e37fd649e47c33f9b18",
+      "size": 96,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/output-templates/report.md",
+      "sha": "f8b56240433a378969610553da2076c7d3259307",
+      "size": 60,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/output-templates/result.json",
+      "sha": "6963d893b01a4da245243fc425596ff96f38ecaa",
+      "size": 53,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/pack.yaml",
+      "sha": "a68c91a468203e18c6eabcd4176429f6f526415e",
+      "size": 659,
+      "remote_status": "REMOTE_MANIFEST_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/task-template.md",
+      "sha": "842f87539c25aa673270e28202d91130c75bea2d",
+      "size": 342,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/doc-issue-identification/1.0.0/worker-instructions.md",
+      "sha": "e9d2c8ed84bd8bfa6913e95e675ebb0c1a345d83",
+      "size": 202,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/acceptance/checklist.md",
+      "sha": "09bfb58251830ae0f09471cb2718243d7cad7d84",
+      "size": 196,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/fixtures/counter/clean.md",
+      "sha": "1945c4f257684337894f0d73fc9e399594232715",
+      "size": 82,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/fixtures/counter/ledger-balanced.md",
+      "sha": "6093824e2a73128e1d1c8956c3391d69ea3baa59",
+      "size": 86,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/fixtures/typical/ledger-payments.md",
+      "sha": "0920d58053a47532b1a35097d18a9f09d06d0508",
+      "size": 136,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/golden-cases/README.md",
+      "sha": "8bba3c63255d826c61cc9c21ab9087e1959768e6",
+      "size": 47,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/oracle/README.md",
+      "sha": "f06b16608970aace4a447e37fd649e47c33f9b18",
+      "size": 96,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/output-templates/report.md",
+      "sha": "f8b56240433a378969610553da2076c7d3259307",
+      "size": 60,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/output-templates/result.json",
+      "sha": "6963d893b01a4da245243fc425596ff96f38ecaa",
+      "size": 53,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/pack.yaml",
+      "sha": "a0a94384188345dd0948202407521c1ba9ca42c1",
+      "size": 634,
+      "remote_status": "REMOTE_MANIFEST_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/task-template.md",
+      "sha": "9b847b24f8cc7a78c34af92b2b6a4b5abd02ebce",
+      "size": 322,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "packs/financial-reconciliation/1.0.0/worker-instructions.md",
+      "sha": "e9d2c8ed84bd8bfa6913e95e675ebb0c1a345d83",
+      "size": 202,
+      "remote_status": "INVENTORIED_PACK_CONTENT",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/anchor.schema.json",
+      "sha": "2cd056dd5f6edce4ea53d78b22d15641bb68b1af",
+      "size": 1336,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/apply-approval.schema.json",
+      "sha": "43d79c8b1b90b3fc87e48c4c05da63980a216285",
+      "size": 727,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/apply-plan.schema.json",
+      "sha": "945319e408df7dae25cd42ce5e91db64924c596b",
+      "size": 690,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/baseline.schema.json",
+      "sha": "3a9e51b84a0a20cc3262d266b6fb6f21d0f7329d",
+      "size": 5392,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/check.schema.json",
+      "sha": "345090706c351978baf083375075f29c03b055b8",
+      "size": 1604,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/claim-group.schema.json",
+      "sha": "181baf33d54691331e941822928790b7d3b541c5",
+      "size": 1580,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/claim.schema.json",
+      "sha": "527bba0b67ae9defe6c505c7bbe3c86d28b41565",
+      "size": 4574,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/config.schema.json",
+      "sha": "249f60fbadd973c5fe28436dc2847ee0f9f32620",
+      "size": 4505,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/decision.schema.json",
+      "sha": "be3ace20a9706dc20b35c82e32e9a1c4c75da63d",
+      "size": 1986,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/delivery.schema.json",
+      "sha": "d7b1e49784c23de0fbb37668f85087e85197ef24",
+      "size": 5274,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/dispute.schema.json",
+      "sha": "65e5c34cfa3415b3ada2954e69643771a92c87ea",
+      "size": 875,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/event.schema.json",
+      "sha": "0178685fc8be39ec4dff7b3a95576841682f0013",
+      "size": 1233,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/evidence-ref.schema.json",
+      "sha": "2b06ecac6c2ccc319caf4bab9ab6e36059a43872",
+      "size": 1357,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/execution-plan.schema.json",
+      "sha": "187c8721ac9767dbf1728e72d700c07334097acc",
+      "size": 4295,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/export-record.schema.json",
+      "sha": "83fd798188144677811f6b63c18ba308cf006479",
+      "size": 743,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/golden-case.schema.json",
+      "sha": "16ba292c0de2dfabc6782ea7e4255b9abd9d1697",
+      "size": 1067,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/judge-review.schema.json",
+      "sha": "67c21d8d91afacbb24ca25bc553bba75a80207c0",
+      "size": 3489,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/manifest-summary.schema.json",
+      "sha": "76ce37a675ebb5257e10c827e14498882e998211",
+      "size": 1440,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/oracle-point.schema.json",
+      "sha": "610c4dcca75ef349686f787d348abbc15ffe5d54",
+      "size": 1001,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/point-mapping.schema.json",
+      "sha": "bf0bbafcfdb96c467ffefef32439bfaeabefbb47",
+      "size": 823,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/rubric.schema.json",
+      "sha": "180a5d412b44e8cbc8bf8023ad029358b9bcfa9e",
+      "size": 869,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/task-pack.schema.json",
+      "sha": "054120b78ea80750a356f12d878c938d8815d922",
+      "size": 1072,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/track.schema.json",
+      "sha": "01db92fd02f15f7c1c083eaf148d3a17ff524129",
+      "size": 872,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/trial.schema.json",
+      "sha": "b4a23418498afe4eedd6b392ee6feb4bf3ff2d77",
+      "size": 1372,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/usage-record.schema.json",
+      "sha": "6b00e6929943717049b424c363184d47c51ffc07",
+      "size": 2052,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "schemas/worker-result.schema.json",
+      "sha": "38d99e55f40e715d586d40da901bcb99673554b4",
+      "size": 3919,
+      "remote_status": "REMOTE_SCHEMA_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena.py",
+      "sha": "d7f1cda0cee810431c411730ec5c424b5742b433",
+      "size": 50482,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/adapters/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/adapters/agy.py",
+      "sha": "8a12b703dc818ddd59df429f2453b739b1a89da2",
+      "size": 3840,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/adapters/base.py",
+      "sha": "1e01725525e7ee055bc301f56b8aad288eb61c38",
+      "size": 4753,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/adapters/claude.py",
+      "sha": "e9bcdaf10520282be8c984c5a5d0f97aed2c80d2",
+      "size": 2516,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/adapters/codex.py",
+      "sha": "c938f76121ced7366e589da9623efdfbdd01e0cf",
+      "size": 2792,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/adapters/http_api.py",
+      "sha": "77ac3b5037e2d08d837e172f75fd57f8f2f635b2",
+      "size": 21047,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/adapters/opencode.py",
+      "sha": "24ee7b8a706a68b2d950a46869cb987ea4b45021",
+      "size": 3309,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/benchmark/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/benchmark/aggregation.py",
+      "sha": "7f0215bd20f3036e430eb281eb1f404eb9a1cd87",
+      "size": 65391,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/benchmark/backup.py",
+      "sha": "a3df511329f6beef9524561bf14425c1a4dc9a43",
+      "size": 13865,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/benchmark/comparison.py",
+      "sha": "33b0722db7f4193176a24886d71dc7407bf9da41",
+      "size": 41244,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/benchmark/golden.py",
+      "sha": "558aba36705abe975c2af1db25706e5d99f5e5ed",
+      "size": 20722,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/benchmark/mappings.py",
+      "sha": "fe70bbdbd9507be71dacbd4f28622ed529bb352a",
+      "size": 21013,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/benchmark/metrics.py",
+      "sha": "2b9a22c692ec70ce1e8507263c41d0bb8d393619",
+      "size": 6361,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/benchmark/track.py",
+      "sha": "76450557c482d60ff049eb2d2b5029c581ad288c",
+      "size": 13870,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/config.py",
+      "sha": "7785a87a5bc7229c0e3534b049e0dc650d8b0268",
+      "size": 20945,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/delivery/__init__.py",
+      "sha": "fd8f7dfb26e2bdf800c41faace11b3d156339ee8",
+      "size": 901,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/delivery/build_apply.py",
+      "sha": "ab99124015df935678a420f21d8e3180ad24b3f3",
+      "size": 11321,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/delivery/export.py",
+      "sha": "a37a2b755d92d55dc9dbe543eca7e7400cd781d5",
+      "size": 22735,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/delivery/synthesis.py",
+      "sha": "54367e5047f0df3ff437f9c4f7dab4138b5107ec",
+      "size": 37667,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/delivery/validation.py",
+      "sha": "863ea0f298bda00fb210d211afe71a1659bfdc7a",
+      "size": 5256,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/delivery/version.py",
+      "sha": "b6b2d20b77d857b2e6b9ae0adf7c9eb7c61b52d2",
+      "size": 16565,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/delivery/winner_binding.py",
+      "sha": "2009ec680e4f81967648bc2c9d33c93f24ea8914",
+      "size": 9355,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/eligibility.py",
+      "sha": "249047c4c198fa5c473ed3d8cec1388dccb38523",
+      "size": 1956,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/evidence/__init__.py",
+      "sha": "ca1f0431e9eba5f36716349d48d124e1e245508f",
+      "size": 731,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/evidence/anchors.py",
+      "sha": "89214da601dfc2969ef20c06eb0b2b77a6767d1d",
+      "size": 5724,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/evidence/checks.py",
+      "sha": "6c986689c140628c668dcb21d672e470bcdb7efd",
+      "size": 19475,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/evidence/claims.py",
+      "sha": "51e06f881d10e08649b762b1df128a64119623b9",
+      "size": 5967,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/evidence/docx.py",
+      "sha": "65d0cd9914e7c3462235f14169daff22ad6c3b20",
+      "size": 6797,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/evidence/formats.py",
+      "sha": "5509da19b61e6c1dd750fb0fd9864cbecf32b796",
+      "size": 20186,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/evidence/groups.py",
+      "sha": "123cd84f8c6050bbfa69650ce6ec16570dd46825",
+      "size": 7055,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/evidence/ingest.py",
+      "sha": "64673ffec862c5ef389363bdf3120eff577d57c0",
+      "size": 17568,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/evidence/workspace_evidence.py",
+      "sha": "a53784d3a83305952e3042b24894a0bdb2533a24",
+      "size": 3246,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/judge_packet.py",
+      "sha": "0d62f5fca29cd331dd499358546f3e7eecef4589",
+      "size": 26257,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/manifest.py",
+      "sha": "4bca25a26e88a04427e7a865932233ce4a0fb7b3",
+      "size": 6164,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/opencode_worker.py",
+      "sha": "e17f6350f161eef0996f6dc49bd34ed21e722f87",
+      "size": 2851,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/preflight.py",
+      "sha": "7d41b5510837f44ced8743b8880e7355f2b09ada",
+      "size": 13166,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/process.py",
+      "sha": "b3b148ec475ec15f5c3ae0437b354925f5210429",
+      "size": 4970,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/results.py",
+      "sha": "121a990adc5f0b78eeefca3a2067e2b2c37ff648",
+      "size": 12760,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/__init__.py",
+      "sha": "20127816223ad719842ed19fdf86dc90ad14d26a",
+      "size": 757,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/arbitration.py",
+      "sha": "59fea25f9040d6ecb97cdff182e8eba40b57d2de",
+      "size": 9343,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/baseline.py",
+      "sha": "322a97aea1cfac91ad3cf51d7829dec6ad2cfd75",
+      "size": 48246,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/budget.py",
+      "sha": "29fb32917c6b341ea8ce04c75e917e6f7cd21cfb",
+      "size": 15027,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/challenge.py",
+      "sha": "aa0e48222947e1132f0e49b357d5e10e8047bf81",
+      "size": 813,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/claims.py",
+      "sha": "91d198fea1b4ea5a87f2db94fe2aaec6a5975f17",
+      "size": 23530,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/deep.py",
+      "sha": "99529db16bf2af164d3274b3d71fde7e8480dad2",
+      "size": 49113,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/evaluators.py",
+      "sha": "bdd8a51f54fb1a4256527632b783a5d2a9db1845",
+      "size": 30292,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/evidence.py",
+      "sha": "5d6bad9d646028b0f9558b18f6ca98e2834e1a18",
+      "size": 30138,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/panel.py",
+      "sha": "6ea0e180245f8d0f08f2c6999d117a05d1c13a63",
+      "size": 1425,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/rubric.py",
+      "sha": "8fb600e5600d7a2bc8f369b6f8113040fb70000b",
+      "size": 2827,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/rule.py",
+      "sha": "5d0b585705348fe9cee50a6351ff696f3c2f7c6a",
+      "size": 3519,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/review/tools.py",
+      "sha": "5a72840d59eb350e600c7f69d8b881b097100687",
+      "size": 30993,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runner.py",
+      "sha": "910ec1032d1ce581807bdf2f21c44ea708c64098",
+      "size": 87233,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/attempts.py",
+      "sha": "196837cd522e4c552719950d7ab909128e935dd2",
+      "size": 2147,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/events.py",
+      "sha": "084435c00610b117e29031b200cd176f1dff6afd",
+      "size": 17181,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/lease.py",
+      "sha": "0891b15d762462e09ea07ef73c5a5dc3373bdb25",
+      "size": 2340,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/lifecycle.py",
+      "sha": "5a89ce385da856d1707f10dab284cd27a9603e96",
+      "size": 6708,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/locks.py",
+      "sha": "b533a0dd9124942d0535976e6b50a6f91d846671",
+      "size": 4721,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/recovery.py",
+      "sha": "01bff1915285004f295e7b1e4b627aacfe09c45d",
+      "size": 6465,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/state.py",
+      "sha": "e6a47048b826160336bbf85cd84934dd773edae0",
+      "size": 4346,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/telemetry.py",
+      "sha": "2cb76534e116b47fbf53f7e3c0c825c45e23fd67",
+      "size": 3747,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/tickets.py",
+      "sha": "b8c8708760ce7b72c9e0b2c34971725ab1540324",
+      "size": 8556,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/runtime/usage.py",
+      "sha": "3412f1b45d23a48a98c68c5c09a3eac2b9afe645",
+      "size": 4196,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/scheduler.py",
+      "sha": "b34d7d8a4ddcdf99630f8b417f3c2631299c3722",
+      "size": 12648,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/schema.py",
+      "sha": "9e30514740150e47de5c4ada6280d6b4cd82795b",
+      "size": 7863,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/storage/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/storage/catalog.py",
+      "sha": "c8c4d9ec406ff15c8c8d40eb7c44e09e5f261da8",
+      "size": 7891,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/storage/projection.py",
+      "sha": "7c848e009239f73e846066d8671d089429c3a059",
+      "size": 7792,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/strategy/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/strategy/budget.py",
+      "sha": "425dc1a24f444f1836fe3ddca015acbf55be67bb",
+      "size": 2654,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/strategy/dag.py",
+      "sha": "bdf67a037319dbe822efae61e57634079219047a",
+      "size": 2863,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/strategy/escalation.py",
+      "sha": "112f9ff9e80a1758d8e0e8522dc54dff9378e16c",
+      "size": 4742,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/strategy/gate.py",
+      "sha": "1ff4e5e6140ac08acfa85e8f83f052b630a1cfb6",
+      "size": 3309,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/strategy/planner.py",
+      "sha": "57653555333f2ce0835728aae3dce1dcd48459c5",
+      "size": 5366,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/strategy/taskpacks.py",
+      "sha": "09ecf2bc468bb904c98e0886ea2b89a22a28e75a",
+      "size": 7714,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/taskpacks/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/taskpacks/loader.py",
+      "sha": "6c1e83ef188aad3c0f5d63e363ebd1a98d1c9084",
+      "size": 33670,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/verification.py",
+      "sha": "5bc146accd870dbff64ca0520238ef29c33ab561",
+      "size": 8419,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/version.py",
+      "sha": "f16cf5113e777e09351e359749118f2680294a90",
+      "size": 104,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/web/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/web/app.py",
+      "sha": "d03009baaa71ae038f08497a4c5933fa6b403b20",
+      "size": 127747,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/web/auth.py",
+      "sha": "9fb1fea80f2875d1665fffd6b27d228a0c4060be",
+      "size": 6298,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/web/handles.py",
+      "sha": "7fe70d82d36be94ab3e7a4cac0508c90a1910421",
+      "size": 2693,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/web/static/app.js",
+      "sha": "775b6360903ab0f60b3e1593f1bf0be14b46b85b",
+      "size": 61144,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/web/static/index.html",
+      "sha": "db5d5d12e6c3a053a85964caa5d1c0748b141128",
+      "size": 12892,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/web/static/style.css",
+      "sha": "8adea9bae97f1317e2461dbb606d2f96b0e31d96",
+      "size": 4670,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "scripts/arena/workspaces.py",
+      "sha": "d5af6ec91ed13031911075506c56193d108c4e7a",
+      "size": 26061,
+      "remote_status": "REMOTE_SOURCE_SCREENED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "skills/universal-agent-arena/SKILL.md",
+      "sha": "5e06eec553d9eba551cda3e6ec6a4dba52ce65c9",
+      "size": 8477,
+      "remote_status": "REMOTE_CONTRACT_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "skills/universal-agent-arena/references/evidence-rules.md",
+      "sha": "8614431c7f6ce620761a8750029a5db41e861d2e",
+      "size": 784,
+      "remote_status": "REMOTE_CONTRACT_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "skills/universal-agent-arena/references/judge-rubric.md",
+      "sha": "786d22847c51edb143d43850fa026123f7e625f9",
+      "size": 1033,
+      "remote_status": "REMOTE_CONTRACT_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "skills/universal-agent-arena/references/task-brief.md",
+      "sha": "1e069a8d5249607613c9d296df6faf65eba6fd30",
+      "size": 803,
+      "remote_status": "REMOTE_CONTRACT_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "skills/universal-agent-arena/references/worker-contract.md",
+      "sha": "acd7bd269be582908f2a9dbf0e6b88f68873b877",
+      "size": 817,
+      "remote_status": "REMOTE_CONTRACT_READ",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/browser/.gitignore",
+      "sha": "c2658d7d1b31848c3b71960543cb0368e56cd4c7",
+      "size": 14,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/browser/README.md",
+      "sha": "996e928b08c6995312743ef8bc4320502636e5f5",
+      "size": 5993,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/browser/fixture.py",
+      "sha": "fa29f471945cac9e94043b9cd4b96344e6ae1e18",
+      "size": 13044,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/browser/package-lock.json",
+      "sha": "61a12c81085020d1d982a08780ea1bb77b75af2e",
+      "size": 1203,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/browser/package.json",
+      "sha": "c5fe9d1880688a5b292575fca8a1f5e0fb3253f4",
+      "size": 303,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/browser/run_workbench.mjs",
+      "sha": "7e09f91df08267c6b602285c7f9e62dfca0f155e",
+      "size": 23767,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/browser/s26_view.mjs",
+      "sha": "13ed63884a64012a93173e9abd7f7e2ec146e4b0",
+      "size": 5996,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/e2e/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/e2e/test_ba_acceptance.py",
+      "sha": "f2b6bf4560ca7d1f3cc3b77d993db963d83f811e",
+      "size": 4146,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/e2e/test_cli_compat.py",
+      "sha": "3312f9f96ed1d8c5cab373f8f3a3a2a35506dc80",
+      "size": 3667,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/e2e/test_gate_f_regression.py",
+      "sha": "32f5a64058ae1b5b635c0949dd955763b885487a",
+      "size": 5976,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/e2e/test_install_rollback.py",
+      "sha": "5c82f1eb175d967461f3c6324c86db2ca52d9d54",
+      "size": 7011,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/e2e/test_performance_checks.py",
+      "sha": "7bccea5624b92ddb07968a92d271094fb62de7e3",
+      "size": 5939,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/e2e/test_phase_d_acceptance.py",
+      "sha": "cd02ac1b533d1901da7be04000bebc2eec4de3fc",
+      "size": 5475,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/e2e/test_s26_full_chain.py",
+      "sha": "c7731d414977ef4e7bb9071a737d95817f2af551",
+      "size": 30532,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/e2e/test_s27_office_bundle.py",
+      "sha": "ec3f9f9561a76a70dd4a874bc73e09ac9083d9a0",
+      "size": 9431,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/evidence/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/evidence/gen_fixtures.py",
+      "sha": "cfdbb7f76d76e988f88e2a6ff2440efdb99943b9",
+      "size": 2634,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/fake-cli/fake_agent.py",
+      "sha": "3f32ce4a3916dd3b7309ac0f1e4da8aba9384937",
+      "size": 1726,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/fake-cli/fake_agent_findings.py",
+      "sha": "cbb57ea2a9ff733a8c294826fcedb160bda1766b",
+      "size": 1430,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/fake-cli/fake_agent_toggle.py",
+      "sha": "f915615d8f3cccfa219e2426b19c3c817169b875",
+      "size": 1095,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/fake-cli/fake_audit_agent.py",
+      "sha": "7e9945e673f434f51f49ccfe988b07511a5bef95",
+      "size": 2991,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/fake-cli/fake_cli.py",
+      "sha": "9bcf6eef8e9b5b4fc6c19a2704d87a34b56d033a",
+      "size": 711,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/fake-cli/fake_ledger_agent.py",
+      "sha": "e25be46ef9dd0547deba7fbf74ede5a106ccda31",
+      "size": 2804,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/poc/helper_append.py",
+      "sha": "7dabd9631a4bac9be6a2b1bb54eeaa2730fd04bb",
+      "size": 381,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/poc/helper_hold_lock.py",
+      "sha": "e77f3461ec5e5aa9c8c50318fcd1333dbbe75b28",
+      "size": 307,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/sample-documents-task.md",
+      "sha": "1f31e8192c69f39f68545e8e3e0117761d86d901",
+      "size": 706,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/sample-documents/contract.md",
+      "sha": "3f848a6b3b6a80a66edde8b7216c82f9b49497fa",
+      "size": 493,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/sample-documents/expected-baseline.md",
+      "sha": "7391b65c3281d5d6b133f552e1481a23c27fe786",
+      "size": 1269,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/sample-documents/ledger.csv",
+      "sha": "444e6119e18d0c2a7a29838206a4fb6cc1f5cfd5",
+      "size": 403,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/sample-documents/payments.csv",
+      "sha": "6fcf5d28e985eec681f197ce0fbc60d7fe31321b",
+      "size": 123,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/sample-git-repo/TASK.md",
+      "sha": "69c4ba23d5596a0595526cc0dcae315846dcbab1",
+      "size": 782,
+      "remote_status": "INVENTORIED_NONCODE",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/sample-git-repo/acceptance/check.py",
+      "sha": "b956e37e4c0d2bd920a585b9aec60fb39277ab5f",
+      "size": 683,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/sample-git-repo/invoice.py",
+      "sha": "d1d2ad51f7d9fc3f3ba2859254511762fd52cf33",
+      "size": 114,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/fixtures/sample-git-repo/tests/test_invoice.py",
+      "sha": "579a9e0b463d0c2af0476e6eac3d0ebed438e588",
+      "size": 371,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_build_apply.py",
+      "sha": "d45dff760a845ff96958f5a7f8072ddde37a8553",
+      "size": 12070,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_build_postrun.py",
+      "sha": "84ecd1b2c36b8c9059d11485e4bc82ec60de2001",
+      "size": 2718,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_build_run.py",
+      "sha": "d05d7cdf228275fc10518ae59a64152cff77595f",
+      "size": 2477,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_deep_review_flow.py",
+      "sha": "0b971f8a28a22f1813100aec2cb2a1ec65af57f5",
+      "size": 8282,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_doctor_recovery.py",
+      "sha": "5c46b7bee6caafbd7d032dd4fd308fe6c1835dbe",
+      "size": 4299,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_evidence_placement.py",
+      "sha": "60af740e90975e7ec99f462333efdece77dbd936",
+      "size": 6660,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_followup_s11_worker_budget.py",
+      "sha": "ad5a9c3a7f555825bbbdf7d73267dab92479ec8d",
+      "size": 4158,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_lifecycle_events.py",
+      "sha": "f565ca7b77950855373983ac5a667fb64ad35401",
+      "size": 3970,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_phase_c_round2.py",
+      "sha": "9f44606759b52e5238a2f61cde4c5d68ec6fa2ef",
+      "size": 28654,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_review_flow.py",
+      "sha": "8906dc2934318f434cf046c874f21e119663d73c",
+      "size": 3928,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_runner.py",
+      "sha": "1199f5626c528801ca768aa7d7bfc824d0998a85",
+      "size": 3862,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_six_strategy_e2e.py",
+      "sha": "217937bc8ef70414fdc20382f2abf8ff21284c17",
+      "size": 6989,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_slot_ops.py",
+      "sha": "4e651a6a7f6317d588c4cc5173011c729fa1ef9f",
+      "size": 6365,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_v7_comparison.py",
+      "sha": "e2913cb53e916447b707928eeaa65a7bcbe8a545",
+      "size": 12823,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_v8_pack_flow.py",
+      "sha": "104eec5492b022b3709617aec7b219b205585acc",
+      "size": 9415,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/integration/test_winner_binding.py",
+      "sha": "7590d941c5e624d5736f359f83a4cc29faedde23",
+      "size": 23540,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_followup_s04_s06_http_protocol.py",
+      "sha": "dd67a6a91893b061a4a8739028b5e9af0646e156",
+      "size": 19165,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_http_adapter.py",
+      "sha": "20cef9f66d94f40bb71a87eddbf4abf18fb79c17",
+      "size": 4555,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_web_api.py",
+      "sha": "98d2335686373831781136477581a1324c12e335",
+      "size": 13362,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_web_bb_security.py",
+      "sha": "2f4ea54ac4cbbfed6cc719f7c00be215b348a445",
+      "size": 11756,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_web_c_contracts.py",
+      "sha": "44081a33787c76c28a9332f13bc87709c7d7c29b",
+      "size": 15634,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_web_d_contracts.py",
+      "sha": "57d066c070cb4802a6afd9c27095d4c0bc7ab4d4",
+      "size": 12752,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_web_deep_review.py",
+      "sha": "5f2da5f35e4109ca5f5f79a94f447d0964744594",
+      "size": 37383,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_web_evidence_api.py",
+      "sha": "750b5fd38182c7be2eb497a494ad8a29853b2523",
+      "size": 7538,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_web_pages.py",
+      "sha": "7bfa5b64757f7fa205bb83955498afcb410cc9ee",
+      "size": 6369,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_web_v10_agents.py",
+      "sha": "a9d80e38d102d860e2219a62ffaa774d5dee1883",
+      "size": 7886,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_web_v9_delivery.py",
+      "sha": "aed61e433faeaed2f621c3bd2be553d7b47cef7d",
+      "size": 16155,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/security/test_web_v9_evidence.py",
+      "sha": "473a8056a31dd30a503ea5549a921320c587e564",
+      "size": 14531,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/support/synthetic_agent.py",
+      "sha": "4cd360168d9a0d7539e1489065cada303e7e8cc8",
+      "size": 4839,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/benchmark/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/benchmark/test_backup.py",
+      "sha": "24c28a165321791b9922e1214cb4772653a1ac5e",
+      "size": 8674,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/benchmark/test_followup_v6_cohorts.py",
+      "sha": "53f2dcb2b965499cc0a36b7b39a0cfe845eaf462",
+      "size": 13673,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/benchmark/test_followup_v6_evaluation_units.py",
+      "sha": "b1f66d039aec3804cd3c2483401fb98d5aa7f4e2",
+      "size": 12772,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/benchmark/test_followup_v6_profiles_trends.py",
+      "sha": "c0934041b47a1213832e6f1220055dc96acce9c6",
+      "size": 26017,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/benchmark/test_golden_contracts.py",
+      "sha": "047914d04a13b23878bcb071b43d975c73ad8ba4",
+      "size": 14191,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/benchmark/test_metrics.py",
+      "sha": "dd9bd9c45a7cf72060f5db3cef8ca2661247935c",
+      "size": 4673,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/benchmark/test_phase_r_r10_r12.py",
+      "sha": "a458317c1ff20c0c12bba8bef048fa7b2dd6d672",
+      "size": 12312,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/benchmark/test_phase_r_round3_followups.py",
+      "sha": "7a9d75f81efb082dcb7d29b588b046b88b29a6f6",
+      "size": 7592,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/benchmark/test_track.py",
+      "sha": "f3f9ce1491d06ec8902e3add3a68981ade73d4b8",
+      "size": 7902,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/delivery/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/delivery/test_export.py",
+      "sha": "d80936e0b3ac7dcf444ae6dae6bae506914da3b7",
+      "size": 11498,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/delivery/test_followup_s23_concurrency.py",
+      "sha": "28713d0c7bd8b1e077b9de889cfc8a37016f392e",
+      "size": 4749,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/delivery/test_synthesis.py",
+      "sha": "9fc9613cd789f530568a11c031673b59fa91e7b6",
+      "size": 10577,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/delivery/test_version.py",
+      "sha": "b87e23f32ddbe9892023f602456d203dfebf063f",
+      "size": 3353,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/evidence/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/evidence/test_anchors.py",
+      "sha": "39d22778b50abf6ae1bc22a3a44f115fc0d842e6",
+      "size": 2579,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/evidence/test_checks.py",
+      "sha": "1afc969cffc22ed529fbede1b446baeb0beb94be",
+      "size": 4925,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/evidence/test_claims_groups.py",
+      "sha": "c48ec809d730ccc6e6c98624398ca7d84e09c226",
+      "size": 9133,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/evidence/test_docx.py",
+      "sha": "0b535745bcf37d18cc032f11c5318f04ba4ed2ac",
+      "size": 4969,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/evidence/test_fixtures.py",
+      "sha": "5463ec9ccf85b7df4a5460224ff9d336a805cca0",
+      "size": 1248,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/evidence/test_formats.py",
+      "sha": "5c5b257c405d1785bad0f05b1e5095d259b53ae0",
+      "size": 9955,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/evidence/test_ingest.py",
+      "sha": "9aa6a30b7d9f5593727dbd86d0648698290addeb",
+      "size": 3654,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_bb_deep_review.py",
+      "sha": "388873e83d8b30769b26c1ec52e0d2cc2697199a",
+      "size": 4192,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_bb_remediation.py",
+      "sha": "9ddb0ad872f1f380b10e6d6681a92d090581a634",
+      "size": 10534,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_evidence.py",
+      "sha": "a486060dcda49c120a04e5e66e120f49c2e1ea25",
+      "size": 2511,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_followup_s05_tools.py",
+      "sha": "e94944ba5bd2d184043085c1e40aecb04fe4c0b6",
+      "size": 14477,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_followup_s10_cross_process_budget.py",
+      "sha": "35ee6bf9a2299044630500a2278e8a334ddeb018",
+      "size": 5199,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_followup_v3_baseline_standard.py",
+      "sha": "aad6b4030cf05684955dd71147eebde76fe57bd9",
+      "size": 50759,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_followup_v4_deep_delivery.py",
+      "sha": "1b2f4a0f32329c94a6bd3fb891ef4691ff74be74",
+      "size": 53543,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_followup_v4_judge_identity.py",
+      "sha": "b1885ee2ed4f54fff66f07c1b8f40c39da8e4658",
+      "size": 5536,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_phase_r_r04.py",
+      "sha": "e421f7b7f925aaa3e1aa128c3fe94e20d406a07e",
+      "size": 3838,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_phase_r_r05.py",
+      "sha": "68e12c2fce3b3598c927a6e232f5650153bb371e",
+      "size": 4546,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_phase_r_r06_r09.py",
+      "sha": "b6896d1e3d29772c1cd60edbc3d2390aa17d7d95",
+      "size": 10876,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_phase_r_r08_real_review.py",
+      "sha": "63655cedb044b8cbf135773cce1f67fc35a7636f",
+      "size": 51190,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_rubric.py",
+      "sha": "7d398c75d2c7b818b189c80266f48a71d69b5e73",
+      "size": 1998,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/review/test_rule.py",
+      "sha": "8efdc7c0772507482f9b21c6fe7fbe4244c8b2a8",
+      "size": 2566,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/runtime/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/runtime/test_followup_s11_external_tickets.py",
+      "sha": "3f76a6323f4abf56732acb3bd8f3a1c6beb2fbda",
+      "size": 6385,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/runtime/test_followup_s12_stream_cas.py",
+      "sha": "a4db3ecaedaf27292751e861b40ab11bffde76d1",
+      "size": 5426,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/runtime/test_phase_r_r01.py",
+      "sha": "172bfe3b0df1d066171b8c5f02beb2891e27792a",
+      "size": 8226,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/runtime/test_poc_events.py",
+      "sha": "79370146147d2f25cf4a54637cca886994c96747",
+      "size": 15317,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/runtime/test_poc_telemetry.py",
+      "sha": "277cddc14198e36f751c82905db056fa78395b72",
+      "size": 3829,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/runtime/test_reader_liveness_race.py",
+      "sha": "e03031385ffd9231e56bef6f1c73b6260da8c748",
+      "size": 8128,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/runtime/test_state.py",
+      "sha": "1395c72286b611adec3f34e19e2ed52c22ef2926",
+      "size": 3150,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/runtime/test_usage.py",
+      "sha": "dbb154f4e0e034d343860ea9d497ba8678e55694",
+      "size": 5426,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/storage/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/storage/test_poc_catalog.py",
+      "sha": "7bcbe002a71045c1644e1399483e3caba3979d86",
+      "size": 7211,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/storage/test_poc_projection.py",
+      "sha": "cdc35fa5eb38f20961bdbd990d9bf3b82857404f",
+      "size": 6363,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/strategy/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/strategy/test_dag_waves.py",
+      "sha": "7a9c4bfade62bb6564c864df91cb18993bf9132c",
+      "size": 1870,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/strategy/test_planner.py",
+      "sha": "3a7f95b2c291e379374541555dc28c097d5b5d2b",
+      "size": 7302,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/taskpacks/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/taskpacks/test_loader.py",
+      "sha": "d7640da5373fae936db3ee52c3309fdb50e476de",
+      "size": 20272,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_adapters.py",
+      "sha": "5d99391021b7fb0f9a818360c464af12aa4ac107",
+      "size": 8751,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_ba_remediation.py",
+      "sha": "3ba4e4c22579b985284d43c787c9293557672fe2",
+      "size": 11545,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_config.py",
+      "sha": "d960b67640db0fb965a32f13dc3d126780ac191a",
+      "size": 4310,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_config_resolution.py",
+      "sha": "c85a8da10e17e25a4d7c6cfaf27d9b0f3dc32756",
+      "size": 3034,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_contract_schemas.py",
+      "sha": "7ccd59bfa9aaca8d3f9be2202201094b53ed11ed",
+      "size": 11413,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_eligibility.py",
+      "sha": "b9078dfeb3319af5a660cda93a886a10f3b668b4",
+      "size": 2562,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_gate_a_fixes.py",
+      "sha": "52e66bce5e714e657d6b3c4744476974d9bdf8e0",
+      "size": 28667,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_judge_packet.py",
+      "sha": "b603f8056c10214977af47668230b2afa003df58",
+      "size": 6939,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_manifest.py",
+      "sha": "88e93c1371987878a0c1154a4276fc37c59246aa",
+      "size": 2790,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_preflight.py",
+      "sha": "c9ab0ccea2e933eecfb2642b22afa52ea5b9fcf7",
+      "size": 18707,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_process.py",
+      "sha": "55bc7baec2363d4c47c73020ccba39d53f826c56",
+      "size": 1377,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_regression_edges.py",
+      "sha": "7ff9ad7826e452c52f5b5f823879c04930899e1b",
+      "size": 9265,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_results.py",
+      "sha": "813d81852b18c68e151319a98c1a1f10594f8312",
+      "size": 6598,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_scheduler.py",
+      "sha": "5a5171ed04c17780c4a7e49485cbc9a463841c59",
+      "size": 4342,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_schema.py",
+      "sha": "9953654ccd53e634fba4eacb46c18d26d06ecb4a",
+      "size": 4236,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/test_workspaces.py",
+      "sha": "1f4ff4f6d8993e711a9191f5dcd536c10a1a6791",
+      "size": 9746,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/web/__init__.py",
+      "sha": "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391",
+      "size": 0,
+      "remote_status": "EMPTY_INVENTORIED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/web/test_new_pages_smoke.py",
+      "sha": "95074ed438ad994175a5b938b7c03adbbc78b9a1",
+      "size": 8963,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/web/test_phase_r_r02.py",
+      "sha": "868e2a70285081dfcb978f4c81ca767e19a8ad4e",
+      "size": 8441,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/web/test_phase_r_r03.py",
+      "sha": "831d68ca960adf7519012f70d1ba4b702c1489bd",
+      "size": 6103,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/web/test_phase_r_r13_r14.py",
+      "sha": "52acc269c5afa831f52ee9501e06502d6c25612d",
+      "size": 14502,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/web/test_phase_r_r15_r17.py",
+      "sha": "3b864879008db53ba0ad3037449bc105ebe7e6bf",
+      "size": 16115,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/web/test_phase_r_r18_dom.py",
+      "sha": "1304027bf526d9e37532b7b5d68a1b4c6a4c3ce5",
+      "size": 2539,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/web/test_poc_auth.py",
+      "sha": "f5560928ebf791e795b762d258267951a32b111f",
+      "size": 6084,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    },
+    {
+      "path": "tests/unit/web/test_web_pages.py",
+      "sha": "cdc255f9d54f52bae009f12d4a7e67e861d5098c",
+      "size": 5517,
+      "remote_status": "REMOTE_TEST_STATIC_SCREEN_SHA_CHECKED",
+      "round1_review": "TODO"
+    }
+  ]
+}
