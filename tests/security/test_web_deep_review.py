@@ -181,9 +181,27 @@ class DeepReviewApiTests(unittest.TestCase):
                 validation={"valid": True, "problems": [], "unresolved": []},
             )
 
+    def _wait_terminal(self, run_id, timeout=30):
+        deadline = time.monotonic() + timeout
+        terminal = {"AWAITING_JUDGE", "COMPLETED", "FAILED", "INTERRUPTED"}
+        while time.monotonic() < deadline:
+            status, body = self.request("GET", f"/api/v1/runs/{run_id}")
+            if status == 200 and (
+                body.get("state") in terminal
+                or body.get("authoritative_state") in terminal
+            ):
+                return body
+            time.sleep(0.05)
+        self.fail(f"run {run_id} did not reach a terminal/awaiting-judge state")
+
     def _run_with_deliveries(self, key, versions):
         self._exchange()
         run_id = self._create_run(key)
+        # The just-started fake runner can append worker events while the test
+        # creates deliveries; snapshotting the event count before it settles
+        # makes expected_version drift under load. Wait for a stable state,
+        # then create the delivery versions.
+        self._wait_terminal(run_id)
         self._make_ready_delivery(run_id, versions)
         return run_id
 
