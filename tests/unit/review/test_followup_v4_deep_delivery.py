@@ -298,6 +298,8 @@ class DeepSnapshotChainTests(unittest.TestCase):
         from arena.review.evaluators import JUDGE_SCHEMA_HINT  # noqa: F401  (import parity)
 
         calls = []
+        self_anchor = self.h.row("r6")
+        excerpt = self.h.anchors[self_anchor]["excerpt_or_value"]
 
         class Evaluator:
             supports_challenges = True
@@ -320,7 +322,14 @@ class DeepSnapshotChainTests(unittest.TestCase):
                         "new_claims": [{
                             "statement": "C05 实际支付 6000.00 元，超出合同上限 5835.00 元共 165.00 元。",
                             "amount_decimal": "165.00",
-                            "evidence_refs": [self_anchor],
+                            "subject": "C05",
+                            # A new claim must quote the excerpt it relies on:
+                            # a bare anchor id cannot be rejected by the V2 gate
+                            # (F2), so the production contract requires one.
+                            "evidence_refs": [{
+                                "anchor_id": self_anchor,
+                                "excerpt_or_value": excerpt,
+                            }],
                         }],
                         "rationale": "X 无支持；Y 由 P006 与 C05 合同支撑",
                     }
@@ -515,6 +524,49 @@ class DeliveryContentTests(unittest.TestCase):
         self.assertIn("P001", word_xml)
         excel_xml = zipfile.ZipFile(out / excel["path"]).read("xl/worksheets/sheet1.xml").decode()
         self.assertIn("5000.00", excel_xml)
+        # F3: the Office body is the BODY, not a dump of every record. A
+        # withdrawn statement must not appear as a delivered row in any format.
+        for rendered, fmt in ((word_xml, "word"), (excel_xml, "excel")):
+            self.assertNotIn(ERROR_CLAIM_X, rendered,
+                             f"{fmt} export rendered a retracted statement as a body row")
+
+    def test_undecided_claims_are_not_rendered_as_facts_in_office_exports(self):
+        """F3: neither an undecided claim nor an operator-accepted claim that the
+        review RETRACTED may appear as a delivered fact.
+
+        The Office exports used to iterate every claim in the document model, so
+        a retracted statement appeared as a table row even though the Markdown
+        body correctly omitted it — the same report said two different things
+        depending on the file the reader opened.
+        """
+        slot = self.h.slot_of("claude")
+        create_decision(self.context, claim_id=f"{slot}:F-1", decision_type="accept", reason="ok")
+        # The operator accepted the error X; the review withdrew it. The
+        # retraction wins, and it must win in EVERY format.
+        create_decision(self.context, claim_id=f"{slot}:F-2", decision_type="accept",
+                        reason="operator accepted the duplicate claim")
+        doc = build_delivery(self.context, delivery_id="d7", delivery_strategy="winner")
+        self.assertIn(f"{slot}:F-2", json.dumps(doc["review_log"], ensure_ascii=False))
+        self.assertNotIn(
+            f"{slot}:F-2",
+            [claim["claim_id"] for claim in doc["body_claims"]],
+            "a retracted claim entered the document body",
+        )
+        out = self.root / "exports7"
+        import zipfile
+
+        word = export_delivery(doc, output_dir=out, fmt="word")
+        excel = export_delivery(doc, output_dir=out, fmt="excel")
+        pdf = export_delivery(doc, output_dir=out, fmt="pdf")
+        word_xml = zipfile.ZipFile(out / word["path"]).read("word/document.xml").decode()
+        excel_xml = zipfile.ZipFile(out / excel["path"]).read("xl/worksheets/sheet1.xml").decode()
+        # The PDF path is an HTML print PoC, not a zip container.
+        pdf_text = (out / pdf["path"]).read_text()
+        for rendered, fmt in ((word_xml, "word"), (excel_xml, "excel"), (pdf_text, "pdf")):
+            self.assertNotIn(ERROR_CLAIM_X, rendered,
+                             f"{fmt} export rendered a retracted statement as a body row")
+        # The body really does carry the accepted claim, so this is not vacuous.
+        self.assertIn("5000.00", word_xml)
 
     def test_rejected_and_withdrawn_claims_never_enter_the_body(self):
         slot = self.h.slot_of("claude")
@@ -527,6 +579,101 @@ class DeliveryContentTests(unittest.TestCase):
                          "a withdrawn claim was resurrected into the delivery body")
         # It is still visible in the independent review log, not as a fact.
         self.assertIn(f"{slot}:F-2", json.dumps(doc["review_log"], ensure_ascii=False))
+
+
+class ProductionCorrectionValidationTests(unittest.TestCase):
+    """F1/F2 through the REAL validator, not a double that skips it.
+
+    The V4 chain tests inject an evaluator object directly, so they never pass
+    through ``_validate_correction`` — the layer where the production HTTP path
+    used to strip a corrected claim down to its statement. These tests drive the
+    validator itself, which is what ``HttpJudgeEvaluator`` calls on every live
+    answer.
+    """
+
+    def test_validator_keeps_the_business_fields_of_a_new_claim(self):
+        from arena.review.evaluators import _validate_correction
+
+        out = _validate_correction({
+            "action": "revise",
+            "withdrawn_claims": ["A:F-2"],
+            "new_claims": [{
+                "statement": "C05 实际支付 6000.00 元，超出合同上限 165.00 元。",
+                "amount_decimal": "165.00",
+                "currency": "CNY",
+                "subject": "C05",
+                "period": "2025-04",
+                "kind": "fact",
+                "severity": "high",
+                "confidence": 0.8,
+                "recommendation": "追回超额部分",
+                "evidence_refs": [{"anchor_id": "A1", "excerpt_or_value": "P006 实际支付 6000.00 元。"}],
+            }],
+            "rationale": "X 无支持",
+        })
+        claim = out["new_claims"][0]
+        # Every business field survives the production validator.
+        self.assertEqual(claim["amount_decimal"], "165.00")
+        self.assertEqual(claim["currency"], "CNY")
+        self.assertEqual(claim["subject"], "C05")
+        self.assertEqual(claim["period"], "2025-04")
+        self.assertEqual(claim["kind"], "fact")
+        self.assertEqual(claim["severity"], "high")
+        self.assertEqual(claim["recommendation"], "追回超额部分")
+        # And the excerpt survives too — without it the V2 gate is vacuous.
+        self.assertEqual(claim["evidence_refs"][0]["excerpt_or_value"], "P006 实际支付 6000.00 元。")
+
+    def test_validator_rejects_a_non_decimal_amount_instead_of_guessing(self):
+        from arena.review.evaluators import _validate_correction
+
+        out = _validate_correction({
+            "action": "revise",
+            "new_claims": [{
+                "statement": "x", "amount_decimal": "about 165",
+                "evidence_refs": [{"anchor_id": "A1", "excerpt_or_value": "y"}],
+            }],
+        })
+        self.assertIsNone(out["new_claims"][0]["amount_decimal"])
+
+    def test_bare_anchor_id_new_claim_is_refused_by_v2_itself(self):
+        """F2 fail-closed at the snapshot layer, not only in the Deep chain."""
+        from arena.review.claims import snapshot_v1, snapshot_v2
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            run_dir = root / "run"
+            (run_dir / "workers" / "claude").mkdir(parents=True)
+            (run_dir / "evidence").mkdir(parents=True)
+            (run_dir / "evidence" / "anchors.json").write_text(json.dumps({
+                "A1": {"file_id": "f1", "locator": "p1", "excerpt_or_value": "C03 单次付款 3800.00"},
+            }))
+            (run_dir / "evidence" / "manifest-summary.json").write_text(json.dumps({
+                "files": [{"file_id": "f1", "parse_status": "parsed"}],
+                "extractor_version": "1.0", "input_snapshot_id": "snap-1",
+            }))
+            (run_dir / "workers" / "claude" / "result.json").write_text(json.dumps({
+                "summary": "ok",
+                "findings": [{"finding_id": "F-1", "statement": "existing",
+                              "evidence_refs": [{"anchor_id": "A1",
+                                                 "excerpt_or_value": "C03 单次付款 3800.00"}]}],
+            }))
+            (run_dir / "task.md").write_text("# t\n")
+            (run_dir / "manifest.json").write_text(json.dumps({
+                "run_id": "run", "config": {},
+                "workers": {"claude": {"status": "SUCCESS", "eligible": True,
+                                       "current_attempt_id": "a-claude"}},
+            }))
+            snapshot_v1(run_dir)
+            snap2 = snapshot_v2(
+                run_dir, withdrawn=[],
+                new_claims=[{"claim_id": "A:F-9", "statement": "C03/INV003 被重复支付。",
+                             "evidence_refs": [{"anchor_id": "A1"}]}],
+            )
+            by_id = {claim["claim_id"]: claim for claim in snap2["claims"]}
+            # A bare id can only be compared with the anchor's own text, so it
+            # must never be accepted as support for a NEW claim.
+            self.assertNotEqual(by_id["A:F-9"]["status"], "accepted")
+            self.assertIn("A:F-9", json.dumps(snap2["refused"], ensure_ascii=False))
 
 
 if __name__ == "__main__":

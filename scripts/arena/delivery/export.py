@@ -86,6 +86,24 @@ def export_delivery(delivery_doc: dict, *, output_dir: Path, fmt: str, source_by
     return record
 
 
+def body_claims(delivery_doc: dict) -> list[dict]:
+    """The REPORT BODY: accepted, evidenced claims only (10 §5).
+
+    A rejected, withdrawn or still-undecided record belongs in the review log.
+    The document model carries the split explicitly (``body_claims``); the
+    fallback keeps an older document readable while still excluding anything
+    whose status is not ``included``, so no format can put a retracted
+    statement back into the body.
+    """
+    explicit = delivery_doc.get("body_claims")
+    if isinstance(explicit, list):
+        return [claim for claim in explicit if isinstance(claim, dict)]
+    return [
+        claim for claim in delivery_doc.get("claims", [])
+        if isinstance(claim, dict) and claim.get("status") == "included"
+    ]
+
+
 def _claim_cells(claim: dict) -> tuple[str, str, str, str]:
     """The single source of truth for claim columns (same across formats).
 
@@ -157,7 +175,7 @@ def _render_docx(doc: dict) -> bytes:
     ET.SubElement(ET.SubElement(body, f"{{{W_NS}}}p"), f"{{{W_NS}}}r").append(
         _w_t(ET, _sanitize(str(doc.get("delivery_id", ""))) + f" (v{doc.get('version', 1)})")
     )
-    for claim in doc.get("claims", []):
+    for claim in body_claims(doc):
         claim_id, status, statement, amount = _claim_cells(claim)
         para = ET.SubElement(body, f"{{{W_NS}}}p")
         ET.SubElement(ET.SubElement(para, f"{{{W_NS}}}r"), f"{{{W_NS}}}t").text = _sanitize(
@@ -206,7 +224,7 @@ def _render_xlsx(doc: dict) -> bytes:
     worksheet = ET.Element(f"{{{NS}}}worksheet")
     sheet_data = ET.SubElement(worksheet, f"{{{NS}}}sheetData")
     rows = [("claim_id", "status", "statement", "amount", "evidence", "limitations_recommendation")]
-    for claim in doc.get("claims", []):
+    for claim in body_claims(doc):
         rows.append(_claim_cells(claim) + (_claim_evidence_text(claim), _claim_note_text(claim)))
     for index, row_values in enumerate(rows, start=1):
         row = ET.SubElement(sheet_data, f"{{{NS}}}row", {"r": str(index)})
@@ -259,7 +277,7 @@ def _render_pdf(doc: dict) -> bytes:
 
     delivery_title = esc(_sanitize(str(doc.get("delivery_id", ""))) + f" (v{doc.get('version', 1)})")
     cells = []
-    for claim in doc.get("claims", []):
+    for claim in body_claims(doc):
         claim_id, status, statement, amount = _claim_cells(claim)
         cells.append(
             "<tr>"

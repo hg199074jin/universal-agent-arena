@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Iterable
 
@@ -25,6 +25,11 @@ STATUS_UNRESOLVED = "unresolved"
 STATUS_UNSUPPORTED = "unsupported"
 
 _QUANTUM = Decimal("0.01")
+_MONEY_TOKEN_RE = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?!\d)")
+
+
+def _amount_text(value: Decimal) -> str:
+    return f"{value.quantize(_QUANTUM, rounding=ROUND_HALF_UP):.2f}"
 
 
 def _jsonable(value: Any) -> Any:
@@ -240,6 +245,159 @@ def check_decimal_total(
         expected=str(total),
         actual=str(claimed_decimal),
         reason=None if status == STATUS_VERIFIED else "decimal recomputation does not match the stated total",
+    )
+
+
+def check_stated_amounts(
+    *,
+    claim_id: str,
+    statement: str,
+    expected_amounts: Iterable[Any],
+    unit: str = "CNY",
+) -> dict:
+    """L2: the amounts a STATEMENT prints reconcile with a frozen recomputation.
+
+    ``check_decimal_total`` compares ``sum(values)`` against a ``claimed`` that
+    the caller computed from the same values — that can never fail, so it
+    cannot falsify anything. This check instead takes the numbers as they
+    appear in the human-readable statement (a SECOND, independent
+    representation) and compares that multiset against the amounts recomputed
+    from the frozen rows.
+
+    ``expected_amounts`` is a multiset: a duplicate-payment fact legitimately
+    prints 5,000.00 twice (the agreed amount and the total actually paid), so
+    the comparison is sorted-tuple equality rather than set membership.
+    """
+    try:
+        expected = sorted(
+            Decimal(str(value)).quantize(_QUANTUM, rounding=ROUND_HALF_UP) for value in expected_amounts
+        )
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        return _check(
+            claim_id=claim_id,
+            layer="L2",
+            status=STATUS_UNSUPPORTED,
+            inputs={"statement": statement, "expected_amounts": [str(v) for v in expected_amounts]},
+            expected="decimal amounts",
+            actual=f"unparseable recomputation: {exc}",
+            reason="the frozen recomputation is not decimal-representable",
+        )
+    stated = sorted(
+        Decimal(f"{whole.replace(',', '')}.{cents}")
+        for whole, cents in _MONEY_TOKEN_RE.findall(statement)
+    )
+    inputs = {
+        "statement": statement,
+        "stated_amounts": [_amount_text(value) for value in stated],
+        "expected_amounts": [_amount_text(value) for value in expected],
+        "unit": unit,
+    }
+    if stated == expected:
+        return _check(
+            claim_id=claim_id,
+            layer="L2",
+            status=STATUS_VERIFIED,
+            inputs=inputs,
+            expected=[_amount_text(value) for value in expected],
+            actual=[_amount_text(value) for value in stated],
+            reason=None,
+        )
+    return _check(
+        claim_id=claim_id,
+        layer="L2",
+        status=STATUS_REJECTED,
+        inputs=inputs,
+        expected=[_amount_text(value) for value in expected],
+        actual=[_amount_text(value) for value in stated],
+        reason="the amounts stated in the fact do not reconcile with the frozen recomputation",
+    )
+
+
+def check_row_amount(*, claim_id: str, row_text: str, column_index: int, expected: Any) -> dict:
+    """L2: the amount in a raw row cell equals the value attributed to that row.
+
+    Re-reads the RAW anchor text and picks the cell by column POSITION, which is
+    a different path from the header-mapped parse that produced the payment
+    rows. A shifted cell or a wrong column mapping therefore disagrees here even
+    though the derived fact would agree with itself.
+    """
+    try:
+        expected_decimal = Decimal(str(expected)).quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        return _check(
+            claim_id=claim_id,
+            layer="L2",
+            status=STATUS_UNSUPPORTED,
+            inputs={"row_text": row_text, "column_index": column_index},
+            expected="decimal amount",
+            actual=f"unparseable expected amount: {exc}",
+            reason="the attributed amount is not decimal-representable",
+        )
+    cells = row_text.split(",")
+    inputs = {"row_text": row_text, "column_index": column_index, "cell": None}
+    if column_index < 0 or column_index >= len(cells):
+        return _check(
+            claim_id=claim_id,
+            layer="L2",
+            status=STATUS_REJECTED,
+            inputs=inputs,
+            expected=_amount_text(expected_decimal),
+            actual=f"row has {len(cells)} cells; no cell at index {column_index}",
+            reason="the raw row does not carry the column the amount was attributed to",
+        )
+    cell = cells[column_index].strip()
+    inputs["cell"] = cell
+    try:
+        actual = Decimal(cell.replace(",", "")).quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError):
+        return _check(
+            claim_id=claim_id,
+            layer="L2",
+            status=STATUS_REJECTED,
+            inputs=inputs,
+            expected=_amount_text(expected_decimal),
+            actual=cell,
+            reason="the raw cell is not a decimal amount",
+        )
+    status = STATUS_VERIFIED if actual == expected_decimal else STATUS_REJECTED
+    return _check(
+        claim_id=claim_id,
+        layer="L2",
+        status=status,
+        inputs=inputs,
+        expected=_amount_text(expected_decimal),
+        actual=_amount_text(actual),
+        reason=None if status == STATUS_VERIFIED else "the raw cell disagrees with the attributed amount",
+    )
+
+
+def check_text_amount(*, claim_id: str, text: str, expected: Any) -> dict:
+    """L2: a contract line states the amount the baseline attributes to it."""
+    try:
+        expected_decimal = Decimal(str(expected)).quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        return _check(
+            claim_id=claim_id,
+            layer="L2",
+            status=STATUS_UNSUPPORTED,
+            inputs={"text": text},
+            expected="decimal amount",
+            actual=f"unparseable expected amount: {exc}",
+            reason="the attributed amount is not decimal-representable",
+        )
+    stated = sorted(
+        Decimal(f"{whole.replace(',', '')}.{cents}") for whole, cents in _MONEY_TOKEN_RE.findall(text)
+    )
+    inputs = {"text": text, "stated_amounts": [_amount_text(value) for value in stated]}
+    status = STATUS_VERIFIED if expected_decimal in stated else STATUS_REJECTED
+    return _check(
+        claim_id=claim_id,
+        layer="L2",
+        status=status,
+        inputs=inputs,
+        expected=_amount_text(expected_decimal),
+        actual=[_amount_text(value) for value in stated],
+        reason=None if status == STATUS_VERIFIED else "the contract line does not state the attributed amount",
     )
 
 

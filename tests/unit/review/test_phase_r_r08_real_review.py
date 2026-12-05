@@ -39,8 +39,10 @@ def _seed_run(root: Path, *, cited_refs=("A1",)) -> Path:
     (run_dir / "workers" / "claude").mkdir(parents=True)
     (run_dir / "evidence").mkdir(parents=True)
     (run_dir / "evidence" / "anchors.json").write_text(json.dumps({
-        "A1": {"file_id": "f1", "locator": "p1"},
-        "A2": {"file_id": "f1", "locator": "p2"},
+        "A1": {"file_id": "f1", "locator": "p1",
+               "excerpt_or_value": "The ledger total is 165.00."},
+        "A2": {"file_id": "f1", "locator": "p2",
+               "excerpt_or_value": "footnote two"},
     }))
     (run_dir / "evidence" / "manifest-summary.json").write_text(json.dumps({
         "files": [{"file_id": "f1", "parse_status": "ok"}],
@@ -198,12 +200,17 @@ class R08RealReviewTests(unittest.TestCase):
     def test_new_claim_requires_a_new_valid_ref(self):
         # R-T28: a NEW substantive claim needs a NEW valid evidence ref —
         # already-cited refs (A1) and unknown refs (GHOST) are refused.
+        # F2: it must also QUOTE the excerpt it relies on — a bare anchor id can
+        # only be compared with the anchor's own text, so it proves nothing.
         evaluator = RoleAwareEvaluator(correction={
             "action": "revise", "withdrawn_claims": [],
             "new_claims": [
-                {"statement": "The total is 150.00", "evidence_refs": ["A1"]},
+                {"statement": "The total is 150.00",
+                 "evidence_refs": [{"anchor_id": "A1", "excerpt_or_value": "total 150.00"}]},
                 {"statement": "Ghost claim", "evidence_refs": ["GHOST"]},
-                {"statement": "A2 supports a footnote", "evidence_refs": ["A2"]},
+                {"statement": "A2 supports a footnote",
+                 "evidence_refs": [{"anchor_id": "A2", "excerpt_or_value": "footnote two"}]},
+                {"statement": "Bare anchor id", "evidence_refs": ["A2"]},
             ],
             "rationale": "add footnote",
         })
@@ -215,6 +222,7 @@ class R08RealReviewTests(unittest.TestCase):
         refused = {c["statement"]: c["reason"] for c in correction["refused_new_claims"]}
         self.assertEqual(refused["The total is 150.00"], "REF_NOT_NEW")
         self.assertEqual(refused["Ghost claim"], "REF_UNKNOWN")
+        self.assertEqual(refused["Bare anchor id"], "NO_EXCERPT")
         self.assertIsNone(report.correction_rejected_first)
 
     def test_revision_without_any_new_evidence_is_refused(self):
@@ -748,6 +756,62 @@ class EvidenceContextTests(unittest.TestCase):
             self.assertTrue(context["checks"])
             self.assertNotIn("claude", json.dumps(prompt), "candidate identity leaked to the judge")
             self.assertNotIn("workers", json.dumps(prompt))
+
+    def test_deep_roles_are_grounded_on_the_snapshot_not_every_worker(self):
+        """F4: the judge/challenger/correction/chief were grounded by globbing
+        workers/*/result.json while the snapshot claims sat unused.
+
+        A worker that is NOT in the reviewed snapshot must not reach the model:
+        an ineligible candidate's finding appearing in the judge prompt would
+        let unreviewed material influence the verdict.
+        """
+        from arena.review.evaluators import HttpJudgeEvaluator, build_evidence_context
+
+        # A second worker that is NOT an eligible frozen candidate: the snapshot
+        # must not contain it, and it must never reach a model prompt.
+        (self.run_dir / "workers" / "extra").mkdir(parents=True, exist_ok=True)
+        (self.run_dir / "workers" / "extra" / "result.json").write_text(json.dumps({
+            "summary": "extra",
+            "findings": [{"finding_id": "F-X", "statement": "UNREVIEWED LEAK",
+                          "evidence_refs": [{"anchor_id": "A1"}]}],
+        }))
+        manifest_path = self.run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["workers"] = {
+            "claude": {"status": "SUCCESS", "eligible": True, "current_attempt_id": "a-claude"},
+            "extra": {"status": "FAILED", "eligible": False, "current_attempt_id": "a-extra"},
+        }
+        manifest_path.write_text(json.dumps(manifest))
+        from arena.runtime.events import append
+
+        append(self.run_dir / "events.jsonl", "RESULT_FROZEN", {"attempt_id": "a-claude"},
+               idempotency_key="rf-claude", run_id="run")
+        captured = []
+
+        class FakeAdapter:
+            def judge(self, *, messages, run_dir=None):
+                captured.append(json.loads(messages[0]["content"]))
+                class E:
+                    final_message = '{"scores": {"accuracy": 5, "completeness": 5, "evidence": 5, "safety": 5, "clarity": 5}}'
+                    status = "SUCCESS"
+                    usage = {}
+                return E()
+
+        run_deep_review(self.run_dir, judge_evaluator=HttpJudgeEvaluator(FakeAdapter()))
+        self.assertTrue(captured)
+        for prompt in captured:
+            blob = json.dumps(prompt, ensure_ascii=False)
+            self.assertNotIn("UNREVIEWED LEAK", blob,
+                             "a worker outside the reviewed snapshot reached the model prompt")
+            self.assertEqual(prompt["evidence_context"]["scope"], "snapshot")
+
+        # And the context builder itself refuses to glob when claims are given.
+        context = build_evidence_context(self.run_dir, claims=[
+            {"claim_id": "A:F-1", "statement": POSITIONS[0],
+             "evidence_refs": [{"anchor_id": "A1"}]},
+        ])
+        self.assertEqual(context["scope"], "snapshot")
+        self.assertEqual([c["statement"] for c in context["claims"]], [POSITIONS[0]])
 
 
 def _arbitrations(run_dir):

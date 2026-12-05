@@ -442,12 +442,35 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
 
 
 def _baseline_hash(run) -> str | None:
+    """The frozen baseline's CONTENT hash, as every other artefact records it.
+
+    F11: this used to hash the FILE BYTES, so ``freeze.json.baseline_hash``
+    never equalled ``baseline.json.baseline_hash`` for the same baseline and an
+    auditor chaining hashes across artefacts hit a false mismatch. The content
+    hash is the identity the baseline itself publishes; the file hash changes
+    with formatting and is not the same object.
+    """
     path = run.run_dir / "review" / "baseline" / "baseline.json"
     if not path.exists():
         return None
-    import hashlib
+    import json
 
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:32]
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    recorded = str(data.get("baseline_hash") or "")
+    if not recorded:
+        return None
+    # The published hash must describe the content actually on disk, otherwise
+    # the binding would vouch for a record that has since been edited.
+    from .review.baseline import baseline_content_hash
+
+    if baseline_content_hash(data) != recorded:
+        raise ValueError("BASELINE_TAMPERED: the frozen baseline content does not match its recorded hash")
+    return recorded
 
 
 def _latest_arbitration_hash(run):

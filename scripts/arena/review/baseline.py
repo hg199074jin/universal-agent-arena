@@ -11,7 +11,12 @@ This module now DERIVES the baseline from the frozen inputs only:
 
 * ``verified_facts`` — deterministic recomputations over the frozen evidence
   (contract terms, payment rows, duplicate-payment and over-cap arithmetic);
-* ``expected_checks`` — the actual Check entities that support those facts;
+* ``expected_checks`` — for every fact, the checks that reconcile the numbers
+  its STATEMENT prints against a recomputation from the frozen rows. A check
+  built from the same expression that produced the number can never fail; this
+  one compares two independent representations (prose vs. raw anchors), so a
+  statement that misstates the arithmetic is REJECTED and the baseline turns
+  incomplete instead of shipping an unfalsifiable "verified" fact;
 * ``risk_hypotheses`` — risks the supplied material can only suggest, never
   prove (e.g. "no approval record was supplied");
 * ``evidence_refs`` — real anchor ids from ``evidence/anchors.json``;
@@ -40,11 +45,22 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-from ..evidence.checks import CHECK_RULE_VERSION, check_decimal_total
+from ..evidence.checks import (
+    CHECK_RULE_VERSION,
+    check_decimal_total,
+    check_row_amount,
+    check_stated_amounts,
+    check_text_amount,
+)
 
 BASELINE_SCHEMA_VERSION = 2
 BASELINE_RULE_VERSION = "arena.review.baseline/2.0"
 CONTRACT_RULE_VERSION = "arena.review.contract-terms/1.0"
+
+#: Non-semantic fields excluded from the baseline's content identity: its own
+#: hash, the freeze timestamp, and the CANDIDATE hash (09 §C: a candidate never
+#: changes the shared baseline's identity).
+_BASELINE_HASH_EXCLUDED = ("baseline_hash", "frozen_at", "candidate_hash")
 
 _CONTRACT_FILE_MARKERS = ("contract", "agreement", "合同")
 _APPROVAL_FILE_MARKERS = ("approval", "approve", "审批")
@@ -58,6 +74,10 @@ _AMOUNT_COLUMNS = ("amount", "amount_cny", "amount_usd", "paid_amount", "金额"
 _CONTRACT_COLUMNS = ("contract", "contract_id", "合同")
 _INVOICE_COLUMNS = ("invoice", "invoice_id", "发票")
 _STATUS_COLUMNS = ("payment_status", "status", "状态")
+
+#: A payment whose status carries one of these did NOT leave the account. The
+#: English and Chinese markers are both matched case-insensitively.
+_UNPAID_MARKERS = ("refund", "void", "cancel", "revers", "退回", "冲销", "作废", "撤销", "取消")
 
 
 def _canonical(payload: Any) -> str:
@@ -217,11 +237,50 @@ def _derive_payments(
                     "status": row.get(status_column) if status_column else None,
                     "anchor_id": anchor.get("anchor_id"),
                     "relative_path": relative_path,
+                    "row_text": str(anchor.get("excerpt_or_value") or ""),
+                    "amount_column_index": columns.index(amount_column),
                 }
             )
     if not payments:
         limitations.append("no parsed payment rows were found; monetary facts are unresolved")
     return payments, limitations
+
+
+def _derive_input_checks(
+    terms: dict[str, dict], payments: list[dict]
+) -> tuple[dict[str, dict], list[str]]:
+    """``expected_checks`` — the evidence-level checks a fact must survive.
+
+    This runs BEFORE the facts and reads only the raw frozen material: each
+    contract line must actually state the amount attributed to it, and each
+    payment row must actually carry the amount attributed to it in the column
+    the parse claims to have used. Those are independent of the arithmetic that
+    builds a fact, so they can falsify it — which is exactly what a copy of the
+    fact's own checks could never do.
+    """
+    checks: dict[str, dict] = {}
+    limitations: list[str] = []
+    for contract_id in sorted(terms):
+        term = terms[contract_id]
+        check = check_text_amount(
+            claim_id=f"term:{contract_id}",
+            text=str(term.get("statement") or ""),
+            expected=term["amount"],
+        )
+        checks[f"term:{contract_id}"] = check
+    for payment in payments:
+        row_id = payment.get("row_id")
+        if not row_id:
+            limitations.append("a payment row had no id; its amount could not be attributed")
+            continue
+        check = check_row_amount(
+            claim_id=f"row:{row_id}",
+            row_text=str(payment.get("row_text") or ""),
+            column_index=int(payment.get("amount_column_index") or 0),
+            expected=payment["amount"],
+        )
+        checks[f"row:{row_id}"] = check
+    return checks, limitations
 
 
 def _fact(
@@ -248,13 +307,73 @@ def _fact(
     }
 
 
-def _derive_facts(terms: dict[str, dict], payments: list[dict]) -> tuple[list[dict], list[str]]:
+def _is_paid(status: Any) -> bool:
+    """Whether a payment row's status means the money actually left.
+
+    F12: the status column was parsed and then never applied, so a ``refunded``
+    or ``void`` row with a positive amount was summed as if it had been paid and
+    could manufacture a "verified" duplicate or over-cap fact. Only an explicit
+    non-paid marker is excluded — an unrecognised status stays counted (and is
+    reported as a limitation by the caller), because silently dropping a row
+    would understate the payments instead.
+    """
+    if status is None:
+        return True
+    text = str(status).strip().lower()
+    if not text:
+        return True
+    return not any(marker in text for marker in _UNPAID_MARKERS)
+
+
+def _derive_facts(
+    terms: dict[str, dict], payments: list[dict], input_checks: dict[str, dict] | None = None
+) -> tuple[list[dict], list[str]]:
+    """Verified facts: anomalies AND the reconciliations that clear a contract.
+
+    Two shapes, both real business facts derived from the frozen rows:
+
+    * ``duplicate_payment`` / ``contract_cap_exceeded`` — the anomaly;
+    * ``contract_reconciled`` — the contract was paid exactly what it owes.
+      Without this, "no findings" is unrepresentable: ``verified_facts`` would
+      only ever hold anomalies, so a clean ledger could never reach
+      ``content_status: complete`` and every review of clean input would be
+      permanently un-freezable. The spec's "an empty value cannot be marked
+      PASS" targets empty INPUTS, not the absence of anomalies.
+
+    Each fact carries a check that reconciles the amounts its STATEMENT prints
+    against a recomputation from the frozen rows — an independent
+    representation, so a misstated fact is rejected rather than "verified".
+
+    ``input_checks`` are evidence-level checks derived from the raw frozen
+    material BEFORE any arithmetic ran. A fact inherits them and can only be
+    ``verified`` when all of them verify, so a fact whose source row or
+    contract line disagrees with the frozen material is recorded as
+    ``rejected`` and turns the baseline incomplete.
+    """
     facts: list[dict] = []
     limitations: list[str] = []
+    input_checks = input_checks or {}
     by_contract: dict[str, list[dict]] = {}
     for payment in payments:
-        if payment.get("contract"):
-            by_contract.setdefault(str(payment["contract"]), []).append(payment)
+        if not payment.get("contract"):
+            continue
+        if not _is_paid(payment.get("status")):
+            # F12: a refunded/void row is not money paid. Summing it could
+            # manufacture a duplicate or over-cap fact that never happened.
+            limitations.append(
+                f"{payment.get('row_id') or '?'} has status {payment.get('status')!r} "
+                "and was not counted as paid"
+            )
+            continue
+        by_contract.setdefault(str(payment["contract"]), []).append(payment)
+
+    def _support(contract_id: str, rows: list[dict]) -> tuple[list[dict], str]:
+        """The input checks backing a fact, and the status they permit."""
+        keys = [f"term:{contract_id}"] + [f"row:{row['row_id']}" for row in rows if row.get("row_id")]
+        found = [input_checks[key] for key in keys if key in input_checks]
+        if any(check["status"] != "verified" for check in found):
+            return found, "rejected"
+        return found, "verified"
 
     for contract_id in sorted(by_contract):
         rows = by_contract[contract_id]
@@ -284,50 +403,82 @@ def _derive_facts(terms: dict[str, dict], payments: list[dict]) -> tuple[list[di
                 continue
             duplicate_reported = True
             ids = "、".join(str(row.get("row_id") or "?") for row in group)
-            check = check_decimal_total(
+            statement = (
+                f"{contract_id} 合同约定该发票仅应支付 {_money_text(term_amount)} 元；"
+                f"{ids} 均对应 {invoice}，实际支付合计 {_money_text(group_total)} 元，"
+                f"超出应付金额 {_money_text(excess)} 元。"
+            )
+            support, status = _support(contract_id, group)
+            amount_check = check_stated_amounts(
                 claim_id=f"duplicate:{contract_id}:{invoice}",
-                values=[row["amount"] for row in group],
-                claimed=group_total,
+                statement=statement,
+                expected_amounts=[term_amount, group_total, excess],
             )
             facts.append(
                 _fact(
                     fact_id=f"F-DUP-{contract_id}-{invoice}",
                     kind="duplicate_payment",
-                    statement=(
-                        f"{contract_id} 合同约定该发票仅应支付 {_money_text(term_amount)} 元；"
-                        f"{ids} 均对应 {invoice}，实际支付合计 {_money_text(group_total)} 元，"
-                        f"超出应付金额 {_money_text(excess)} 元。"
-                    ),
+                    statement=statement,
                     amount=excess,
                     evidence_refs=[term["anchor_id"], *(row.get("anchor_id") for row in group)],
-                    checks=[check],
+                    checks=[*support, amount_check],
                     subject=f"{contract_id}/{invoice}",
+                    status=status if amount_check["status"] == "verified" else "rejected",
                 )
             )
         if duplicate_reported:
             continue
         excess = total - term_amount
         if excess > 0:
-            check = check_decimal_total(
+            statement = (
+                f"{contract_id} 合同约定最高支付金额 {_money_text(term_amount)} 元，"
+                f"未见合同变更，实际支付 {_money_text(total)} 元，"
+                f"超出上限 {_money_text(excess)} 元。"
+            )
+            support, status = _support(contract_id, rows)
+            amount_check = check_stated_amounts(
                 claim_id=f"cap:{contract_id}",
-                values=[total, -term_amount],
-                claimed=excess,
+                statement=statement,
+                expected_amounts=[term_amount, total, excess],
             )
             facts.append(
                 _fact(
                     fact_id=f"F-CAP-{contract_id}",
                     kind="contract_cap_exceeded",
-                    statement=(
-                        f"{contract_id} 合同约定最高支付金额 {_money_text(term_amount)} 元，"
-                        f"未见合同变更，实际支付 {_money_text(total)} 元，"
-                        f"超出上限 {_money_text(excess)} 元。"
-                    ),
+                    statement=statement,
                     amount=excess,
                     evidence_refs=[term["anchor_id"], *(row.get("anchor_id") for row in rows)],
-                    checks=[check],
+                    checks=[*support, amount_check],
                     subject=contract_id,
+                    status=status if amount_check["status"] == "verified" else "rejected",
                 )
             )
+            continue
+        # Paid exactly what the contract owes, with no duplicate pattern: this
+        # contract RECONCILES. Recording it keeps "nothing wrong here" a fact
+        # of the material instead of an empty list.
+        statement = (
+            f"{contract_id} 合同约定支付 {_money_text(term_amount)} 元，"
+            f"实际支付 {_money_text(total)} 元，未发现超额或重复支付。"
+        )
+        support, status = _support(contract_id, rows)
+        amount_check = check_stated_amounts(
+            claim_id=f"reconciled:{contract_id}",
+            statement=statement,
+            expected_amounts=[term_amount, total],
+        )
+        facts.append(
+            _fact(
+                fact_id=f"F-REC-{contract_id}",
+                kind="contract_reconciled",
+                statement=statement,
+                amount=Decimal("0.00"),
+                evidence_refs=[term["anchor_id"], *(row.get("anchor_id") for row in rows)],
+                checks=[*support, amount_check],
+                subject=contract_id,
+                status=status if amount_check["status"] == "verified" else "rejected",
+            )
+        )
     return facts, limitations
 
 
@@ -448,6 +599,13 @@ def _derive_risks(
 
 
 def _rubric_hash(rubric: dict[str, Any]) -> str:
+    """The ONE rubric hash every artefact uses (32 hex, per the v1 id width).
+
+    F11: ``claims._rubric_hash`` produced 64 hex for the identical rubric, so a
+    snapshot's ``rubric_hash`` never matched the baseline's and an auditor
+    chaining hashes hit a false mismatch. This is the single definition;
+    ``claims`` imports it rather than re-deriving its own.
+    """
     return _sha256_hex(_canonical(rubric))[:32]
 
 
@@ -531,7 +689,8 @@ def derive_baseline(
 
     terms, term_limitations = _derive_contract_terms(anchors_by_path)
     payments, payment_limitations = _derive_payments(anchors_by_path, files)
-    facts, fact_limitations = _derive_facts(terms, payments)
+    input_checks, input_limitations = _derive_input_checks(terms, payments)
+    facts, fact_limitations = _derive_facts(terms, payments, input_checks)
     risks, risk_limitations, unresolved = _derive_risks(payments, anchors_by_path)
 
     coverage: list[str] = []
@@ -542,6 +701,7 @@ def derive_baseline(
             coverage.append(f"{record.get('relative_path')}: {limitation}")
     coverage.extend(term_limitations)
     coverage.extend(payment_limitations)
+    coverage.extend(input_limitations)
     coverage.extend(fact_limitations)
     coverage.extend(risk_limitations)
 
@@ -549,7 +709,11 @@ def derive_baseline(
         {ref for fact in facts for ref in fact["evidence_refs"]}
         | {ref for risk in risks for ref in risk["evidence_refs"]}
     )
-    expected_checks = [check for fact in facts for check in fact["checks"]]
+    # The checks are the evidence-level ones derived BEFORE the arithmetic, not
+    # a copy of the facts' own checks (that copy could never fail). Sorted by
+    # claim id so the frozen content is stable across runs.
+    expected_checks = [input_checks[key] for key in sorted(input_checks)]
+    rejected_facts = [fact["fact_id"] for fact in facts if fact["status"] != "verified"]
     parsed_files = [record for record in files if record.get("parse_status") == "parsed"]
 
     reasons: list[str] = []
@@ -561,6 +725,11 @@ def derive_baseline(
         reasons.append("no_parsed_input")
     if not facts:
         reasons.append("no_verified_fact")
+    if rejected_facts:
+        # A fact whose own source row or contract line does not support it is a
+        # failed derivation, not a fact: the baseline cannot be complete while
+        # it holds one.
+        reasons.append("rejected_fact:" + ",".join(rejected_facts))
     content_status = "complete" if not reasons else "incomplete:" + ",".join(reasons)
 
     return {
@@ -628,6 +797,21 @@ def _atomic(path: Path, payload: Any) -> None:
         except OSError:
             pass
         raise
+
+
+def baseline_content_hash(content: dict[str, Any]) -> str:
+    """The baseline's CONTENT identity — the value every artefact binds.
+
+    F11: ``judge_packet`` used to hash the file BYTES while the baseline hashed
+    its canonical content, so ``freeze.json.baseline_hash`` never equalled
+    ``baseline.json.baseline_hash``. Both now call this one function.
+
+    ``frozen_at`` and ``candidate_hash`` are excluded: the first is a
+    non-semantic timestamp and the second is the CANDIDATE identity, which by
+    09 §C must not change the shared baseline's identity. Everything else —
+    including ``proposed_facts``/``ai_baseline``, which are content — counts.
+    """
+    return _sha256_hex(_canonical({k: v for k, v in content.items() if k not in _BASELINE_HASH_EXCLUDED}))[:32]
 
 
 def freeze_baseline(
@@ -713,7 +897,7 @@ def freeze_baseline(
 
     content["proposed_facts"] = proposed
     content["ai_baseline"] = ai_status
-    baseline_hash = _sha256_hex(_canonical(content))[:32]
+    baseline_hash = baseline_content_hash(content)
 
     if baseline_path.exists():
         existing = json.loads(baseline_path.read_text())

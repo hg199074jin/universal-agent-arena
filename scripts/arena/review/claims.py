@@ -85,7 +85,15 @@ def snapshot_path(run_dir: Path | str, version: int) -> Path:
 
 
 def _rubric_hash(rubric: dict | None) -> str:
-    return _sha256(rubric) if rubric is not None else ""
+    """The rubric hash the FROZEN BASELINE publishes (single definition).
+
+    F11: this used to hash the rubric to 64 hex while the baseline hashed the
+    identical rubric to 32, so a snapshot's ``rubric_hash`` never matched the
+    baseline's and chaining hashes across artefacts gave false mismatches.
+    """
+    from .baseline import _rubric_hash as baseline_rubric_hash
+
+    return baseline_rubric_hash(rubric) if rubric is not None else ""
 
 
 def _baseline_ref(run_dir: Path) -> tuple[str, str]:
@@ -349,8 +357,18 @@ def snapshot_v2(
             ref["claim_id"] = claim_id
         verified, rejected, unresolved, checks = _verify_refs(raw_refs, anchors)
         limitations = [str(item) for item in (raw.get("limitations") or []) if isinstance(item, str)]
+        # F2: a ref with no excerpt can only be compared with the anchor's own
+        # text, which is true by construction. That is "the anchor exists", not
+        # "the anchor supports this claim" — so a NEW claim must quote what it
+        # relies on, or it is refused here no matter which caller built it.
+        has_excerpt = any(
+            isinstance(ref.get("excerpt_or_value"), str) and ref["excerpt_or_value"].strip()
+            for ref in raw_refs
+        )
         if not raw_refs:
             reason = "new claim cites no evidence"
+        elif not has_excerpt:
+            reason = "new claim quotes no excerpt from its cited evidence"
         elif rejected:
             reason = f"cited evidence does not support the claim ({rejected[0].get('reason')})"
         elif unresolved and not verified:

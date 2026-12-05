@@ -198,10 +198,131 @@ class BaselineDerivationTests(unittest.TestCase):
             for ref in fact["evidence_refs"]:
                 self.assertIn(ref, self.harness.anchors)
             self.assertTrue(fact["check_ids"])
-        # Every expected check is an actual L2 decimal recomputation.
+        # Every expected check is a real L2 check on the frozen material, and
+        # it is derived from the raw anchors BEFORE any arithmetic ran — its
+        # claim id names the source (contract line / ledger row), not the fact
+        # it will later be used to support.
         self.assertTrue(content["expected_checks"])
         self.assertTrue(all(check["layer"] == "L2" for check in content["expected_checks"]))
         self.assertTrue(all(check["status"] == "verified" for check in content["expected_checks"]))
+        prefixes = {check["claim_id"].split(":", 1)[0] for check in content["expected_checks"]}
+        self.assertEqual(prefixes, {"term", "row"}, content["expected_checks"])
+        # And the facts actually consume them: a fact is only verified because
+        # the checks on its own source rows verified.
+        for fact in content["verified_facts"]:
+            self.assertTrue(
+                any(cid in fact["check_ids"] for cid in {c["check_id"] for c in content["expected_checks"]}),
+                fact["fact_id"],
+            )
+
+    def test_expected_checks_can_actually_falsify_a_fact(self):
+        """P3-1: an 'expected' check derived from the fact it verifies is a tautology.
+
+        The amounts a fact PRINTS and the amounts recomputed from the frozen
+        rows are two representations; when they disagree the check must reject.
+        """
+        from decimal import Decimal
+
+        from arena.evidence.checks import check_stated_amounts
+
+        expected = [Decimal("5000.00"), Decimal("10000.00"), Decimal("5000.00")]
+        good = check_stated_amounts(
+            claim_id="d",
+            statement="约定 5000.00 元；实际支付合计 10000.00 元，超出 5000.00 元。",
+            expected_amounts=expected,
+        )
+        self.assertEqual(good["status"], "verified")
+        # The same statement with a WRONG excess: only a falsifiable check can
+        # catch this, and this is the arithmetic the duplicate fact states.
+        bad = check_stated_amounts(
+            claim_id="d",
+            statement="约定 5000.00 元；实际支付合计 10000.00 元，超出 4000.00 元。",
+            expected_amounts=expected,
+        )
+        self.assertEqual(bad["status"], "rejected")
+        # A fact that drops one of the amounts it is supposed to state fails too.
+        missing = check_stated_amounts(
+            claim_id="d",
+            statement="约定 5000.00 元；实际支付合计 10000.00 元。",
+            expected_amounts=expected,
+        )
+        self.assertEqual(missing["status"], "rejected")
+
+    def test_a_fact_whose_source_row_does_not_support_it_is_rejected(self):
+        """F12/P3-1: the row-level check re-reads the raw cell by position.
+
+        If the parse attributed an amount to a row that does not carry it (a
+        shifted column, a changed cell), the fact must not stay `verified`.
+        """
+        from arena.evidence.checks import check_row_amount
+
+        row = "P001,2025-01-10,C01,INV001,5000.00,paid"
+        self.assertEqual(
+            check_row_amount(claim_id="r", row_text=row, column_index=4, expected="5000.00")["status"],
+            "verified",
+        )
+        # Column 3 is the invoice, not the amount: the attribution is wrong.
+        self.assertEqual(
+            check_row_amount(claim_id="r", row_text=row, column_index=3, expected="5000.00")["status"],
+            "rejected",
+        )
+
+    def test_a_clean_ledger_is_a_complete_baseline(self):
+        """F5: 'no anomalies' is a legitimate result, not an empty baseline.
+
+        ``verified_facts`` used to hold only anomalies, so a clean ledger could
+        never reach ``content_status: complete`` and every review of clean input
+        was permanently un-freezable.
+        """
+        from arena.evidence.ingest import ingest_snapshot
+        from arena.manifest import create_run
+
+        source = self.root / "clean-src"
+        source.mkdir(parents=True, exist_ok=True)
+        (source / "ledger.csv").write_text(
+            "id,date,contract,invoice,amount,payment_status\n"
+            "P001,2025-01-10,C01,INV001,5000.00,paid\n"
+        )
+        (source / "contract.md").write_text("C01 合同总额 5000.00 元，对应发票 INV001 仅应支付一次。\n")
+        run = create_run(self.root / "clean-run", task_sha256="a" * 64, workspace_type="Document")
+        run.run_dir.mkdir(parents=True, exist_ok=True)
+        (run.run_dir / "task.md").write_text("# t\n")
+        ingest_snapshot(run.run_dir, source)
+        content = derive_baseline(run.run_dir, rubric=build_rubric("Document"))
+        self.assertTrue(content["complete"], content["content_status"])
+        self.assertEqual([fact["kind"] for fact in content["verified_facts"]], ["contract_reconciled"])
+        self.assertEqual(content["verified_facts"][0]["status"], "verified")
+        # And it is still not an empty pass: the reconciliation is a real fact.
+        self.assertIn("C01", content["verified_facts"][0]["statement"])
+        self.assertTrue(content["expected_checks"])
+
+    def test_a_refunded_row_is_not_counted_as_paid(self):
+        """F12: the status column was parsed and then never applied.
+
+        A refunded/void row with a positive amount used to be summed as if the
+        money left, which could manufacture a duplicate-payment fact that never
+        happened.
+        """
+        from arena.evidence.ingest import ingest_snapshot
+        from arena.manifest import create_run
+
+        source = self.root / "refund-src"
+        source.mkdir(parents=True, exist_ok=True)
+        (source / "ledger.csv").write_text(
+            "id,date,contract,invoice,amount,payment_status\n"
+            "P001,2025-01-10,C01,INV001,5000.00,paid\n"
+            "P002,2025-01-20,C01,INV001,5000.00,refunded\n"
+        )
+        (source / "contract.md").write_text("C01 合同总额 5000.00 元，对应发票 INV001 仅应支付一次。\n")
+        run = create_run(self.root / "refund-run", task_sha256="a" * 64, workspace_type="Document")
+        run.run_dir.mkdir(parents=True, exist_ok=True)
+        (run.run_dir / "task.md").write_text("# t\n")
+        ingest_snapshot(run.run_dir, source)
+        content = derive_baseline(run.run_dir, rubric=build_rubric("Document"))
+        kinds = [fact["kind"] for fact in content["verified_facts"]]
+        self.assertNotIn("duplicate_payment", kinds, content["verified_facts"])
+        self.assertIn("contract_reconciled", kinds)
+        self.assertTrue(any("refunded" in item for item in content["coverage_limitations"]))
 
     def test_c04_is_a_documentation_gap_not_a_finding(self):
         content = derive_baseline(self.harness.run.run_dir, rubric=build_rubric("Document"))

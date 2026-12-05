@@ -51,9 +51,12 @@ JUDGE_SCHEMA_HINT = (
     "positions; challenge only what the cited anchors contradict; return [] when nothing is "
     "contradicted. "
     "correction: {action:'withdraw'|'revise'|'lower_confidence'|'none', withdrawn_claims:[str], "
-    "new_claims:[{statement, evidence_refs:[anchor_id]}], rationale} — a new claim must cite an "
-    "anchor NOT already cited in evidence_context.first_round_refs; withdrawing an error needs no "
-    "new ref. "
+    "new_claims:[{statement, amount_decimal?, currency?, subject?, period?, kind?, severity?, "
+    "recommendation?, evidence_refs:[{anchor_id, excerpt_or_value}]}], rationale} — a new claim must "
+    "cite an anchor NOT already cited in evidence_context.first_round_refs, and must quote the exact "
+    "excerpt_or_value it relies on: an anchor id alone does not establish what the claim asserts. "
+    "State amount_decimal as a plain decimal string (e.g. '165.00'), never a bare number, so the "
+    "business fact survives into the report. withdrawing an error needs no new ref. "
     "chief: {resolutions:[{dispute_id, resolution:'accepted'|'rejected'|'amended'|'unresolved', "
     "reason, evidence_refs:[anchor_id], minority_opinion?}]} — decide on verifiable anchors, never "
     "by counting judge votes; cite the anchors that decide each dispute; dispute_id '*' applies "
@@ -94,6 +97,61 @@ def _str_list(value: Any) -> list[str]:
     if not isinstance(value, list):
         return []
     return [item for item in value if isinstance(item, str) and item.strip()]
+
+
+def _text_or_none(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def _decimal_text(value: Any) -> str | None:
+    """An amount as a plain decimal string; never a float, never a bool."""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return f"{value}.00"
+    if isinstance(value, float):
+        return f"{value:.2f}" if math.isfinite(value) else None
+    text = str(value).strip().replace(",", "")
+    if not text:
+        return None
+    try:
+        from decimal import Decimal, InvalidOperation
+
+        Decimal(text)
+    except (InvalidOperation, ValueError):
+        return None
+    return text
+
+
+def _ref_list(value: Any) -> list[dict | str]:
+    """Evidence refs, keeping a supplied excerpt instead of dropping it.
+
+    A bare anchor id is accepted (it still has to resolve), but a ref that
+    carries ``excerpt_or_value`` keeps it: the V2 gate re-checks that excerpt
+    against the anchored content, which is the only way the gate can reject a
+    claim whose anchor exists but does not say what the claim says.
+    """
+    if not isinstance(value, list):
+        return []
+    refs: list[dict | str] = []
+    for item in value:
+        if isinstance(item, str) and item.strip():
+            refs.append(item.strip())
+            continue
+        if not isinstance(item, dict):
+            continue
+        anchor_id = item.get("anchor_id")
+        if not isinstance(anchor_id, str) or not anchor_id.strip():
+            continue
+        ref: dict = {"anchor_id": anchor_id.strip()}
+        for key in ("excerpt_or_value", "relative_path", "locator"):
+            text = item.get(key)
+            if isinstance(text, str) and text.strip():
+                ref[key] = text.strip()
+        refs.append(ref)
+    return refs
 
 
 def _validate_judge(data: dict) -> dict:
@@ -140,6 +198,18 @@ def _validate_challenger(data: dict) -> dict:
 
 
 def _validate_correction(data: dict) -> dict:
+    """A correction's new claims keep every business field the model supplied.
+
+    F1: this used to keep only ``statement`` and the anchor ids, so the live
+    HTTP path delivered a corrected claim whose ``amount_decimal``/``subject``/
+    ``period``/``kind`` were all None — the fact survived as prose while the
+    Excel "amount" cell went empty. Structural completeness with the business
+    content silently dropped is exactly the failure the slice exists to prevent.
+
+    ``evidence_refs`` keeps each ref's ``excerpt_or_value`` when the model
+    supplied one. That matters for F2: without an excerpt the V2 gate can only
+    compare the anchor's text with itself and would accept anything.
+    """
     action = data.get("action")
     if action not in {"withdraw", "revise", "lower_confidence", "none"}:
         action = "none"
@@ -154,7 +224,16 @@ def _validate_correction(data: dict) -> dict:
                 continue
             new_claims.append({
                 "statement": statement,
-                "evidence_refs": _str_list(item.get("evidence_refs")),
+                "evidence_refs": _ref_list(item.get("evidence_refs")),
+                "amount_decimal": _decimal_text(item.get("amount_decimal")),
+                "currency": _text_or_none(item.get("currency")),
+                "subject": _text_or_none(item.get("subject")),
+                "period": _text_or_none(item.get("period")),
+                "kind": _text_or_none(item.get("kind")),
+                "severity": _text_or_none(item.get("severity")),
+                "confidence": _number(item.get("confidence")),
+                "recommendation": _text_or_none(item.get("recommendation")),
+                "limitations": _str_list(item.get("limitations")),
             })
     rationale = data.get("rationale")
     return {
@@ -484,7 +563,14 @@ class HttpJudgeEvaluator:
         validate = VALIDATORS.get(kind)
         if validate is None:
             raise ValueError(f"unknown evaluator kind: {kind!r}")
-        supplied_claims = payload.get("claims") if kind in {"evidence_domain", "baseline"} else None
+        # F4: EVERY role that is handed a snapshot must be grounded on it. This
+        # used to honour ``claims`` for evidence_domain/baseline only, so the
+        # judge, both challengers, the correction and the chief were grounded by
+        # globbing workers/*/result.json — every worker, eligible or not, frozen
+        # or not — while the snapshot claims sat unused in ``input.claims``. A
+        # stage that is told to review the snapshot must not read the raw
+        # candidate output instead.
+        supplied_claims = payload.get("claims")
         if kind == "baseline":
             context = build_input_only_context(
                 run_dir,

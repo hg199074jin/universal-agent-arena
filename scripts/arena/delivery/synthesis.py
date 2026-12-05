@@ -274,6 +274,14 @@ def build_delivery(
         "snapshot_id": (snapshot or {}).get("snapshot_id"),
         "snapshot_version": (snapshot or {}).get("version"),
         "claims": claims_json,
+        # 10 §5: the REPORT BODY is the accepted, evidenced claim set. Rejected,
+        # withdrawn and still-undecided records are a REVIEW LOG, not facts. The
+        # split is materialised here, in the one document model every renderer
+        # reads, so no format can reintroduce a retracted statement into the body
+        # (the Office exports used to iterate ``claims`` and did exactly that).
+        "body_claims": [
+            claim for claim in claims_json if claim.get("status") == "included"
+        ],
         "review_log": review_log,
         "blind_compromised": _blind_compromised(run_dir),
         "anonymous_projection": True,
@@ -287,6 +295,13 @@ def build_delivery(
         "",
         "## Claims",
         *claims_md,
+        "",
+        "## Review log",
+        *[
+            f"- {entry['claim_id']}: {entry['status']}"
+            + (f" ({entry['note']})" if entry.get("note") else "")
+            for entry in review_log
+        ],
         "",
         "## Preview scope",
         "- Anonymous projection: candidate identities are sealed; operator identity is operator-visible only.",

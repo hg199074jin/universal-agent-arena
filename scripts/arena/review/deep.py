@@ -696,7 +696,23 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         if not isinstance(claim, dict):
             continue
         statement = str(claim.get("statement") or "").strip()
-        refs = [r for r in (claim.get("evidence_refs") or []) if isinstance(r, str)]
+        raw_refs = claim.get("evidence_refs") or []
+        refs: list[str] = []
+        excerpted: dict[str, str] = {}
+        for ref in raw_refs:
+            if isinstance(ref, str):
+                anchor_id = ref.split(":", 1)[1] if ref.startswith("anchor:") else ref
+                refs.append(anchor_id)
+                continue
+            if not isinstance(ref, dict):
+                continue
+            anchor_id = ref.get("anchor_id")
+            if not isinstance(anchor_id, str) or not anchor_id:
+                continue
+            refs.append(anchor_id)
+            excerpt = ref.get("excerpt_or_value")
+            if isinstance(excerpt, str) and excerpt.strip():
+                excerpted[anchor_id] = excerpt.strip()
         unknown = [r for r in refs if r not in anchors]
         fresh = [r for r in refs if r in anchors and r not in first_refs]
         if not refs:
@@ -705,6 +721,12 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
             reason = "REF_UNKNOWN"
         elif not fresh:
             reason = "REF_NOT_NEW"
+        elif not any(anchor_id in excerpted for anchor_id in fresh):
+            # F2: with no excerpt the V2 gate would compare the anchor's own
+            # text with itself and accept ANY claim citing a real-but-unrelated
+            # anchor. 12 §B requires such a claim to be refused, so a new claim
+            # must quote the excerpt it relies on.
+            reason = "NO_EXCERPT"
         else:
             reason = None
         if reason:
@@ -712,7 +734,7 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
                 {"statement": statement, "evidence_refs": refs, "reason": reason}
             )
             continue
-        candidates.append({**claim, "statement": statement, "evidence_refs": fresh})
+        candidates.append({**claim, "statement": statement, "evidence_refs": fresh, "_excerpts": excerpted})
     # Gate 2: the surviving claims are materialised into V2, where each one's
     # supplied excerpt is re-checked against the anchored content. Only what V2
     # accepts is reported as accepted here.
@@ -722,6 +744,7 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
 
         prepared = []
         for index, claim in enumerate(sorted(candidates, key=lambda item: item["statement"]), start=1):
+            excerpts = claim.get("_excerpts") or {}
             prepared.append({
                 "claim_id": f"{CORRECTION_SLOT}:NEW-{index}",
                 "statement": claim["statement"],
@@ -733,7 +756,15 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
                 "severity": claim.get("severity"),
                 "confidence": claim.get("confidence"),
                 "recommendation": claim.get("recommendation"),
-                "evidence_refs": claim["evidence_refs"],
+                "limitations": claim.get("limitations") or [],
+                # Carry the model's own excerpt through: the V2 gate re-checks
+                # it against the anchored content, which is the only thing that
+                # can reject a claim citing a real-but-unrelated anchor.
+                "evidence_refs": [
+                    {"anchor_id": anchor_id, "excerpt_or_value": excerpts[anchor_id]}
+                    if anchor_id in excerpts else anchor_id
+                    for anchor_id in claim["evidence_refs"]
+                ],
             })
         try:
             v2 = snapshot_v2(
