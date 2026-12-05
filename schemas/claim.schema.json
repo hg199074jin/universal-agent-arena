@@ -107,6 +107,10 @@
       "enum": ["proposed", "accepted", "withdrawn", "unresolved"],
       "description": "The review lifecycle: proposed on capture, accepted when verified, withdrawn by a correction, unresolved when the review could not verify it."
     },
+    "withdrawn_reason": {
+      "type": "string",
+      "description": "Why the review retracted this claim. Present only when status is withdrawn: the retraction must stay auditable rather than the row silently disappearing."
+    },
     "input_snapshot_hash": {
       "type": "string"
     },

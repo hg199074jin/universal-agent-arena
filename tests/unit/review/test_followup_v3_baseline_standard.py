@@ -769,18 +769,73 @@ class ReviewFindingRegressionTests(unittest.TestCase):
 
         report = run_review(run_dir, self.root, strategy="review", evaluator=Ev())
         self.assertTrue(seen, "the legacy finding never reached the evaluator")
-        # The legacy id IS the identity in that schema, so it is used verbatim —
-        # and the snapshot must agree on that one name (a second name for the
-        # same claim is how an answer stops matching the claim it is about).
-        self.assertEqual([claim["claim_id"] for claim in seen], ["LEGACY-1"])
+        # 10 §4: the stable id is ALWAYS "<public_slot>:<finding_id>" — the
+        # legacy value is a compatibility mapping carried in legacy_claim_id,
+        # not the identity (using it verbatim let two candidates collide, see
+        # test_two_candidates_reusing_a_legacy_id_stay_distinct). What matters
+        # here is that the evaluator and the snapshot agree on ONE name.
+        self.assertEqual([claim["claim_id"] for claim in seen], ["A:LEGACY-1"])
+        self.assertEqual(
+            [claim.get("legacy_claim_id") for claim in seen], ["LEGACY-1"],
+            "the worker's own numbering must remain traceable",
+        )
         from arena.review.claims import snapshot_v1
 
         snapshot = snapshot_v1(run_dir)
         self.assertEqual(
-            [claim["claim_id"] for claim in snapshot["claims"]], ["LEGACY-1"]
+            [claim["claim_id"] for claim in snapshot["claims"]], ["A:LEGACY-1"]
         )
         # With no evaluator answer for it, the review is honestly incomplete.
         self.assertFalse(report["completed"])
+
+    def test_two_candidates_reusing_a_legacy_id_stay_distinct(self):
+        """F17: two candidates commonly reuse "C1"; both must survive.
+
+        The legacy id was used verbatim as the claim identity, so two different
+        statements in one trial shared one ``claim_id``. Every dict-keyed
+        consumer (the decision map, the delivery body, the evaluator's duplicate
+        check) then collapsed them and one candidate's claim was never reviewed.
+        """
+        from arena.review.claims import snapshot_v1
+        from arena.runtime.events import append
+
+        # A dedicated run: the shared _bare() fixture already seeds one worker,
+        # and this test needs exactly the two colliding candidates.
+        run_dir = self.root / "collide"
+        (run_dir / "evidence").mkdir(parents=True)
+        (run_dir / "manifest.json").write_text(json.dumps({
+            "workers": {
+                "w1": {"eligible": True, "current_attempt_id": "att-1", "status": "SUCCESS"},
+                "w2": {"eligible": True, "current_attempt_id": "att-1", "status": "SUCCESS"},
+            },
+            "workspace_type": "Document", "strategy": "review",
+        }))
+        (run_dir / "progress-map.json").write_text(json.dumps({"A": "w1", "B": "w2"}))
+        (run_dir / "evidence" / "anchors.json").write_text(json.dumps({
+            "A1": {"anchor_id": "A1", "content_hash": "h",
+                   "locator_payload": {"row_id": "r1"},
+                   "excerpt_or_value": "P001,C01,INV001,5000.00"},
+        }))
+        (run_dir / "evidence" / "manifest-summary.json").write_text(json.dumps({"files": [], "checks": []}))
+        for worker, statement in (("w1", "C1 说法甲"), ("w2", "C1 完全不同的说法乙")):
+            worker_dir = run_dir / "workers" / worker
+            worker_dir.mkdir(parents=True, exist_ok=True)
+            (worker_dir / "result.json").write_text(json.dumps({"findings": [
+                {"claim_id": "C1", "statement": statement,
+                 "evidence_refs": [{"anchor_id": "A1"}]},
+            ]}))
+        append(run_dir / "events.jsonl", "RESULT_FROZEN", {"attempt_id": "att-1"},
+               idempotency_key="rf", run_id="r")
+
+        snapshot = snapshot_v1(run_dir)
+
+        ids = [claim["claim_id"] for claim in snapshot["claims"]]
+        self.assertEqual(len(ids), len(set(ids)), f"claim ids collided: {ids}")
+        self.assertEqual(
+            sorted(claim["statement"] for claim in snapshot["claims"]),
+            ["C1 完全不同的说法乙", "C1 说法甲"],
+            "a candidate's distinct claim was lost to an id collision",
+        )
 
     def test_two_separate_approval_notes_are_not_an_enumeration(self):
         """F18: "two approvals exist somewhere" is not "a list omits C04".

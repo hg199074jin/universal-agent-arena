@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import uuid
 from pathlib import Path
@@ -179,11 +180,37 @@ def _finding_identity(finding: dict) -> tuple[str, str] | None:
 
 
 def _canonical_claim_id(slot: str, finding_id: str, legacy: str) -> str:
-    """Stable claim id. A legacy id IS the identity, so it is used verbatim;
-    otherwise the id is ``<public_slot>:<finding_id>``."""
-    if legacy:
-        return legacy
+    """Stable claim id: ALWAYS ``<public_slot>:<finding_id>`` (10 §4).
+
+    F17: a legacy ``claim_id`` used to be returned verbatim. But two candidates
+    answering one trial commonly reuse the same legacy ids ("C1", "C2"), so the
+    snapshot then held two DIFFERENT statements under one id — and every
+    dict-keyed consumer (the decision map, the delivery body, the evaluator's
+    duplicate check) silently collapsed them, so one candidate's claim was never
+    reviewed. The legacy value is a compatibility MAPPING, not the identity: it
+    travels in ``legacy_claim_id`` so the answer can still be traced back to the
+    worker's own numbering.
+    """
     return f"{slot}:{finding_id}"
+
+
+def _finite_confidence(value: Any, *, claim_id: str) -> Any:
+    """Refuse a non-finite confidence at CAPTURE, with the claim named.
+
+    F20: ``json.loads`` accepts ``NaN``/``Infinity``, and a hand-written or
+    legacy ``result.json`` can therefore carry one past schema validation. The
+    old producer copied it verbatim and only failed later inside
+    ``_content_hash`` with a bare ``ValueError: Out of range float values are
+    not JSON compliant`` — an untyped crash with no claim id, surfacing from
+    delivery and Deep. The value is not representable in the snapshot format, so
+    it is refused here while the offending claim is still identifiable.
+    """
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ClaimSnapshotError(
+            f"claim {claim_id!r} carries a non-finite confidence ({value!r}); "
+            "it cannot be stored in a hashable claim snapshot"
+        )
+    return value
 
 
 def _claim_from_finding(candidate: dict, finding: dict, anchors: dict[str, Any], *,
@@ -214,7 +241,7 @@ def _claim_from_finding(candidate: dict, finding: dict, anchors: dict[str, Any],
         "currency": finding.get("currency"),
         "kind": finding.get("kind"),
         "severity": finding.get("severity"),
-        "confidence": finding.get("confidence"),
+        "confidence": _finite_confidence(finding.get("confidence"), claim_id=claim_id),
         "evidence_refs": verified,
         "rejected_refs": rejected,
         "unresolved_refs": unresolved,

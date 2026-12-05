@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -55,6 +56,10 @@ def _check_keywords(schema: Any, path: str) -> None:
         _check_keywords(value, f"{path}.properties.{key}")
     if "items" in schema:
         _check_keywords(schema["items"], f"{path}.items")
+    # A subschema for undeclared keys is still a schema: its keywords must be
+    # understood, or a typo there would silently stop enforcing it.
+    if isinstance(schema.get("additionalProperties"), dict):
+        _check_keywords(schema["additionalProperties"], f"{path}.additionalProperties")
 
 
 def _validate_relative_path(value: str) -> None:
@@ -79,7 +84,15 @@ _TYPE_CHECKS = {
     "object": lambda item: isinstance(item, dict),
     "array": lambda item: isinstance(item, list),
     "string": lambda item: isinstance(item, str),
-    "number": lambda item: isinstance(item, (int, float)) and not isinstance(item, bool),
+    # F20: NaN/Infinity are NOT JSON numbers. Python's json.loads accepts them,
+    # and every bound check below is False for NaN (`nan < minimum` is False),
+    # so a non-finite value silently satisfied any numeric constraint and then
+    # crashed the producer that serialised it. Fail closed here instead.
+    "number": lambda item: (
+        isinstance(item, (int, float))
+        and not isinstance(item, bool)
+        and math.isfinite(item)
+    ),
     "integer": lambda item: isinstance(item, int) and not isinstance(item, bool),
     "boolean": lambda item: isinstance(item, bool),
     "null": lambda item: item is None,
@@ -147,6 +160,12 @@ def _validate(value: Any, schema: dict[str, Any], path: str) -> None:
                 _validate(child, properties[key], f"{path}.{key}")
             elif additional is False:
                 raise SchemaError(f"{path} has additional field: {key}")
+            elif isinstance(additional, dict):
+                # A declared subschema for free-form keys must actually be
+                # applied. It was accepted by _check_keywords but never
+                # validated, so `patches`/`agents` values were unconstrained
+                # despite the contract saying otherwise.
+                _validate(child, additional, f"{path}.{key}")
         if (
             "relative_path" in properties
             and isinstance(value.get("relative_path"), str)

@@ -94,6 +94,11 @@ def build_parser() -> argparse.ArgumentParser:
     decision.add_argument("--decision-type", required=True, choices=["accept", "reject", "amend", "override"])
     decision.add_argument("--reason", required=True)
     decision.add_argument("--base-version", type=int, default=None)
+    decision.add_argument(
+        "--snapshot-sha256",
+        default=None,
+        help="the ClaimSnapshot hash you reviewed (refuses a stale-view decision)",
+    )
     decision.add_argument("--root", default=".")
 
     plan_parser = subparsers.add_parser("plan", help="Preview the frozen execution plan (same hash CLI/Web/Skill)")
@@ -122,6 +127,38 @@ def build_parser() -> argparse.ArgumentParser:
     history_parser.add_argument("--root", default=".")
     history_parser.add_argument("--oracle-points", default=None,
                                help="frozen oracle point set (comma-separated); when omitted it is resolved from confirmed golden cases (recall honestly N/A when none exist)")
+    eval_parser = subparsers.add_parser(
+        "evaluation",
+        help="Declare one evaluation COMPLETE (the only source of completeness)",
+    )
+    eval_parser.add_argument("--cohort", required=True, choices=["production", "track"])
+    eval_parser.add_argument("--track-id", default=None)
+    eval_parser.add_argument("--track-version", default=None)
+    eval_parser.add_argument("--trial-id", default=None)
+    eval_parser.add_argument("--arm", default=None)
+    eval_parser.add_argument("--case-id", default=None)
+    eval_parser.add_argument("--case-version", default=None)
+    eval_parser.add_argument("--oracle-version", default=None)
+    eval_parser.add_argument("--run-id", default=None)
+    eval_parser.add_argument("--attempt-id", default=None)
+    eval_parser.add_argument("--candidate-id", default=None)
+    eval_parser.add_argument("--rule-hash", default=None)
+    eval_parser.add_argument("--oracle-points", required=True,
+                             help="the frozen oracle set this evaluation was completed against (comma-separated)")
+    eval_parser.add_argument("--reviewed-points", default=None,
+                             help="oracle points actually reviewed; defaults to the confirmed points")
+    eval_parser.add_argument("--confirmed-points", default=None, help="confirmed true-positive points")
+    eval_parser.add_argument("--confirmed-false-claims", default=None,
+                             help="confirmed false-claim ids (the FP units)")
+    eval_parser.add_argument("--expected-claims", default=None)
+    eval_parser.add_argument("--reviewed-claims", default=None)
+    eval_parser.add_argument("--pending", default=None, help="ids still awaiting review (blocks completion)")
+    eval_parser.add_argument("--actor", required=True)
+    eval_parser.add_argument("--channel", required=True)
+    eval_parser.add_argument("--reason", required=True)
+    eval_parser.add_argument("--synthetic", action="store_true",
+                             help="mark a synthetic fixture oracle (never counted as a real result)")
+    eval_parser.add_argument("--root", default=".")
     backup_parser = subparsers.add_parser("backup", help="Back up and restore the authoritative benchmark streams")
     backup_parser.add_argument("--backup-dir", required=True)
     backup_parser.add_argument("--root", default=".")
@@ -467,11 +504,19 @@ def main(argv=None) -> int:
                 )
             )
             return 0
-        doc = build_delivery(
-            context,
-            delivery_id=args.delivery_id or args.run_id,
-            delivery_strategy=args.delivery_strategy,
-        )
+        try:
+            doc = build_delivery(
+                context,
+                delivery_id=args.delivery_id or args.run_id,
+                delivery_strategy=args.delivery_strategy,
+            )
+        except RuntimeError as exc:
+            # A refused delivery (no frozen winner, a scorecard that matches no
+            # candidate, a validation failure) is an operator-facing outcome:
+            # report it as the same {"error": …}/exit 2 every neighbouring
+            # command uses, not as a traceback.
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         print(
             json.dumps(
                 {
@@ -566,6 +611,60 @@ def main(argv=None) -> int:
                 tracks.append({"track_id": doc["track_id"], "version": doc["version"],
                               "cases": len(doc["case_refs"]), "track_hash": doc["track_hash"]})
         print(json.dumps({"tracks": tracks}, ensure_ascii=False))
+        return 0
+
+    if args.command == "evaluation":
+        import arena.benchmark.mappings as _mappings
+
+        def _list(value):
+            return [item.strip() for item in (value or "").split(",") if item.strip()]
+
+        try:
+            completion = _mappings.complete_evaluation(
+                Path(args.root),
+                key=_mappings.evaluation_key(
+                    cohort=args.cohort,
+                    track_id=args.track_id,
+                    track_version=args.track_version,
+                    trial_id=args.trial_id,
+                    arm=args.arm,
+                    case_id=args.case_id,
+                    case_version=args.case_version,
+                    oracle_version=args.oracle_version,
+                    run_id=args.run_id,
+                    attempt_id=args.attempt_id,
+                    candidate_id=args.candidate_id,
+                    rule_hash=args.rule_hash,
+                ),
+                oracle_points=_list(args.oracle_points),
+                reviewed_point_ids=_list(args.reviewed_points) or None,
+                confirmed_point_ids=_list(args.confirmed_points),
+                confirmed_false_claim_ids=_list(args.confirmed_false_claims),
+                expected_claim_ids=_list(args.expected_claims),
+                reviewed_claim_ids=_list(args.reviewed_claims),
+                pending_ids=_list(args.pending),
+                actor=args.actor,
+                channel=args.channel,
+                reason=args.reason,
+                synthetic=args.synthetic,
+            )
+        except _mappings.MappingError as exc:
+            # A refused completion is an operator-facing outcome, not a crash.
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        print(
+            json.dumps(
+                {
+                    "evaluation_key_hash": completion["evaluation_key_hash"],
+                    "status": completion["status"],
+                    "oracle_points": len(completion["oracle_points"]),
+                    "confirmed_points": len(completion["confirmed_point_ids"]),
+                    "confirmed_false_claims": len(completion["confirmed_false_claim_ids"]),
+                    "synthetic": completion["synthetic"],
+                },
+                ensure_ascii=False,
+            )
+        )
         return 0
 
     if args.command == "history":
@@ -696,6 +795,7 @@ def main(argv=None) -> int:
                 decision_type=args.decision_type,
                 reason=args.reason,
                 base_version=args.base_version,
+                expected_snapshot_sha256=getattr(args, "snapshot_sha256", None),
             )
         except DecisionError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))

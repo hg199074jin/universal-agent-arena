@@ -51,10 +51,38 @@ class SynthesisTests(unittest.TestCase):
     def test_only_decided_claims_are_delivered(self):
         delivery = build_delivery(self.context, delivery_id="d1", delivery_strategy="winner")
         statuses = {claim["claim_id"]: claim["status"] for claim in delivery["claims"]}
-        self.assertEqual(statuses["c1"], "included")
-        self.assertEqual(statuses["c2"], "excluded")  # reject never revives
-        self.assertEqual(statuses["c3"], "unresolved")  # new claim re-verification required
+        # F17: the canonical identity is "<slot>:<legacy_id>". The operator's
+        # decision on "c1" is mapped onto it (the legacy id is unambiguous
+        # here), so the decision is not silently detached from its claim.
+        self.assertEqual(statuses["A:c1"], "included")
+        self.assertEqual(statuses["A:c2"], "excluded")  # reject never revives
+        self.assertEqual(statuses["A:c3"], "unresolved")  # new claim re-verification required
         self.assertTrue(delivery["anonymous_projection"])
+
+    def test_an_ambiguous_legacy_id_decision_is_not_guessed(self):
+        """F17/11 §1: two candidates reusing one legacy id cannot be matched.
+
+        Guessing would attach the operator's decision to a claim they may never
+        have seen, so the decision stays unmatched and is reported unresolved.
+        """
+        for worker, statement in (("w2", "Another candidate's C1"),):
+            worker_dir = self.run_dir / "workers" / worker
+            worker_dir.mkdir(parents=True)
+            (worker_dir / "result.json").write_text(json.dumps({"findings": [
+                {"claim_id": "c1", "statement": statement,
+                 "evidence_refs": [{"anchor_id": "A1", "excerpt_or_value": "Payment due within 30 days."}]},
+            ]}))
+        (self.run_dir / "progress-map.json").write_text(json.dumps({"A": "claude", "B": "w2"}))
+
+        delivery = build_delivery(self.context, delivery_id="d6", delivery_strategy="fusion")
+
+        # Neither A:c1 nor B:c1 may receive the decision by guesswork.
+        by_id = {claim["claim_id"]: claim for claim in delivery["claims"]}
+        self.assertNotEqual(by_id.get("A:c1", {}).get("status"), "included")
+        self.assertNotEqual(by_id.get("B:c1", {}).get("status"), "included")
+        unresolved = {entry["claim_id"] for entry in delivery["review_log"]
+                      if entry["status"] == "unresolved"}
+        self.assertIn("c1", unresolved, "the ambiguous decision must stay visibly unmatched")
 
     def test_md_and_json_are_consistent(self):
         delivery = build_delivery(self.context, delivery_id="d2", delivery_strategy="fusion")
@@ -70,7 +98,7 @@ class SynthesisTests(unittest.TestCase):
         delivery = build_delivery(self.context, delivery_id="d3")
         result = validate_delivery(self.context, delivery)
         self.assertTrue(result["valid"])
-        self.assertEqual(result["unresolved"], ["c3"])
+        self.assertEqual(result["unresolved"], ["A:c3"])
 
     def test_validation_rejects_included_claim_without_decision(self):
         delivery = build_delivery(self.context, delivery_id="d4")

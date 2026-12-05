@@ -30,6 +30,24 @@ MAPPING_STREAM = "mappings"
 ACTIVE_STATUSES = {"confirmed"}
 ALL_STATUSES = {"proposed", "confirmed", "rejected", "superseded"}
 
+#: The evaluation key dimensions (11 §1). A production evaluation has no
+#: trial/oracle, so those fields are null there — a record with missing fields
+#: must never be dressed up as a controlled evaluation.
+EVALUATION_KEY_FIELDS = (
+    "cohort",
+    "track_id",
+    "track_version",
+    "trial_id",
+    "arm",
+    "case_id",
+    "case_version",
+    "oracle_version",
+    "run_id",
+    "attempt_id",
+    "candidate_id",
+    "rule_hash",
+)
+
 
 class MappingError(RuntimeError):
     pass
@@ -47,6 +65,18 @@ def mappings_stream(root: Path) -> Path:
     return root / "mappings" / "events.jsonl"
 
 
+def evaluations_stream(root: Path) -> Path:
+    """Evaluation completions live in their OWN stream (one stream = one file).
+
+    Mixing ``EVALUATION_COMPLETED`` into the mappings JSONL would put two
+    different ``stream_id`` values in one file, breaking the envelope invariant
+    the reader relies on (the stream id is the file's identity).
+    """
+    root = Path(root)
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    return root / "evaluations" / "events.jsonl"
+
+
 def _append_event(root: Path, kind: str, payload: dict, key: str) -> None:
     from ..runtime.events import append
 
@@ -61,7 +91,227 @@ def _append_event(root: Path, kind: str, payload: dict, key: str) -> None:
     )
 
 
-def _mapping_id(*, track_ref: str, trial: str, point_id: str | None, false_claim_id: str | None) -> str:
+def evaluation_key(**fields: Any) -> dict:
+    """The evaluation identity (11 §1) — every dimension, explicit.
+
+    ``cohort`` decides which dimensions are meaningful: a production
+    evaluation has no track/trial/oracle, and those fields stay null. They are
+    NEVER omitted, so a record missing them cannot be mistaken for a controlled
+    evaluation with a coincidentally empty key.
+    """
+    key = {name: fields.get(name) for name in EVALUATION_KEY_FIELDS}
+    if not key["cohort"]:
+        raise MappingError("an evaluation key requires a cohort")
+    return key
+
+
+def evaluation_key_hash(key: dict) -> str:
+    """Stable hash of one evaluation key (the identity completion binds to)."""
+    canonical = json.dumps(
+        {name: key.get(name) for name in EVALUATION_KEY_FIELDS},
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return "ev" + hashlib.sha256(canonical.encode()).hexdigest()[:24]
+
+
+def complete_evaluation(
+    root: Path,
+    *,
+    key: dict,
+    oracle_points: list[str],
+    confirmed_point_ids: list[str],
+    confirmed_false_claim_ids: list[str],
+    reviewed_point_ids: list[str] | None = None,
+    pending_ids: list[str] | None = None,
+    expected_claim_ids: list[str] | None = None,
+    reviewed_claim_ids: list[str] | None = None,
+    candidate_snapshot_hash: str | None = None,
+    oracle_hash: str | None = None,
+    actor: str,
+    channel: str,
+    reason: str,
+    synthetic: bool = False,
+) -> dict:
+    """Declare ONE evaluation COMPLETE — the only way completeness is created.
+
+    11 §1 is explicit: "complete 只能由明确的完成动作产生，验证该评价规定的主张/
+    真值覆盖全部处理，无待核对；空候选也可显式 complete；有一条 confirmed/rejected
+    不等于 complete."
+
+    That rule is why this is an ACTION and not an inference: the previous
+    aggregate decided a unit was complete because every oracle point happened to
+    be adjudicated. Two things followed, both wrong — a fully reviewed
+    evaluation that found NOTHING could never report recall 0 (no mapping
+    existed to observe), and a partially reviewed one could report a recall that
+    looked like a real measurement.
+
+    Coverage means every oracle point was REVIEWED, not every point was FOUND.
+    A reviewer who examined all 10 points and matched none is complete
+    (FN=10, recall 0); one who examined 2 of 10 is not (recall unknown). The
+    completion is REFUSED while anything is pending or unreviewed — "I finished"
+    is not accepted as evidence that the work is finished.
+    """
+    root = Path(root)
+    if not actor or not channel:
+        raise MappingError("completion requires an actor and a channel")
+    if not reason or not str(reason).strip():
+        raise MappingError("completion requires a reason")
+    if not key.get("cohort"):
+        raise MappingError("completion requires a full evaluation key")
+
+    oracle = {str(point) for point in oracle_points}
+    confirmed_points = {str(point) for point in confirmed_point_ids}
+    confirmed_false = {str(claim) for claim in confirmed_false_claim_ids}
+    pending = {str(item) for item in (pending_ids or [])}
+    # A point that was confirmed was necessarily reviewed; callers that omit the
+    # reviewed set are taken to have reviewed exactly what they confirmed, which
+    # is why such a completion only succeeds when that covers the whole oracle.
+    reviewed_points = {str(item) for item in (reviewed_point_ids or [])} | confirmed_points
+    reviewed_claims = {str(item) for item in (reviewed_claim_ids or [])}
+    expected_claims = {str(item) for item in (expected_claim_ids or [])}
+
+    if pending:
+        raise MappingError(
+            "an evaluation with pending items cannot be completed: "
+            + ", ".join(sorted(pending)[:5])
+        )
+    unreviewed_points = sorted(oracle - reviewed_points)
+    if unreviewed_points:
+        raise MappingError(
+            "an evaluation cannot be completed while oracle points are unreviewed: "
+            + ", ".join(unreviewed_points[:5])
+        )
+    unreviewed = sorted(expected_claims - reviewed_claims)
+    if unreviewed:
+        raise MappingError(
+            "an evaluation cannot be completed while expected claims are unreviewed: "
+            + ", ".join(unreviewed[:5])
+        )
+    unconfirmed = sorted(confirmed_points - oracle)
+    if unconfirmed:
+        # A confirmed point outside the frozen oracle is a false positive, not a
+        # true positive. It is recorded (fp accounting reads it) but it must
+        # never be counted as coverage of the oracle — and a caller passing one
+        # here is describing a different oracle than the one it froze.
+        raise MappingError(
+            "confirmed points are not in the frozen oracle: "
+            + ", ".join(unconfirmed[:5])
+        )
+    # The completion VERIFIES its own claims against the mapping store. A caller
+    # that could simply assert "O1 was confirmed" would let a completion create
+    # true positives out of nothing — the score would then disagree with every
+    # mapping the review actually recorded. What the store confirms FOR THIS
+    # UNIT is what the completion may declare.
+    unit = (
+        str(key.get("track_id") or ""),
+        str(key.get("trial_id") or ""),
+        str(key.get("candidate_id") or ""),
+        str(key.get("oracle_version") or ""),
+    )
+    unit_rows = [
+        mapping
+        for mapping in _active_projection(root)
+        if (
+            str(mapping.get("track_ref") or ""),
+            str(mapping.get("trial") or ""),
+            str(mapping.get("candidate") or ""),
+            str(mapping.get("oracle_version") or ""),
+        )
+        == unit
+    ]
+    unit_confirmed_points = {
+        str(mapping.get("point_id"))
+        for mapping in unit_rows
+        if mapping.get("status") == "confirmed" and mapping.get("point_id")
+    }
+    unit_confirmed_false = {
+        str(mapping.get("false_claim_id"))
+        for mapping in unit_rows
+        if mapping.get("status") == "confirmed" and mapping.get("false_claim_id")
+    }
+    unsupported = sorted(confirmed_points - unit_confirmed_points)
+    if unsupported:
+        raise MappingError(
+            "the completion claims points no confirmed mapping supports: "
+            + ", ".join(unsupported[:5])
+        )
+    unsupported_false = sorted(confirmed_false - unit_confirmed_false)
+    if unsupported_false:
+        raise MappingError(
+            "the completion claims false claims no confirmed mapping supports: "
+            + ", ".join(unsupported_false[:5])
+        )
+
+    payload = {
+        "evaluation_key": {name: key.get(name) for name in EVALUATION_KEY_FIELDS},
+        "evaluation_key_hash": evaluation_key_hash(key),
+        "oracle_hash": oracle_hash,
+        "candidate_snapshot_hash": candidate_snapshot_hash,
+        "oracle_points": sorted(oracle),
+        "reviewed_point_ids": sorted(reviewed_points),
+        "expected_claim_ids": sorted(expected_claims),
+        "reviewed_claim_ids": sorted(reviewed_claims),
+        "confirmed_point_ids": sorted(confirmed_points),
+        "confirmed_false_claim_ids": sorted(confirmed_false),
+        "pending_ids": [],
+        "completion_actor": actor,
+        "completion_channel": channel,
+        "status": "complete",
+        "reason": str(reason)[:300],
+        "synthetic": bool(synthetic),
+        "completed_at": _now(),
+    }
+    _append_evaluation_event(
+        root,
+        payload,
+        key=f"evaluation-completed:{payload['evaluation_key_hash']}",
+    )
+    return payload
+
+
+def _append_evaluation_event(root: Path, payload: dict, *, key: str) -> None:
+    from ..runtime.events import append
+
+    append(
+        evaluations_stream(root),
+        "EVALUATION_COMPLETED",
+        payload,
+        idempotency_key=key,
+        stream_id="evaluations",
+        run_id=str(payload.get("evaluation_key_hash") or "")[:16],
+        visibility="private",
+    )
+
+
+def list_completed_evaluations(root: Path) -> list[dict]:
+    """Active projection of completed evaluations (latest per key hash)."""
+    from ..runtime.events import replay
+
+    latest: dict[str, dict] = {}
+    for record in replay(evaluations_stream(Path(root))):
+        if record.payload.get("evaluation_key_hash"):
+            latest[record.payload["evaluation_key_hash"]] = record.payload
+    return [payload for payload in latest.values() if payload.get("status") == "complete"]
+
+
+def _mapping_id(
+    *,
+    track_ref: str,
+    trial: str,
+    point_id: str | None,
+    false_claim_id: str | None,
+    candidate: str | None = None,
+) -> str:
+    """The stable identity of one mapping claim.
+
+    F-R06: ``candidate`` is part of the identity. Without it, two candidates in
+    the same trial that both hit one oracle point produced the SAME mapping id,
+    so the second propose collided with the first (``IdempotencyConflict``) and
+    one candidate's work was silently lost — the "同 trial 两个候选命中同一
+    point，可能冲突或覆盖" the review flagged.
+    """
     if not point_id and not false_claim_id:
         raise MappingError("a mapping must bind an oracle point_id or a false_claim_id")
     return "m" + hashlib.sha256(
@@ -69,6 +319,7 @@ def _mapping_id(*, track_ref: str, trial: str, point_id: str | None, false_claim
             {
                 "track_ref": track_ref,
                 "trial": trial,
+                "candidate": candidate,
                 "point_id": point_id,
                 "false_claim_id": false_claim_id,
             },
@@ -91,12 +342,25 @@ def propose_mapping(
     match_type: str = "claim",
     refs: list[str] | None = None,
     holdout: bool = False,
+    oracle_version: str | None = None,
 ) -> dict:
-    """Propose one mapping suggestion (status=proposed; never truth)."""
+    """Propose one mapping suggestion (status=proposed; never truth).
+
+    ``oracle_version`` is part of the evaluation unit (11 §1). A mapping that
+    does not record which oracle it was scored against cannot be attributed to
+    a completion, so its unit would never match and the evaluation would look
+    permanently unreviewed.
+    """
     root = Path(root)
     if match_type not in {"claim", "false_claim"}:  
         raise MappingError("match_type must be claim or false_claim")
-    mapping_id = _mapping_id(track_ref=track_ref, trial=trial, point_id=point_id, false_claim_id=false_claim_id)
+    mapping_id = _mapping_id(
+        track_ref=track_ref,
+        trial=trial,
+        candidate=candidate,
+        point_id=point_id,
+        false_claim_id=false_claim_id,
+    )
     if false_claim_id and point_id:
         raise MappingError("a mapping binds EITHER an oracle point OR a false claim, not both")
     payload = {
@@ -107,6 +371,7 @@ def propose_mapping(
         "run_id": run_id,
         "attempt_id": attempt_id,
         "candidate": candidate,
+        "oracle_version": oracle_version,
         "point_id": point_id,
         "false_claim_id": false_claim_id,
         "claim_group_ids": sorted(claim_group_ids or []),

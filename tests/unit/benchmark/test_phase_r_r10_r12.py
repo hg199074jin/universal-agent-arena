@@ -79,18 +79,48 @@ class R10MappingTests(unittest.TestCase):
 
     def test_recall_zero_when_complete_eval_misses_all(self):
         # R-T35: complete evaluation, zero hits -> recall 0 (not N/A).
+        #
+        # S15/11 §1: "complete" is an EXPLICIT recorded action, so the test must
+        # perform one. Inferring it from point coverage made this case
+        # unreachable: with no confirmed mapping there was nothing to observe,
+        # and a complete evaluation that found nothing could never report 0.
+        from arena.benchmark.mappings import complete_evaluation, evaluation_key
+
         self._propose(point_id="P-outside")
         self._confirm(list_pending_review(self.root)[0]["mapping_id"])
+        complete_evaluation(
+            self.root,
+            key=evaluation_key(
+                cohort="track", track_id="t1", trial_id="trial-1",
+                candidate_id="claude", oracle_version=None,
+            ),
+            oracle_points=["P-1", "P-2"],
+            reviewed_point_ids=["P-1", "P-2"],
+            confirmed_point_ids=[],
+            confirmed_false_claim_ids=[],
+            actor="a",
+            channel="tty",
+            reason="reviewed both oracle points, neither is supported",
+        )
         evaluation = evaluate(self.root, oracle_points=["P-1", "P-2"])
         self.assertEqual(evaluation["recall"], 0.0)
         self.assertEqual(evaluation["tp"], 0)
+        self.assertEqual(evaluation["fn"], 2)
 
     def test_rejection_binds_its_own_point(self):
+        # 11 §1: "拒绝某 mapping 只表示映射不成立，不自动产生 FP；确认
+        # false_claim_id 才计冻结错误主张单位." A rejected mapping is an
+        # adjudication that the claim does not match the point — it may be a
+        # matching error, not a false claim — so it is NOT a false positive.
+        # It must still be bound to its own point and stay visible.
         mapping = self._propose()
         reject_mapping(self.root, mapping_id=mapping["mapping_id"], reviewer="a", reason="wrong")
         evaluation = evaluate(self.root, oracle_points=["P-1"])
-        self.assertEqual(evaluation["fp"], 1)
+        self.assertEqual(evaluation["fp"], 0, "a rejected mapping was counted as a false positive")
         self.assertEqual(evaluation["tp"], 0)
+        unit = evaluation["units"][0]
+        self.assertEqual(unit["rejected_points"], ["P-1"], "the rejection lost its own point")
+        self.assertEqual(unit["pending_points"], 0)
 
     def test_superseded_mapping_never_counts(self):
         mapping = self._propose()

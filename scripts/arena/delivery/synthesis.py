@@ -38,6 +38,49 @@ def _decided_claims(context: RunContext) -> dict[str, dict]:
     return decided
 
 
+def _apply_legacy_ids(
+    decided: dict[str, dict], snapshot_claims: dict[str, dict]
+) -> dict[str, dict]:
+    """Map decisions recorded against a LEGACY claim id onto the canonical id.
+
+    10 §4 keeps the legacy ``claim_id`` as a compatibility mapping
+    (``legacy_claim_id`` on the snapshot row). Since F17 the canonical id is
+    always ``<slot>:<finding_id>``, so an operator who decided on ``C1`` — the
+    id they saw in a single-candidate run — would otherwise have their decision
+    silently detached from the claim it is about.
+
+    The mapping is applied only when it is UNAMBIGUOUS: exactly one reviewed
+    claim carries that legacy id. Two candidates reusing ``C1`` is precisely
+    the ambiguity F17 exists for, and 11 §1 forbids guessing there — those
+    decisions stay unmatched (the delivery reports them as unresolved) rather
+    than being attached to a claim the operator may never have seen.
+    """
+    by_legacy: dict[str, list[str]] = {}
+    for claim_id, claim in snapshot_claims.items():
+        legacy = claim.get("legacy_claim_id")
+        if isinstance(legacy, str) and legacy:
+            by_legacy.setdefault(legacy, []).append(claim_id)
+    resolved: dict[str, dict] = {}
+    # Exact canonical ids are resolved FIRST and never overwritten by a legacy
+    # mapping. A run can hold both (an early decision on the legacy id the
+    # operator saw, a later one on the canonical id); the specific decision is
+    # the more recent, better-bound statement of intent, and letting a legacy
+    # mapping clobber it would resurrect content the operator had since
+    # re-decided against.
+    for claim_id, decision in decided.items():
+        if claim_id in snapshot_claims:
+            resolved[claim_id] = decision
+    for claim_id, decision in decided.items():
+        if claim_id in snapshot_claims:
+            continue
+        candidates = by_legacy.get(claim_id, [])
+        if len(candidates) == 1 and candidates[0] not in resolved:
+            resolved[candidates[0]] = decision
+        elif len(candidates) != 1:
+            resolved[claim_id] = decision  # ambiguous or unknown: reported as-is
+    return resolved
+
+
 def _reviewed_snapshot(run_dir: Path) -> dict | None:
     """The reviewed claim set: V2 when a correction happened, else V1.
 
@@ -180,6 +223,9 @@ def build_delivery(
         claim["claim_id"]: claim for claim in (snapshot or {}).get("claims") or []
         if isinstance(claim, dict) and claim.get("claim_id")
     }
+    # A decision may be recorded against the legacy id the operator actually
+    # saw; map it onto the canonical id when that mapping is unambiguous.
+    decided = _apply_legacy_ids(decided, snapshot_claims)
     # A claim the reviewed snapshot marks withdrawn was retracted by the review:
     # it can never re-enter the body as a fact, even if an operator accepted it
     # earlier (the operator sees the retraction in the review log instead).
@@ -250,7 +296,15 @@ def build_delivery(
                 }
             )
             claims_json.append(
-                {"claim_id": claim_id, "status": "unresolved", "decision": decision}
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    # The row must still declare the statement field: a delivery
+                    # row without it is unreadable ("what was this about?"), and
+                    # null is the honest value when no reviewed claim exists.
+                    "statement": None,
+                    "decision": decision,
+                }
             )
             continue
         # F13: a decision made against a DIFFERENT claim set does not approve
@@ -282,11 +336,17 @@ def build_delivery(
             )
             continue
         # F16/F7: an operator ACCEPT is a decision about a verified claim; it is
-        # not itself verification. A claim the review left unresolved, or whose
-        # every citation was rejected, cannot enter the body as a fact just
-        # because someone accepted it ("引用存在≠支持").
-        if source.get("status") == "unresolved" or (
-            source.get("rejected_refs") and not source.get("evidence_refs")
+        # not itself verification. A claim the review left unresolved, whose
+        # every citation was rejected, or which resolved to NO evidence at all
+        # cannot enter the body as a fact just because someone accepted it
+        # ("引用存在≠支持"). A claim with zero verified refs used to slip past
+        # this filter and then fail validate_delivery — killing the WHOLE
+        # delivery (and leaving an invalid version on disk) over one claim that
+        # this branch is supposed to demote.
+        if (
+            source.get("status") == "unresolved"
+            or not source.get("evidence_refs")
+            or (source.get("rejected_refs") and not source.get("evidence_refs"))
         ):
             review_log.append(
                 {
@@ -446,6 +506,17 @@ def build_delivery(
         f"- unresolved (re-verification required): {', '.join(sorted(undecided - withdrawn)) or 'none'}",
     ]
     md_text = "\n".join(md) + "\n"
+    # F16: validate BEFORE a version is allocated. Allocating first meant a
+    # delivery that failed validation still burned the next version number AND
+    # superseded the operator's previously approved version — the record then
+    # said "v3 supersedes v2" while v3 was an invalid document that was never
+    # deliverable. Validation reads only the claim rows, so it needs no version.
+    from .validation import validate_delivery
+
+    validation = validate_delivery(context, doc)
+    doc["validation"] = validation
+    if not validation["valid"]:
+        raise RuntimeError(f"delivery validation failed: {validation['problems']}")
     record = create_delivery_version(
         context,
         delivery_id=delivery_id,
@@ -461,13 +532,6 @@ def build_delivery(
     doc["version"] = version
     doc["delivery_md_sha256"] = _sha256(md_text)
     json_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
-    from .validation import validate_delivery
-
-    validation = validate_delivery(context, doc)
-    doc["validation"] = validation
-    json_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
-    if not validation["valid"]:
-        raise RuntimeError(f"delivery validation failed: {validation['problems']}")
     context.append_event(
         "DELIVERY_VALIDATED",
         {
@@ -580,6 +644,26 @@ def _apply_strategy(
         report["kept"] = kept
         report["dropped"] = dropped
         report["review_correction_claims"] = review_owned
+        winner_claims = [
+            claim_id for claim_id, slot in slots.items() if slot == winner_slot
+        ]
+        if slots and not winner_claims:
+            # The scorecard names a slot that has NO claim in the reviewed
+            # snapshot, while the snapshot DOES hold claims from other slots —
+            # the scorecard does not describe this run (stale or hand-edited).
+            # Delivering an empty body and reporting success would hand the
+            # operator a report that says nothing while claiming the winner
+            # was delivered.
+            #
+            # A run with NO claims at all is different: nothing was asserted, so
+            # an empty body is the honest outcome. And an operator who REJECTED
+            # every winning claim is different again: the slot exists and the
+            # empty body is their explicit choice, so it is reported as-is.
+            raise RuntimeError(
+                "DELIVERY_STRATEGY_UNRESOLVED: the frozen scorecard names winning "
+                f"slot {winner_slot}, but no reviewed claim belongs to that slot; "
+                "the scorecard does not match this run's candidates"
+            )
         return report
     if strategy == "fusion":
         for claim in claims_json:
@@ -609,17 +693,28 @@ def _apply_strategy(
         report["selection"] = "deduped_across_slots"
         report["merged_groups"] = merged_groups
         delivered = [claim for claim in claims_json if claim.get("status") == "included"]
-        contributed = [
-            claim["claim_id"]
-            for claim in delivered
-            if slots.get(claim["claim_id"]) != winner_slot
-        ] if winner_slot else []
         report["delivered"] = [claim["claim_id"] for claim in delivered]
         if winner_slot is None:
             report["adds_beyond_winner"] = None
             report["added_beyond_winner"] = []
         else:
-            report["added_beyond_winner"] = sorted(contributed)
+            # "Extra contribution" means claims the WINNER delivery would NOT
+            # have carried. Slot provenance is the wrong test: review-correction
+            # claims live in the CORRECTION_SLOT but the winner strategy
+            # delivers them too, so counting them made fusion claim an addition
+            # while its body was byte-identical to the winner's — the opposite
+            # of 10 §5 "如实说明".
+            winner_ids = {
+                claim["claim_id"]
+                for claim in delivered
+                if slots.get(claim["claim_id"]) in {winner_slot, CORRECTION_SLOT}
+            }
+            contributed = sorted(
+                claim["claim_id"]
+                for claim in delivered
+                if claim["claim_id"] not in winner_ids
+            )
+            report["added_beyond_winner"] = contributed
             report["adds_beyond_winner"] = bool(contributed)
         return report
     # Any other strategy delivers the decided claims as-is.
@@ -636,10 +731,23 @@ def _exclude_by_strategy(
     ``status`` stays inside the delivery schema's enum (``excluded``); the
     strategy reason travels in ``note``/``exclusion_reason`` so the review log
     distinguishes "operator rejected" from "not delivered by this strategy".
+
+    The claim's earlier ``included`` entry is RETRACTED first: the decision loop
+    logs every accepted claim as included before the strategy runs, so a claim
+    the strategy then drops was left with both "included" and
+    "excluded_by_strategy" lines. The MD report printed both, telling the
+    reader the same claim was in the body and not in it.
     """
     claim["status"] = "excluded"
     claim["exclusion_reason"] = "strategy"
     claim["note"] = note
+    review_log[:] = [
+        entry for entry in review_log
+        if not (
+            entry.get("claim_id") == claim["claim_id"]
+            and entry.get("status") == "included"
+        )
+    ]
     review_log.append(
         {"claim_id": claim["claim_id"], "status": "excluded_by_strategy", "note": note}
     )

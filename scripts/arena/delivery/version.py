@@ -125,19 +125,34 @@ def create_decision(
     actor_type: str = "operator",
     base_version: int | None = None,
     source_hashes: list[str] | None = None,
+    expected_snapshot_sha256: str | None = None,
 ) -> dict:
     """Record one operator decision; base_version guards against stale writes.
 
     F13: the decision binds the ClaimSnapshot it was made against. Without it a
     decision silently follows the claim ID onto DIFFERENT content — a re-review
     that rewrites the statement, amount or evidence of the same id would ship
-    the operator's "accept" for text they never saw. ``snapshot_sha256`` is read
-    from the reviewed snapshot at decision time; when no snapshot exists the
-    field is null and the delivery treats the decision as unbound (it must then
-    re-prove the claim rather than assume it was approved as delivered).
+    the operator's "accept" for text they never saw.
+
+    Two orderings can produce that. The one handled here is the operator
+    acting on a STALE VIEW: they loaded snapshot S1, the review published S2,
+    and their click then lands. The server must not re-bind their acceptance to
+    S2 — the request carries the hash they actually saw
+    (``expected_snapshot_sha256``, 11 §3) and a mismatch is refused outright.
+    A client that omits it keeps the older behaviour (bind whatever is current)
+    so existing callers are unaffected, and the delivery still refuses a
+    decision whose bound hash no longer matches the reviewed snapshot.
     """
     if decision_type not in VALID_DECISION_TYPES:
         raise DecisionError(f"invalid decision_type: {decision_type}")
+    current_snapshot = _reviewed_snapshot_hash(context.run_dir)
+    if expected_snapshot_sha256 is not None:
+        if expected_snapshot_sha256 != current_snapshot:
+            raise DecisionError(
+                "SNAPSHOT_SUPERSEDED: the decision was made against snapshot "
+                f"{(expected_snapshot_sha256 or 'none')[:12]}…, but the reviewed snapshot is "
+                f"{(current_snapshot or 'none')[:12]}…; reload the claims before deciding"
+            )
     previous = [item for item in context.load_decisions() if item.get("claim_id") == claim_id]
     current = max((item.get("version") or 0) for item in previous) if previous else 0
     if base_version is not None:
@@ -172,10 +187,12 @@ def create_decision(
         "reason": reason,
         "previous_id": previous[-1]["decision_id"] if previous else None,
         "source_hashes": source_hashes or [],
-        # F13: the reviewed claim set this decision was made against. Read
+        # F13: the reviewed claim set this decision was made against — read
         # through load_snapshot so a tampered snapshot cannot be bound; a
-        # tampered snapshot raises rather than being silently ignored.
-        "snapshot_sha256": _reviewed_snapshot_hash(context.run_dir),
+        # tampered snapshot raises rather than being silently ignored. When the
+        # caller named the snapshot they saw, this is exactly that hash (the
+        # mismatch above already refused otherwise).
+        "snapshot_sha256": current_snapshot,
         "timestamp": _utc_now(),
     }
     with context.decisions_path.open("a", encoding="utf-8") as handle:

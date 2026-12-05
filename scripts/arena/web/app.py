@@ -1733,16 +1733,26 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 decision_type=str(decision_type),
                 reason=str(reason),
                 base_version=body.get("base_version"),
+                # F13 / 11 §3: the request names the snapshot the operator was
+                # looking at. Without it a V2 landing between view and click
+                # silently transfers their approval onto content they never saw.
+                expected_snapshot_sha256=body.get("snapshot_sha256"),
             )
         except DecisionError as exc:
             if "invalid decision_type" in str(exc):
                 raise ApiError(422, "INVALID_SCHEMA", str(exc))
+            if "SNAPSHOT_SUPERSEDED" in str(exc):
+                raise ApiError(409, "SNAPSHOT_SUPERSEDED", str(exc))
             raise ApiError(
                 409,
                 "VERSION_CONFLICT" if "VERSION_CONFLICT" in str(exc) else "BASE_SUPERSEDED",
                 str(exc),
             )
-        return {"decision_id": decision["decision_id"], "version": decision["version"]}
+        return {
+            "decision_id": decision["decision_id"],
+            "version": decision["version"],
+            "snapshot_sha256": decision.get("snapshot_sha256"),
+        }
 
     def _exchange(self) -> None:
         body = self._read_json()

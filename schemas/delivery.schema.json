@@ -45,19 +45,26 @@
     },
     "claims": {
       "type": "array",
-      "description": "Every claim considered, with its disposition (included/excluded/unresolved) and, for included rows, the evidence and the operator decision that put it in the body.",
+      "description": "Every claim considered, with its disposition (included/excluded/unresolved/withdrawn) and, for included rows, the evidence and the operator decision that put it in the body.",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": ["claim_id", "status", "statement"],
         "properties": {
           "claim_id": {"type": "string"},
-          "status": {"type": "string", "enum": ["included", "excluded", "unresolved"]},
+          "status": {
+            "type": "string",
+            "enum": ["included", "excluded", "unresolved", "withdrawn"],
+            "description": "withdrawn = the review retracted this claim (or the chief verdict rejected it); the operator's earlier accept cannot resurrect it as a fact."
+          },
           "claim_status": {"type": ["string", "null"]},
           "statement": {"type": ["string", "null"]},
           "subject": {"type": ["string", "null"]},
           "period": {"type": ["string", "null"]},
-          "amount": {"type": ["number", "null"]},
+          "amount": {
+            "type": ["string", "null"],
+            "description": "Money as an exact decimal string, copied from the reviewed claim's amount_decimal. Never a float: a rounded amount cannot be re-checked against its source row."
+          },
           "amount_decimal": {"type": ["string", "null"]},
           "currency": {"type": ["string", "null"]},
           "unit": {"type": ["string", "null"]},

@@ -519,3 +519,125 @@ Document 写可执行，只读负例不破坏）。本轮未改动该路径，**
 ### 回归
 
 全量 **871 tests / 0 fail / 2 skips**（231s）。
+
+---
+
+## c48996a 独立复核的整改（P1/P2/P3）与 V6（S15）
+
+复核结论为 **NEEDS_REVISION**。复核者无 shell，因此其全部结论均为"读代码"；下面每一条都由我在
+本机**执行复现**后才动手，未采纳任何未经执行的判断。
+
+### P1 — F19 未闭合：schema 与真实记录仍有 4 处漂移（复核正确，我先前的声明过度）
+
+用复核给出的探针在真实 `build_delivery` 输出上运行，**4 条全部复现**：
+
+```
+0 A:F-1 included SCHEMA ERROR: $.claims[0].amount must be ['number', 'null']
+1 A:F-2 withdrawn SCHEMA ERROR: $.claims[1].status must be one of ['included','excluded','unresolved']
+2 NOPE-1 unresolved SCHEMA ERROR: $.claims[2] missing required field: statement
+A:F-2 withdrawn SCHEMA ERROR: $ has additional field: withdrawn_reason
+```
+
+- `amount` 被写成**十进制字符串**（`claims._decimal` 对任何非空输入返回 str），而 schema 声明
+  `number`。钱必须是精确十进制、不能是 float——**错的是 schema，不是代码**，故改 schema。
+- `withdrawn` 是真实状态（复核撤回 / 首席驳回），schema enum 缺它。
+- 决策指向未知 claim id 时，未解析行缺 `statement`。这里选择**改生产者**补 `"statement": None`
+  而不是放宽契约：缺 statement 的交付行对读者不可读，null 才是诚实值。
+- V2 撤回 claim 带 `withdrawn_reason`，而 `claim.schema.json` 是 `additionalProperties:false`。
+  撤回理由必须可审计（否则行悄悄消失），故在 schema 中显式声明。
+
+修后同一探针 **0 失败**，且整份 delivery 文档也通过校验。这是对"schema 描述真实产出"的
+**可执行**证明，而不是文字声明。
+
+### P2 — F20 生产者侧非有限值
+
+执行复现：`{"confidence": NaN}` 的 result 让 `snapshot_v1` 抛裸
+`ValueError: Out of range float values are not JSON compliant`（无 claim id、无类型）。
+`json.loads` 接受 NaN，且 NaN 与任何边界比较均为 False，所以校验器也放行。两层都修：
+
+- 校验器 `number` 类型现在要求 `math.isfinite`（NaN/Inf 不是 JSON 数字，fail closed）；
+- 生产者在捕获时抛 `ClaimSnapshotError` 并**点名 claim**：
+  `claim 'A:F' carries a non-finite confidence (nan)`。
+
+### P2 — F6 诚实策略报告的两处不实（先复现，后修）
+
+复现 1：去重时 `B:F-1` 同时留下 `included` 与 `excluded_by_strategy` 两条日志，MD 两行都印。
+修：`_exclude_by_strategy` 先**撤回**该 claim 的 `included` 条目再追加排除原因。
+
+复现 2：只有复核修正 `review:NEW-1` 时，winner 与 fusion 正文**完全相同**，但
+`adds_beyond_winner: true`、MD 印"额外贡献：review:NEW-1"。修：额外贡献改为"winner 策略
+**不会**交付的主张"，修正槽位与胜出槽位同等对待。修后 `adds_beyond_winner: false`，MD 印
+"无（融合内容与胜出者相同，如实说明）"。
+
+### P2 — F16 零引用主张炸掉整份交付并烧掉版本号
+
+复现：一条无证据主张 + 一条有证据主张 → `RuntimeError: delivery validation failed`，且
+`v1.json` 已落盘、旧版本已被 supersede。两层修：
+
+- 零 `evidence_refs` 的主张与 `unresolved` 主张同等**降级**（这正是该分支的职责）；
+- 校验**提前到分配版本之前**（校验只读 claim 行，不需要版本号），失败不再烧版本、不再
+  supersede 已批准版本。
+
+修后：无证据主张 → `unresolved`，有证据主张照常交付，`valid: true`，`version: 1`。
+
+### P2 — F13 只剩一半：请求里的 snapshot_sha256 被忽略（陈旧视图顺序）
+
+`POST /runs/{id}/decisions` 忽略请求中的 `snapshot_sha256`。若 V2 在"查看"与"点击"之间落地，
+服务端会把接受绑到 V2——正是 F13 的另一个顺序。修：`create_decision` 接受
+`expected_snapshot_sha256`，不匹配即 `SNAPSHOT_SUPERSEDED`（409）；CLI 增
+`--snapshot-sha256`；Web 传入并回显绑定的 hash。省略该字段的旧调用方行为不变（仍绑定当前
+快照），且交付侧继续拒绝 hash 不匹配的决策。
+
+### P2 — F17 旧 claim_id 跨候选冲突
+
+复现：两个候选都用 `claim_id="C1"` → 快照里**两个不同陈述共用一个 id**（`['C1','C1']`）。
+按 10 §4 改为恒 `"<slot>:<finding_id>"`，旧值作为兼容映射存 `legacy_claim_id`。
+
+随之而来的真实问题：按旧 id 记录的决策会与规范 id 脱钩。新增 `_apply_legacy_ids`，**仅在
+唯一**时才映射（两个候选共用 `C1` 正是 F17 要消除的歧义，11 §1 禁止猜测）。并修正一处我
+自己引入的回归：精确 id 的决策**优先**，不被旧 id 映射覆盖（否则会把操作员已改判的
+内容复活）——由既有 F13 测试 `test_a_decision_bound_to_another_snapshot_does_not_deliver`
+捕获。
+
+### P3
+
+- `winner` 策略下 scorecard 指向**无任何主张的槽位**却照常交付空正文：现拒绝，但只在
+  "快照里有主张、却不属于该槽位"时拒绝——空 run（什么都没断言）与"操作员否决了全部胜出
+  主张"仍是诚实空正文，不误伤。
+- CLI `arena deliver` 对上述拒绝改走 `{"error":…}` / exit 2，不再是 traceback。
+- 校验器接受 `additionalProperties` 子 schema 却从不应用：现真正校验（`patches`/`agents`）。
+
+### V6 / S15 — 完整性必须来自显式完成动作（11 §1）
+
+这是本轮真正的设计问题。我先把两条既有测试跑到失败，确认它们**编码的是被取代的规则**：
+
+- `test_rejection_binds_its_own_point` 断言 rejected → `fp=1`；11 §1 明确
+  "拒绝某 mapping 只表示映射不成立，不自动产生 FP；确认 false_claim_id 才计"。
+- `test_recall_zero_when_complete_eval_misses_all` 断言 `recall=0`，而当时完整性是从
+  **点位覆盖推断**的，因此"完整评估无发现"这条规则**根本无法表达**（没有 mapping 可观察）。
+
+11 §1 给出唯一正解：`complete 只能由明确的完成动作产生`。于是新增 `EVALUATION_COMPLETED`
+（独立 stream，避免一个文件两种 stream_id）与 `complete_evaluation()`：
+
+- 有 pending / 有未复核点位 / 有未复核预期主张 → **拒绝完成**（"我说完了"不是"做完了"的证据）；
+- 完成**必须与映射库对账**：声称已确认却没有 confirmed mapping 支撑 → 拒绝
+  （否则完成动作可以凭空制造 TP）；
+- 完成的**分母是它自己的 oracle**，不用调用方后来传入的 oracle 计 FN。
+
+由此两条规则同时成立（实测）：
+`T1: tp=2 fn=8 recall=0.2`（10 点全复核）、`T2: tp=0 fn=3 recall=0.0`（完整无发现）。
+
+falsifiability：分别关掉"对账"与"完成分母"两处，对应测试各自失败；恢复 → 全绿。
+
+**真实入口**：新增 CLI `arena evaluation`（16 个维度 + oracle/复核/确认/pending + actor/
+channel/reason/synthetic），实测：部分复核 exit 2 并说明缺 `O3`；全复核 exit 0；
+`history` 得 `tp 2 fn 1 recall 0.667 units 1/1`；伪造完成 exit 2
+（`the completion claims points no confirmed mapping supports`）。
+
+`metric_definition_version` 由 `"1.0"` → `"1.1"` 并改为引用模块常量（原先硬编码字符串）：
+S15 改的是**语义**，1.0 与 1.1 的数字不可比。
+
+### 回归
+
+全量 **886 tests / 0 fail / 2 skips**（232s；上一轮 871）。unit 688、integration 105、
+security 81、e2e 12 分别通过。

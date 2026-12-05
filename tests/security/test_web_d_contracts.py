@@ -221,7 +221,10 @@ class HistoryMetricsTests(WebHarness):
         # R11: Web history/metrics consumes the SAME aggregation core as CLI
         # history — one payload shape (tp/fp/pending/precision/recall), no
         # legacy double-wrapping.
-        self.assertEqual(body["cohorts"][0]["metric_definition_version"], "1.0")
+        # 1.1: S15 changed the metric SEMANTICS (per-evaluation units, explicit
+        # completion, FP = confirmed false claims only), so the version moves
+        # with the formula — a 1.0 and a 1.1 number are not comparable.
+        self.assertEqual(body["cohorts"][0]["metric_definition_version"], "1.1")
         cohort = body["cohorts"][0]
         self.assertIn("tp", cohort)
         self.assertIn("fp", cohort)
