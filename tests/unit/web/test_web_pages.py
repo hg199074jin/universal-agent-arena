@@ -11,7 +11,7 @@ PAGES = {
     "task": ("#/task", "task-template", "create-form"),
     "review": ("#/review", "review-template", "review-heading"),
     "evidence": ("#/evidence", "evidence-template", "evidence-list"),
-    "delivery": ("#/delivery", "delivery-template", "delivery-body"),
+    "delivery": ("#/delivery", "delivery-template", "delivery-preview-panel"),
     "agents": ("#/agents", "agents-template", "agents-table"),
     "packs": ("#/packs", "packs-template", "packs-heading"),
     "history": ("#/history", "history-template", "history-body"),

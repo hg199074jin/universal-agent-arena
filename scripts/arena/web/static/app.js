@@ -1,6 +1,13 @@
 "use strict";
 
-const state = { csrf: null, session: false, previewPlanHash: null };
+const state = {
+  csrf: null,
+  session: false,
+  readonly: false,
+  previewPlanHash: null,
+  evidenceSource: null,
+  evidenceRun: null,
+};
 
 async function api(path, options = {}) {
   const headers = { "Content-Type": "application/json" };
@@ -28,6 +35,10 @@ async function boot() {
     });
     state.csrf = body.csrf_token;
     state.session = true;
+    try {
+      const session = await api("/api/v1/session");
+      state.readonly = Boolean(session.readonly);
+    } catch { /* a full session is not read-only by default */ }
     history.replaceState(null, "", location.pathname + location.search + "#/task");
   } else {
     // Existing cookie session: recover the CSRF token from the live session.
@@ -35,6 +46,7 @@ async function boot() {
       const session = await api("/api/v1/session");
       state.csrf = session.csrf_token;
       state.session = true;
+      state.readonly = Boolean(session.readonly);
     } catch {
       state.session = false;
       document.getElementById("app").replaceChildren(
@@ -55,6 +67,13 @@ function el(tag, text, attrs = {}) {
 }
 
 async function route() {
+  // S22: leaving the evidence page must close its stream — a stale run's
+  // events never keep arriving on the next page.
+  if (state.evidenceSource) {
+    state.evidenceSource.close();
+    state.evidenceSource = null;
+    state.evidenceRun = null;
+  }
   const app = document.getElementById("app");
   app.replaceChildren();
   const hash = location.hash || "#/task";
@@ -272,9 +291,9 @@ async function renderReview(app, runId) {
         try {
           const plan = await api(`/api/v1/runs/${target}/deliver`, {
             method: "POST",
-            body: JSON.stringify({ expected_version: version, mode: "plan", delivery_strategy: "winner" }),
+            body: JSON.stringify({ expected_version: version, mode: "preview", delivery_strategy: "winner" }),
           });
-          alert(`交付策略：${plan.delivery_strategy}；主张数：${(plan.claims_preview || []).length}`);
+          alert(`交付策略：${plan.delivery_strategy}；正文主张数：${(plan.body_claims || []).length}；未解决：${(plan.unresolved_claims || []).length}。请在“交付物”页生成 READY 版本并导出。`);
         } catch (err) { alert(err.message); }
       };
       panel.appendChild(el("p", "交付："));
@@ -630,43 +649,166 @@ document.addEventListener("click", async (event) => {
 
 async function renderEvidence(app) {
   app.appendChild(clone("evidence-template"));
-  document.querySelector("#evidence-load")?.addEventListener("click", async () => {
-    const runId = document.querySelector('[name="run_id"]').value.trim();
-    if (!runId) return;
-    const list = document.getElementById("evidence-list");
-    list.replaceChildren();
-    // Precheck distinguishes 401/403/404 from the live stream itself.
-    try {
-      await api(`/api/v1/runs/${encodeURIComponent(runId)}`);
-    } catch (err) {
-      list.replaceChildren(Object.assign(document.createElement("li"), { textContent: `${err.code}: ${err.message}` }));
+  const status = document.getElementById("evidence-status");
+  const claimsList = document.getElementById("claims-list");
+  claimsList.className = "claims-pane";
+  const claimsEmpty = document.getElementById("claims-empty");
+  const snapshotInfo = document.getElementById("claims-snapshot");
+  const checksBody = document.getElementById("checks-body");
+  const previewMeta = document.getElementById("preview-meta");
+  const previewRefs = document.getElementById("preview-refs");
+  const previewText = document.getElementById("preview-text");
+  const previewLimits = document.getElementById("preview-limits");
+  const form = document.getElementById("decision-form");
+  const decisionStatus = document.getElementById("decision-status");
+  let data = null;
+  let selected = null;
+  let runVersion = 0;
+
+  const fail = (err) => {
+    status.textContent = `${err.code || "ERROR"}: ${err.message}`;
+    status.className = "error";
+  };
+  const short = (value) => (value ? `${String(value).slice(0, 16)}…` : "-");
+
+  function renderChecks(claim) {
+    checksBody.replaceChildren();
+    const layers = { L1: [], L2: [], L3: [], L4: [] };
+    for (const check of claim.checks || []) {
+      if (!layers[check.layer]) layers[check.layer] = [];
+      layers[check.layer].push(check);
+    }
+    for (const layer of ["L1", "L2", "L3", "L4"]) {
+      const section = el("section", undefined, { class: "check-group" });
+      section.appendChild(el("h4", layer));
+      if (!layers[layer].length) {
+        section.appendChild(el("p", "（无记录）"));
+      }
+      for (const check of layers[layer]) {
+        const row = el("div", undefined, { class: `check-row status-${check.status || "unknown"}` });
+        row.appendChild(el("p", `${check.status || "?"} · ${check.rule_version || ""} · ${check.source || "computed"}`));
+        if (check.reason) row.appendChild(el("p", check.reason));
+        if (check.support_status) row.appendChild(el("p", `support: ${check.support_status}`));
+        if (check.sufficiency_status) row.appendChild(el("p", `sufficiency: ${check.sufficiency_status}`));
+        if ((check.evidence_refs || []).length) row.appendChild(el("p", `refs: ${check.evidence_refs.join(", ")}`));
+        section.appendChild(row);
+      }
+      checksBody.appendChild(section);
+    }
+    const counter = el("section", undefined, { class: "check-group" });
+    counter.appendChild(el("h4", "反证 / 反方证据"));
+    if (!(claim.counter_evidence || []).length) counter.appendChild(el("p", "（无）"));
+    for (const item of claim.counter_evidence || []) counter.appendChild(el("p", item));
+    for (const anchor of claim.counter_anchors || []) {
+      counter.appendChild(el("p", `${anchor.anchor_id}: ${anchor.excerpt_or_value || ""}`));
+    }
+    checksBody.appendChild(counter);
+
+    const history = el("section", undefined, { class: "check-group" });
+    history.appendChild(el("h4", "人工决定"));
+    if (!(claim.decision_history || []).length) history.appendChild(el("p", "（尚未决定）"));
+    for (const decision of claim.decision_history || []) {
+      history.appendChild(el("p", `v${decision.version} ${decision.decision_type} — ${decision.reason}`));
+    }
+    checksBody.appendChild(history);
+
+    form.hidden = false;
+    decisionStatus.textContent = "";
+    decisionStatus.className = "";
+    const last = (claim.decision_history || []).slice(-1)[0];
+    form.dataset.baseVersion = String(last ? last.version : 0);
+    document.getElementById("decision-reason").value = "";
+    const submit = document.getElementById("decision-submit");
+    submit.disabled = state.readonly;
+    if (state.readonly) {
+      decisionStatus.textContent = "只读授权：可以查看，改判需要操作员显式授予写权限。";
+      decisionStatus.className = "error";
+    }
+  }
+
+  async function showPreview(ref, claim, kind) {
+    previewMeta.textContent = "加载中…";
+    previewText.textContent = "";
+    previewLimits.replaceChildren();
+    const fileId = ref.file_id || ref.anchor_id;
+    if (!fileId) {
+      previewMeta.textContent = `${kind} 引用无法定位到文件`;
       return;
     }
-    // append must be declared BEFORE any use (temporal dead zone fix):
-    const append = (text) => {
-      const item = document.createElement("li");
-      item.textContent = text;
-      list.appendChild(item);  // append, never replaceChildren
-    };
-    // R15 three-pane: claims -> anchors -> checks/decisions. Fetch the
-    // claim graph once, then stream events for live updates.
-    let claimsPane = null;
+    const query = new URLSearchParams();
+    if (ref.anchor_id) query.set("anchor_id", ref.anchor_id);
     try {
-      const claims = await api(`/api/v1/runs/${encodeURIComponent(runId)}/claims`);
-      claimsPane = document.createElement("ul");
-      claimsPane.className = "claims-pane";
-      for (const claim of claims.claims || []) {
-          const row = document.createElement("li");
-          row.textContent = `${claim.claim_id || "?"} | ${(claim.anchor_refs || []).join(",")} | checks=${(claim.checks || []).length}`;
-          claimsPane.appendChild(row);
-        }
-      list.appendChild(claimsPane);
+      const body = await api(
+        `/api/v1/runs/${encodeURIComponent(data.runId)}/artifacts/${encodeURIComponent(fileId)}/preview?${query}`
+      );
+      if (!body.supported) {
+        previewMeta.textContent = `不支持预览：${body.reason || body.parse_status || "unsupported"}`;
+        for (const limitation of body.coverage_limitations || []) previewLimits.appendChild(el("li", limitation));
+        return;
+      }
+      previewMeta.textContent = [
+        `${body.relative_path || fileId} · ${body.locator_type || "?"}`,
+        JSON.stringify(body.locator_payload || {}),
+        `content ${short(body.content_hash)}`,
+        `source ${short(body.source_hash)}`,
+      ].join(" · ");
+      previewText.textContent = body.context || body.text || "";
+      if (body.excerpt_or_value) previewLimits.appendChild(el("li", `摘录: ${body.excerpt_or_value}`));
+      for (const limitation of body.coverage_limitations || []) previewLimits.appendChild(el("li", limitation));
+      if (body.truncated) previewLimits.appendChild(el("li", "预览已按范围/字节上限截断"));
     } catch (err) {
-      append(`claims unavailable: ${err.code || err.message}`);
+      previewMeta.textContent = `${err.code || "ERROR"}: ${err.message}`;
     }
-    // SSE stream sends NAMED events (public_state / telemetry) — plain
-    // onmessage never fires; listeners must match the event names.
+  }
+
+  function renderRefs(claim) {
+    previewRefs.replaceChildren();
+    const groups = [
+      ["verified", claim.evidence_refs || []],
+      ["rejected", claim.rejected_refs || []],
+      ["unresolved", claim.unresolved_refs || []],
+    ];
+    let first = null;
+    for (const [kind, refs] of groups) {
+      for (const ref of refs) {
+        const button = el("button", `${kind}: ${ref.anchor_id || "?"}`, { type: "button" });
+        button.className = "preview-ref";
+        button.addEventListener("click", () => showPreview(ref, claim, kind));
+        previewRefs.appendChild(button);
+        if (!first && kind === "verified") first = ref;
+      }
+    }
+    if (first) showPreview(first, claim, "verified");
+    else {
+      previewMeta.textContent = "该主张没有已验证的证据引用";
+      previewText.textContent = "";
+    }
+  }
+
+  function selectClaim(claim, button) {
+    selected = claim;
+    for (const item of claimsList.querySelectorAll("button.claim-item")) {
+      item.classList.toggle("active", item === button);
+    }
+    renderRefs(claim);
+    renderChecks(claim);
+  }
+
+  function startStream(runId) {
+    if (state.evidenceSource) {
+      state.evidenceSource.close();
+      state.evidenceSource = null;
+    }
+    const list = document.getElementById("evidence-list");
+    list.replaceChildren();
+    const append = (text) => {
+      list.appendChild(el("li", text));
+      while (list.children.length > 200) list.removeChild(list.firstChild);
+    };
+    // Named SSE events (public_state / telemetry): plain onmessage never fires.
     const source = new EventSource(`/api/v1/runs/${encodeURIComponent(runId)}/events`);
+    state.evidenceSource = source;
+    state.evidenceRun = runId;
     source.addEventListener("public_state", (message) => {
       const event = JSON.parse(message.data);
       append(`${event.seq} | ${event.kind} | slot=${event.slot ?? "-"}`);
@@ -675,48 +817,323 @@ async function renderEvidence(app) {
       append(`telemetry | ${JSON.stringify(message.data).slice(0, 120)}`);
     });
     source.onerror = () => {
-      // Do NOT close: the browser auto-reconnects with Last-Event-ID,
-      // resuming from the last received seq (network blips recover).
+      // Do NOT close: the browser auto-reconnects with Last-Event-ID.
       append("event stream interrupted — reconnecting (Last-Event-ID resume)");
     };
+  }
+
+  async function loadRun(selectId) {
+    const runId = document.getElementById("evidence-run-id").value.trim();
+    if (!runId) return;
+    status.textContent = "加载中…";
+    status.className = "";
+    claimsList.replaceChildren();
+    claimsEmpty.textContent = "";
+    snapshotInfo.textContent = "";
+    checksBody.replaceChildren();
+    form.hidden = true;
+    previewMeta.textContent = "";
+    previewText.textContent = "";
+    previewRefs.replaceChildren();
+    previewLimits.replaceChildren();
+    try {
+      // Precheck distinguishes 401/403/404 from the stream itself.
+      const [run, claims, review] = await Promise.all([
+        api(`/api/v1/runs/${encodeURIComponent(runId)}`),
+        api(`/api/v1/runs/${encodeURIComponent(runId)}/claims`),
+        api(`/api/v1/runs/${encodeURIComponent(runId)}/review`),
+      ]);
+      data = { runId, run, claims, review };
+      runVersion = Number(run.version || 0);
+      if (claims.snapshot) {
+        snapshotInfo.textContent = `snapshot v${claims.snapshot.version} · ${short(claims.snapshot.snapshot_sha256)} · ${claims.counts.claims} 条主张 · 已决定 ${claims.counts.decided}`;
+      } else {
+        snapshotInfo.textContent = "无 ClaimSnapshot（legacy 不投影）";
+      }
+      let target = null;
+      for (const claim of claims.claims || []) {
+        const item = document.createElement("li");
+        const button = el("button", `${claim.claim_id} · ${claim.status || "?"}${claim.amount_decimal ? ` · ${claim.amount_decimal}` : ""}`, { type: "button" });
+        button.className = "claim-item";
+        button.addEventListener("click", () => selectClaim(claim, button));
+        item.appendChild(button);
+        item.appendChild(el("p", claim.statement || "（无正文）", { class: "claim-statement" }));
+        claimsList.appendChild(item);
+        if (selectId === claim.claim_id) target = button;
+      }
+      if (!(claims.claims || []).length) {
+        claimsEmpty.textContent = claims.reason || "没有可显示的主张";
+      }
+      if (target) target.click();
+      startStream(runId);
+      status.textContent = `已加载 ${runId}`;
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  document.getElementById("evidence-load").addEventListener("click", () => loadRun());
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (!selected || !data) return;
+    const reason = document.getElementById("decision-reason").value.trim();
+    if (!reason) {
+      decisionStatus.textContent = "理由必填";
+      decisionStatus.className = "error";
+      return;
+    }
+    const submit = document.getElementById("decision-submit");
+    submit.disabled = true;
+    decisionStatus.textContent = "提交中…";
+    decisionStatus.className = "";
+    try {
+      const result = await api(`/api/v1/runs/${encodeURIComponent(data.runId)}/decisions`, {
+        method: "POST",
+        body: JSON.stringify({
+          claim_id: selected.claim_id,
+          decision_type: document.getElementById("decision-type").value,
+          reason,
+          snapshot_sha256: data.claims.snapshot ? data.claims.snapshot.snapshot_sha256 : undefined,
+          base_version: Number(form.dataset.baseVersion || 0),
+          expected_version: runVersion,
+          idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+        }),
+      });
+      decisionStatus.textContent = `已记录 ${result.decision_id}（v${result.version}）`;
+      decisionStatus.className = "success";
+      await loadRun(selected.claim_id);
+    } catch (err) {
+      decisionStatus.textContent = `${err.code}: ${err.message}`;
+      decisionStatus.className = "error";
+    } finally {
+      submit.disabled = state.readonly;
+    }
   });
 }
 
 async function renderDelivery(app) {
   app.appendChild(clone("delivery-template"));
-  const body = document.getElementById("delivery-body");
-  document.querySelector("#delivery-load")?.addEventListener("click", async () => {
-    const runId = document.querySelector('[name="run_id"]').value.trim();
+  const runInput = app.querySelector('[name="run_id"]');
+  const statusLine = document.getElementById("delivery-status");
+  const verdictPanel = document.getElementById("delivery-verdict");
+  const previewPanel = document.getElementById("delivery-preview-panel");
+  const readyPanel = document.getElementById("delivery-ready-panel");
+  const strategySelect = document.getElementById("delivery-strategy");
+  const formatSelect = document.getElementById("delivery-format");
+  const versionSelect = document.getElementById("delivery-version");
+  const exportStatus = document.getElementById("delivery-export-status");
+  const versionsList = document.getElementById("delivery-versions");
+  const exportList = document.getElementById("delivery-export-list");
+  const previewButton = document.getElementById("delivery-preview");
+  const executeButton = document.getElementById("delivery-execute");
+  const exportButton = document.getElementById("delivery-export");
+  let runId = "";
+  let runVersion = 0;
+
+  const setStatus = (text, kind = "") => {
+    statusLine.textContent = text;
+    statusLine.className = kind;
+  };
+
+  function renderVersions(inventory) {
+    const versions = inventory.versions || [];
+    versionsList.replaceChildren();
+    if (!versions.length) {
+      versionsList.appendChild(el("li", "尚无交付版本"));
+    }
+    for (const item of versions) {
+      const line = el("li", `${item.delivery_id} v${item.version} · ${item.state}`);
+      line.className = item.exportable ? "success" : (item.state === "SUPERSEDED" ? "muted" : "error");
+      if (item.validation && item.validation.valid === false) {
+        line.appendChild(el("span", ` · 校验问题：${(item.validation.problems || []).join("；") || "未通过"}`));
+      }
+      if (item.superseded_reason) line.appendChild(el("span", ` · ${item.superseded_reason}`));
+      versionsList.appendChild(line);
+    }
+    // Numeric version selection: states are visible, so choosing a stale
+    // version is an informed act (and the server still refuses it).
+    const previous = versionSelect.value;
+    versionSelect.replaceChildren(el("option", "最新已记录版本"));
+    versionSelect.firstChild.value = "";
+    for (const item of versions) {
+      const option = el("option", `v${item.version} · ${item.state}`);
+      option.value = String(item.version);
+      versionSelect.appendChild(option);
+    }
+    if (previous && [...versionSelect.options].some((option) => option.value === previous)) {
+      versionSelect.value = previous;
+    }
+    const exports = inventory.exports || [];
+    exportList.replaceChildren();
+    if (!exports.length) exportList.appendChild(el("li", "尚无导出文件"));
+    for (const item of exports) {
+      const line = el("li", `${item.format} v${item.version} · sha256 ${String(item.sha256 || "").slice(0, 12)}…`);
+      const link = el("a", ` 下载 ${item.path || item.export_id}`, {
+        href: item.download_url, download: item.path || "export",
+      });
+      line.appendChild(link);
+      exportList.appendChild(line);
+    }
+  }
+
+  async function refreshInventory() {
+    const inventory = await api(`/api/v1/runs/${encodeURIComponent(runId)}/deliveries`);
+    renderVersions(inventory);
+    if ((inventory.versions || []).some((item) => item.state === "READY")) {
+      readyPanel.hidden = false;
+    }
+    return inventory;
+  }
+
+  function renderPreview(preview) {
+    document.getElementById("delivery-preview-strategy").textContent = preview.delivery_strategy || "";
+    const bodyClaims = preview.body_claims || [];
+    const unresolved = preview.unresolved_claims || [];
+    document.getElementById("delivery-preview-counts").textContent =
+      `正文主张 ${bodyClaims.length} 条；未解决 ${unresolved.length} 条${preview.snapshot_sha256 ? `；快照 ${String(preview.snapshot_sha256).slice(0, 12)}…` : ""}`;
+    const validation = preview.validation || {};
+    document.getElementById("delivery-preview-validation").textContent = validation.valid
+      ? "校验：通过"
+      : `校验：未通过 — ${(validation.problems || []).join("；") || "原因未知"}`;
+    const list = document.getElementById("delivery-preview-claims");
+    list.replaceChildren();
+    if (!bodyClaims.length) list.appendChild(el("li", "正文暂无已确定的 claim"));
+    for (const claim of bodyClaims) {
+      const amount = claim.amount_decimal || claim.amount;
+      list.appendChild(el("li", `${claim.claim_id} · ${claim.statement || ""}${amount ? ` · ${amount}${claim.unit || ""}` : ""}`));
+    }
+    document.getElementById("delivery-preview-md").textContent = preview.markdown || "(empty)";
+    previewPanel.hidden = false;
+  }
+
+  async function refreshRunVersion() {
+    const run = await api(`/api/v1/runs/${encodeURIComponent(runId)}`);
+    runVersion = Number(run.version || 0);
+    return runVersion;
+  }
+
+  async function loadRun() {
+    runId = runInput.value.trim();
+    if (!runId) { setStatus("请填写 Run ID", "error"); return; }
+    setStatus("加载中…");
+    try {
+      const run = await api(`/api/v1/runs/${encodeURIComponent(runId)}`);
+      runVersion = Number(run.version || 0);
+      try {
+        const verdict = await api(`/api/v1/runs/${encodeURIComponent(runId)}/verdict`);
+        verdictPanel.hidden = false;
+        if (verdict.pending) {
+          verdictPanel.textContent = "run 未冻结 — 尚无裁决/记分卡（CLI: arena freeze 后可读）";
+        } else {
+          verdictPanel.textContent = [
+            `state: ${run.state || run.run_state || "unknown"}`,
+            `verdict: ${(verdict.verdict_markdown || "(empty)").split("\n").slice(0, 6).join("\n")}`,
+            `scorecard: ${verdict.scorecard ? JSON.stringify(verdict.scorecard) : "(none)"}`,
+          ].join("\n");
+        }
+      } catch (err) {
+        verdictPanel.hidden = false;
+        verdictPanel.textContent = `verdict 不可读：${err.code}: ${err.message}`;
+      }
+      previewPanel.hidden = false;
+      previewButton.disabled = state.readonly;
+      executeButton.disabled = state.readonly;
+      exportButton.disabled = state.readonly;
+      await refreshInventory();
+      setStatus(`已加载 ${runId}（seq ${runVersion}）${state.readonly ? " · 只读会话" : ""}`, "success");
+      await previewDelivery();
+    } catch (err) {
+      previewPanel.hidden = true;
+      readyPanel.hidden = true;
+      setStatus(`${err.code}: ${err.message}`, "error");
+    }
+  }
+
+  async function previewDelivery() {
     if (!runId) return;
     try {
-      const verdict = await api(`/api/v1/runs/${encodeURIComponent(runId)}/verdict`);
-      if (verdict.pending) {
-        body.textContent = "run 未冻结 — 尚无裁决/记分卡（CLI: arena freeze 后可读）";
-        return;
-      }
-      const lines = [];
-      lines.push(`verdict: ${(verdict.verdict_markdown || "(empty)").split("\n").slice(0, 8).join("\n")}`);
-      lines.push(`scorecard: ${verdict.scorecard ? JSON.stringify(verdict.scorecard) : "(none)"}`);
-      // Read-only delivery preview via the frozen POST /deliver mode=preview
-      // (decided claims; execute/export/apply stay CLI-only — design question
-      // reported to the operator, D43).
-      try {
-        const preview = await api(`/api/v1/runs/${encodeURIComponent(runId)}/deliver`, {
-          method: "POST",
-          body: JSON.stringify({ mode: "preview", delivery_strategy: "winner" }),
-        });
-        const claims = (preview.claims_preview || []).map((c) => `- ${(c.claim || c.text || JSON.stringify(c)).slice(0, 160)}`);
-        lines.push(`delivery preview (${preview.delivery_strategy}):`);
-        lines.push(claims.length ? claims.join("\n") : "(no decided claims yet)");
-      } catch (err) {
-        lines.push(`delivery preview unavailable: ${err.code}`);
-      }
-      lines.push("deliver execute / export(word,excel,pdf) / build apply 见 CLI: arena deliver --help");
-      body.textContent = lines.join("\n");
+      const preview = await api(`/api/v1/runs/${encodeURIComponent(runId)}/deliver`, {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "preview",
+          delivery_strategy: strategySelect.value,
+          expected_version: runVersion,
+        }),
+      });
+      renderPreview(preview);
+      await refreshRunVersion();
     } catch (err) {
-      body.textContent = `${err.code}: ${err.message}`;
+      setStatus(`预览失败：${err.code}: ${err.message}`, "error");
     }
-  });
+  }
+
+  async function executeDelivery() {
+    if (!runId || state.readonly) return;
+    executeButton.disabled = true;
+    try {
+      const delivered = await api(`/api/v1/runs/${encodeURIComponent(runId)}/deliver`, {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "execute",
+          delivery_strategy: strategySelect.value,
+          expected_version: runVersion,
+        }),
+      });
+      document.getElementById("delivery-ready-title").textContent =
+        `交付 ${delivered.delivery_id} v${delivered.version} · ${delivered.state}`;
+      const validation = delivered.validation || {};
+      document.getElementById("delivery-ready-validation").textContent = validation.valid
+        ? "校验：通过"
+        : `校验：未通过 — ${(validation.problems || []).join("；") || "原因未知"}`;
+      const hashes = delivered.artifact_hashes || {};
+      document.getElementById("delivery-artifact-hashes").textContent =
+        `artifact sha256：json ${String(hashes.json_file_sha256 || "").slice(0, 12)}… · md ${String(hashes.md_file_sha256 || "").slice(0, 12)}…`;
+      readyPanel.hidden = false;
+      await refreshRunVersion();
+      await refreshInventory();
+      setStatus(`已生成 READY 交付 v${delivered.version}`, "success");
+    } catch (err) {
+      setStatus(`生成失败：${err.code}: ${err.message}`, "error");
+    } finally {
+      executeButton.disabled = state.readonly;
+    }
+  }
+
+  async function exportDelivery() {
+    if (!runId || state.readonly) return;
+    exportButton.disabled = true;
+    exportStatus.textContent = "导出中…";
+    exportStatus.className = "";
+    try {
+      const payload = {
+        expected_version: runVersion,
+        key: `web-export-${Date.now()}`,
+        format: formatSelect.value,
+      };
+      if (versionSelect.value) payload.version = Number(versionSelect.value);
+      const exported = await api(`/api/v1/runs/${encodeURIComponent(runId)}/exports`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+      exportStatus.textContent = `已导出 ${exported.format} v${exported.version} · sha256 ${exported.sha256}`;
+      exportStatus.className = "success";
+      exportStatus.appendChild(el("a", " 下载", {
+        href: exported.download_url, download: exported.path,
+      }));
+      await refreshRunVersion();
+      await refreshInventory();
+    } catch (err) {
+      exportStatus.textContent = `${err.code}: ${err.message}`;
+      exportStatus.className = "error";
+    } finally {
+      exportButton.disabled = state.readonly;
+    }
+  }
+
+  document.getElementById("delivery-load").addEventListener("click", loadRun);
+  previewButton.addEventListener("click", previewDelivery);
+  executeButton.addEventListener("click", executeDelivery);
+  exportButton.addEventListener("click", exportDelivery);
 }
 
 async function renderAgents(app) {

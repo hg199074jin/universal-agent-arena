@@ -116,7 +116,8 @@ class EvidenceApiTests(unittest.TestCase):
             f"/api/v1/runs/{run_id}/deliver",
             {"expected_version": _version(), "key": "k", "mode": "execute", "delivery_strategy": "winner"},
         )
-        self.assertEqual(status, 202)
+        self.assertEqual(status, 201)
+        self.assertEqual(executed["state"], "READY")
         self.assertIn("version", executed)
 
         status, decision = self.request(
@@ -128,13 +129,13 @@ class EvidenceApiTests(unittest.TestCase):
         status, amended = self.request(
             "POST",
             f"/api/v1/runs/{run_id}/decisions",
-            {"expected_version": _version(), "key": "k", "claim_id": "c1", "decision_type": "amend", "reason": "adjusted", "base_version": 1},
+            {"expected_version": _version(), "key": "k-amend", "claim_id": "c1", "decision_type": "amend", "reason": "adjusted", "base_version": 1},
         )
         self.assertEqual(status, 201)
         status, conflict = self.request(
             "POST",
             f"/api/v1/runs/{run_id}/decisions",
-            {"expected_version": _version(), "key": "k", "claim_id": "c1", "decision_type": "amend", "reason": "x", "base_version": 1},
+            {"expected_version": _version(), "key": "k-stale", "claim_id": "c1", "decision_type": "amend", "reason": "x", "base_version": 1},
         )
         self.assertEqual(status, 409)
         self.assertEqual(conflict["error_code"], "BASE_SUPERSEDED")

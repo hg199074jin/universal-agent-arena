@@ -1,7 +1,17 @@
-"""BB04/BB-T11: same-source exports consistent; overwrite and injection refused."""
+"""BB04/S23: exports come from a READY, hash-verified delivery artifact.
+
+Every test builds the same on-disk shape the real pipeline produces: a version
+record in ``deliveries/<id>-v<N>.json`` and the validated ``v<N>.json``/``v<N>.md``
+artifacts under ``deliveries/<id>/``. Formats are checked by reading the bytes
+back (zip XML, text-PDF text layer), not by trusting the renderer.
+"""
+import hashlib
+import json
+import re
 import tempfile
 import unittest
 import zipfile
+import zlib
 from pathlib import Path
 
 from arena.delivery.export import ExportError, export_delivery
@@ -17,10 +27,58 @@ DOC = {
 }
 
 
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def make_ready(out: Path, doc: dict, *, state: str = "READY", md_text: str | None = None) -> None:
+    """Write the validated artifact + version record the exporter must verify."""
+    out.mkdir(parents=True, exist_ok=True)
+    delivery_id = str(doc["delivery_id"])
+    version = int(doc["version"])
+    doc_dir = out / delivery_id
+    doc_dir.mkdir(parents=True, exist_ok=True)
+    json_text = json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    md = md_text if md_text is not None else f"# Delivery {delivery_id} v{version}\n"
+    (doc_dir / f"v{version}.json").write_bytes(json_text.encode("utf-8"))
+    (doc_dir / f"v{version}.md").write_bytes(md.encode("utf-8"))
+    record = {
+        "delivery_id": delivery_id,
+        "version": version,
+        "state": state,
+        "artifact_hashes": {
+            "json_file_sha256": _sha(json_text.encode("utf-8")),
+            "md_file_sha256": _sha(md.encode("utf-8")),
+        },
+    }
+    (out / f"{delivery_id}-v{version}.json").write_text(
+        json.dumps(record, indent=2, sort_keys=True) + "\n"
+    )
+
+
+def pdf_text_layer(path: Path) -> str:
+    """Decode the PDF's hex Tj strings (UniGB-UCS2-H == UTF-16BE codes)."""
+    data = path.read_bytes()
+    texts: list[str] = []
+    for match in re.finditer(rb"stream\r?\n", data):
+        end = data.find(b"endstream", match.end())
+        if end < 0:
+            continue
+        raw = data[match.end():end]
+        try:
+            content = zlib.decompress(raw)
+        except zlib.error:
+            content = raw  # text-PDF streams are stored uncompressed
+        for literal in re.finditer(rb"<([0-9A-Fa-f]+)>\s*Tj", content):
+            texts.append(bytes.fromhex(literal.group(1).decode("ascii")).decode("utf-16-be"))
+    return "\n".join(texts)
+
+
 class ExportTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.out = Path(self.tmp.name) / "out"
+        make_ready(self.out, DOC)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -39,9 +97,9 @@ class ExportTests(unittest.TestCase):
         with zipfile.ZipFile(self.out / xlsx["path"]) as archive:
             sheet = archive.read("xl/worksheets/sheet1.xml").decode()
             self.assertIn("c1", sheet)
-        html = (self.out / pdf["path"]).read_text()
-        self.assertIn("c1", html)
-        self.assertIn("included", html)
+        text = pdf_text_layer(self.out / pdf["path"])
+        self.assertIn("c1", text)
+        self.assertIn("included", text)
 
     def test_overwrite_refused_without_confirmation(self):
         export_delivery(DOC, output_dir=self.out, fmt="pdf")
@@ -51,6 +109,7 @@ class ExportTests(unittest.TestCase):
 
     def test_formula_injection_refused(self):
         bad = {"delivery_id": "d2", "version": 1, "claims": [{"claim_id": "=SUM(A1)", "status": "included"}]}
+        make_ready(self.out, bad)
         with self.assertRaises(ExportError) as ctx:
             export_delivery(bad, output_dir=self.out, fmt="pdf")
         self.assertIn("formula injection", str(ctx.exception))
@@ -59,15 +118,53 @@ class ExportTests(unittest.TestCase):
         with self.assertRaises(ExportError):
             export_delivery(DOC, output_dir=self.out, fmt="pptx")
 
+    # -- S23: readiness gates ------------------------------------------------ #
+    def test_a_draft_version_is_refused(self):
+        draft_dir = Path(self.tmp.name) / "draft"
+        draft = {"delivery_id": "d2", "version": 1, "claims": []}
+        make_ready(draft_dir, draft, state="DRAFT")
+        with self.assertRaises(ExportError) as ctx:
+            export_delivery(draft, output_dir=draft_dir, fmt="pdf")
+        self.assertIn("not READY", str(ctx.exception))
+        self.assertFalse((draft_dir / "d2-v1.pdf").exists())
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_a_superseded_version_is_refused(self):
+        (self.out / "d1-v1-superseded.json").write_text('{"state": "SUPERSEDED"}\n')
+        with self.assertRaises(ExportError) as ctx:
+            export_delivery(DOC, output_dir=self.out, fmt="word")
+        self.assertIn("superseded", str(ctx.exception))
+
+    def test_a_tampered_artifact_is_refused(self):
+        artifact = self.out / "d1" / "v1.json"
+        artifact.write_text(artifact.read_text().replace("support", "invented"))
+        with self.assertRaises(ExportError) as ctx:
+            export_delivery(DOC, output_dir=self.out, fmt="pdf")
+        self.assertIn("changed since validation", str(ctx.exception))
+
+    def test_export_renders_the_verified_artifact_not_the_caller_dict(self):
+        # The in-memory dict is stale/tampered after validation; only the signed
+        # artifact may reach the export.
+        stale = json.loads(json.dumps(DOC))
+        stale["claims"][0]["claim_id"] = "injected"
+        record = export_delivery(stale, output_dir=self.out, fmt="excel")
+        with zipfile.ZipFile(self.out / record["path"]) as archive:
+            sheet = archive.read("xl/worksheets/sheet1.xml").decode()
+        self.assertIn("c1", sheet)
+        self.assertNotIn("injected", sheet)
+
+    def test_markdown_and_json_exports_copy_the_verified_bytes(self):
+        for fmt, suffix in (("markdown", ".md"), ("json", ".json")):
+            record = export_delivery(DOC, output_dir=self.out, fmt=fmt)
+            exported = (self.out / record["path"]).read_bytes()
+            source = (self.out / "d1" / f"v1{suffix}").read_bytes()
+            self.assertEqual(exported, source)
+            self.assertEqual(record["sha256"], _sha(source))
 
 
 class ExportRoundTripTests(unittest.TestCase):
     """BB04: exports round-trip through the same readers, carry the full claim
     columns in every format, refuse traversal/ratio overruns, and never claim
-    a measured render status (D18: measurement BLOCKED)."""
+    a measured render status."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -90,11 +187,12 @@ class ExportRoundTripTests(unittest.TestCase):
                 }
             ],
         }
+        make_ready(self.out, doc)
         for fmt in ("word", "excel", "pdf"):
             record = export_delivery(doc, output_dir=self.out, fmt=fmt)
             self.assertNotEqual(record["render_status"], "measured")
             if fmt == "pdf":
-                text = (self.out / record["path"]).read_text()
+                text = pdf_text_layer(self.out / record["path"])
             else:
                 with zipfile.ZipFile(self.out / record["path"]) as archive:
                     names = [name for name in archive.namelist() if name.endswith(".xml") and "rels" not in name]
@@ -108,6 +206,7 @@ class ExportRoundTripTests(unittest.TestCase):
             "version": 1,
             "claims": [{"claim_id": "r1", "status": "included", "statement": "s1", "amount": "1", "unit": "CNY"}],
         }
+        make_ready(self.out, doc)
         record = export_delivery(doc, output_dir=self.out, fmt="word")
         from arena.evidence.docx import read_docx
 
@@ -122,6 +221,7 @@ class ExportRoundTripTests(unittest.TestCase):
             "version": 1,
             "claims": [{"claim_id": "r2", "status": "included", "statement": "s2", "amount": "2", "unit": "CNY"}],
         }
+        make_ready(self.out, doc)
         record = export_delivery(doc, output_dir=self.out, fmt="excel")
         from arena.evidence.formats import read_xlsx
 
@@ -141,7 +241,12 @@ class ExportRoundTripTests(unittest.TestCase):
             "version": 1,
             "claims": [{"claim_id": "c1", "status": "x" * 4000}],
         }
+        make_ready(self.out, doc)
         with self.assertRaises(ExportError) as ctx:
             export_delivery(doc, output_dir=self.out, fmt="pdf", source_bytes=10)
         self.assertIn("ratio", str(ctx.exception))
         self.assertFalse((self.out / "d6-v1.pdf").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

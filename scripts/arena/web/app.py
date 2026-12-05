@@ -16,7 +16,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from ..config import ConfigError, resolve_config
 from ..judge_packet import JudgePacketError, reveal
@@ -67,6 +67,231 @@ def _check_version(root: Path, run_id: str, body: dict) -> None:
     current = _expected_version(root, run_id)
     if expected != current:
         raise ApiError(409, "VERSION_CONFLICT", f"expected_version {expected} != {current}")
+
+
+def _load_json_file(path: Path, default):
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return default
+    return value if isinstance(value, type(default)) else default
+
+
+def _query_int(query: dict, name: str) -> int | None:
+    try:
+        return int((query.get(name) or [None])[0])
+    except (TypeError, ValueError):
+        return None
+
+
+def _anchor_view(anchor: dict, file_entry: dict | None = None) -> dict:
+    """One anchor as the evidence workbench needs it: locator + excerpt + hash."""
+    view = {
+        "anchor_id": anchor.get("anchor_id"),
+        "file_id": anchor.get("file_id"),
+        "locator_type": anchor.get("locator_type"),
+        "locator_payload": anchor.get("locator_payload") or {},
+        "excerpt_or_value": anchor.get("excerpt_or_value"),
+        "content_hash": anchor.get("content_hash"),
+        "source_hash": anchor.get("source_hash"),
+        "extractor_version": anchor.get("extractor_version"),
+    }
+    if isinstance(file_entry, dict):
+        view.update(
+            relative_path=file_entry.get("relative_path"),
+            file_type=file_entry.get("type"),
+            parse_status=file_entry.get("parse_status"),
+            coverage_limitations=file_entry.get("coverage_limitations") or [],
+        )
+    return view
+
+
+def _persisted_checks(run_dir: Path) -> list[dict]:
+    """CHECK records actually persisted by the verify path (dedupe by check_id)."""
+    checks: dict[str, dict] = {}
+    path = run_dir / "evidence" / "checks.jsonl"
+    if path.is_file():
+        for line in path.read_text().splitlines():
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(record, dict) and record.get("check_id"):
+                checks[record["check_id"]] = record
+    summary = _load_json_file(run_dir / "evidence" / "manifest-summary.json", {})
+    for record in summary.get("checks") or []:
+        if isinstance(record, dict) and record.get("check_id") and record["check_id"] not in checks:
+            checks[record["check_id"]] = record
+    return list(checks.values())
+
+
+def _decision_rows(run_dir: Path) -> list[dict]:
+    rows: list[dict] = []
+    path = run_dir / "decisions.jsonl"
+    if path.is_file():
+        for line in path.read_text().splitlines():
+            if not line.strip():
+                continue
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(item, dict):
+                rows.append(item)
+    rows.sort(key=lambda item: (str(item.get("claim_id")), int(item.get("version") or 0)))
+    return rows
+
+
+def _decision_by_key(run_dir: Path, key: str) -> dict | None:
+    if not key:
+        return None
+    for row in _decision_rows(run_dir):
+        if row.get("idempotency_key") == key:
+            return row
+    return None
+
+
+def _claim_check_views(
+    run_dir: Path, claim: dict, anchors: dict, files: dict,
+    *, persisted: list[dict] | None = None,
+) -> list[dict]:
+    """Deterministic L1-L4 views for one snapshot claim.
+
+    L1/L2/L3/L4 are recomputed from the frozen anchors and the frozen source
+    root with the project's own rule functions; they are labelled
+    ``source: computed`` and carry their rule_version + inputs hash, so a
+    reader can recompute them. Persisted CHECK records for this claim (or its
+    anchors) are merged first and never overwritten.
+    """
+    from ..evidence.checks import check_accuracy, check_existence, resolve_evidence_root
+    from ..evidence.claims import check_support, check_sufficiency
+
+    claim_id = str(claim.get("claim_id") or "")
+    verified = [ref for ref in claim.get("evidence_refs") or [] if isinstance(ref, dict)]
+    rejected = [ref for ref in claim.get("rejected_refs") or [] if isinstance(ref, dict)]
+    unresolved = [ref for ref in claim.get("unresolved_refs") or [] if isinstance(ref, dict)]
+    relevant_ids = {claim_id} | {
+        str(ref.get("anchor_id")) for ref in verified + rejected + unresolved
+        if ref.get("anchor_id")
+    }
+
+    checks: list[dict] = [
+        dict(item, source="persisted")
+        for item in (persisted if persisted is not None else _persisted_checks(run_dir))
+        if str(item.get("claim_id")) in relevant_ids
+    ]
+    seen = {item.get("check_id") for item in checks}
+
+    def add(record: dict, *, anchor_id: str | None = None):
+        record["source"] = "computed"
+        if anchor_id is not None:
+            record["anchor_id"] = anchor_id
+        if record.get("check_id") in seen:
+            return
+        seen.add(record.get("check_id"))
+        checks.append(record)
+
+    resolved_anchor_ids: list[str] = []
+    all_refs = verified + rejected + unresolved
+    for ref in all_refs:
+        anchor_id = ref.get("anchor_id")
+        anchor = anchors.get(anchor_id) if isinstance(anchor_id, str) else None
+        if not isinstance(anchor, dict):
+            continue
+        resolved_anchor_ids.append(str(anchor_id))
+        path = (anchor.get("locator_payload") or {}).get("path") or ref.get("relative_path") or ""
+        add(
+            check_existence(
+                anchor_id=str(anchor_id),
+                relative_path=str(path),
+                source_hash=anchor.get("source_hash"),
+                root=resolve_evidence_root(run_dir, str(path)) if path else None,
+            ),
+            anchor_id=str(anchor_id),
+        )
+        add(
+            check_accuracy(
+                claim_id=claim_id,
+                excerpt=str(ref.get("excerpt_or_value") or anchor.get("excerpt_or_value") or ""),
+                content_hash=anchor.get("content_hash"),
+                text=str(anchor.get("excerpt_or_value") or ""),
+                locator_payload=anchor.get("locator_payload") or {},
+            ),
+            anchor_id=str(anchor_id),
+        )
+
+    evidence_ids = [
+        str(ref.get("anchor_id")) for ref in verified
+        if anchor_is_resolved(ref, anchors)
+    ]
+    counter_ids = [
+        item for item in (claim.get("counter_evidence") or [])
+        if isinstance(item, str) and item in anchors
+    ]
+    coverage_ok = True
+    for anchor_id in resolved_anchor_ids:
+        entry = files.get(anchors[anchor_id].get("file_id"))
+        if isinstance(entry, dict) and entry.get("coverage_limitations"):
+            coverage_ok = False
+            break
+
+    l3 = check_support(
+        {
+            "claim_id": claim_id,
+            "kind": claim.get("kind") or "fact",
+            "statement": claim.get("statement") or "",
+            "evidence": evidence_ids,
+            "counter_evidence": counter_ids,
+        },
+        anchors=anchors,
+        evidence_ok=bool(evidence_ids) and not rejected,
+        anchors_resolved=not unresolved,
+    )
+    l4 = check_sufficiency(
+        {
+            "claim_id": claim_id,
+            "kind": claim.get("kind") or "fact",
+            "evidence": evidence_ids,
+            "counter_evidence": counter_ids,
+        },
+        anchors=anchors,
+        coverage_ok=coverage_ok,
+    )
+    add(l3)
+    add(l4)
+    return checks
+
+
+def anchor_is_resolved(ref: dict, anchors: dict) -> bool:
+    anchor_id = ref.get("anchor_id")
+    return isinstance(anchor_id, str) and isinstance(anchors.get(anchor_id), dict)
+
+
+def _review_claim_checks(run_dir: Path) -> dict[str, list[dict]]:
+    """L1-L4 views per snapshot claim for the review pane (same rules as claims)."""
+    from ..review.claims import ClaimSnapshotError, latest_snapshot
+
+    try:
+        snapshot = latest_snapshot(run_dir)
+    except ClaimSnapshotError:
+        return {}
+    if snapshot is None:
+        return {}
+    anchors = _load_json_file(run_dir / "evidence" / "anchors.json", {})
+    summary = _load_json_file(run_dir / "evidence" / "manifest-summary.json", {})
+    files = {entry.get("file_id"): entry for entry in summary.get("files") or [] if isinstance(entry, dict)}
+    persisted = _persisted_checks(run_dir)
+    views: dict[str, list[dict]] = {}
+    for claim in snapshot.get("claims") or []:
+        if not isinstance(claim, dict):
+            continue
+        claim_id = str(claim.get("claim_id") or "")
+        views[claim_id] = _claim_check_views(
+            run_dir, claim, anchors, files, persisted=persisted,
+        )
+    return views
 
 
 class ArenaApp:
@@ -410,6 +635,41 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         if body:
             self.wfile.write(body)
 
+    def _send_export_download(self, run_id: str, export_id: str) -> None:
+        run_dir = self.app.root / "runs" / run_id
+        record_path = run_dir / "deliveries" / "exports" / f"{export_id}.json"
+        try:
+            record = json.loads(record_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            raise ApiError(404, "EXPORT_NOT_FOUND", "export is not available")
+        if record.get("run_id") != run_id:
+            raise ApiError(404, "EXPORT_NOT_FOUND", "export is not available")
+        deliveries = (run_dir / "deliveries").resolve()
+        artifact = (deliveries / str(record.get("path") or "")).resolve()
+        if not artifact.is_relative_to(deliveries) or not artifact.is_file():
+            raise ApiError(404, "EXPORT_NOT_FOUND", "export artifact is not available")
+        data = artifact.read_bytes()
+        if hashlib.sha256(data).hexdigest() != record.get("sha256"):
+            raise ApiError(409, "EXPORT_HASH_MISMATCH", "export artifact changed since it was written")
+        suffix = artifact.suffix.lower()
+        content_type = {
+            ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".pdf": "application/pdf",
+            ".md": "text/markdown; charset=utf-8",
+            ".json": "application/json; charset=utf-8",
+        }.get(suffix, "application/octet-stream")
+        filename = artifact.name.replace('"', "")
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.end_headers()
+        self.wfile.write(data)
+
     def _error(self, exc: ApiError) -> None:
         self._send_json(
             exc.status,
@@ -453,7 +713,13 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 return
             if method == "GET" and path == "/api/v1/session":
                 session = self._session()
-                self._send_json(200, {"csrf_token": session.csrf_token})
+                self._send_json(200, {
+                    "csrf_token": session.csrf_token,
+                    # S22: a scoped read-only grant is visible to the client so
+                    # the UI can disable mutations WITH the reason; the backend
+                    # still refuses them regardless.
+                    "readonly": bool(getattr(session, "scoped_readonly", False)),
+                })
                 return
             if method == "GET" and path == "/api/v1/handles":
                 self._session()
@@ -491,6 +757,22 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 session = self._session()
                 self._require_authorized(session, match.group(1))
                 self._stream_events(match.group(1))
+                return
+            match = re.fullmatch(
+                r"/api/v1/runs/([A-Za-z0-9._-]+)/artifacts/([A-Za-z0-9._-]+)/preview", path,
+            )
+            if method == "GET" and match:
+                # S22: anchored preview is run-scoped (a foreign run's artifact
+                # can never be addressed, even with a known anchor id).
+                session = self._session()
+                self._require_authorized(session, match.group(1))
+                query = parse_qs(urlsplit(self.path).query)
+                self._send_json(
+                    200,
+                    self._run_artifact_preview(
+                        self.app.root, match.group(1), match.group(2), query,
+                    ),
+                )
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/candidates", path)
             if method == "GET" and match:
@@ -592,7 +874,15 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 self._require_authorized(session, match.group(1))
                 body = self._read_json()
                 with self.app._mutation_lock(match.group(1)):
-                    _check_version(self.app.root, match.group(1), body)
+                    key = body.get("idempotency_key") or body.get("key")
+                    replay = _decision_by_key(
+                        self.app.root / "runs" / match.group(1), str(key)
+                    ) if key else None
+                    if replay is None:
+                        # A retry with the SAME key returns the original record
+                        # even though the run's seq moved on (10 §1); a new key
+                        # must present the current version.
+                        _check_version(self.app.root, match.group(1), body)
                     payload = self._decisions_impl(self.app.root, match.group(1), body)
                 self._send_json(201, payload)
                 return
@@ -605,6 +895,25 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                     _check_version(self.app.root, match.group(1), body)
                     status, payload = self._export_impl(self.app.root, match.group(1), body)
                 self._send_json(status, payload)
+                return
+            match = re.fullmatch(
+                r"/api/v1/runs/([A-Za-z0-9._-]+)/exports/([A-Za-z0-9._-]+)", path,
+            )
+            if method == "GET" and match:
+                # S23: download is run-scoped, authorized, and verifies the
+                # export's recorded hash before any bytes leave the server.
+                session = self._session()
+                self._require_authorized(session, match.group(1))
+                self._send_export_download(match.group(1), match.group(2))
+                return
+            match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/deliveries", path)
+            if method == "GET" and match:
+                # S23: version/export inventory for the delivery page. Read-only
+                # and run-scoped; the page uses it to show READY/SUPERSEDED and
+                # to offer explicit numeric version selection.
+                session = self._session()
+                self._require_authorized(session, match.group(1))
+                self._send_json(200, self._deliveries_impl(self.app.root, match.group(1)))
                 return
             match = re.fullmatch(r"/api/v1/plans", path)
             if method == "POST" and match:
@@ -725,82 +1034,158 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         run_dir = Path(root) / "runs" / run_id
         if not run_dir.is_dir():
             raise ApiError(404, "NOT_FOUND", "run not found")
-        summary_path = run_dir / "evidence" / "manifest-summary.json"
-        anchors_path = run_dir / "evidence" / "anchors.json"
-        if not summary_path.exists():
+        summary = _load_json_file(run_dir / "evidence" / "manifest-summary.json", {})
+        anchors = _load_json_file(run_dir / "evidence" / "anchors.json", {})
+        if not summary:
             return {"items": [], "legacy_unverified": True, "extractor_version": None, "next_cursor": None}
-        summary = json.loads(summary_path.read_text())
-        anchors = json.loads(anchors_path.read_text()) if anchors_path.exists() else {}
-        files = {entry.get("file_id"): entry for entry in summary.get("files", [])}
-        items = []
-        for anchor_id, anchor in sorted(anchors.items()):
-            entry = files.get(anchor.get("file_id"), {})
-            items.append(
-                {
-                    "anchor_id": anchor_id,
-                    "artifact_id": anchor.get("file_id"),
-                    "file_id": anchor.get("file_id"),
-                    "locator_type": anchor.get("locator_type"),
-                    "parse_status": entry.get("parse_status"),
-                    "coverage_limitations": entry.get("coverage_limitations", []),
-                }
-            )
+        files = {entry.get("file_id"): entry for entry in summary.get("files") or [] if isinstance(entry, dict)}
+        items = [
+            _anchor_view(anchor, files.get(anchor.get("file_id")))
+            for _, anchor in sorted(anchors.items())
+            if isinstance(anchor, dict)
+        ]
         return {
             "items": items,
+            "files": [
+                {
+                    "file_id": entry.get("file_id"),
+                    "relative_path": entry.get("relative_path"),
+                    "type": entry.get("type"),
+                    "parse_status": entry.get("parse_status"),
+                    "size": entry.get("size"),
+                    "coverage_limitations": entry.get("coverage_limitations") or [],
+                }
+                for entry in files.values()
+            ],
             "next_cursor": None,
             "extractor_version": summary.get("extractor_version"),
         }
 
     def _claims_payload(self, root, run_id: str) -> dict:
-        """R15 evidence center pane 1: claims -> anchor refs -> checks/decisions."""
+        """Evidence centre: the REVIEWED ClaimSnapshot, enriched with anchors,
+        deterministic L1-L4 checks and operator decisions.
+
+        The old payload re-globbed ``workers/*/result.json``. That is forbidden
+        (10 §4): the claims a reviewer sees must be the frozen snapshot the
+        review actually produced. A run without a snapshot is reported as
+        legacy and projects NO claims rather than borrowing raw worker output.
+        """
         run_dir = Path(root) / "runs" / run_id
         if not run_dir.is_dir():
             raise ApiError(404, "NOT_FOUND", "run not found")
-        anchors_path = run_dir / "evidence" / "anchors.json"
-        anchors = {}
-        if anchors_path.exists():
-            try:
-                anchors = json.loads(anchors_path.read_text())
-            except (OSError, json.JSONDecodeError):
-                anchors = {}
-        summary_path = run_dir / "evidence" / "manifest-summary.json"
-        checks = []
-        if summary_path.exists():
-            try:
-                checks = json.loads(summary_path.read_text()).get("checks") or []
-            except (OSError, json.JSONDecodeError):
-                checks = []
-        claims = []
-        for result_path in sorted((run_dir / "workers").glob("*/result.json")):
-            try:
-                result = json.loads(result_path.read_text())
-            except (OSError, json.JSONDecodeError):
+        from ..review.claims import ClaimSnapshotError, latest_snapshot
+
+        try:
+            snapshot = latest_snapshot(run_dir)
+        except ClaimSnapshotError as exc:
+            raise ApiError(409, "CLAIM_SNAPSHOT_INVALID", str(exc))
+
+        anchors = _load_json_file(run_dir / "evidence" / "anchors.json", {})
+        summary = _load_json_file(run_dir / "evidence" / "manifest-summary.json", {})
+        files = {entry.get("file_id"): entry for entry in summary.get("files") or [] if isinstance(entry, dict)}
+        persisted = _persisted_checks(run_dir)
+        decisions = _decision_rows(run_dir)
+        base = {
+            "run_id": run_id,
+            "anchor_count": len(anchors),
+            "check_count": len(persisted),
+            "legacy_unverified": snapshot is None,
+        }
+        if snapshot is None:
+            return {
+                **base,
+                "snapshot": None,
+                "claims": [],
+                "counts": {"claims": 0, "verified_evidence": 0, "decided": 0},
+                "reason": (
+                    "this run has no ClaimSnapshot; legacy worker output is not projected "
+                    "(re-run the review to produce a hash-bound snapshot)"
+                ),
+            }
+
+        claims: list[dict] = []
+        decided = 0
+        with_evidence = 0
+        for claim in snapshot.get("claims") or []:
+            if not isinstance(claim, dict):
                 continue
-            for finding in result.get("findings") or []:
-                if not isinstance(finding, dict):
-                    continue
-                ref = finding.get("evidence_refs") or []
-                anchor_refs = [
-                    str(r.get("anchor_id")) for r in ref
-                    if isinstance(r, dict) and r.get("anchor_id")
-                ] or [str(x) for x in ref if str(x).startswith("anchor:")]
-                claims.append(
+            claim_id = str(claim.get("claim_id") or "")
+            anchor_views = [
+                _anchor_view(anchors[ref["anchor_id"]], files.get(anchors[ref["anchor_id"]].get("file_id")))
+                for ref in claim.get("evidence_refs") or []
+                if isinstance(ref, dict) and isinstance(anchors.get(ref.get("anchor_id")), dict)
+            ]
+            rejected_views = [
+                _anchor_view(anchors[ref["anchor_id"]], files.get(anchors[ref["anchor_id"]].get("file_id")))
+                if isinstance(anchors.get(ref.get("anchor_id")), dict) else dict(ref, reason=ref.get("reason"))
+                for ref in claim.get("rejected_refs") or [] if isinstance(ref, dict)
+            ]
+            counter_views = [
+                _anchor_view(anchors[item], files.get(anchors[item].get("file_id")))
+                for item in (claim.get("counter_evidence") or [])
+                if isinstance(item, str) and isinstance(anchors.get(item), dict)
+            ]
+            history = [item for item in decisions if item.get("claim_id") == claim_id]
+            if history:
+                decided += 1
+            if anchor_views:
+                with_evidence += 1
+            claims.append({
+                "claim_id": claim_id,
+                "public_slot": claim.get("public_slot"),
+                "source_finding_id": claim.get("source_finding_id"),
+                "legacy_claim_id": claim.get("legacy_claim_id"),
+                "statement": claim.get("statement"),
+                "subject": claim.get("subject"),
+                "period": claim.get("period"),
+                "amount_decimal": claim.get("amount_decimal"),
+                "currency": claim.get("currency"),
+                "kind": claim.get("kind"),
+                "severity": claim.get("severity"),
+                "confidence": claim.get("confidence"),
+                "status": claim.get("status"),
+                "limitations": claim.get("limitations") or [],
+                "recommendation": claim.get("recommendation"),
+                "evidence_refs": anchor_views,
+                "rejected_refs": rejected_views,
+                "unresolved_refs": [
                     {
-                        "claim_id": finding.get("finding_id"),
-                        "subject": finding.get("subject"),
-                        "statement": finding.get("statement"),
-                        "anchor_refs": anchor_refs,
-                        "anchors": [
-                            {"anchor_id": a} for a in anchor_refs if a in anchors
-                        ],
-                        "checks": [
-                            {"check_id": c.get("check_id"), "status": c.get("status")}
-                            for c in checks
-                            if c.get("anchor_id") in anchor_refs
-                        ],
+                        "anchor_id": ref.get("anchor_id"),
+                        "reason": ref.get("reason"),
+                        "relative_path": ref.get("relative_path"),
+                        "locator": ref.get("locator"),
                     }
-                )
-        return {"claims": claims, "anchor_count": len(anchors), "check_count": len(checks)}
+                    for ref in claim.get("unresolved_refs") or [] if isinstance(ref, dict)
+                ],
+                "counter_evidence": claim.get("counter_evidence") or [],
+                "counter_anchors": counter_views,
+                "checks": _claim_check_views(
+                    run_dir, claim, anchors, files, persisted=persisted,
+                ),
+                "decision": history[-1] if history else None,
+                "decision_history": history,
+            })
+
+        return {
+            **base,
+            "snapshot": {
+                "snapshot_id": snapshot.get("snapshot_id"),
+                "version": snapshot.get("version"),
+                "snapshot_sha256": snapshot.get("snapshot_sha256"),
+                "previous_sha256": snapshot.get("previous_sha256"),
+                "input_snapshot_hash": snapshot.get("input_snapshot_hash"),
+                "baseline_hash": snapshot.get("baseline_hash"),
+                "rubric_hash": snapshot.get("rubric_hash"),
+                "public_slots": snapshot.get("public_slots") or [],
+                "verified": True,
+            },
+            "claims": claims,
+            "counts": {
+                "claims": len(claims),
+                "verified_evidence": with_evidence,
+                "decided": decided,
+            },
+        }
 
     def _review_payload(self, root, run_id: str) -> dict:
         run_dir = Path(root) / "runs" / run_id
@@ -872,6 +1257,8 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             # Exposed with its own content hash so the client can prove it saw
             # exactly what was reviewed.
             "claim_snapshot": self._claim_snapshot_payload(run_dir),
+            "decisions": _decision_rows(run_dir),
+            "claim_checks": _review_claim_checks(run_dir),
         }
         return payload
 
@@ -929,13 +1316,104 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                     pending.append({"claim_id": item.get("claim_id"), "kind": "L4", "refs": item.get("evidence_refs") or []})
         return pending
 
+    def _deliveries_impl(self, root, run_id: str) -> dict:
+        """Inventory of delivery versions and exports for one authorized run.
+
+        Read-only. Two independent facts are projected: the version record's
+        state (SUPERSEDED markers override it) and whether the recorded
+        artifacts still hash to their signed values. A version whose bytes
+        changed is reported as TAMPERED, never as READY.
+        """
+        import hashlib as _hashlib
+
+        run_dir = Path(root) / "runs" / run_id
+        deliveries_dir = run_dir / "deliveries"
+        versions: list[dict] = []
+        superseded: set[tuple[str, int]] = set()
+        if deliveries_dir.is_dir():
+            for candidate in deliveries_dir.iterdir():
+                marker = re.fullmatch(r"(.+)-v(\d+)-superseded\.json", candidate.name)
+                if marker and candidate.is_file():
+                    superseded.add((marker.group(1), int(marker.group(2))))
+            for candidate in deliveries_dir.iterdir():
+                match = re.fullmatch(
+                    r"([A-Za-z0-9][A-Za-z0-9._-]*)-v(\d+)\.json", candidate.name
+                )
+                if not match or not candidate.is_file():
+                    continue
+                delivery_id, version = match.group(1), int(match.group(2))
+                try:
+                    record = json.loads(candidate.read_text())
+                except (OSError, json.JSONDecodeError):
+                    versions.append({
+                        "delivery_id": delivery_id, "version": version,
+                        "state": "CORRUPT", "exportable": False,
+                    })
+                    continue
+                state = str(record.get("state") or "UNKNOWN")
+                if (delivery_id, version) in superseded:
+                    state = "SUPERSEDED"
+                hashes = record.get("artifact_hashes") or {}
+                verified = state == "READY"
+                if verified:
+                    for key, artifact in (
+                        ("json_file_sha256", deliveries_dir / delivery_id / f"v{version}.json"),
+                        ("md_file_sha256", deliveries_dir / delivery_id / f"v{version}.md"),
+                    ):
+                        if not artifact.is_file() or _hashlib.sha256(
+                            artifact.read_bytes()
+                        ).hexdigest() != hashes.get(key):
+                            verified = False
+                            break
+                if state == "READY" and not verified:
+                    state = "TAMPERED"
+                versions.append({
+                    "delivery_id": delivery_id,
+                    "version": version,
+                    "state": state,
+                    "exportable": state == "READY",
+                    "delivery_strategy": record.get("delivery_strategy"),
+                    "artifact_hashes": hashes,
+                    "validation": record.get("validation"),
+                    "created_at": record.get("created_at"),
+                    "ready_at": record.get("ready_at"),
+                    "superseded_reason": record.get("superseded_reason"),
+                })
+        versions.sort(key=lambda item: (item["delivery_id"], item["version"]))
+        exports: list[dict] = []
+        exports_dir = deliveries_dir / "exports"
+        if exports_dir.is_dir():
+            for candidate in exports_dir.glob("*.json"):
+                try:
+                    record = json.loads(candidate.read_text())
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if not isinstance(record, dict) or record.get("run_id") != run_id:
+                    continue
+                exports.append({
+                    "export_id": record.get("export_id"),
+                    "delivery_id": record.get("delivery_id"),
+                    "version": record.get("version"),
+                    "format": record.get("format"),
+                    "path": record.get("path"),
+                    "sha256": record.get("sha256"),
+                    "render_status": record.get("render_status"),
+                    "coverage_limitations": record.get("coverage_limitations") or [],
+                    "download_url": f"/api/v1/runs/{run_id}/exports/{record.get('export_id')}",
+                })
+        exports.sort(key=lambda item: (item.get("version") or 0, item.get("format") or ""))
+        return {"run_id": run_id, "versions": versions, "exports": exports}
+
     def _export_impl(self, root, run_id: str, body: dict):
         from ..delivery.export import ExportError, export_delivery
         from ..runtime.events import append as append_event
 
         fmt = body.get("format")
-        if fmt not in {"word", "excel", "pdf"}:
-            raise ApiError(422, "UNSUPPORTED_FORMAT", "format must be word, excel or pdf")
+        if fmt not in {"word", "excel", "pdf", "markdown", "json"}:
+            raise ApiError(
+                422, "UNSUPPORTED_FORMAT",
+                "format must be word, excel, pdf, markdown or json",
+            )
         run_dir = Path(root) / "runs" / run_id
         delivery_id = str(body.get("delivery_id") or run_id)
         # Validate BEFORE any glob: a simple name only. A delivery_id that is
@@ -1000,10 +1478,19 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 str(exc),
             )
 
+        exports_dir = run_dir / "deliveries" / "exports"
+        exports_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        record["run_id"] = run_id
+        (exports_dir / f"{record['export_id']}.json").write_text(
+            json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+        )
         append_event(
             run_dir / "events.jsonl",
             "DELIVERY_EXPORTED",
-            {"export_id": record["export_id"], "format": fmt, "path": record["path"]},
+            {
+                "export_id": record["export_id"], "format": fmt,
+                "path": record["path"], "sha256": record["sha256"],
+            },
             idempotency_key=f"export:{record['delivery_id']}:{record['version']}:{fmt}",
             stream_id=run_id,
             run_id=run_id,
@@ -1012,7 +1499,8 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         record.pop("repo", None)
         record.pop("git_common_dir", None)
         record.pop("target_head", None)
-        return 202, record
+        record["download_url"] = f"/api/v1/runs/{run_id}/exports/{record['export_id']}"
+        return 201, record
 
     def _usage_payload(self, root, run_id: str) -> dict:
         """Run usage (actual/estimated/unknown honestly visible, C-T11)."""
@@ -1720,6 +2208,116 @@ A run that failed/was cancelled/tombstoned is never reported completed
                     return {"content": parsed.text, "truncated": parsed.truncated, "parse_status": "parsed"}
         raise ApiError(404, "ARTIFACT_NOT_FOUND", "artifact is not available")
 
+    def _run_artifact_preview(self, root, run_id: str, artifact_id: str, query: dict) -> dict:
+        """Run-scoped, anchored preview of one frozen artifact.
+
+        Returns the ACTUAL locator + excerpt + hash for an anchor, with a
+        bounded context window. Formats this extractor cannot parse are
+        reported as unsupported with their coverage limitations — never with
+        fabricated line/page/cell coordinates.
+        """
+        from ..evidence.formats import csv_reader, read_text
+
+        run_dir = Path(root) / "runs" / run_id
+        summary = _load_json_file(run_dir / "evidence" / "manifest-summary.json", {})
+        files = [entry for entry in summary.get("files") or [] if isinstance(entry, dict)]
+        entry = next((item for item in files if item.get("file_id") == artifact_id), None)
+        if entry is None:
+            raise ApiError(404, "ARTIFACT_NOT_FOUND", "artifact is not available in this run")
+        anchors = _load_json_file(run_dir / "evidence" / "anchors.json", {})
+        anchor_id = (query.get("anchor_id") or [None])[0]
+        anchor = anchors.get(anchor_id) if anchor_id else None
+        if anchor_id and not isinstance(anchor, dict):
+            raise ApiError(404, "ANCHOR_NOT_FOUND", f"anchor not found: {anchor_id}")
+        if anchor and anchor.get("file_id") != artifact_id:
+            raise ApiError(409, "ANCHOR_ARTIFACT_MISMATCH", "the anchor belongs to another artifact")
+        if entry.get("parse_status") != "parsed":
+            return {
+                "run_id": run_id,
+                "artifact_id": artifact_id,
+                "anchor_id": anchor_id,
+                "supported": False,
+                "parse_status": entry.get("parse_status"),
+                "coverage_limitations": entry.get("coverage_limitations") or [],
+                "reason": "this extractor did not parse this format; no locator is claimed",
+            }
+
+        locator = (anchor or {}).get("locator_payload") or {}
+        view_dir = run_dir / "evidence" / "view"
+        file_type = str(entry.get("type") or "")
+        if file_type == "csv":
+            view = view_dir / f"{artifact_id}.csv"
+            if not view.is_file():
+                return {"run_id": run_id, "artifact_id": artifact_id, "supported": False,
+                        "parse_status": "unsupported", "reason": "readable view is missing"}
+            row_id = (query.get("row_id") or [locator.get("row_id")])[0]
+            column = (query.get("column") or [locator.get("column_name")])[0]
+            parsed = csv_reader(view, row_id=row_id, column_name=column or None)
+            context = self._csv_context(view, row_id) if row_id else ""
+        else:
+            view = view_dir / f"{artifact_id}.md"
+            if not view.is_file():
+                return {"run_id": run_id, "artifact_id": artifact_id, "supported": False,
+                        "parse_status": "unsupported", "reason": "readable view is missing"}
+            line_start = _query_int(query, "line_start")
+            line_end = _query_int(query, "line_end")
+            if line_start is None and locator.get("line_start"):
+                line_start = max(1, int(locator["line_start"]) - 2)
+            if line_end is None and locator.get("line_end"):
+                line_end = int(locator["line_end"]) + 2
+            parsed = read_text(view, line_start=line_start, line_end=line_end)
+            context = parsed.text
+        if not parsed.ok:
+            return {
+                "run_id": run_id,
+                "artifact_id": artifact_id,
+                "anchor_id": anchor_id,
+                "supported": False,
+                "parse_status": parsed.parse_status,
+                "coverage_limitations": parsed.coverage_limitations,
+            }
+        excerpt = (anchor or {}).get("excerpt_or_value")
+        return {
+            "run_id": run_id,
+            "artifact_id": artifact_id,
+            "anchor_id": anchor_id,
+            "supported": True,
+            "parse_status": "parsed",
+            "file_type": file_type,
+            "relative_path": entry.get("relative_path"),
+            "locator_type": (anchor or {}).get("locator_type"),
+            "locator_payload": locator,
+            "excerpt_or_value": excerpt,
+            "context": context,
+            "text": parsed.text,
+            "content_hash": (anchor or {}).get("content_hash"),
+            "source_hash": (anchor or {}).get("source_hash"),
+            "coverage_limitations": (entry.get("coverage_limitations") or [])
+            + (parsed.coverage_limitations or []),
+            "truncated": parsed.truncated or bool(entry.get("coverage_limitations")),
+        }
+
+    @staticmethod
+    def _csv_context(view: Path, row_id: str) -> str:
+        import csv
+        import io
+
+        try:
+            rows = list(csv.reader(io.StringIO(view.read_text(encoding="utf-8"))))
+            index = int(str(row_id).lstrip("rR"))
+        except (OSError, ValueError, csv.Error):
+            return ""
+        if not rows or index < 1 or index >= len(rows):
+            return ""
+        header = ",".join(rows[0])
+        start = max(1, index - 2)
+        end = min(len(rows) - 1, index + 2)
+        lines = ["header: " + header]
+        for row_number in range(start, end + 1):
+            marker = ">" if row_number == index else " "
+            lines.append(f"{marker} r{row_number}: " + ",".join(rows[row_number]))
+        return "\n".join(lines)
+
     def _deliver_impl(self, root, run_id: str, body: dict):
         mode = body.get("mode")
         strategy = body.get("delivery_strategy", "winner")
@@ -1727,8 +2325,8 @@ A run that failed/was cancelled/tombstoned is never reported completed
             raise ApiError(422, "UNSUPPORTED_FORMAT", "mode must be plan, preview or execute")
         if strategy not in {"winner", "fusion"}:
             raise ApiError(422, "UNSUPPORTED_FORMAT", "delivery_strategy must be winner or fusion")
-        from ..delivery.synthesis import build_delivery
-        from ..delivery.version import RunContext, validate_delivery_id
+        from ..delivery.synthesis import assemble_delivery, build_delivery
+        from ..delivery.version import RunContext, delivery_version_record, validate_delivery_id
 
         run_dir = Path(root) / "runs" / run_id
         delivery_id = body.get("delivery_id") or run_id
@@ -1740,12 +2338,26 @@ A run that failed/was cancelled/tombstoned is never reported completed
             raise ApiError(422, "INVALID_DELIVERY_ID", str(exc))
         context = RunContext(run_dir)
         if mode in {"plan", "preview"}:
-            preview = {
+            # Real draft (same assembler as execute) but NO version is allocated.
+            try:
+                doc, md_text, validation = assemble_delivery(
+                    context, delivery_id=delivery_id, delivery_strategy=strategy,
+                )
+            except RuntimeError as exc:
+                if "no anonymous projection" in str(exc):
+                    raise ApiError(409, "BLIND_COMPROMISED", str(exc))
+                raise ApiError(409, "STATE_CONFLICT", str(exc))
+            return 200, {
+                "mode": mode,
                 "delivery_strategy": strategy,
-                "claims_preview": self._decided_claim_preview(run_dir),
-                "note": "plan/preview does not create a delivery version",
+                "body_claims": doc.get("body_claims") or [],
+                "unresolved_claims": doc.get("unresolved_claims") or [],
+                "strategy_report": doc.get("strategy_report"),
+                "validation": validation,
+                "markdown": md_text,
+                "snapshot_sha256": doc.get("snapshot_sha256"),
+                "note": "preview does not allocate a delivery version",
             }
-            return 200, preview
         try:
             doc = build_delivery(context, delivery_id=delivery_id, delivery_strategy=strategy)
         except RuntimeError as exc:
@@ -1755,11 +2367,26 @@ A run that failed/was cancelled/tombstoned is never reported completed
             if "no anonymous projection" in str(exc):
                 raise ApiError(409, "BLIND_COMPROMISED", str(exc))
             raise ApiError(409, "STATE_CONFLICT", str(exc))
-        return 202, {
+        record = delivery_version_record(
+            context, delivery_id=delivery_id, version=int(doc["version"]),
+        ) or {}
+        version = int(doc["version"])
+        markdown_path = run_dir / "deliveries" / delivery_id / f"v{version}.md"
+        return 201, {
             "delivery_id": delivery_id,
-            "version": doc["version"],
-            "state": "DRAFT",
-            "preview_ref": f"runs/{run_id}/deliveries/{delivery_id}/v{doc['version']}.json",
+            "version": version,
+            "state": doc.get("state") or record.get("state"),
+            "snapshot_sha256": doc.get("snapshot_sha256"),
+            "artifact_hashes": record.get("artifact_hashes") or {},
+            "validation": doc.get("validation") or record.get("validation"),
+            "body_claims": doc.get("body_claims") or [],
+            "unresolved_claims": doc.get("unresolved_claims") or [],
+            "strategy_report": doc.get("strategy_report"),
+            "markdown": markdown_path.read_text() if markdown_path.is_file() else "",
+            "downloads": [
+                {"format": fmt, "path": f"runs/{run_id}/deliveries/{delivery_id}/v{version}{suffix}"}
+                for fmt, suffix in (("markdown", ".md"), ("json", ".json"))
+            ],
         }
 
     @staticmethod
@@ -1795,12 +2422,15 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 # looking at. Without it a V2 landing between view and click
                 # silently transfers their approval onto content they never saw.
                 expected_snapshot_sha256=body.get("snapshot_sha256"),
+                idempotency_key=body.get("idempotency_key") or body.get("key"),
             )
         except DecisionError as exc:
             if "invalid decision_type" in str(exc):
                 raise ApiError(422, "INVALID_SCHEMA", str(exc))
             if "SNAPSHOT_SUPERSEDED" in str(exc):
                 raise ApiError(409, "SNAPSHOT_SUPERSEDED", str(exc))
+            if "IDEMPOTENCY_CONFLICT" in str(exc):
+                raise ApiError(409, "IDEMPOTENCY_CONFLICT", str(exc))
             raise ApiError(
                 409,
                 "VERSION_CONFLICT" if "VERSION_CONFLICT" in str(exc) else "BASE_SUPERSEDED",

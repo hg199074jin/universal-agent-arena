@@ -61,40 +61,120 @@ class R15R17WebTests(unittest.TestCase):
         self.csrf = session["csrf_token"]
         run_id = "run-claims-1"
         run_dir = self.root / "runs" / run_id
+        run_dir.mkdir(parents=True)
+        source = self.root / "source"
+        source.mkdir()
+        (source / "notes.md").write_text(
+            "# Notes\nPayment due within 30 days.\nSecond line for context.\n",
+            encoding="utf-8",
+        )
+        from arena.evidence.ingest import ingest_snapshot
+
+        snapshot = ingest_snapshot(run_dir, source)
+        anchor_id = sorted(snapshot.anchors)[0]
+        anchor = snapshot.anchors[anchor_id]
+        self.anchor_id = anchor_id
+        self.file_id = anchor["file_id"]
         (run_dir / "workers" / "claude").mkdir(parents=True)
-        (run_dir / "evidence").mkdir(parents=True)
-        (run_dir / "evidence" / "anchors.json").write_text(json.dumps({"A1": {"file_id": "f1"}}))
-        (run_dir / "evidence" / "manifest-summary.json").write_text(json.dumps({
-            "files": [{"file_id": "f1", "parse_status": "ok"}],
-            "checks": [{"check_id": "c1", "anchor_id": "A1", "status": "pass", "layer": "L1"}],
-            "extractor_version": "1.0",
-        }))
         (run_dir / "workers" / "claude" / "result.json").write_text(json.dumps({
-            "summary": "ok",
+            "schema_version": "1.0", "summary": "ok",
             "findings": [
                 {"finding_id": "F-1", "subject": "payments", "statement": "dup",
-                 "evidence_refs": [{"anchor_id": "A1"}]},
+                 "kind": "fact", "evidence_refs": [{
+                     "anchor_id": anchor_id,
+                     "relative_path": anchor["locator_payload"]["path"],
+                     "locator": "line 1",
+                     "excerpt_or_value": anchor["excerpt_or_value"],
+                 }], "counter_evidence": [], "limitations": [],
+                 "severity": "high", "confidence": 0.9, "follow_up": "none"},
             ],
+            "assumptions": [], "unresolved_questions": [], "recommendations": [],
         }))
         (run_dir / "manifest.json").write_text(json.dumps({
             "run_id": run_id, "state": "AWAITING_JUDGE", "run_state": "JUDGING",
             "race_type": "Mission", "workspace_type": "Document", "review_depth": "Standard",
-            "blind_state": "SEALED", "workers": {}, "integrity_events": [],
+            "blind_state": "SEALED", "strategy": "review", "source_root": str(source),
+            "workers": {"claude": {
+                "status": "SUCCESS", "eligible": True, "current_attempt_id": "a-claude",
+            }},
+            "integrity_events": [],
         }))
-        (run_dir / "progress-map.json").write_text("{}")
+        (run_dir / "progress-map.json").write_text(json.dumps({"A": "claude"}))
+        from arena.runtime.events import append
+
+        append(
+            run_dir / "events.jsonl", "RESULT_FROZEN",
+            {"attempt_id": "a-claude", "eligible": True},
+            idempotency_key="result-frozen:a-claude", run_id=run_id,
+        )
+        from arena.review.claims import snapshot_v1
+
+        self.snapshot = snapshot_v1(run_dir)
+        # A frozen scorecard naming the winning slot: winner delivery requires it.
+        judge = run_dir / "judge"
+        judge.mkdir(parents=True)
+        (judge / "verdict.md").write_text("# Verdict\nPASS\n")
+        (judge / "scorecard.json").write_text(json.dumps({"winner_slot": "A", "accuracy": 90}))
         self.server.app.sessions.grant_run(self.cookie.split("=", 1)[1], run_id)
         return run_id
 
     def test_claims_pane_binds_claims_to_anchors_to_checks(self):
-        # R-T45: three-pane claim graph — claim -> anchor refs -> checks.
+        # S22: the pane reads the REVIEWED ClaimSnapshot (not a worker glob),
+        # binds each claim to real anchors, and exposes L1-L4 with reasons.
         status, body, _ = self._request("GET", f"/api/v1/runs/{self.run_id}/claims")
         self.assertEqual(status, 200, body)
-        self.assertEqual(body["anchor_count"], 1)
+        self.assertFalse(body["legacy_unverified"])
+        self.assertEqual(body["snapshot"]["snapshot_sha256"], self.snapshot["snapshot_sha256"])
+        self.assertEqual(body["anchor_count"], 3)
         claim = body["claims"][0]
-        self.assertEqual(claim["claim_id"], "F-1")
-        self.assertEqual(claim["anchor_refs"], ["A1"])
-        self.assertEqual(claim["anchors"], [{"anchor_id": "A1"}])
-        self.assertEqual(claim["checks"], [{"check_id": "c1", "status": "pass"}])
+        self.assertEqual(claim["claim_id"], "A:F-1")
+        self.assertEqual(claim["statement"], "dup")
+        self.assertEqual(claim["evidence_refs"][0]["anchor_id"], self.anchor_id)
+        self.assertTrue(claim["evidence_refs"][0]["content_hash"])
+        self.assertTrue(claim["evidence_refs"][0]["locator_payload"])
+        layers = {item["layer"] for item in claim["checks"]}
+        self.assertTrue({"L1", "L2", "L3", "L4"} <= layers, layers)
+        l3 = next(item for item in claim["checks"] if item["layer"] == "L3")
+        self.assertTrue(l3["reason"])
+        self.assertEqual(l3["source"], "computed")
+
+    def test_a_run_without_a_snapshot_projects_no_worker_claims(self):
+        # The forbidden fallback: a legacy run with worker findings but no
+        # ClaimSnapshot must yield an honest empty pane, never raw workers.
+        run_id = "legacy-run"
+        run_dir = self.root / "runs" / run_id
+        (run_dir / "workers" / "claude").mkdir(parents=True)
+        (run_dir / "workers" / "claude" / "result.json").write_text(json.dumps({
+            "findings": [{"finding_id": "F-1", "statement": "raw worker finding"}],
+        }))
+        (run_dir / "manifest.json").write_text(json.dumps({
+            "run_id": run_id, "state": "AWAITING_JUDGE", "workers": {},
+        }))
+        self.server.app.sessions.grant_run(self.cookie.split("=", 1)[1], run_id)
+        status, body, _ = self._request("GET", f"/api/v1/runs/{run_id}/claims")
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["legacy_unverified"])
+        self.assertEqual(body["claims"], [])
+        self.assertIn("no ClaimSnapshot", body["reason"])
+
+    def test_run_scoped_preview_returns_the_anchored_text(self):
+        query = f"/api/v1/runs/{self.run_id}/artifacts/{self.file_id}/preview?anchor_id={self.anchor_id}"
+        status, body, _ = self._request("GET", query)
+        self.assertEqual(status, 200, body)
+        self.assertTrue(body["supported"], body)
+        self.assertEqual(body["anchor_id"], self.anchor_id)
+        self.assertIn("Payment due within 30 days.", body["text"])
+        self.assertTrue(body["content_hash"])
+        self.assertEqual(body["locator_payload"]["path"], "notes.md")
+
+    def test_another_run_cannot_preview_this_artifact(self):
+        other = "other-run"
+        other_dir = self.root / "runs" / other
+        other_dir.mkdir(parents=True)
+        (other_dir / "manifest.json").write_text(json.dumps({"run_id": other, "workers": {}}))
+        query = f"/api/v1/runs/{other}/artifacts/{self.file_id}/preview?anchor_id={self.anchor_id}"
+        status, body, _ = self._request("GET", query)
+        self.assertEqual(status, 403, body)
 
     def test_app_js_renders_claims_pane(self):
         # The evidence page binds the claims pane in the frontend.
@@ -135,7 +215,8 @@ class R15R17WebTests(unittest.TestCase):
              "delivery_strategy": "winner"},
         )
         self.assertEqual(status, 200, preview)
-        self.assertIn("claims_preview", preview)
+        self.assertIn("body_claims", preview)
+        self.assertIn("validation", preview)
 
 
 class R11WebCliParityTests(unittest.TestCase):

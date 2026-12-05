@@ -246,6 +246,9 @@ def _claim_from_finding(candidate: dict, finding: dict, anchors: dict[str, Any],
         "rejected_refs": rejected,
         "unresolved_refs": unresolved,
         "check_ids": [check.get("check_id") for check in checks if check.get("check_id")],
+        "counter_evidence": [
+            str(item) for item in (finding.get("counter_evidence") or []) if isinstance(item, str)
+        ],
         "status": STATUS_PROPOSED,
         "limitations": limitations,
         "recommendation": finding.get("follow_up"),

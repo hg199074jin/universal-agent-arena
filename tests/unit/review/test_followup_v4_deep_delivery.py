@@ -26,8 +26,10 @@ V1 snapshot -> challenges -> correction -> V2 snapshot -> judges -> chief ->
 synthesis -> export, all bound to hashes that are re-read from disk.
 """
 import json
+import re
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 from arena.delivery.export import export_delivery
@@ -38,6 +40,24 @@ from arena.manifest import create_run
 from arena.review.claims import load_snapshot, snapshot_v1, snapshot_v2
 from arena.review.deep import run_deep_review
 from arena.review.rubric import build_rubric
+
+
+def pdf_text_layer(path: Path) -> str:
+    """Decode the text-PDF's hex Tj strings (UniGB-UCS2-H == UTF-16BE)."""
+    data = path.read_bytes()
+    texts: list[str] = []
+    for match in re.finditer(rb"stream\r?\n", data):
+        end = data.find(b"endstream", match.end())
+        if end < 0:
+            continue
+        raw = data[match.end():end]
+        try:
+            content = zlib.decompress(raw)
+        except zlib.error:
+            content = raw
+        for literal in re.finditer(rb"<([0-9A-Fa-f]+)>\s*Tj", content):
+            texts.append(bytes.fromhex(literal.group(1).decode("ascii")).decode("utf-16-be"))
+    return "\n".join(texts)
 
 LEDGER = """id,date,contract,invoice,amount,payment_status
 P001,2025-01-10,C01,INV001,5000.00,paid
@@ -541,8 +561,9 @@ class DeliveryContentTests(unittest.TestCase):
         create_decision(self.context, claim_id=f"{slot}:F-1", decision_type="accept", reason="ok")
         doc = build_delivery(self.context, delivery_id="d2", delivery_strategy="winner")
         out = self.root / "exports"
-        word = export_delivery(doc, output_dir=out, fmt="word")
-        excel = export_delivery(doc, output_dir=out, fmt="excel")
+        source = self.h.run.run_dir / "deliveries"
+        word = export_delivery(doc, output_dir=out, fmt="word", source_dir=source)
+        excel = export_delivery(doc, output_dir=out, fmt="excel", source_dir=source)
         import zipfile
 
         word_xml = zipfile.ZipFile(out / word["path"]).read("word/document.xml").decode()
@@ -579,15 +600,16 @@ class DeliveryContentTests(unittest.TestCase):
             "a retracted claim entered the document body",
         )
         out = self.root / "exports7"
+        source = self.h.run.run_dir / "deliveries"
         import zipfile
 
-        word = export_delivery(doc, output_dir=out, fmt="word")
-        excel = export_delivery(doc, output_dir=out, fmt="excel")
-        pdf = export_delivery(doc, output_dir=out, fmt="pdf")
+        word = export_delivery(doc, output_dir=out, fmt="word", source_dir=source)
+        excel = export_delivery(doc, output_dir=out, fmt="excel", source_dir=source)
+        pdf = export_delivery(doc, output_dir=out, fmt="pdf", source_dir=source)
         word_xml = zipfile.ZipFile(out / word["path"]).read("word/document.xml").decode()
         excel_xml = zipfile.ZipFile(out / excel["path"]).read("xl/worksheets/sheet1.xml").decode()
-        # The PDF path is an HTML print PoC, not a zip container.
-        pdf_text = (out / pdf["path"]).read_text()
+        # The PDF is a real text PDF; read its text layer, not the file as text.
+        pdf_text = pdf_text_layer(out / pdf["path"])
         for rendered, fmt in ((word_xml, "word"), (excel_xml, "excel"), (pdf_text, "pdf")):
             self.assertNotIn(ERROR_CLAIM_X, rendered,
                              f"{fmt} export rendered a retracted statement as a body row")

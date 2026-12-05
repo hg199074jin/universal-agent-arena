@@ -71,6 +71,63 @@ pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 .pack-import input[type="text"] { display: block; width: 100%; margin-top: 0.25rem; }
 #pack-import-status { min-height: 1.4rem; }
 #pack-import-status.success { color: var(--ok, #1a7f37); }
+.row-inline { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+.evidence-layout {
+  display: grid;
+  grid-template-columns: minmax(14rem, 1fr) minmax(20rem, 2fr) minmax(16rem, 1fr);
+  gap: 1rem;
+  margin: 1rem 0;
+}
+.evidence-layout > aside,
+.evidence-layout > section {
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  min-width: 0;
+}
+.claims-pane { list-style: none; padding: 0; }
+.claims-pane li { border-bottom: 1px solid var(--muted); padding: 0.4rem 0; }
+.claim-item { width: 100%; text-align: left; }
+.claim-item.active { font-weight: 600; outline: 2px solid var(--muted); }
+.claim-statement { margin: 0.25rem 0 0; }
+.preview-ref { margin: 0 0.4rem 0.4rem 0; }
+.evidence-preview pre { max-height: 28rem; overflow: auto; }
+#preview-meta { overflow-wrap: anywhere; word-break: break-word; }
+.check-row { border-left: 3px solid var(--muted); padding-left: 0.5rem; margin-bottom: 0.6rem; }
+.check-row.status-rejected { border-left-color: var(--danger); }
+.check-row.status-verified { border-left-color: var(--ok, #1a7f37); }
+.check-row p { margin: 0.15rem 0; }
+#decision-form textarea { width: 100%; min-height: 4rem; }
+#decision-status.success { color: var(--ok, #1a7f37); }
+.delivery-controls { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
+.delivery-controls label { display: block; }
+#delivery-preview-panel,
+#delivery-ready-panel {
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  margin-top: 1rem;
+}
+#delivery-preview-panel label,
+#delivery-ready-panel label { display: inline-block; margin: 0.4rem 0.75rem 0.4rem 0; }
+#delivery-preview-claims,
+#delivery-versions,
+#delivery-export-list { list-style: none; padding-left: 0; }
+#delivery-preview-claims li,
+#delivery-versions li,
+#delivery-export-list li {
+  border-bottom: 1px solid var(--muted);
+  padding: 0.35rem 0;
+  overflow-wrap: anywhere;
+}
+#delivery-status.success,
+#delivery-export-status.success { color: var(--ok, #1a7f37); }
+#delivery-versions li.success { color: var(--ok, #1a7f37); }
+#delivery-versions li.muted { color: #666; }
+#delivery-versions li.error { color: var(--danger); }
+@media (max-width: 60rem) {
+  .evidence-layout { grid-template-columns: 1fr; }
+}
 @media (max-width: 40rem) {
   header { flex-direction: column; }
   .cards { flex-direction: column; }

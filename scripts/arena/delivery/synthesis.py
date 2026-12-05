@@ -206,13 +206,13 @@ def _claim_markdown(claim: dict) -> list[str]:
     return lines
 
 
-def build_delivery(
+def assemble_delivery(
     context: RunContext,
     *,
     delivery_id: str,
     delivery_strategy: str = "winner",
-    expected_version: int | None = None,
-) -> dict[str, Any]:
+) -> tuple[dict[str, Any], str, dict[str, Any]]:
+    """Assemble the document + markdown + validation WITHOUT allocating a version."""
     run_dir = context.run_dir
     from .version import validate_delivery_id
 
@@ -517,6 +517,23 @@ def build_delivery(
     doc["validation"] = validation
     if not validation["valid"]:
         raise RuntimeError(f"delivery validation failed: {validation['problems']}")
+    return doc, md_text, validation
+
+
+def build_delivery(
+    context: RunContext,
+    *,
+    delivery_id: str,
+    delivery_strategy: str = "winner",
+    expected_version: int | None = None,
+) -> dict[str, Any]:
+    from .version import create_delivery_version, mark_delivery_ready
+
+    doc, md_text, validation = assemble_delivery(
+        context,
+        delivery_id=delivery_id,
+        delivery_strategy=delivery_strategy,
+    )
     record = create_delivery_version(
         context,
         delivery_id=delivery_id,
@@ -531,7 +548,24 @@ def build_delivery(
     md_path.write_text(md_text)
     doc["version"] = version
     doc["delivery_md_sha256"] = _sha256(md_text)
-    json_path.write_text(json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    # Content hash excludes its own field, so a reader can re-derive it.
+    doc["delivery_json_sha256"] = _sha256(json.dumps(
+        {key: value for key, value in doc.items() if key != "delivery_json_sha256"},
+        indent=2, ensure_ascii=False, sort_keys=True,
+    ) + "\n")
+    json_text = json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    json_path.write_text(json_text)
+    ready = mark_delivery_ready(
+        context,
+        delivery_id=delivery_id,
+        version=version,
+        artifact_hashes={
+            "json_file_sha256": _sha256(json_text),
+            "md_file_sha256": _sha256(md_text),
+        },
+        validation=validation,
+    )
+    doc["state"] = ready["state"]
     context.append_event(
         "DELIVERY_VALIDATED",
         {

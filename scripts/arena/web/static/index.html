@@ -125,22 +125,101 @@
   </template>
   <template id="evidence-template">
     <section aria-labelledby="evidence-heading">
-      <h2 id="evidence-heading">证据流（权威事件日志）</h2>
-      <p>选择 Run 查看其权威事件序列（hash 链事件 + 遥测；只读）。</p>
-      <label>Run ID<input name="run_id" placeholder="run-xxx" required></label>
-      <button id="evidence-load">加载事件</button>
-      <ol id="evidence-list" aria-live="polite"></ol>
+      <h2 id="evidence-heading">证据工作台</h2>
+      <p>左侧主张来自冻结的 ClaimSnapshot（不是 worker 目录扫描）；中间显示该主张引用的原件定位与摘录；右侧是 L1–L4 检查、反证与人工改判。</p>
+      <div class="row-inline">
+        <label>Run ID <input name="run_id" id="evidence-run-id" placeholder="run-xxx" required></label>
+        <button id="evidence-load">加载</button>
+        <span id="evidence-status" role="status"></span>
+      </div>
+      <div class="evidence-layout">
+        <aside class="evidence-claims" aria-label="主张列表">
+          <h3>主张</h3>
+          <p id="claims-snapshot"></p>
+          <ul id="claims-list" class="claims-pane"></ul>
+          <p id="claims-empty"></p>
+        </aside>
+        <section class="evidence-preview" aria-label="原件预览">
+          <h3>原件预览</h3>
+          <p id="preview-meta"></p>
+          <nav id="preview-refs" aria-label="证据引用"></nav>
+          <pre id="preview-text"></pre>
+          <ul id="preview-limits"></ul>
+        </section>
+        <aside class="evidence-checks" aria-label="检查与决定">
+          <h3>检查 / 决定</h3>
+          <div id="checks-body"></div>
+          <form id="decision-form" hidden>
+            <label>决定
+              <select id="decision-type">
+                <option value="accept">accept</option>
+                <option value="reject">reject</option>
+                <option value="amend">amend</option>
+                <option value="override">override</option>
+              </select>
+            </label>
+            <label>理由（必填）<textarea id="decision-reason" required></textarea></label>
+            <button type="submit" id="decision-submit">提交改判</button>
+            <p id="decision-status" role="status"></p>
+          </form>
+        </aside>
+      </div>
+      <details id="evidence-log">
+        <summary>实时事件（SSE，可折叠）</summary>
+        <ol id="evidence-list" aria-live="polite"></ol>
+      </details>
       <noscript>本页需要 JavaScript；CLI 可用 arena replay。</noscript>
     </section>
   </template>
   <template id="delivery-template">
     <section aria-labelledby="delivery-heading">
       <h2 id="delivery-heading">交付物</h2>
-      <p>Run 冻结后的裁决与记分卡（只读；CLI 亦可 arena reveal / 导出）。</p>
-      <label>Run ID<input name="run_id" placeholder="run-xxx" required></label>
-      <button id="delivery-load">加载裁决</button>
-      <pre id="delivery-body" aria-live="polite">选择 Run 后显示 verdict / scorecard 状态。</pre>
-      <noscript>本页需要 JavaScript；CLI 可用 arena reveal。</noscript>
+      <p>从冻结的 Run 生成 READY 交付版本，再导出 Word/Excel/PDF/Markdown/JSON 并下载。仅 READY 且哈希一致的版本可导出；旧版本显示为 SUPERSEDED。</p>
+      <div class="delivery-controls">
+        <label>Run ID<input name="run_id" placeholder="run-xxx" required></label>
+        <button id="delivery-load">加载</button>
+      </div>
+      <p id="delivery-status" role="status" aria-live="polite"></p>
+      <pre id="delivery-verdict" hidden></pre>
+      <div id="delivery-preview-panel" hidden>
+        <h3>交付预览 <span id="delivery-preview-strategy"></span></h3>
+        <p id="delivery-preview-counts"></p>
+        <p id="delivery-preview-validation"></p>
+        <ul id="delivery-preview-claims"></ul>
+        <details><summary>Markdown 预览</summary><pre id="delivery-preview-md"></pre></details>
+        <label>交付策略
+          <select id="delivery-strategy">
+            <option value="winner">winner（采用胜出方案）</option>
+            <option value="fusion">fusion（合并双方）</option>
+          </select>
+        </label>
+        <button id="delivery-preview">刷新预览</button>
+        <button id="delivery-execute">生成交付（READY）</button>
+      </div>
+      <div id="delivery-ready-panel" hidden>
+        <h3 id="delivery-ready-title"></h3>
+        <p id="delivery-ready-validation"></p>
+        <p id="delivery-artifact-hashes"></p>
+        <h4>版本</h4>
+        <ul id="delivery-versions"></ul>
+        <h4>导出与下载</h4>
+        <label>格式
+          <select id="delivery-format">
+            <option value="word">Word (.docx)</option>
+            <option value="excel">Excel (.xlsx)</option>
+            <option value="pdf">PDF（文本层）</option>
+            <option value="markdown">Markdown (.md)</option>
+            <option value="json">JSON</option>
+          </select>
+        </label>
+        <label>版本
+          <select id="delivery-version"><option value="">最新已记录版本</option></select>
+        </label>
+        <button id="delivery-export">导出</button>
+        <p id="delivery-export-status" role="status" aria-live="polite"></p>
+        <ul id="delivery-export-list"></ul>
+      </div>
+      <noscript>本页需要 JavaScript；CLI 可用 arena deliver / arena export。</noscript>
     </section>
   </template>
   <template id="agents-template">

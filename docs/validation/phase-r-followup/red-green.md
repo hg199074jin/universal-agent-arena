@@ -952,3 +952,66 @@ POSIX `fcntl` 锁，Windows 未验证（BLOCKED_EXTERNAL）；手工放入的 ru
 新增 35 项：loader 29（preview/confirm、路径/大小/schema、原子回滚、注册校验）、
 Web 契约 3、真实 run 集成 2、Pack 页 DOM 1。无 pack 的 plan hash 与 V8 前完全一致
 （已用 HEAD 旧 planner 对照验证），只有选中 pack 的计划才新增 `pack_hash` 分量。
+
+## V9 — 证据工作台与 READY 交付导出（S22–S23）
+
+**RED（改动前可复现）**：`_claims_payload` 无快照时回退 `workers/*/result.json`；
+决定无 idempotency，重试被 CAS 挡成 409；导出直接渲染调用方 dict，DRAFT 也可导出，
+不校验产物哈希；docx 被 pandoc 判 `DocxError`，xlsx 缺 Content_Types（openpyxl
+打不开），PDF 是 HTML PoC；导出无授权下载端点；Web 交付页 `claims_preview` 只是
+decisions 摘要。逐项测试在旧行为上失败（见 `v9-evidence-delivery.md` §2）。
+
+**实装**：
+
+- `app.py::_claims_payload` 只读 `latest_snapshot`；无快照 → 空 claims +
+  `legacy_unverified` + reason，绝不 glob workers；每条主张附锚点视图、反证、
+  L1–L4、决定历史；预览按 run 作用域解析。
+- `version.create_decision` 支持 `expected_snapshot_sha256`/`idempotency_key`；
+  Web 路由 key 命中时先返回原决定（跳过 CAS），同 key 不同内容 409
+  `IDEMPOTENCY_CONFLICT`。
+- `synthesis.assemble_delivery`（preview/plan，不分配版本）与 `build_delivery`
+  （写 vN.json/md、`delivery_json_sha256`、`mark_delivery_ready`、state=READY）。
+- `export.export_delivery(source_dir=...)`：记录/状态/产物哈希全检；JSON 导出改名
+  `.export.json` 避免覆盖版本记录；渲染**已验证文档**而不是调用方 dict；真实
+  docx/xlsx/文本 PDF；DRAFT/SUPERSEDED/TAMPERED/缺失/路径逃逸/公式注入/比例超限
+  全拒绝。
+- `GET /exports/<id>` 授权 + 读时 sha256 + attachment；`GET /deliveries` 版本/导出
+  清单，重新校验产物哈希（不符 → TAMPERED，不可导出）。
+- Web 交付页：preview（正文/校验/Markdown/策略）→ execute READY（哈希/validation）
+  → 版本清单（READY/SUPERSEDED）→ 整数版本选择 → Word/Excel/PDF/MD/JSON 导出
+  → 下载；只读会话禁用写操作。CLI preview 改真实 `assemble_delivery`，execute
+  返回真实 state/artifact_hashes。
+
+**浏览器实跑**：隔离 root 真实 ingest→snapshot→人工接受；证据页显示 snapshot v1、
+1 条主张、P001/P002 行上下文、L1–L4 verified，页面提交 `amend` 生成 v2 决定；
+交付页执行出 v1 READY，再次执行出 v2 且 v1 SUPERSEDED；下载 Word v1（sha256
+`f0d61d95…`，pandoc 解析出 P001/P002/5000.00）与 PDF v2（sha256 `5bb8e47b…`，
+pdftotext 解析出金额与两行证据）；选择 v1 导出得到
+`EXPORT_REFUSED: ... superseded`。截图 `v9-evidence-page.png`、
+`v9-delivery-page.png`。
+
+**Falsifiability**（逐项关闭 → 对应测试失败 → 恢复全绿）：
+
+```
+# A 去掉 READY 状态判断
+FAIL test_a_draft_version_is_refused                  ExportError not raised
+# B 去掉产物 sha256 校验
+FAIL test_a_tampered_artifact_is_refused              ExportError not raised
+# C 用调用方 dict 渲染 Excel
+FAIL test_export_renders_the_verified_artifact...     'c1' not found in sheet
+# D 清单不再标 TAMPERED
+FAIL test_download_is_authorized_and_hash_checked     'READY' != 'TAMPERED'
+# E 路由不再先查 idempotency_key
+FAIL test_a_decision_is_versioned_idempotent...       409 VERSION_CONFLICT != 201
+# F 去掉 superseded 标记检查
+FAIL test_a_second_version_supersedes...              status 201 not in {409,422}
+# G 无快照回退 worker 原始主张
+FAIL test_a_run_without_a_snapshot_projects_no_worker_claims
+```
+
+**全量回归：979 tests / 0 fail / 1 skip（277s）**；唯一 skip 仍是 Windows ACL 用例。
+新增/改写：S23 安全验收 6、S22 安全验收 6、导出单测 14、Web/CLI/schema 回归随
+真实 state 与新增字段更新。schema 增补 `counter_evidence`、`idempotency_key`、
+`delivery_json_sha256`、`state` 并保持旧记录可选兼容。如实边界见
+`v9-evidence-delivery.md` §7（PDF 文本层非版式保真、无对象存储/分页、Windows 未验证、
+浏览器为合成数据）。

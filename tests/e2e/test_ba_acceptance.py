@@ -80,8 +80,17 @@ class BaCliAcceptanceTests(unittest.TestCase):
         verified = self.cli("verify", run_id, "--anchor", next(iter(anchor_id)), "--excerpt", "Payment due within 30 days.")
         self.assertTrue(verified["results"])
 
+        # A real preview requires the frozen scorecard naming the winner; the
+        # CLI no longer fabricates a decisions-file sketch.
+        judge_dir = self.root / "runs" / run_id / "judge"
+        judge_dir.mkdir(parents=True, exist_ok=True)
+        (judge_dir / "verdict.md").write_text("# Verdict\n")
+        (judge_dir / "scorecard.json").write_text(json.dumps({"winner_slot": "A", "accuracy": 90}))
+
         plan = self.cli("deliver", run_id, "--mode", "plan")
         self.assertEqual(plan["mode"], "plan")
+        self.assertIn("body_claims", plan)
+        self.assertIn("validation", plan)
 
         decision = self.cli(
             "decision",
@@ -92,12 +101,8 @@ class BaCliAcceptanceTests(unittest.TestCase):
         )
         self.assertIn("decision_id", decision)
 
-        judge_dir = self.root / "runs" / run_id / "judge"
-        judge_dir.mkdir(parents=True, exist_ok=True)
-        (judge_dir / "verdict.md").write_text("# Verdict\n")
-        (judge_dir / "scorecard.json").write_text(json.dumps({"winner_slot": "A", "accuracy": 90}))
         executed = self.cli("deliver", run_id, "--mode", "execute", "--delivery-strategy", "winner")
-        self.assertEqual(executed["state"], "DRAFT")
+        self.assertEqual(executed["state"], "READY")
         self.assertIn("version", executed)
 
 

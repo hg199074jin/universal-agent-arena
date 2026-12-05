@@ -1,11 +1,14 @@
 """BB03/BB-T09/T10: review projection API + exports + apply web contract."""
+import hashlib
 import http.client
 import json
+import re
 import subprocess
 import unittest
 import tempfile
 import threading
 import time
+import zlib
 from pathlib import Path
 
 from arena.config import AgentConfig, default_config
@@ -13,6 +16,27 @@ from arena.web import handles
 from arena.web.app import create_server
 
 FAKE_AGENT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "fake-cli" / "fake_agent.py"
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _pdf_text_layer(path: Path) -> str:
+    data = path.read_bytes()
+    texts: list[str] = []
+    for match in re.finditer(rb"stream\r?\n", data):
+        end = data.find(b"endstream", match.end())
+        if end < 0:
+            continue
+        raw = data[match.end():end]
+        try:
+            content = zlib.decompress(raw)
+        except zlib.error:
+            content = raw
+        for literal in re.finditer(rb"<([0-9A-Fa-f]+)>\s*Tj", content):
+            texts.append(bytes.fromhex(literal.group(1).decode("ascii")).decode("utf-16-be"))
+    return "\n".join(texts)
 
 
 class DeepReviewApiTests(unittest.TestCase):
@@ -96,34 +120,53 @@ class DeepReviewApiTests(unittest.TestCase):
         for key in ("disputes", "arbitration_versions", "judge_reviews", "pending"):
             self.assertIn(key, review)
 
-    def test_exports_returns_202_for_existing_delivery(self):
+    def test_exports_returns_201_for_a_ready_delivery(self):
         self._exchange()
         run_id = self._create_run()
-        run_dir = self.root / "runs" / run_id
-        delivery_dir = run_dir / "deliveries" / run_id
-        delivery_dir.mkdir(parents=True)
-        (delivery_dir / "v1.json").write_text(json.dumps({"delivery_id": run_id, "version": 1, "claims": [{"claim_id": "c1", "status": "included"}]}))
+        self._make_ready_delivery(run_id, [1])
         _, status_body = self.request("GET", f"/api/v1/runs/{run_id}")
         status, exported = self.request("POST", f"/api/v1/runs/{run_id}/exports", {"expected_version": status_body.get("version"), "key": "k", "format": "pdf"})
-        self.assertEqual(status, 202)
+        self.assertEqual(status, 201, exported)
         self.assertIn("sha256", exported)
+        self.assertEqual(exported["download_url"], f"/api/v1/runs/{run_id}/exports/{exported['export_id']}")
 
     # ---- Round-3 P1-1: _export_impl must honor requested_version ----
 
     def _version(self, run_id):
         return len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines())
 
+    def _make_ready_delivery(self, run_id, versions):
+        """The on-disk shape build_delivery leaves: READY record + artifacts."""
+        deliveries = self.root / "runs" / run_id / "deliveries"
+        version_dir = deliveries / run_id
+        version_dir.mkdir(parents=True, exist_ok=True)
+        for v in versions:
+            doc = {
+                "delivery_id": run_id,
+                "version": v,
+                "claims": [{"claim_id": f"c-v{v}", "status": "included"}],
+            }
+            json_text = json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+            md_text = f"# delivery v{v}\n"
+            (version_dir / f"v{v}.json").write_text(json_text)
+            (version_dir / f"v{v}.md").write_text(md_text)
+            record = {
+                "delivery_id": run_id,
+                "version": v,
+                "state": "READY",
+                "artifact_hashes": {
+                    "json_file_sha256": _sha(json_text.encode("utf-8")),
+                    "md_file_sha256": _sha(md_text.encode("utf-8")),
+                },
+            }
+            (deliveries / f"{run_id}-v{v}.json").write_text(
+                json.dumps(record, indent=2, sort_keys=True) + "\n"
+            )
+
     def _run_with_deliveries(self, key, versions):
         self._exchange()
         run_id = self._create_run(key)
-        delivery_dir = self.root / "runs" / run_id / "deliveries" / run_id
-        delivery_dir.mkdir(parents=True)
-        for v in versions:
-            (delivery_dir / f"v{v}.json").write_text(
-                json.dumps(
-                    {"delivery_id": run_id, "version": v, "claims": [{"claim_id": f"c-v{v}", "status": "included"}]}
-                )
-            )
+        self._make_ready_delivery(run_id, versions)
         return run_id
 
     def test_exports_honor_requested_version(self):
@@ -132,11 +175,11 @@ class DeepReviewApiTests(unittest.TestCase):
             "POST", f"/api/v1/runs/{run_id}/exports",
             {"expected_version": self._version(run_id), "key": "k", "format": "pdf", "version": 1},
         )
-        self.assertEqual(status, 202, exported)
+        self.assertEqual(status, 201, exported)
         self.assertEqual(exported["version"], 1)
-        html = (self.root / "runs" / run_id / "deliveries" / exported["path"]).read_text()
-        self.assertIn("c-v1", html)
-        self.assertNotIn("c-v10", html)
+        text = _pdf_text_layer(self.root / "runs" / run_id / "deliveries" / exported["path"])
+        self.assertIn("c-v1", text)
+        self.assertNotIn("c-v10", text)
 
     def test_exports_without_version_pick_highest_integer(self):
         # Lexicographic sort would pick v2 over v10; the highest integer wins.
@@ -145,7 +188,7 @@ class DeepReviewApiTests(unittest.TestCase):
             "POST", f"/api/v1/runs/{run_id}/exports",
             {"expected_version": self._version(run_id), "key": "k", "format": "pdf"},
         )
-        self.assertEqual(status, 202, exported)
+        self.assertEqual(status, 201, exported)
         self.assertEqual(exported["version"], 10)
 
     def test_exports_refuse_missing_version(self):
@@ -750,6 +793,17 @@ class VerifyThenDeliverWebTests(unittest.TestCase):
             "POST", f"/api/v1/runs/{run_id}/deliver",
             {"mode": "execute", "expected_version": len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines()), "key": "dk"},
         )
-        self.assertEqual(status, 202, delivered)
-        self.assertEqual(delivered["state"], "DRAFT")
-        self.assertTrue((run_dir / "deliveries" / run_id / f"v{delivered['version']}.json").exists())
+        self.assertEqual(status, 201, delivered)
+        self.assertEqual(delivered["state"], "READY")
+        self.assertEqual(delivered["version"], 1)
+        self.assertEqual(
+            set(delivered["artifact_hashes"]), {"json_file_sha256", "md_file_sha256"}
+        )
+        artifact = run_dir / "deliveries" / run_id / f"v{delivered['version']}.json"
+        record = json.loads((run_dir / "deliveries" / f"{run_id}-v1.json").read_text())
+        self.assertEqual(artifact.stat().st_size > 0, True)
+        self.assertEqual(
+            hashlib.sha256(artifact.read_bytes()).hexdigest(),
+            record["artifact_hashes"]["json_file_sha256"],
+        )
+        self.assertEqual(record["state"], "READY")

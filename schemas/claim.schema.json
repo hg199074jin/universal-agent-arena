@@ -102,6 +102,11 @@
       "type": "array",
       "items": {"type": "string"}
     },
+    "counter_evidence": {
+      "type": "array",
+      "items": {"type": "string"},
+      "description": "Evidence the review found AGAINST this claim. Preserved on the reviewed row so the evidence workbench can show both sides; an empty list means none was found."
+    },
     "status": {
       "type": "string",
       "enum": ["proposed", "accepted", "withdrawn", "unresolved"],

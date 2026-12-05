@@ -181,7 +181,8 @@ class NewPagesProtocolSmokeTests(unittest.TestCase):
                                    extra_headers=session_headers)
         self.assertEqual(status, 200, raw)
         preview = json.loads(raw)
-        self.assertIn("claims_preview", preview)
+        self.assertIn("body_claims", preview)
+        self.assertIn("validation", preview)
 
 
 if __name__ == "__main__":

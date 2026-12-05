@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 DELIVERY_STATE_DRAFT = "DRAFT"
+DELIVERY_STATE_READY = "READY"
 DELIVERY_STATE_APPROVED = "APPROVED"
 DELIVERY_STATE_SUPERSEDED = "SUPERSEDED"
 
@@ -126,6 +127,7 @@ def create_decision(
     base_version: int | None = None,
     source_hashes: list[str] | None = None,
     expected_snapshot_sha256: str | None = None,
+    idempotency_key: str | None = None,
 ) -> dict:
     """Record one operator decision; base_version guards against stale writes.
 
@@ -142,9 +144,25 @@ def create_decision(
     A client that omits it keeps the older behaviour (bind whatever is current)
     so existing callers are unaffected, and the delivery still refuses a
     decision whose bound hash no longer matches the reviewed snapshot.
+
+    ``idempotency_key`` (11 §3) makes a retried request return the ORIGINAL
+    decision instead of appending a new version. Reusing a key for different
+    content is a conflict, never a silent overwrite.
     """
     if decision_type not in VALID_DECISION_TYPES:
         raise DecisionError(f"invalid decision_type: {decision_type}")
+    existing = [item for item in context.load_decisions() if item.get("claim_id") == claim_id]
+    if idempotency_key:
+        for item in context.load_decisions():
+            if item.get("idempotency_key") != idempotency_key:
+                continue
+            if (item.get("claim_id") != claim_id
+                    or item.get("decision_type") != decision_type
+                    or item.get("reason") != reason):
+                raise DecisionError(
+                    "IDEMPOTENCY_CONFLICT: this idempotency_key was used for a different decision"
+                )
+            return item
     current_snapshot = _reviewed_snapshot_hash(context.run_dir)
     if expected_snapshot_sha256 is not None:
         if expected_snapshot_sha256 != current_snapshot:
@@ -153,7 +171,7 @@ def create_decision(
                 f"{(expected_snapshot_sha256 or 'none')[:12]}…, but the reviewed snapshot is "
                 f"{(current_snapshot or 'none')[:12]}…; reload the claims before deciding"
             )
-    previous = [item for item in context.load_decisions() if item.get("claim_id") == claim_id]
+    previous = existing
     current = max((item.get("version") or 0) for item in previous) if previous else 0
     if base_version is not None:
         if current == base_version:
@@ -187,6 +205,7 @@ def create_decision(
         "reason": reason,
         "previous_id": previous[-1]["decision_id"] if previous else None,
         "source_hashes": source_hashes or [],
+        "idempotency_key": idempotency_key,
         # F13: the reviewed claim set this decision was made against — read
         # through load_snapshot so a tampered snapshot cannot be bound; a
         # tampered snapshot raises rather than being silently ignored. When the
@@ -263,6 +282,60 @@ def create_delivery_version(
         key=f"delivery-created:{delivery_id}:{version}",
     )
     return record
+
+
+def delivery_version_record(context: RunContext, *, delivery_id: str, version: int) -> dict | None:
+    path = context.deliveries_dir / f"{delivery_id}-v{int(version)}.json"
+    try:
+        record = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    return record if isinstance(record, dict) else None
+
+
+def mark_delivery_ready(
+    context: RunContext,
+    *,
+    delivery_id: str,
+    version: int,
+    artifact_hashes: dict[str, str],
+    validation: dict,
+) -> dict:
+    """Promote a validated DRAFT to READY with its artifact hashes.
+
+    Only a version whose document validated AND whose written files hash to the
+    recorded values may become downloadable (10 §5). DRAFT never downloads.
+    """
+    validate_delivery_id(delivery_id)
+    record = delivery_version_record(context, delivery_id=delivery_id, version=version)
+    if record is None:
+        raise DeliveryError(f"delivery version v{version} has no record")
+    if record.get("state") != DELIVERY_STATE_DRAFT:
+        raise DeliveryError(
+            f"delivery v{version} is {record.get('state')}, not {DELIVERY_STATE_DRAFT}"
+        )
+    record.update(
+        state=DELIVERY_STATE_READY,
+        artifact_hashes=artifact_hashes,
+        validation={
+            "valid": bool(validation.get("valid")),
+            "problems": list(validation.get("problems") or []),
+            "unresolved": list(validation.get("unresolved") or []),
+        },
+        ready_at=_utc_now(),
+    )
+    _atomic(context.deliveries_dir / f"{delivery_id}-v{version}.json", record)
+    context.append_event(
+        "DELIVERY_READY",
+        {
+            "delivery_id": delivery_id,
+            "version": version,
+            "artifact_hashes": artifact_hashes,
+        },
+        key=f"delivery-ready:{delivery_id}:{version}",
+    )
+    return record
+
 
 def supersede_delivery_version(context: RunContext, *, delivery_id: str, version: int, reason: str) -> dict:
     validate_delivery_id(delivery_id)

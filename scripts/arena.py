@@ -498,8 +498,8 @@ def main(argv=None) -> int:
         print(json.dumps(verify_evidence(args.root, args.run_id, args.slot, args.finding), ensure_ascii=False))
         return 0
     if args.command == "deliver":
-        from arena.delivery.synthesis import build_delivery
-        from arena.delivery.version import RunContext, validate_delivery_id
+        from arena.delivery.synthesis import assemble_delivery, build_delivery
+        from arena.delivery.version import RunContext, delivery_version_record, validate_delivery_id
 
         try:
             validate_delivery_id(args.delivery_id or args.run_id)
@@ -510,21 +510,29 @@ def main(argv=None) -> int:
         run_dir = Path(args.root) / "runs" / args.run_id
         context = RunContext(run_dir)
         if args.mode in {"plan", "preview"}:
-            decisions_path = run_dir / "decisions.jsonl"
-            claims_preview = []
-            if decisions_path.exists():
-                for line in decisions_path.read_text().splitlines():
-                    if line.strip():
-                        item = json.loads(line)
-                        claims_preview.append(
-                            {"claim_id": item.get("claim_id"), "decision_type": item.get("decision_type"), "version": item.get("version")}
-                        )
+            # Same assembler as execute: a real preview of the body, resolved
+            # evidence and validation — never a decisions-file sketch. No
+            # version is allocated.
+            try:
+                doc, markdown, validation = assemble_delivery(
+                    context,
+                    delivery_id=args.delivery_id or args.run_id,
+                    delivery_strategy=args.delivery_strategy,
+                )
+            except RuntimeError as exc:
+                print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+                return 2
             print(
                 json.dumps(
                     {
                         "mode": args.mode,
                         "delivery_strategy": args.delivery_strategy,
-                        "claims_preview": claims_preview,
+                        "body_claims": doc.get("body_claims") or [],
+                        "unresolved_claims": doc.get("unresolved_claims") or [],
+                        "strategy_report": doc.get("strategy_report"),
+                        "validation": validation,
+                        "markdown": markdown,
+                        "snapshot_sha256": doc.get("snapshot_sha256"),
                         "note": "plan/preview does not create a delivery version",
                     },
                     ensure_ascii=False,
@@ -544,13 +552,19 @@ def main(argv=None) -> int:
             # command uses, not as a traceback.
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
+        record = delivery_version_record(
+            context, delivery_id=doc["delivery_id"], version=doc["version"],
+        ) or {}
         print(
             json.dumps(
                 {
                     "delivery_id": doc["delivery_id"],
                     "version": doc["version"],
-                    "state": "DRAFT",
-                    "preview_ref": f"runs/{args.run_id}/deliveries/{doc['delivery_id']}/preview.json",
+                    "state": doc.get("state") or record.get("state"),
+                    "artifact_hashes": record.get("artifact_hashes") or {},
+                    "validation": doc.get("validation") or record.get("validation"),
+                    # The written vN.json IS the artifact validation signed off.
+                    "preview_ref": f"runs/{args.run_id}/deliveries/{doc['delivery_id']}/v{doc['version']}.json",
                 },
                 ensure_ascii=False,
             )

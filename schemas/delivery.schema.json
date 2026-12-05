@@ -19,7 +19,9 @@
     "blind_compromised",
     "anonymous_projection",
     "unresolved_claims",
-    "delivery_md_sha256"
+    "delivery_md_sha256",
+    "delivery_json_sha256",
+    "state"
   ],
   "properties": {
     "delivery_id": {
@@ -122,6 +124,15 @@
     },
     "delivery_md_sha256": {
       "type": "string"
+    },
+    "delivery_json_sha256": {
+      "type": "string",
+      "description": "Content hash of this document excluding this field, so a reader can re-derive it. Binds the exported formats to the exact JSON artifact validation signed off."
+    },
+    "state": {
+      "type": "string",
+      "enum": ["DRAFT", "READY", "APPROVED", "SUPERSEDED"],
+      "description": "Delivery lifecycle. Only READY (validated and artifact-hashed) may be exported; DRAFT never downloads."
     }
   }
 }

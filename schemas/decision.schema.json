@@ -47,6 +47,10 @@
         "type": "string"
       }
     },
+    "idempotency_key": {
+      "type": ["string", "null"],
+      "description": "Client-supplied retry key (11 §3). A replay with the same key returns this record; the same key with different content is IDEMPOTENCY_CONFLICT, never a silent overwrite. Null when the caller supplied none."
+    },
     "snapshot_sha256": {
       "type": ["string", "null"],
       "description": "The ClaimSnapshot content hash the operator was looking at. Null only when no reviewed snapshot exists yet (a decision cannot then be bound). Synthesis refuses to deliver an accepted claim whose bound snapshot is not the current one."

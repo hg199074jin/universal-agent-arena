@@ -1,11 +1,10 @@
-"""BB04: Office export PoC — MD/JSON single source of truth.
+"""BB04/S23: Office/PDF export from one READY delivery artifact.
 
-Stdlib-only writers (docx/xlsx zip constructs, HTML for the PDF print PoC).
-Conclusions, amounts and caveats render identically across formats; export
-files are new; overwrite is refused without explicit confirmation; formula
-injection and path escapes are rejected. The chosen render path locks its
-dependencies only after Mac measurement (B-b plan M-8); PDF is not_supported
-until the browser-print path is measured.
+Stdlib-only writers (docx/xlsx zip constructs, text PDF). Conclusions, amounts
+and caveats render identically across formats because every renderer reads the
+same verified JSON artifact. Export files are new; overwrite is refused without
+explicit confirmation; formula injection and path escapes are rejected; a
+DRAFT, superseded, tampered or unrecorded version never exports.
 """
 from __future__ import annotations
 
@@ -17,7 +16,8 @@ from pathlib import Path
 from typing import Any
 
 MAX_EXPORT_RATIO = 3
-FORMAT_EXTENSIONS = {"word": ".docx", "excel": ".xlsx", "pdf": ".pdf"}
+FORMAT_EXTENSIONS = {"word": ".docx", "excel": ".xlsx", "pdf": ".pdf",
+                     "markdown": ".md", "json": ".json"}
 #: How much of an anchor's grounded excerpt a delivery cell may quote.
 EVIDENCE_EXCERPT_CHARS = 120
 
@@ -43,8 +43,22 @@ def _check_ratio(source_bytes: int, exported_bytes: int) -> None:
         )
 
 
-def export_delivery(delivery_doc: dict, *, output_dir: Path, fmt: str, source_bytes: int = 0) -> dict:
-    """Render one delivery document in the requested format (new file only)."""
+def export_delivery(
+    delivery_doc: dict,
+    *,
+    output_dir: Path,
+    fmt: str,
+    source_bytes: int = 0,
+    source_dir: Path | None = None,
+) -> dict:
+    """Render one READY delivery version in the requested format (new file only).
+
+    ``source_dir`` is where the validated version lives (normally the run's
+    ``deliveries/`` directory); it defaults to ``output_dir``. The rendered
+    content is the VERIFIED JSON artifact read back from disk — not the
+    caller's in-memory dict — so an export can only carry what validation
+    signed off.
+    """
     if fmt not in FORMAT_EXTENSIONS:
         raise ExportError(f"unsupported format: {fmt}")
     delivery_id = str(delivery_doc.get("delivery_id", "delivery"))
@@ -53,18 +67,67 @@ def export_delivery(delivery_doc: dict, *, output_dir: Path, fmt: str, source_by
     output_dir = Path(output_dir).resolve()
     output_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     version = int(delivery_doc.get("version", 1))
-    target_name = f"{delivery_id}-v{version}{FORMAT_EXTENSIONS[fmt]}"
+    source_root = Path(source_dir).resolve() if source_dir is not None else output_dir
+    # A JSON export cannot be named ``<id>-v<N>.json``: that name belongs to the
+    # version record itself. The explicit ``.export`` infix keeps both.
+    target_name = (
+        f"{delivery_id}-v{version}.export.json"
+        if fmt == "json"
+        else f"{delivery_id}-v{version}{FORMAT_EXTENSIONS[fmt]}"
+    )
     target = output_dir / target_name
     if not target.resolve().is_relative_to(output_dir):
         raise ExportError("export refused: target escapes the export directory")
     if target.exists():
         raise ExportError("export refused: file exists (overwrite needs explicit confirmation)")
+    # 10 §5: only a READY version whose written artifacts still hash to the
+    # recorded values may be exported. A DRAFT or a tampered/superseded version
+    # is refused instead of being rendered as if it were deliverable.
+    record_path = source_root / f"{delivery_id}-v{version}.json"
+    if not record_path.is_file():
+        raise ExportError("export refused: delivery version has no state record")
+    try:
+        version_record = json.loads(record_path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ExportError(f"export refused: delivery version record unreadable: {exc}") from exc
+    if (source_root / f"{delivery_id}-v{version}-superseded.json").exists():
+        raise ExportError("export refused: delivery version is superseded")
+    if version_record.get("state") != "READY":
+        raise ExportError(
+            f"export refused: delivery version is {version_record.get('state')}, not READY"
+        )
+    hashes = version_record.get("artifact_hashes") or {}
+    verified: dict[str, bytes] = {}
+    for key, artifact in (
+        ("json_file_sha256", source_root / delivery_id / f"v{version}.json"),
+        ("md_file_sha256", source_root / delivery_id / f"v{version}.md"),
+    ):
+        if not artifact.is_file():
+            raise ExportError(f"export refused: delivery artifact missing: {artifact.name}")
+        payload_bytes = artifact.read_bytes()
+        if hashlib.sha256(payload_bytes).hexdigest() != hashes.get(key):
+            raise ExportError(
+                f"export refused: delivery artifact {artifact.name} changed since validation"
+            )
+        verified[key] = payload_bytes
+    try:
+        verified_doc = json.loads(verified["json_file_sha256"].decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ExportError(f"export refused: verified delivery artifact is not valid JSON: {exc}") from exc
+    if (str(verified_doc.get("delivery_id")) != delivery_id
+            or int(verified_doc.get("version", 0)) != version):
+        raise ExportError("export refused: verified artifact names a different delivery version")
     if fmt == "word":
-        payload = _render_docx(delivery_doc)
+        payload = _render_docx(verified_doc)
     elif fmt == "excel":
-        payload = _render_xlsx(delivery_doc)
+        payload = _render_xlsx(verified_doc)
+    elif fmt in {"markdown", "json"}:
+        payload = verified[{
+            "markdown": "md_file_sha256",
+            "json": "json_file_sha256",
+        }[fmt]]
     else:
-        payload = _render_pdf(delivery_doc)
+        payload = _render_pdf(verified_doc)
     _check_ratio(source_bytes, len(payload))  # refuse BEFORE writing
     tmp = target.with_suffix(target.suffix + ".tmp")
     tmp.write_bytes(payload)
@@ -79,9 +142,18 @@ def export_delivery(delivery_doc: dict, *, output_dir: Path, fmt: str, source_by
         "format": fmt,
         "path": target_name,
         "sha256": hashlib.sha256(payload).hexdigest(),
-        # Office rendering measurement is BLOCKED (D18/D06): until Mac
-        # measurement runs, word/excel stay honestly "unmeasured_poc".
-        "render_status": "unmeasured_poc" if fmt != "pdf" else "not_supported (html print PoC)",
+        "render_status": {
+            "word": "rendered_docx",
+            "excel": "rendered_xlsx",
+            "pdf": "rendered_text_pdf",
+            "markdown": "copied_markdown",
+            "json": "copied_json",
+        }.get(fmt, "rendered"),
+        "coverage_limitations": (
+            ["PDF uses the standard Adobe-GB1 CID font STSong-Light (not embedded); "
+             "the text layer is authoritative and viewers substitute a CJK font"]
+            if fmt == "pdf" else []
+        ),
     }
     return record
 
@@ -173,54 +245,73 @@ def _claim_note_text(claim: dict) -> str:
 
 
 def _render_docx(doc: dict) -> bytes:
-    import io
-    import xml.etree.ElementTree as ET
+    """A minimal but VALID WordprocessingML package.
 
-    W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-    root = ET.Element(f"{{{W_NS}}}document")
-    body = ET.SubElement(root, f"{{{W_NS}}}body")
-    ET.SubElement(ET.SubElement(body, f"{{{W_NS}}}p"), f"{{{W_NS}}}r").append(
-        _w_t(ET, _sanitize(str(doc.get("delivery_id", ""))) + f" (v{doc.get('version', 1)})")
-    )
+    The previous writer emitted an ``ns0:``-prefixed body with no section
+    properties and no document relationships; readers such as pandoc refused
+    the file outright (S23 requires a parseable Word document). The body is
+    built explicitly with the canonical ``w:`` prefix plus ``sectPr`` so Word,
+    LibreOffice and pandoc all accept it.
+    """
+    import io
+    from xml.sax.saxutils import escape
+
+    def paragraph(text: str) -> str:
+        return (
+            '<w:p><w:r><w:t xml:space="preserve">'
+            f"{escape(_sanitize(text))}"
+            "</w:t></w:r></w:p>"
+        )
+
+    body: list[str] = [
+        paragraph(_sanitize(str(doc.get("delivery_id", ""))) + f" (v{doc.get('version', 1)})")
+    ]
     for claim in body_claims(doc):
         claim_id, status, statement, amount = _claim_cells(claim)
-        para = ET.SubElement(body, f"{{{W_NS}}}p")
-        ET.SubElement(ET.SubElement(para, f"{{{W_NS}}}r"), f"{{{W_NS}}}t").text = _sanitize(
-            f"{claim_id} | {status} | {statement} | {amount}"
-        )
+        body.append(paragraph(f"{claim_id} | {status} | {statement} | {amount}"))
         evidence = _claim_evidence_text(claim)
         note = _claim_note_text(claim)
         if evidence or note:
-            detail = ET.SubElement(body, f"{{{W_NS}}}p")
-            ET.SubElement(ET.SubElement(detail, f"{{{W_NS}}}r"), f"{{{W_NS}}}t").text = _sanitize(
-                " | ".join(part for part in (f"证据: {evidence}" if evidence else "",
-                                             f"限制/建议: {note}" if note else "") if part)
-            )
-    data = ET.tostring(root, encoding="utf-8")
+            body.append(paragraph(
+                " | ".join(part for part in (
+                    f"证据: {evidence}" if evidence else "",
+                    f"限制/建议: {note}" if note else "",
+                ) if part)
+            ))
+    body.append(
+        '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>'
+        '<w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr>'
+    )
+    document = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        "<w:body>" + "".join(body) + "</w:body></w:document>"
+    )
     content_types = (
-        '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-        '<Default Extension="rels" /><Default Extension="xml" />'
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
         '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml" />'
         "</Types>"
     )
     rels = (
-        '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
         '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml" />'
         "</Relationships>"
     )
-    document = b'<?xml version="1.0"?>' + data
+    document_rels = (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
+    )
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("[Content_Types].xml", content_types)
         archive.writestr("_rels/.rels", rels)
         archive.writestr("word/document.xml", document)
+        archive.writestr("word/_rels/document.xml.rels", document_rels)
     return buffer.getvalue()
-
-
-def _w_t(ET, text):
-    node = ET.Element(f"{{{'http://schemas.openxmlformats.org/wordprocessingml/2006/main'}}}t")
-    node.text = text
-    return node
 
 
 def _render_xlsx(doc: dict) -> bytes:
@@ -242,8 +333,10 @@ def _render_xlsx(doc: dict) -> bytes:
     data = ET.tostring(worksheet, encoding="utf-8")
     content_types = (
         '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
-        '<Default Extension="rels" /><Default Extension="xml" />'
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
+        '<Default Extension="xml" ContentType="application/xml"/>'
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml" />'
+        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml" />'
         "</Types>"
     )
     rels = (
@@ -271,37 +364,137 @@ def _render_xlsx(doc: dict) -> bytes:
     return buffer.getvalue()
 
 
-def _render_pdf(doc: dict) -> bytes:
-    """HTML print PoC (browser-print path; not_supported until measured).
+PDF_FONT = "STSong-Light"
+PDF_LINE_CHARS = 42
+PDF_LINES_PER_PAGE = 46
 
-    Shares the same claim columns as Word/Excel (single source of truth);
-    values are formula-injection refused by _claim_cells and HTML-escaped.
-    """
-    import html as html_mod
 
-    def esc(value: str) -> str:
-        return html_mod.escape(value)
-
-    delivery_title = esc(_sanitize(str(doc.get("delivery_id", ""))) + f" (v{doc.get('version', 1)})")
-    cells = []
+def _pdf_lines(doc: dict) -> list[str]:
+    """The PDF body, derived from the SAME document model as Word/Excel."""
+    lines = [
+        _sanitize(str(doc.get("delivery_id", ""))) + f" (v{doc.get('version', 1)})",
+        "",
+    ]
     for claim in body_claims(doc):
         claim_id, status, statement, amount = _claim_cells(claim)
-        cells.append(
-            "<tr>"
-            f"<td>{esc(claim_id)}</td>"
-            f"<td>{esc(status)}</td>"
-            f"<td>{esc(statement)}</td>"
-            f"<td>{esc(amount)}</td>"
-            f"<td>{esc(_claim_evidence_text(claim))}</td>"
-            f"<td>{esc(_claim_note_text(claim))}</td>"
-            "</tr>"
+        lines.append(f"{claim_id} | {status}")
+        lines.append(f"事实: {statement}")
+        if amount:
+            lines.append(f"金额: {amount}")
+        evidence = _claim_evidence_text(claim)
+        if evidence:
+            lines.append(f"证据: {evidence}")
+        note = _claim_note_text(claim)
+        if note:
+            lines.append(f"限制/建议: {note}")
+        lines.append("")
+    unresolved = [str(item) for item in doc.get("unresolved_claims") or []]
+    if unresolved:
+        lines.append("未决项（未进入正文）: " + "、".join(unresolved))
+    return lines
+
+
+def _wrap_pdf_lines(lines: list[str]) -> list[str]:
+    wrapped: list[str] = []
+    for line in lines:
+        text = line
+        while len(text) > PDF_LINE_CHARS:
+            cut = text.rfind(" ", 0, PDF_LINE_CHARS + 1)
+            if cut < PDF_LINE_CHARS // 2:
+                cut = PDF_LINE_CHARS
+            wrapped.append(text[:cut].rstrip())
+            text = text[cut:].lstrip()
+        wrapped.append(text)
+    return wrapped
+
+
+def _pdf_stream(data: bytes) -> bytes:
+    return b"<< /Length %d >>\nstream\n" % len(data) + data + b"\nendstream"
+
+
+def _pdf_text_to_hex(text: str) -> str:
+    """UCS-2 (UniGB-UCS2-H) text as a PDF hex string; non-BMP becomes '?'."""
+    safe = "".join(char if ord(char) <= 0xFFFF else "?" for char in text)
+    return safe.encode("utf-16-be").hex().upper()
+
+
+def _render_pdf(doc: dict) -> bytes:
+    """A valid text PDF carrying the same claims as Word/Excel.
+
+    The content stream uses a standard Adobe-GB1 CID font (STSong-Light,
+    UniGB-UCS2-H) with a ToUnicode CMap covering every character used, so the
+    business text extracts in source order (verified with pdftotext). The font
+    is NOT embedded — viewers substitute a CJK font. That limitation is
+    recorded on the export; the text layer, not visual styling, is the
+    deliverable.
+    """
+    lines = _wrap_pdf_lines(_pdf_lines(doc))
+    pages: list[list[str]] = [
+        lines[index:index + PDF_LINES_PER_PAGE]
+        for index in range(0, max(len(lines), 1), PDF_LINES_PER_PAGE)
+    ] or [[]]
+    chars = sorted({ord(char) for line in lines for char in line if ord(char) <= 0xFFFF})
+
+    objects: list[bytes] = [b"", b""]  # 1 catalog, 2 pages (filled below)
+    page_numbers: list[int] = []
+    for page_lines in pages:
+        content = "BT /F1 11 Tf 50 792 Td 16 TL\n" + "".join(
+            f"<{_pdf_text_to_hex(line)}> Tj T*\n" for line in page_lines
+        ) + "ET\n"
+        content_number = len(objects) + 2  # page object is allocated first
+        page_number = len(objects) + 1
+        page_numbers.append(page_number)
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] "
+            f"/Resources << /Font << /F1 {len(pages) * 2 + 3} 0 R >> >> "
+            f"/Contents {content_number} 0 R >>".encode()
         )
-    html = (
-        "<html><head><meta charset='utf-8'><title>Delivery</title></head><body>"
-        f"<h1>{delivery_title}</h1>"
-        "<table border='1'><tr><th>claim_id</th><th>status</th>"
-        "<th>statement</th><th>amount</th><th>evidence</th><th>limitations/recommendation</th></tr>"
-        + "".join(cells)
-        + "</table></body></html>"
+        objects.append(_pdf_stream(content.encode("utf-8")))
+
+    font_number = len(pages) * 2 + 3
+    tounicode_number = font_number + 3
+    descriptor_number = font_number + 2
+    cid_number = font_number + 1
+    tounicode = (
+        "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
+        "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
+        "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
+        "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
+        f"{len(chars)} beginbfchar\n"
+        + "".join(f"<{code:04X}> <{code:04X}>\n" for code in chars)
+        + "endbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+    ).encode("utf-8")
+    objects.append(
+        f"<< /Type /Font /Subtype /Type0 /BaseFont /{PDF_FONT} "
+        f"/Encoding /UniGB-UCS2-H /DescendantFonts [{cid_number} 0 R] "
+        f"/ToUnicode {tounicode_number} 0 R >>".encode()
     )
-    return html.encode("utf-8")
+    objects.append(
+        f"<< /Type /Font /Subtype /CIDFontType0 /BaseFont /{PDF_FONT} "
+        f"/CIDSystemInfo << /Registry (Adobe) /Ordering (GB1) /Supplement 5 >> "
+        f"/FontDescriptor {descriptor_number} 0 R /DW 1000 >>".encode()
+    )
+    objects.append(
+        f"<< /Type /FontDescriptor /FontName /{PDF_FONT} /Flags 4 "
+        f"/FontBBox [-25 -254 1000 880] /ItalicAngle 0 /Ascent 880 /Descent -120 "
+        f"/CapHeight 700 /StemV 80 >>".encode()
+    )
+    objects.append(_pdf_stream(tounicode))
+    kids = " ".join(f"{number} 0 R" for number in page_numbers)
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    objects[1] = f"<< /Type /Pages /Kids [{kids}] /Count {len(page_numbers)} >>".encode()
+
+    out = b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n"
+    offsets = []
+    for number, payload in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n".encode() + payload + b"\nendobj\n"
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode()
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref}\n%%EOF\n"
+    ).encode()
+    return out
