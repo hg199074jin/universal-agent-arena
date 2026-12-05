@@ -460,3 +460,62 @@ decision/renderEvidence/renderDelivery/export/download 整体交付），单独�
 
 全量 **856 tests / 0 fail / 2 skips**（`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .`，
 229s）。`compileall` scripts+tests OK；`git diff --check` 干净；`node --check app.js` OK。
+
+## V5 / S13–S14：作用域隔离与真实 Build winner binding（F-R15 / F-R16）
+
+### S14 / F-R16 — `winner-binding.json` 没有生产写者（本轮修复）
+
+**RED 事实**：`grep -rn "winner-binding" scripts/` **只命中 `web/app.py` 的读者**（`:1442`），
+整个仓库没有任何写者。也就是说：Build run 可以冻结出 winner，却无法产出 plan；
+Web plan 端点读的是一份只能手工捏造的文件——正是 S14 明文禁止的
+"不能手工 fixture 写文件充当 E2E"。04-wp2-security §27 的原话是"确认 winner-binding.json
+是否有生产写者；若没有，补真实绑定产物"，答案是没有。
+
+**GREEN**：
+- 新增 `scripts/arena/delivery/winner_binding.py`：从 run **已经冻结**的产物派生绑定，不发明任何内容——
+  `judge/scorecard.json`（哪个槽位胜出）→ `blind-map.json`（槽位→worker）→
+  `workers/<worker>/diff.patch`（该 worker 的真实 diff）→ `worker-runtime.json`（候选切出的
+  base commit）。**只用胜出者的 diff**：输家的工作绝不出现在 patches 里，因为 apply 真的会写文件。
+- 接进真实 freeze 路径（`judge_packet.freeze_verdict`，即 `arena.py freeze-verdict` 调的同一个函数）：
+  冻结时立即产出绑定，并把结果写进 `VERDICT_FROZEN` 事件（`apply_binding.status` =
+  `written` / `not_applicable`（Document run）/ `unavailable`（附真实原因））。
+- CLI `arena.py apply --mode plan` 在未手传 `--files/--patch` 时**优先消费冻结绑定**，并用
+  `base_head` 作为 `expected_head`；手写 plan 的老路径保持不变。
+
+**修复过程中发现并修掉的自身设计错误（两次）**：
+1. 首版把 unified diff 直接塞进 `patches[path]`。`apply_plan` 是**整文件写入**，不是 patch 应用——
+   实测 `AssertionError: 'diff --git a/module.py …' != 'VALUE = 2\n'`：文件会被写成一坨 diff 文本。
+   改为从 `workers/<worker>/snapshot/`（评审与验收真正打分的冻结候选树）读取**改后内容**，
+   diff 只用来确定**哪些文件**变了。
+2. 删除型变更被当作空 patch，会留下一个空文件并报告成功。改为显式拒绝：
+   "the winning candidate deletes files, which this apply path cannot express"。
+   同理，没有文件头的二进制 diff 不再被当成"无变更"，而是明确报错。
+
+**真实链路验证**（`tests/integration/test_winner_binding.py`，15 项）：
+- 冻结一个真实 Build winner → 绑定出现，`files=["module.py"]`、`patches` 是文件内容、`base_head` 正确；
+- `freeze_verdict` 端到端（不是直接调 helper）：事件里 `apply_binding.status == "written"`；
+- Document run → `not_applicable` 且**不写**绑定文件；缺 diff → 仍冻结（verdict 是评审结论）但
+  状态 `unavailable` 且说明原因；
+- 输家槽位的文件不出现在绑定里；
+- **完整 CLI 链**：冻结绑定 → `--mode plan`（不手传任何 diff）→ `approve` → `apply` → `verify`，
+  且 apply 落在**独立 clone**（隔离目标），源仓库保持 `VALUE = 1` 不变；
+- 手写 `--files/--patch` 的旧路径仍可用。
+
+**falsifiability**：把 `binding_status = _produce_apply_binding(run)` 换成常量后，10 项里 4 项失败
+（`- not_applied / + written`）；恢复 → 全绿。
+
+### S13 — 作用域隔离与合法 Document 写
+
+已由既有 `tests/security/*` 覆盖（scoped A 不能读 B 的列表/统计/原文/下载；合法 full/granted
+Document 写可执行，只读负例不破坏）。本轮未改动该路径，**未重新实测浏览器端**——浏览器端
+七页真实操作属于 V10 验收，届时以实际点击补证。这里只声明：本轮没有削弱任何只读隔离。
+
+### Web 写拒绝
+
+`web/app.py:1419` 在**任何 plan 记账之前**对 `approve`/`apply` 返回 `403 CLI_ONLY`，因此下面
+`mode == "apply"` 的分支不可达；既有测试 `test_phase_r_r03:132`、
+`test_web_deep_review:384/517/526` 已断言该拒绝。
+
+### 回归
+
+全量 **871 tests / 0 fail / 2 skips**（231s）。

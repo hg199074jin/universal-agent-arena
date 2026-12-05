@@ -725,7 +725,21 @@ def main(argv=None) -> int:
         plan_path = plans_dir / "plan.json"
         try:
             if args.mode == "plan":
-                result = plan_apply(repo, files=args.files, patches=patches)
+                # S14: prefer the FROZEN winner binding the run itself produced
+                # at freeze time. Hand-passed --files/--patch stays available
+                # for an operator-authored plan, but a Build run that froze a
+                # winner no longer needs its diff retyped on the command line.
+                files = args.files
+                expected_head = None
+                binding_path = plans_dir / "winner-binding.json"
+                if not args.files and not patches and binding_path.exists():
+                    binding = json.loads(binding_path.read_text())
+                    files = list(binding.get("files") or [])
+                    patches = dict(binding.get("patches") or {})
+                    expected_head = binding.get("base_head")
+                result = plan_apply(repo, files=files, patches=patches, expected_head=expected_head)
+                if expected_head:
+                    result["binding_base_head"] = expected_head
                 plan_path.write_text(json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
             elif args.mode == "preview":
                 result = {"mode": "preview", "note": "preview records no writes"}

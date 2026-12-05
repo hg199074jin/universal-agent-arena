@@ -243,6 +243,11 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
         "judge_reviews_hash": judge_reviews_hash,
     }
     _atomic_write(freeze_path, json.dumps(freeze, indent=2, sort_keys=True) + "\n")
+    # S14/F-R16: a frozen BUILD winner must produce the apply binding here, at
+    # the moment the winner becomes authoritative. Before this, nothing in the
+    # repository wrote run/apply/winner-binding.json — only the Web reader did —
+    # so a Web plan was impossible without hand-writing the fixture.
+    binding_status = _produce_apply_binding(run)
     lifecycle.append_run_event(
         run,
         "VERDICT_FROZEN",
@@ -256,12 +261,40 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
             "arbitration_hash": arbitration_hash,
             "judge_reviews_hash": judge_reviews_hash,
             "checks_hash": _sha256(checks_summary) if checks_summary.exists() else None,
+            "apply_binding": binding_status,
             "version": 1,
         },
         key=f"verdict-frozen:{run.manifest['run_id']}",
         visibility="public",
     )
     lifecycle.transition_if(run, "JUDGING", "VERDICT_FROZEN", reason="verdict_frozen")
+
+
+def _produce_apply_binding(run: Run) -> dict:
+    """Derive the Build apply binding from the winner that was just frozen.
+
+    Only a Build run has an applicable diff. A Document run legitimately has no
+    binding, so it is recorded as "not_applicable" rather than treated as an
+    error. A Build run that cannot produce a binding says so plainly — the
+    verdict stays frozen (it is the run's reviewed outcome) but the operator is
+    told the plan cannot be built, instead of the Web surface failing later with
+    "no frozen winner diff binding" and blaming the run.
+    """
+    from .delivery.winner_binding import WinnerBindingError, produce_winner_binding
+
+    if run.manifest.get("workspace_type") != "Build":
+        return {"status": "not_applicable", "reason": "only a Build run has an applicable diff"}
+    try:
+        binding = produce_winner_binding(run.run_dir)
+    except WinnerBindingError as exc:
+        return {"status": "unavailable", "reason": str(exc)[:300]}
+    return {
+        "status": "written",
+        "winning_slot": binding["winning_slot"],
+        "winning_worker": binding["winning_worker"],
+        "files": binding["files"],
+        "no_changes": binding["no_changes"],
+    }
 
 
 def _load_run(root: str | Path, run_id: str) -> Run:
