@@ -32,9 +32,9 @@
       "business_output_refs": [
         "review/report.json::evidence_domain.claims / unsupported_citations"
       ],
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "V4 consumes this review record; re-verify at final SHA"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R02",
@@ -64,9 +64,9 @@
       "business_output_refs": [
         "review/baseline/baseline.json (schema_version=2, verified_facts 5000.00/165.00)"
       ],
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "V4 Deep arbitration must consume the same baseline; re-verify at final SHA"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R03",
@@ -82,23 +82,29 @@
       "automated_status": "S04_S05_S06_GREEN",
       "real_env_status": "BLOCKED_EXTERNAL",
       "attempt": 0,
-      "code_sha": null,
+      "code_sha": "5708fa4395b9923dda2a41269a2a5ed1f57a3022",
       "red_evidence": [
-        "red-green.md#F-R03-S04-S06"
+        "red-green.md#F-R03-S04-S06",
+        "docs/validation/phase-r-followup/red-green.md#F-R03--S04S06：真实HTTP协议、tool-loop、intent-先于请求v2-切片",
+        "reviewer a9630e1 P1-1: production evaluator never passed tools; P1-2: urllib followed 3xx with credentials"
       ],
       "green_evidence": [
-        "tests/security/test_followup_s04_s06_http_protocol.py"
+        "tests/security/test_followup_s04_s06_http_protocol.py",
+        "tests/unit/review/test_followup_s05_tools.py"
       ],
       "producer_artifact_refs": [
-        "scripts/arena/adapters/http_api.py"
+        "scripts/arena/adapters/http_api.py",
+        "scripts/arena/review/tools.py"
       ],
       "consumer_evidence_refs": [
         "scripts/arena/review/evaluators.py"
       ],
-      "business_output_refs": [],
-      "reviewer": null,
+      "business_output_refs": [
+        "S26: 9 HTTP requests / 10 intents"
+      ],
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA); P1-1 tool wiring/whitelist and P1-2 redirect refusal CLOSED; S05/S06 verified",
       "blocker": "real authorized endpoint/model probe not executed (no confirmed authorization)",
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R04",
@@ -112,8 +118,11 @@
       "automated_status": "S07_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 0,
-      "code_sha": "PENDING_FINAL_SHA",
-      "red_evidence": [],
+      "code_sha": "5708fa4395b9923dda2a41269a2a5ed1f57a3022",
+      "red_evidence": [
+        "docs/validation/phase-r-followup/red-green.md#V4--S07S09：ClaimSnapshot-链、合法评分集、报告正文真实业务内容",
+        "pre-F-R04 stages globbed workers/*/result.json and stored hash-only records instead of full V2 content"
+      ],
       "green_evidence": [
         "tests/unit/review/test_followup_v4_deep_delivery.py::test_v1_snapshot_is_materialised_with_real_content_and_hash",
         "tests/unit/review/test_followup_v4_deep_delivery.py::test_v2_withdraws_x_and_accepts_only_verified_new_claim_y",
@@ -131,9 +140,9 @@
         "review/claims/v2.json: previous_sha256==v1, X withdrawn, O2 amount=165.00",
         "judge requests in S26 carry v2.snapshot_sha256 and revised claims"
       ],
-      "reviewer": null,
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA); V2 full-content snapshot consumed by judges verified",
       "blocker": null,
-      "next_action": "re-verify at final SHA; independent review pending"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R05",
@@ -150,9 +159,11 @@
       "automated_status": "S08_S09_S10_S11_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 1,
-      "code_sha": "PENDING_FINAL_SHA",
+      "code_sha": "5708fa4395b9923dda2a41269a2a5ed1f57a3022",
       "red_evidence": [
-        "red-green.md#F-R05a-S10"
+        "red-green.md#F-R05a-S10",
+        "docs/validation/phase-r-followup/red-green.md#F-R05a--S10：两个独立OS进程争抢最后额度red2026-12-05基线b78a032",
+        "reviewer a9630e1 P1-3: spawn intent had no reserved counters and budget was charged only at finalization"
       ],
       "green_evidence": [
         "tests/unit/review/test_followup_v4_deep_delivery.py::test_single_accuracy_number_is_not_a_legal_score",
@@ -173,11 +184,12 @@
       ],
       "business_output_refs": [
         "review/judges/*.json: 4 judges x full rubric dimensions",
-        "S26: 4 judge requests consume V2; 8 Deep intents reserved={} before requests"
+        "S26: 4 judge requests consume V2; the 8 Deep HTTP intents reserve api_requests=1 each (no duplicate logical charge)",
+        "S26: worker launch reserves cli_invocations=1 + logical_stage_calls=1 before Popen"
       ],
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA); P1-3 worker pre-reservation CLOSED; S08-S11 verified",
       "blocker": null,
-      "next_action": "re-verify at final SHA; independent review pending",
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only",
       "subitems": [
         {
           "id": "F-R05",
@@ -225,9 +237,9 @@
         "production tp=1/recall 0.5, track tp=2/recall 1.0 on the same fixture",
         "scoped run-a session: active_mappings=1, counts.runs=0"
       ],
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "S17 profiles/trends inherit the same cohort filter"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R07",
@@ -277,9 +289,9 @@
         "browser: production TP1/FN2 and track TP2/FN1 with distinct denominators; sample row expands hist-* provenance",
         "browser: agent requested browser-test-model/high, observed cli_envelope_not_exposed, configured_only"
       ],
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "V11 final review at the final SHA"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R08",
@@ -318,9 +330,9 @@
         "T2 complete with no findings: tp=0 fn=3 recall=0.0",
         "forged completion refused: 'the completion claims points no confirmed mapping supports'"
       ],
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "S17 reuses this unit identity; re-verify at final SHA"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R09",
@@ -364,9 +376,9 @@
         "per-arm independent roots and artifacts; same comparison id is never overwritten",
         "history recompute grouped by units[].trial matches each arm's tp/fp/fn"
       ],
-      "reviewer": "self (independent review at final SHA pending)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "independent review at the final SHA; real-model arms stay out of scope without authorization"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R10",
@@ -415,9 +427,9 @@
         "the run manifest, execution_plan and preview share one pack_hash; workspace got pack/RUBRIC.md but not pack.yaml",
         "tampered registered pack -> 404 PACK_NOT_FOUND instead of being used"
       ],
-      "reviewer": "self (independent review at final SHA pending)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "independent review at the final SHA; Office/PDF pack templates stay out of scope"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R11",
@@ -454,9 +466,9 @@
         "browser: amend decision v2 recorded through the page and shown in history",
         "legacy run with no snapshot projects zero claims with an explicit reason"
       ],
-      "reviewer": "self (independent review at final SHA pending)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "V9 delivery consumes the snapshot/decisions; re-verify at final SHA"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R12",
@@ -495,9 +507,9 @@
         "downloaded pdf sha256 5bb8e47b... parsed by pdftotext: P001/P002/5000.00",
         "second-version download and inventory re-verify artifacts; tamper -> TAMPERED/409"
       ],
-      "reviewer": "self (independent review at final SHA pending)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "V10 seven-page operations; re-verify exports at final SHA"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R13",
@@ -538,9 +550,9 @@
         "negatives: unauthorized 403/401, cross-instance rejected, logout 204 + session expired, 375px no overflow, SPA route closes SSE",
         "cleanup removes the read-only workspace root; exit 0"
       ],
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "V11 final review at the final SHA"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R14",
@@ -554,9 +566,11 @@
       "automated_status": "S12_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 0,
-      "code_sha": "3aa015f",
+      "code_sha": "5708fa4395b9923dda2a41269a2a5ed1f57a3022",
       "red_evidence": [
-        "red-green.md#F-R14-S12"
+        "red-green.md#F-R14-S12",
+        "docs/validation/phase-r-followup/red-green.md#F-R14--S12：权威流CASv1-切片",
+        "reviewer a9630e1 P1-4: decisions.jsonl primary store allocated max+1 without a cross-process lock"
       ],
       "green_evidence": [
         "tests/unit/runtime/test_followup_s12_stream_cas.py::test_two_os_processes_same_version_append_at_most_once",
@@ -574,9 +588,9 @@
       "business_output_refs": [
         "two independent OS processes append one version; replay returns original; Web decision 201 then idempotent replay"
       ],
-      "reviewer": null,
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA); P1-4 decision/delivery version allocation CLOSED; business CAS verified",
       "blocker": null,
-      "next_action": "re-verify at final SHA; independent review pending"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R15",
@@ -590,8 +604,10 @@
       "automated_status": "S13_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 0,
-      "code_sha": "PENDING_FINAL_SHA",
-      "red_evidence": [],
+      "code_sha": "5708fa4395b9923dda2a41269a2a5ed1f57a3022",
+      "red_evidence": [
+        "docs/validation/phase-r-followup/red-green.md#V5--S13S14：作用域隔离与真实Build-winner-binding-f-r15--f-r16"
+      ],
       "green_evidence": [
         "tests/unit/web/test_phase_r_r13_r14.py::test_scoped_grant_is_read_only_for_writes",
         "tests/unit/web/test_phase_r_r13_r14.py::test_grant_never_widens_to_other_runs",
@@ -609,9 +625,9 @@
       "business_output_refs": [
         "scoped session sees only its runs; write 403; Document write only in full session; Build apply Web 403 CLI-only"
       ],
-      "reviewer": null,
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA); scoped grant/cross-run isolation verified",
       "blocker": null,
-      "next_action": "re-verify at final SHA; independent review pending"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     },
     {
       "finding": "F-R16",
@@ -645,9 +661,9 @@
       "business_output_refs": [
         "run/apply/winner-binding.json (winner slot + source head + diff hash)"
       ],
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "blocker": null,
-      "next_action": "re-verify at final SHA"
+      "next_action": "closed at final SHA 5708fa4; subsequent commits are report-only"
     }
   ],
   "cross_cutting": [
@@ -657,7 +673,9 @@
       "evidence_refs": [
         "tests/e2e/test_s26_full_chain.py",
         "docs/validation/phase-r-followup/v11-full-chain-and-final-review.md",
-        "docs/validation/phase-r-followup/browser-v11/run.log"
+        "docs/validation/phase-r-followup/browser-v11/run.log",
+        "docs/validation/phase-r-followup/v11-s26.log",
+        "docs/validation/phase-r-followup/v11-full-suite.log"
       ]
     },
     {
@@ -671,10 +689,13 @@
     },
     {
       "test_id": "S28",
-      "status": "PENDING_REVIEW",
+      "status": "PASS_AUTOMATED",
       "evidence_refs": [
         "docs/validation/phase-r-followup/final-report.md",
-        "docs/validation/phase-r-followup/review.md"
+        "docs/validation/phase-r-followup/review.md",
+        "docs/validation/phase-r-followup/v11-full-suite.log",
+        "docs/validation/phase-r-followup/browser-v11/run.log",
+        "docs/validation/phase-r-followup/v11-s26.log"
       ]
     }
   ],
@@ -709,7 +730,8 @@
         "race_repro_false_interruptions": 0,
         "red_check": "old recovery ordering fails test_stale_reader_never_interrupts_a_produced_run"
       },
-      "recorded_at": "2026-12-05"
+      "recorded_at": "2026-12-05",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)"
     },
     "V4": {
       "commit": "755d56e",
@@ -756,7 +778,7 @@
         "record_dispute/arbitrate raised on a repeated id, crashing a resumed Deep pass; now content-idempotent"
       ],
       "red_check": "removing the operator-gate guard makes test_operator_gate_state_in_the_view_is_never_interrupted fail ('INTERRUPTED' != 'AWAITING_INTEGRATION')",
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "recorded_at": "2026-12-05"
     },
     "V5": {
@@ -787,7 +809,7 @@
         "Web apply plan required a hand-written binding fixture"
       ],
       "red_check": "removing the binding producer makes the Web plan test fail on a missing winner-binding.json",
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "recorded_at": "2026-12-05"
     },
     "V6": {
@@ -837,7 +859,7 @@
         "profiles leaked the other cohort's runs (found by the browser check)"
       ],
       "red_check": "each guard was removed and its test failed: ranking gate, scorecard hash, tombstone invalidation, report archiving, cohort isolation",
-      "reviewer": "self (pending independent review at final SHA)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "recorded_at": "2026-12-05"
     },
     "V7": {
@@ -877,7 +899,7 @@
         "synthetic worker answered the wrong adapter wire format"
       ],
       "red_check": "HEAD equality, agent_command refusal, scorecard hash and overwrite guards each removed -> their test failed",
-      "reviewer": "self (independent review at final SHA pending)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "recorded_at": "2026-12-05"
     },
     "V8": {
@@ -921,7 +943,7 @@
         "preview/confirm hard gate on the API"
       ],
       "red_check": "six guards removed one by one; each removal failed its own test (see red-green.md#V8)",
-      "reviewer": "self (independent review at final SHA pending)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "recorded_at": "2026-12-05"
     },
     "V9": {
@@ -965,7 +987,7 @@
         "no authenticated, hash-checked download or version inventory"
       ],
       "red_check": "seven guards removed one by one; each removal failed its own test (see red-green.md#V9)",
-      "reviewer": "self (independent review at final SHA pending)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "recorded_at": "2026-12-05"
     },
     "V10": {
@@ -1010,13 +1032,13 @@
         "no browser proof of SSE closure on SPA route switch; now emitted and asserted"
       ],
       "red_check": "three V10 guards removed; each failed its own unit/browser assertion (see red-green.md#V10)",
-      "reviewer": "self (independent review at final SHA pending)",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)",
       "recorded_at": "2026-12-05"
     },
     "V11": {
-      "commit": "PENDING_FINAL_SHA",
+      "commit": "5708fa4395b9923dda2a41269a2a5ed1f57a3022",
       "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
-      "ran": 987,
+      "ran": 1002,
       "skipped": 1,
       "failures": 0,
       "errors": 0,
@@ -1026,21 +1048,25 @@
         "S28"
       ],
       "browser_exit_code": 0,
-      "browser_run": "20261205-092717-2746b753",
+      "browser_run": "20261205-102713-07c26c9f",
       "producer_artifact_refs": [
-        "scripts/arena/runner.py (review/Deep production path)",
-        "scripts/arena/runtime/tickets.py::reserve_external_call(charge_budget=False)",
+        "scripts/arena/runner.py (review/Deep production path; worker pre-launch reservation)",
+        "scripts/arena/runtime/tickets.py::reserve_external_call(counters=...)",
+        "scripts/arena/review/tools.py (read-only evidence tools)",
+        "scripts/arena/scheduler.py::WorkerSpec.on_launch",
+        "scripts/arena/delivery/export.py (_zip_bytes deterministic OOXML)",
         "tests/e2e/test_s26_full_chain.py",
         "tests/e2e/test_s27_office_bundle.py"
       ],
       "business_output_refs": [
         "S26: Standard+Deep over real loopback server; V2 consumed by judges; READY delivery; browser PDF 5000/165; A/B/C with real V1",
-        "S27: 81-claim docx/xlsx/pdf parsed + rendered; 9 PDF pages; fonts reported not embedded",
-        "V11 browser: PASS, wordSha 6d1dd219..., pdfSha c47abcdf..."
+        "S27: 81-claim docx/xlsx/pdf parsed + rendered; 10 PDF pages; fonts reported not embedded; deterministic OOXML hashes",
+        "V11 browser: PASS run 20261205-102713-07c26c9f, wordSha a7be8c7d..., pdfSha 8b3ac278..."
       ],
       "blocker": null,
       "recorded_at": "2026-12-05",
-      "next_action": "final SHA backfill + independent review"
+      "next_action": "report-only commit; no code changes after 5708fa4",
+      "reviewer": "independent reviewer magpie/group/reviewer @ 5708fa4: PASS (0 P0/P1; re-verified at final SHA)"
     }
   }
 }

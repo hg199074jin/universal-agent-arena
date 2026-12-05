@@ -31,12 +31,19 @@
 - **Tier2/实验 Fusion**：仍为可选未实现；不改变高风险 fail-closed。
 - **Windows ACL 用例**：全量 suite 的 1 个 skip 是既有 Windows ACL 用例（非本机
   平台），原因随最终运行记录。
+- **API cap 与工具续轮**：每请求（含工具续轮）都计 `api_requests`，其 cap 沿用
+  logical `hard_cap`；工具密集的 Deep 计划可能在少量续轮后 fail-closed 为
+  INCOMPLETE。这是 10 §2“现有独立 cap 不放宽”的保守实现，不是静默放行或省略
+  门禁；需要工具密集计划时应显式提高已授权的计划/cap，而不是自动放宽。
+- **测试 socket warning**：全量 suite 仍打印少量 `ResourceWarning: unclosed
+  socket`（测试进程退出前），不影响结果；已登记为测试卫生项，不是生产连接泄漏。
 
 ## 3. 内部缺口
 
-在最终代码 SHA 的独立终审前，不宣布内部缺口为零。终审发现的 P0/P1 必须修复并
-复跑；P2/P3 若不影响验收，登记为后续工单而不是降级原标准。当前已主动修复的
-内部缺口见 [progress.md](progress.md)「关键修复」与 [red-green.md](red-green.md)。
+最终代码 `5708fa4` 的独立 Round 3 为 **PASS（0 P0/P1）**；Round 1 的五个 P1
+已全部关闭，Round 2 的四个可修 P2 已关闭，剩余 P2-C/P2-D 已在本文件登记为
+非阻断运行/测试卫生项。内部缺口当前为零；若后续再改运行代码，必须重新补审
+差异并复跑，不得沿用本结论。
 
 ## 4. 需要用户执行的最小补验
 

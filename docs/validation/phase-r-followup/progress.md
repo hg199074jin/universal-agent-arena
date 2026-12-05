@@ -23,16 +23,23 @@
 | V8 | Pack 两阶段导入/原子发布（S20–S21） | `f996873` | DONE | preview→confirm→atomic import；版本不可变；恶意路径/hash/半成品拒绝；plan/manifest/workspace pack hash 一致；959 tests |
 | V9 | ClaimSnapshot 证据工作台 + READY 交付/导出（S22–S23） | `d120d81` | DONE | 实际点击 P001/P002/L1–L4/反证/改判 v2；READY/SUPERSEDED/TAMPERED；真实 docx/xlsx/文本 PDF；认证下载哈希校验；979 tests |
 | V10 | Agent 生效视图 + 仓库内七页浏览器验收（S24–S25） | `63fd8d9` | DONE | requested/configured/observed 分离；七页真实 Chromium 操作；真实下载解析；SSE/权限/跨实例/375px；浏览器 exit 0；983 tests |
-| V11 | 合成全链、Office/长文、最终回归与独立终审（S26–S28） | 本提交 | 进行中 | 生产 runner→Standard/Deep 真实 local server→V2→READY→浏览器导出；S27 Office/PDF 实际渲染；最终全量与独立 reviewer 见下 |
+| V11 | 合成全链、Office/长文、最终回归与独立终审（S26–S28） | `5708fa4` | DONE（Gate R CODE PASS） | 生产 runner→Standard/Deep 真实 local server→V2→READY→浏览器导出；S27 Office/PDF 实际渲染；最终 1002 tests / 1 skip；reviewer Round 3 PASS（0 P0/P1） |
 
 ## 关键修复（本轮新增）
 
+- **终审 P1（a9630e1 → 27979ae）**：生产 evaluator 接入四个只读证据工具
+  （run_id/路径/Shell/越界/字节上限）；HTTP 3xx 一律拒绝；worker 在 Popen 前
+  reserve CLI+logical 并写 durable intent，超 cap 不启动；decision/delivery
+  版本分配进入 companion stream lock；OOXML 固定 ZIP 时间戳。
+- **终审 P2 加固（27979ae → 5708fa4）**：缺 sha256 的冻结文件拒绝读取；git
+  locator 只允许本 run source_head/冻结 anchor commit；lock 父目录 0700；
+  heartbeat 启动纳入 try/finally。
 - **生产 Deep 外部调用缺 intent（F-R05a 延伸）**：runner 的 Deep 分支原调用
   `resolve_judge_evaluator(..., 无 run/ledger)`，8 个真实 Deep HTTP 请求没有
   `EXTERNAL_INTENT`，且 Deep 编排器已记账，直接复用 ledger 会重复计费。现
-  `charge_budget=False`：仍先写 durable intent（reserved `{}`），预算只由编排器
-  记一次；S26 断言 worker+Standard+8 Deep 共 10 个 intent、9 个 HTTP request hash
-  全部命中，Deep intent 预留为空。
+  `charge_budget=False`：仍先写 durable intent（API 计数），预算只由编排器
+  记一次 logical；S26 断言 worker+Standard+8 Deep 共 10 个 intent、9 个 HTTP
+  request hash 全部命中。
 - **Standard evaluator 来源误标**：runner 把已解析的 `http_api` evaluator 传入
   `run_review` 时，原逻辑一律标 `injected`。现由生产入口显式传
   `evaluator_source="http_api"`；测试注入仍默认 `injected`。

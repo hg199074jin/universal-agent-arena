@@ -33,6 +33,8 @@
 ## Phase R follow-up（2026-12-05）
 
 旧 `5b570b7` 自报 CODE PASS 被外部复审重新打开后，按
-`docs/implementation/phase-r-followup/` 完成 V0–V11；最终套件 987 tests（1 个
+`docs/implementation/phase-r-followup/` 完成 V0–V11；最终套件 1002 tests（1 个
 Windows skip）、S26/S27/浏览器证据和独立终审见
-`docs/validation/phase-r-followup/final-report.md`。历史阶段状态保留不改写。
+`docs/validation/phase-r-followup/final-report.md`。独立 reviewer 在最终代码
+`5708fa4` 记 PASS（0 P0/P1）；真实模型/Windows/人工仍 PARTIAL/BLOCKED_EXTERNAL。
+历史阶段状态保留不改写。

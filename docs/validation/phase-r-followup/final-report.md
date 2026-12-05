@@ -6,20 +6,21 @@
 - 工作区：`/Volumes/ORICO/Projects/universal-agent-arena-v3-program`
 - 外部复审基准：`b70b215eab66e50140424a7c3b83b774cfface12`（代码 `5b570b7`）
 - 交接包：`b78a032`（09–12 自审/契约/竖切片）
-- 最终代码 SHA：本报告所在提交的父提交（见 `git log` 与 `review.md` 顶部；报告提交只改文档）
-- 报告提交：本文件所在提交
+- 最终代码 SHA：`5708fa4395b9923dda2a41269a2a5ed1f57a3022`（P2 hardening 提交；报告提交只改文档）
+- 报告提交：本文件所在提交（父提交为上述代码 SHA）
+- 代码评审历史：`a9630e1` 首轮 5 个 P1 → `27979ae` 四个代码 P1 CLOSED、P1-5 文档待补；`5708fa4` 关闭 delta P2 加固（hash 绑定/git 冻结范围/锁目录权限/heartbeat finally）
 
 ## 结论（三字段，不混写）
 
 | 字段 | 结论 | 依据 |
 | --- | --- | --- |
-| code | **PENDING_REVIEW（候选）** | 最终代码 SHA 全量 987 tests / 0 fail / 1 skip（289.857s）；compileall、node --check、git diff --check 通过；S26/S27 实际业务输出；独立终审结论见 `review.md` |
-| automated | **PENDING_REVIEW（候选）** | S01–S26、S28 自动化证据已就绪；S27 Office 自动化通过；待独立 reviewer 逐项抽查 |
+| code | **CODE PASS（内部工程标准）** | `5708fa4` 全量 1002 tests / 0 fail / 1 skip（295.021s）；compileall、node --check、git diff --check 通过；S26/S27 实际业务输出；独立 reviewer 在 `5708fa4` 记 PASS，0 P0/P1；见 `review.md` |
+| automated | **PASS（S01–S26、S28 自动化；S27 Office 自动化通过）** | S01–S28 自动化证据已就绪并绑定最终 SHA；S27 渲染边界仍为外部/应用级限制 |
 | real_env | **PARTIAL / BLOCKED_EXTERNAL** | 真实模型 probe、Windows 真机、人工核对未执行；见 `unresolved.md` |
 
-**Gate R：** 内部要求通过且最终独立终审 0 P0/P1 时才记 `CODE PASS`；真实项未执行，
-因此整体只能是 **PARTIAL**，不是 FULL PASS。本报告在 reviewer 结论写入前不预先
-宣布 PASS。
+**Gate R：** 内部工程标准已满足，记 **CODE PASS**（独立 reviewer 0 P0/P1，最终
+SHA `5708fa4`，报告提交只改文档）。真实模型/Windows/人工未执行，因此整体 Gate
+R / Gate F 只能是 **PARTIAL / BLOCKED_EXTERNAL**，不是 FULL PASS。
 
 ## 每个 WP 的实际可演示功能
 
@@ -37,7 +38,7 @@
 | --- | --- | --- |
 | F-R01 | PASS_AUTOMATED | `run_review` claim 级支持/充分性/反证；`test_followup_v3_baseline_standard` |
 | F-R02 | PASS_AUTOMATED | baseline v2 从冻结输入派生；候选不读；S26 baseline 5000/165 |
-| F-R03 | PASS_AUTOMATED（协议）+ 真实 probe BLOCKED_EXTERNAL | 真实 loopback OpenAI/Anthropic/tool/usage/intent；`test_followup_s04_s06_http_protocol`；S26 9 请求 |
+| F-R03 | PASS_AUTOMATED（协议）+ 真实 probe BLOCKED_EXTERNAL | 真实 loopback OpenAI/Anthropic/tool/usage/intent；四工具白名单与生产 evaluator；3xx 拒绝；S26 9 请求 |
 | F-R04 | PASS_AUTOMATED | ClaimSnapshot v1/v2、撤回 X、新增 O2/O3；`test_followup_v4_deep_delivery`；S26 |
 | F-R05 / F-R05a | PASS_AUTOMATED | 合法全维度评分/Chief 证据仲裁；S08/S09；跨进程 budget/intent S10/S11；S26 Deep intents |
 | F-R06 | PASS_AUTOMATED | production/track 互斥分母/真实 cohort；V6/S16 |
@@ -48,11 +49,25 @@
 | F-R11 | PASS_AUTOMATED | 证据点击/原件/改判/新版本；V9/S22 |
 | F-R12 | PASS_AUTOMATED | READY 交付/真实导出下载/旧版本拒绝；V9/S23；S27 |
 | F-R13 | PASS_AUTOMATED | 仓库内 Playwright 七页/下载/SSE/清理；V10/S25；V11 复跑 |
-| F-R14 | PASS_AUTOMATED | 事件流 CAS/幂等/跨进程；S12；`test_followup_s12_stream_cas` |
+| F-R14 | PASS_AUTOMATED | 事件流 CAS/幂等 + decision/delivery 版本分配跨进程锁；S12；`test_followup_s12_stream_cas`、`test_followup_s23_concurrency` |
 | F-R15 | PASS_AUTOMATED | scoped 授权/跨 run 隔离/Document 写授权；S13；`test_phase_r_r13_r14` |
 | F-R16 | PASS_AUTOMATED | 真实 Build winner binding/plan/apply；S14；V5 |
 
-详细 ledger 见 `proof-ledger.json`；历史 50 项见 `docs/validation/phase-r/`。
+详细 ledger 见 `proof-ledger.json`；历史 50 项见 `docs/implementation/phase-r/`。
+
+## 独立终审 P1 整改（a9630e1 → 27979ae → 5708fa4）
+
+首轮 reviewer 在 `a9630e1` 报告 5 个 P1（无 P0）：S05 工具轮未接生产、S06 3xx
+跟随、S11 worker 事后记账、S12 决策/交付版本无跨进程锁、S28 台账未绑定 SHA。
+`27979ae` 的 delta review 确认四个代码 P1 全部 CLOSED、无新 P0/P1，仅 P1-5 文档
+待补；同时提出 6 个 P2。`5708fa4` 关闭其中 4 个可直接修复项：无 sha256 绑定的
+冻结文件拒绝读取、git locator 只允许本 run 的 `source_head`/冻结 anchor commit、
+lock 新建父目录 0700、heartbeat 启动纳入调度 try/finally。P2-C（API cap 与
+tool_rounds 的关系）按“独立 cap 不放宽”保持 fail-closed，已在 `unresolved.md`
+记录为运行计划约束；P2-D（测试 socket warning）为测试卫生，不影响结论。
+
+具体 RED/GREEN、可达测试与反证命令见 `red-green.md` 的
+“V11 终审 P1 整改”一节。
 
 ## 最终验证（实际结果）
 
@@ -60,7 +75,7 @@
 
 ```text
 PYTHONPATH=scripts python3 -m unittest discover -s tests -t .
-Ran 987 tests in 289.857s
+Ran 1002 tests in 295.021s
 OK (skipped=1)
 
 python3 -m compileall -q scripts tests                 -> 0
@@ -79,7 +94,7 @@ git diff --check                                       -> 0
 
 ```text
 cd tests/browser && node run_workbench.mjs
-{"step":"PASS", ... "wordSha":"6d1dd219...", "pdfSha":"c47abcdf..."}
+{"step":"PASS", ... "wordSha":"a7be8c7d...", "pdfSha":"8b3ac278..."}
 exit 0
 ```
 
@@ -87,13 +102,14 @@ S26：
 
 ```text
 PYTHONPATH=scripts python3 -m unittest tests.e2e.test_s26_full_chain -v
-Ran 1 test in 6.565s
+Ran 1 test in 6.624s
 OK
 ```
 
 实际业务输出：S26 交付正文 5000/165、无 C02 错误；V2 被 4 个 judge 请求消费；
 三臂 A/B/C 独立复算（B 为真实 V1 CLI）；浏览器 PDF sha
-`cdc9495c...`（最终全量 run）；S27 `office-v11/` 7 个文件 + render-status。
+`98b64de8...`（最终 S26 run）；S27 `office-v11/` 7 个文件 + render-status
+（10 页，字体未嵌入）。
 
 ## 真实环境矩阵
 

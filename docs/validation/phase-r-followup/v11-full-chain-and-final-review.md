@@ -1,7 +1,8 @@
 # V11 / S26–S28 — 合成全链、Office/长文与最终验收
 
-状态：**工程实施与自动化验收完成；独立终审在最终代码 SHA 上进行，结论以
-[review.md](review.md) 为准。真实模型/Windows/人工项为 BLOCKED_EXTERNAL。**
+状态：**Gate R CODE PASS（内部工程标准，最终代码 SHA `5708fa4`；
+[review.md](review.md) Round 3 PASS，0 P0/P1）。真实模型/Windows/人工项为
+BLOCKED_EXTERNAL，整体 Gate R/F 仍 PARTIAL，不是 FULL PASS。**
 
 ## 1. 业务结果
 
@@ -11,9 +12,9 @@
 | S26 独立基线 | `review/baseline/baseline.json` 从冻结输入派生：O1 5000、C05 165、C04 unresolved；每条有真实 anchor/check |
 | S26 三臂 | A（V3 direct）TP3/FP0/FN0；B 真实 V1 CLI（worktree `2a441d38…` clean）TP3/FP0/FN0；C（V3 hybrid 含 X）TP1/FP1/FN2；报告可复算，B 的 V1 身份由 full HEAD 证明 |
 | S26 浏览器 | 同一 run 在真实交付页加载：预览 5000/165/C04、无 C02 错误；清单 READY；通过 Web 导出 PDF 并在 Chromium 下载；PDF 文本层解析 5000/165，页面无 JS error |
-| S25/V11 七页复跑 | `browser-v11/run.log` 最终 `PASS`，run `20261205-100804-3b0fa3c8`；Word sha `bb933a4e…`、PDF sha `7b0c3753…`；截图在 `browser-v11/`；V10 历史截图/日志保留 |
+| S25/V11 七页复跑 | `browser-v11/run.log` 最终 `PASS`，run `20261205-102713-07c26c9f`；Word sha `a7be8c7d…`、PDF sha `8b3ac278…`；截图在 `browser-v11/`；V10 历史截图/日志保留 |
 | S27 Office/长文 | 81 条中文长文档（含 60×长段落）由真实导出器生成 docx/xlsx/pdf；officecli 结构校验；pandoc/openpyxl/pdftotext 解析内容；pdfinfo 10 页；pdffonts STSong-Light/UniGB-UCS2-H 未嵌入；Quick Look 渲染 Word/Excel PNG；pdftoppm 渲染 PDF 前两页；OOXML 使用固定 ZIP 时间戳，同内容重复导出的 sha256 稳定 |
-| S28 最终验收 | 最终代码 SHA 全量 suite、compileall、node --check、git diff --check；F-R01–16、S01–28、原 R-T01–50 证据统一；独立 reviewer 结论见 review.md |
+| S28 最终验收 | `5708fa4` 全量 1002 tests / 0 fail / 1 skip；compileall、node --check、git diff --check；F-R01–16、S01–28、原 R-T01–50 证据统一；reviewer Round 3 PASS（0 P0/P1），报告提交只改文档 |
 
 ## 2. S26 生产链与可证伪性
 
@@ -92,9 +93,10 @@ Excel）渲染未执行，本机以 Quick Look 实际渲染为证据。
 
 ## 4. S28 最终验证
 
-最终代码 SHA、全量计数、skip 原因、reviewer 结论以
-[final-report.md](final-report.md) 和 [review.md](review.md) 为准。本节不预先写
-PASS：只有最终代码 SHA 上的全量 suite 通过且独立 reviewer 0 P0/P1 才 CODE PASS。
+最终代码 SHA `5708fa4`：1002 tests / 0 fail / 1 skip（295.021s）；compileall/
+node --check/git diff --check 通过；独立 reviewer Round 3 记 **PASS（0 P0/P1）**。
+详见 [final-report.md](final-report.md) 和 [review.md](review.md)。报告提交只改
+文档，`5708fa4` 后无运行代码改动。
 
 ## 5. 如实边界
 
