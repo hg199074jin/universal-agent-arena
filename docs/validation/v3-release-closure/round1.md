@@ -7,7 +7,10 @@ Baseline/handoff: `8513b7844b87739e0df4bb4df9dc0e5293ff5d71`.
 Audit baseline: `5708fa4395b9923dda2a41269a2a5ed1f57a3022` (RED probes were run from
 the detached worktree `/private/tmp/arena-rc-baseline`; the product worktree is
 `feat/arena-v3-program`).
-RC1 SHA: **PENDING** (recorded after the final Round-1 commit and clean re-run).
+RC1 code SHA: **`27bf2822e41c878d722a1613532741672eb003b3`** (all product, test and
+evidence changes). The file-review ledger and this record are frozen in the
+immediately following evidence commit on `feat/arena-v3-program`; no product
+file changes after the RC1 code SHA.
 
 ## 1. Method
 
@@ -127,8 +130,11 @@ verdict in `round2.md`/`ledger.json`.
 
 ## 6. Final Round-1 counts and RC1
 
-- All-tests: **PENDING_FINAL_RUN**.
-- RC1 SHA: **PENDING_FINAL_COMMIT**.
-
-Residuals after Round 1 are tracked in `ledger.json`; only Round-2 blocker
-residuals may be changed in Round 2. No new product scope is introduced there.
+- Category regression: **1098 tests** (843 unit / 132 integration / 107
+  security / 16 e2e), all OK, 1 skip.
+- Compileall: **236 Python files**, exit 0.
+- Seven-page browser: **PASS**; Word/PDF downloads parsed with real tools.
+- File review: **553 rows**, 0 `REVIEW_REQUIRED`, every row evidence-classified.
+- RC1 code SHA: **`27bf2822e41c878d722a1613532741672eb003b3`**.
+- Residuals after Round 1 are tracked in `ledger.json`; only Round-2 blocker
+  residuals may be changed in Round 2. No new product scope is introduced there.

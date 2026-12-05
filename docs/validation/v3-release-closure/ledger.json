@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "baseline_sha": "2814b8ff1a81a373bf537570727d96fa62ac6fa3",
-  "code_sha": "5708fa4395b9923dda2a41269a2a5ed1f57a3022",
-  "release_status": "ROUND1_RC1_PENDING",
+  "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+  "release_status": "ROUND1_RC1_FROZEN",
   "round": 1,
   "findings": [
     {
@@ -362,8 +362,9 @@
   "rounds": [
     {
       "round": 1,
-      "status": "RC1_PENDING",
-      "sha": null
+      "status": "RC1_FROZEN",
+      "sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "evidence_commit_note": "evidence and file-review freeze in the immediately following commit on feat/arena-v3-program"
     },
     {
       "round": 2,
