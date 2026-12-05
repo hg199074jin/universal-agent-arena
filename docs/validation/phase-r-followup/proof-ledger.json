@@ -17,7 +17,7 @@
       "automated_status": "S01_S02_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 1,
-      "code_sha": "PENDING_COMMIT_V3",
+      "code_sha": "d8431d8",
       "red_evidence": [],
       "green_evidence": [
         "tests/unit/review/test_followup_v3_baseline_standard.py::StandardReviewTests",
@@ -48,7 +48,7 @@
       "automated_status": "S03_GREEN",
       "real_env_status": "NOT_RUN",
       "attempt": 1,
-      "code_sha": "PENDING_COMMIT_V3",
+      "code_sha": "d8431d8",
       "red_evidence": [],
       "green_evidence": [
         "tests/unit/review/test_followup_v3_baseline_standard.py::BaselineDerivationTests",
@@ -137,7 +137,7 @@
       "automated_status": "S10_S11_GREEN_S08_S09_NOT_RUN",
       "real_env_status": "NOT_RUN",
       "attempt": 1,
-      "code_sha": "PENDING_COMMIT_V3",
+      "code_sha": "d8431d8",
       "red_evidence": [
         "red-green.md#F-R05a-S10"
       ],
@@ -456,7 +456,7 @@
   },
   "slices": {
     "V3": {
-      "commit": "PENDING_COMMIT_V3",
+      "commit": "d8431d8",
       "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
       "ran": 789,
       "skipped": 2,
