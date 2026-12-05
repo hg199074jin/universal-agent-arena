@@ -6,4 +6,7 @@ runs/
 config/agents.local.json
 
 /output/
-web/
+# Root scratch output only. Unanchored, this also matched
+# scripts/arena/web/ and tests/unit/web/ — test_web_pages.py (F10 seven-page
+# acceptance) was silently never committed.
+/web/
