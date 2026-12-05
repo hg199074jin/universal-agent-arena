@@ -1,28 +1,120 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Universal Agent Arena delivery",
+  "description": "One delivery version. 10 §5: the body carries the winning slot's supported claims (or the fused set), each with resolving evidence; the review log records every exclusion with a reason. Written by arena.delivery.synthesis.build_delivery.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["delivery_id", "strategy", "version", "claims", "blind_compromised", "anonymous_projection"],
+  "required": [
+    "delivery_id",
+    "strategy",
+    "version",
+    "snapshot_id",
+    "snapshot_sha256",
+    "snapshot_version",
+    "claims",
+    "body_claims",
+    "review_log",
+    "strategy_report",
+    "validation",
+    "blind_compromised",
+    "anonymous_projection",
+    "unresolved_claims",
+    "delivery_md_sha256"
+  ],
   "properties": {
-    "delivery_id": {"type": "string"},
-    "strategy": {"type": "string", "enum": ["winner", "fusion"]},
-    "version": {"type": "integer", "minimum": 1},
+    "delivery_id": {
+      "type": "string"
+    },
+    "strategy": {
+      "type": "string",
+      "enum": ["winner", "fusion"]
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "snapshot_id": {
+      "type": ["string", "null"],
+      "description": "The reviewed ClaimSnapshot this delivery was built from."
+    },
+    "snapshot_sha256": {
+      "type": ["string", "null"]
+    },
+    "snapshot_version": {
+      "type": ["integer", "null"]
+    },
     "claims": {
       "type": "array",
+      "description": "Every claim considered, with its disposition (included/excluded/unresolved) and, for included rows, the evidence and the operator decision that put it in the body.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["claim_id", "status", "statement"],
+        "properties": {
+          "claim_id": {"type": "string"},
+          "status": {"type": "string", "enum": ["included", "excluded", "unresolved"]},
+          "claim_status": {"type": ["string", "null"]},
+          "statement": {"type": ["string", "null"]},
+          "subject": {"type": ["string", "null"]},
+          "period": {"type": ["string", "null"]},
+          "amount": {"type": ["number", "null"]},
+          "amount_decimal": {"type": ["string", "null"]},
+          "currency": {"type": ["string", "null"]},
+          "unit": {"type": ["string", "null"]},
+          "kind": {"type": ["string", "null"]},
+          "severity": {"type": ["string", "null"]},
+          "recommendation": {"type": ["string", "null"]},
+          "limitations": {"type": "array", "items": {"type": "string"}},
+          "check_ids": {"type": "array", "items": {"type": "string"}},
+          "public_slot": {"type": ["string", "null"]},
+          "strategy_basis": {"type": ["string", "null"]},
+          "corroborated_by": {"type": "array"},
+          "exclusion_reason": {"type": ["string", "null"]},
+          "note": {"type": ["string", "null"]},
+          "decision": {"type": ["object", "null"]},
+          "evidence_refs": {"type": "array"}
+        }
+      }
+    },
+    "body_claims": {
+      "type": "array",
+      "description": "The claims that actually reach the delivered report. Each must carry at least one resolving evidence ref (F16).",
+      "items": {"type": "object"}
+    },
+    "review_log": {
+      "type": "array",
+      "description": "The review trail: every decision, exclusion, demotion and strategy effect, with its reason.",
       "items": {
         "type": "object",
         "required": ["claim_id", "status"],
         "properties": {
           "claim_id": {"type": "string"},
-          "status": {"type": "string", "enum": ["included", "excluded", "unresolved"]},
+          "status": {"type": "string"},
+          "note": {"type": ["string", "null"]},
           "decision": {"type": ["object", "null"]}
         }
       }
     },
-    "blind_compromised": {"type": "boolean"},
-    "anonymous_projection": {"type": "boolean"},
-    "unresolved_claims": {"type": "array", "items": {"type": "string"}},
-    "delivery_md_sha256": {"type": "string"}
+    "strategy_report": {
+      "type": "object",
+      "description": "What the strategy actually did (F6): the winning slot, the groups fusion merged, and whether fusion added anything beyond the winner — stated honestly, never inferred from the strategy label."
+    },
+    "validation": {
+      "type": "object",
+      "description": "The result of validate_delivery: whether every body claim resolves to verified evidence, and the unresolved claim ids."
+    },
+    "blind_compromised": {
+      "type": "boolean"
+    },
+    "anonymous_projection": {
+      "type": "boolean"
+    },
+    "unresolved_claims": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "delivery_md_sha256": {
+      "type": "string"
+    }
   }
 }

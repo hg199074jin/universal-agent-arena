@@ -1,19 +1,158 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Universal Agent Arena frozen baseline",
+  "description": "The ONE shared, input-scoped baseline per run (Baseline v2). 09 §C: the baseline binds TASK/INPUT/RUBRIC/EXTRACTOR content, never candidate content, so candidate_hash is optional and null on the production Deep path. Candidate integrity belongs to ClaimSnapshot/JudgeReview.",
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "schema_version",
+    "rule_version",
+    "contract_rule_version",
+    "check_rule_version",
+    "task_hash",
+    "input_snapshot_hash",
+    "input_snapshot_id",
+    "rubric_hash",
+    "extractor_version",
+    "verified_facts",
+    "expected_checks",
+    "risk_hypotheses",
+    "evidence_refs",
+    "coverage_limitations",
+    "unresolved",
+    "sources",
+    "content_status",
+    "complete",
+    "proposed_facts",
+    "ai_baseline",
     "baseline_hash",
     "candidate_hash",
     "frozen_at"
   ],
   "properties": {
-    "baseline_hash": {
+    "schema_version": {
+      "type": "integer"
+    },
+    "rule_version": {
       "type": "string"
     },
-    "candidate_hash": {
+    "contract_rule_version": {
       "type": "string"
+    },
+    "check_rule_version": {
+      "type": "string"
+    },
+    "task_hash": {
+      "type": "string"
+    },
+    "input_snapshot_hash": {
+      "type": "string",
+      "description": "The frozen ingest snapshot hash. Empty only for a bare fixture with no evidence at all, in which case content_status reports incomplete."
+    },
+    "input_snapshot_id": {
+      "type": ["string", "null"]
+    },
+    "rubric_hash": {
+      "type": "string"
+    },
+    "extractor_version": {
+      "type": "string"
+    },
+    "verified_facts": {
+      "type": "array",
+      "description": "Deterministic recomputations over the frozen evidence. Only these are verified; a model proposal can never enter here.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["fact_id", "kind", "statement", "amount_decimal", "subject", "evidence_refs", "check_ids", "checks", "status"],
+        "properties": {
+          "fact_id": {"type": "string"},
+          "kind": {"type": "string"},
+          "statement": {"type": "string"},
+          "amount_decimal": {"type": ["string", "null"]},
+          "subject": {"type": "string"},
+          "evidence_refs": {"type": "array", "items": {"type": "string"}},
+          "check_ids": {"type": "array", "items": {"type": "string"}},
+          "checks": {"type": "array"},
+          "status": {"type": "string"}
+        }
+      }
+    },
+    "expected_checks": {
+      "type": "array",
+      "description": "For every fact, the evidence-level checks that reconcile its numbers."
+    },
+    "risk_hypotheses": {
+      "type": "array",
+      "description": "Risks the supplied material can only suggest, never assert."
+    },
+    "evidence_refs": {
+      "type": "array",
+      "description": "Real anchor ids drawn from evidence/anchors.json.",
+      "items": {"type": "string"}
+    },
+    "coverage_limitations": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "unresolved": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "sources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["files"],
+      "properties": {
+        "files": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["file_id", "relative_path", "sha256", "parse_status"],
+            "properties": {
+              "file_id": {"type": ["string", "null"]},
+              "relative_path": {"type": ["string", "null"]},
+              "sha256": {"type": ["string", "null"]},
+              "parse_status": {"type": ["string", "null"]}
+            }
+          }
+        }
+      }
+    },
+    "content_status": {
+      "type": "string",
+      "description": "complete, or incomplete:<comma-joined reasons>. Never 'complete' without a real input hash and verified content."
+    },
+    "complete": {
+      "type": "boolean"
+    },
+    "proposed_facts": {
+      "type": "array",
+      "description": "Unverified model proposals. They can never be counted as verified facts.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["statement", "evidence_refs", "status", "source"],
+        "properties": {
+          "statement": {"type": "string"},
+          "evidence_refs": {"type": "array", "items": {"type": "string"}},
+          "status": {"type": "string"},
+          "source": {"type": "string"}
+        }
+      }
+    },
+    "ai_baseline": {
+      "type": ["string", "null"],
+      "description": "Outcome of the at-most-once AI baseline pass: accepted, unusable:<ExcType>, or null when no evaluator was supplied."
+    },
+    "baseline_hash": {
+      "type": "string",
+      "description": "Canonical CONTENT hash. frozen_at and candidate_hash are excluded, so the shared baseline identity does not move when a candidate does."
+    },
+    "candidate_hash": {
+      "type": ["string", "null"],
+      "description": "Recorded for backward compatibility only. 09 §C removed candidate binding from the baseline: the production Deep path freezes with null. Candidate integrity is enforced by ClaimSnapshot/JudgeReview."
     },
     "frozen_at": {
       "type": "string"

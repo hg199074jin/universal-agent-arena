@@ -533,6 +533,12 @@ def _derive_risks(
     approval_anchors = [anchor for path in approval_files for anchor in anchors_by_path[path]]
     mentioning_by_contract: dict[str, list[dict]] = {}
     approved_contracts: set[str] = set()
+    # F18: an enumeration is a DOCUMENT that lists approvals. Counting approved
+    # contracts across the whole anchor pool let two independent one-line notes
+    # ("C01 approved", "C02 approved") masquerade as a list that "omits" C04 —
+    # and the risk then cited both notes as proof of omission. An enumeration
+    # must live in ONE approval document that approves >=2 contracts.
+    approved_contracts_by_file: dict[str, set[str]] = {}
     for contract_id in paid_contracts:
         mentioning = [
             anchor
@@ -540,21 +546,28 @@ def _derive_risks(
             if contract_id in str(anchor.get("excerpt_or_value") or "")
         ]
         mentioning_by_contract[contract_id] = mentioning
-        if mentioning and any(
-            marker in str(anchor.get("excerpt_or_value") or "").lower()
-            for anchor in mentioning
-            for marker in _APPROVED_MARKERS
-        ):
+        for anchor in mentioning:
+            if not any(
+                marker in str(anchor.get("excerpt_or_value") or "").lower()
+                for marker in _APPROVED_MARKERS
+            ):
+                continue
             approved_contracts.add(contract_id)
+            path = str((anchor.get("locator_payload") or {}).get("path") or "")
+            approved_contracts_by_file.setdefault(path, set()).add(contract_id)
 
-    # An approval LIST records approvals for several contracts; omitting one
-    # from such a list is a real, citable gap.
-    enumeration = len(approved_contracts) >= 2
+    # An approval LIST records approvals for several contracts in one document;
+    # omitting one from such a list is a real, citable gap.
+    enumerating_files = {
+        path for path, contracts in approved_contracts_by_file.items() if len(contracts) >= 2
+    }
+    enumeration = bool(enumerating_files)
     enumeration_anchors = [
         anchor
         for contract_id in sorted(approved_contracts)
         for anchor in mentioning_by_contract.get(contract_id, [])
-        if any(marker in str(anchor.get("excerpt_or_value") or "").lower() for marker in _APPROVED_MARKERS)
+        if str((anchor.get("locator_payload") or {}).get("path") or "") in enumerating_files
+        and any(marker in str(anchor.get("excerpt_or_value") or "").lower() for marker in _APPROVED_MARKERS)
     ]
 
     for contract_id in paid_contracts:
@@ -1026,11 +1039,21 @@ def judge_review(
 
     A supplied score set is validated against the rubric (``validate_scores``)
     and raises ``ScoreError`` when it is not a complete, finite, in-range set.
-    ``snapshot_sha256`` binds the review to the ClaimSnapshot content the judge
-    actually saw, so a later reader can prove which claims were scored.
+
+    F19: the review binds ONE candidate identity. ``candidate_hash`` is that
+    identity (the schema-required field, carrying the ClaimSnapshot content hash
+    the judge actually scored); ``snapshot_sha256`` remains accepted as the
+    name the review chain passes for the same value, but the two are one
+    identity — supplying two different values raises instead of recording a
+    review bound to two candidates at once. The record stores it once.
     """
     run_dir = Path(run_dir)
     baseline = json.loads((run_dir / "review" / "baseline" / "baseline.json").read_text())
+    if snapshot_sha256 is not None and snapshot_sha256 != candidate_hash:
+        raise ValueError(
+            "a judge review binds ONE candidate: candidate_hash and snapshot_sha256 "
+            f"are the same identity but disagreed ({candidate_hash!r} vs {snapshot_sha256!r})"
+        )
     if scores is not None and not score_source:
         raise ValueError("scores require an explicit score_source — order is never a score")
     # A REAL run is always rubric-bound (the frozen baseline carries the rubric
@@ -1049,7 +1072,6 @@ def judge_review(
         "score_validation": "rubric" if scored else ("not_rubric_bound" if scores is not None else None),
         "baseline_hash": baseline["baseline_hash"],
         "candidate_hash": candidate_hash,
-        "snapshot_sha256": snapshot_sha256,
         "order_seed": order_seed,
         "scores": scored["scores"] if scored else (dict(scores) if scores is not None else None),
         "weighted_total": scored["weighted_total"] if scored else None,

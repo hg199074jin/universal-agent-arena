@@ -146,6 +146,14 @@ def _claim_markdown(claim: dict) -> list[str]:
         lines.append("- 证据: " + "、".join(anchors))
     if claim.get("limitations"):
         lines.append("- 限制: " + "；".join(str(item) for item in claim["limitations"]))
+    if claim.get("corroborated_by"):
+        # Fusion only: the same claim was independently reached by these slots
+        # and merged into this row (10 §5 去重归组). The corroboration is a real
+        # property of the reviewed set, not a vote count.
+        lines.append(
+            "- 其他候选的相同主张（已合并，不重复列示）: "
+            + "、".join(str(slot) for slot in claim["corroborated_by"])
+        )
     recommendation = claim.get("recommendation")
     if isinstance(recommendation, str) and recommendation.strip() and recommendation.strip().lower() not in {"none", "n/a", "null"}:
         lines.append(f"- 建议: {recommendation.strip()}")
@@ -179,6 +187,15 @@ def build_delivery(
         claim_id for claim_id, claim in snapshot_claims.items()
         if claim.get("status") == "withdrawn"
     }
+    # F8: a claim a chief verdict REJECTED is retired too ("拒绝项不得复活").
+    # The verdict is read from the arbitration records bound to THIS snapshot,
+    # so an earlier verdict cannot silently retire a claim set it never saw.
+    from ..review.arbitration import rejected_claim_ids
+
+    retired_by_chief = rejected_claim_ids(
+        run_dir, snapshot_sha256=(snapshot or {}).get("snapshot_sha256")
+    )
+    withdrawn = withdrawn | (retired_by_chief & set(snapshot_claims))
     # Gap detection reads the REVIEWED claim set — never a workers/ glob.
     undecided = set(snapshot_claims) - set(decided)
 
@@ -188,16 +205,18 @@ def build_delivery(
     for claim_id, decision in sorted(decided.items()):
         source = snapshot_claims.get(claim_id)
         if claim_id in withdrawn:
+            by_chief = claim_id in retired_by_chief
             review_log.append(
                 {
                     "claim_id": claim_id,
-                    "status": "withdrawn_by_review",
+                    "status": "rejected_by_chief" if by_chief else "withdrawn_by_review",
                     "decision": decision,
-                    "note": "the review retracted this claim; it is excluded from the report body",
+                    "note": (
+                        "a chief verdict rejected this claim; it is excluded from the report body"
+                        if by_chief else
+                        "the review retracted this claim; it is excluded from the report body"
+                    ),
                 }
-            )
-            claims_md.append(
-                f"- **{claim_id}**: 已由复核撤回，未进入正文（操作员决定 {decision.get('decision_id')}）"
             )
             claims_json.append(
                 {
@@ -210,7 +229,6 @@ def build_delivery(
             continue
         if decision["decision_type"] == "reject":
             review_log.append({"claim_id": claim_id, "status": "excluded", "decision": decision})
-            claims_md.append(f"- **{claim_id}**: excluded — {decision['reason']}")
             claims_json.append(
                 {
                     "claim_id": claim_id,
@@ -235,14 +253,96 @@ def build_delivery(
                 {"claim_id": claim_id, "status": "unresolved", "decision": decision}
             )
             continue
+        # F13: a decision made against a DIFFERENT claim set does not approve
+        # this one. The operator accepted specific content; if the review has
+        # since rewritten it (a new snapshot), that acceptance must be renewed
+        # rather than silently transferred to text they never saw.
+        decision_snapshot = decision.get("snapshot_sha256")
+        current_snapshot = (snapshot or {}).get("snapshot_sha256")
+        if decision_snapshot and current_snapshot and decision_snapshot != current_snapshot:
+            review_log.append(
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    "decision": decision,
+                    "note": (
+                        "the operator decision was made against snapshot "
+                        f"{decision_snapshot[:12]}…, not the reviewed snapshot "
+                        f"{current_snapshot[:12]}…; re-decision is required"
+                    ),
+                }
+            )
+            claims_json.append(
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    "statement": source.get("statement"),
+                    "decision": decision,
+                }
+            )
+            continue
+        # F16/F7: an operator ACCEPT is a decision about a verified claim; it is
+        # not itself verification. A claim the review left unresolved, or whose
+        # every citation was rejected, cannot enter the body as a fact just
+        # because someone accepted it ("引用存在≠支持").
+        if source.get("status") == "unresolved" or (
+            source.get("rejected_refs") and not source.get("evidence_refs")
+        ):
+            review_log.append(
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    "decision": decision,
+                    "note": "the review did not verify this claim's evidence; it is not delivered as a fact",
+                }
+            )
+            claims_json.append(
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    "statement": source.get("statement"),
+                    "decision": decision,
+                }
+            )
+            continue
         content = _claim_content(source)
         content["claim_id"] = claim_id
         content["status"] = "included"
         content["decision"] = decision
-        content["strategy_basis"] = delivery_strategy
         claims_json.append(content)
-        claims_md.extend(_claim_markdown(content))
         review_log.append({"claim_id": claim_id, "status": "included", "decision": decision})
+
+    # F6: the strategy must actually SELECT claims, not merely label them
+    # (10 §5 "不能仅改 strategy 标签"). Winner keeps only the winning slot's
+    # claims; Fusion keeps every accepted claim across slots. Both are then
+    # reported honestly, including when Fusion added nothing.
+    strategy_report = _apply_strategy(
+        delivery_strategy, claims_json, review_log, run_dir, snapshot
+    )
+    # Markdown and the document body are built from the SAME filtered set, so
+    # the formats cannot diverge (10 §5 "从同源生成").
+    for content in claims_json:
+        if content.get("status") == "included":
+            claims_md.extend(_claim_markdown(content))
+        elif content.get("status") == "withdrawn":
+            by_chief = content.get("claim_id") in retired_by_chief
+            claims_md.append(
+                f"- **{content['claim_id']}**: "
+                + ("已由首席裁决驳回" if by_chief else "已由复核撤回")
+                + f"，未进入正文（操作员决定 {(content.get('decision') or {}).get('decision_id')}）"
+            )
+        elif content.get("status") == "excluded":
+            if content.get("exclusion_reason") == "strategy":
+                # Not an operator rejection: the claim was verified and accepted
+                # but this delivery strategy does not carry it (F6). Saying
+                # "excluded — <operator reason>" here would misreport why.
+                claims_md.append(
+                    f"- **{content['claim_id']}**: 未进入正文（{content.get('note')}）"
+                )
+            else:
+                claims_md.append(
+                    f"- **{content['claim_id']}**: excluded — {(content.get('decision') or {}).get('reason')}"
+                )
 
     for claim_id in sorted(undecided):
         source = snapshot_claims.get(claim_id) or {}
@@ -283,15 +383,53 @@ def build_delivery(
             claim for claim in claims_json if claim.get("status") == "included"
         ],
         "review_log": review_log,
+        # F6: what the strategy actually selected — not just its name.
+        "strategy_report": strategy_report,
         "blind_compromised": _blind_compromised(run_dir),
         "anonymous_projection": True,
         "unresolved_claims": sorted(undecided - withdrawn),
     }
+    strategy_lines = [f"- 交付策略: {delivery_strategy}（选择方式 {strategy_report.get('selection')}）"]
+    if strategy_report.get("winning_slot"):
+        strategy_lines.append(f"- 胜出候选槽位: {strategy_report['winning_slot']}")
+    if strategy_report.get("review_correction_claims"):
+        strategy_lines.append(
+            "- 复核阶段新增并已验证的主张（不属于任何候选槽位，随胜出者正文交付）: "
+            + "、".join(strategy_report["review_correction_claims"])
+        )
+    if delivery_strategy == "fusion":
+        if strategy_report.get("adds_beyond_winner") is None:
+            strategy_lines.append(
+                "- 融合相对胜出者的额外贡献: 未冻结胜出者，无法比较（如实说明）"
+            )
+        elif strategy_report.get("adds_beyond_winner"):
+            strategy_lines.append(
+                "- 融合相对胜出者的额外贡献: "
+                + "、".join(strategy_report["added_beyond_winner"])
+            )
+        else:
+            strategy_lines.append("- 融合相对胜出者的额外贡献: 无（融合内容与胜出者相同，如实说明）")
+        merged = strategy_report.get("merged_groups") or []
+        if merged:
+            strategy_lines.append(
+                "- 跨候选去重合并: "
+                + "；".join(
+                    f"{group['kept']} 吸收 " + "、".join(group["merged"])
+                    for group in merged
+                )
+            )
+    if strategy_report.get("dropped"):
+        strategy_lines.append(
+            "- 未进入正文（非胜出候选的主张）: " + "、".join(strategy_report["dropped"])
+        )
     md = [
         f"# Delivery {delivery_id} ({delivery_strategy})",
         "",
         f"Reviewed claim snapshot: {(snapshot or {}).get('snapshot_id') or 'none'}"
         f" (sha256 {(snapshot or {}).get('snapshot_sha256') or 'none'})",
+        "",
+        "## Strategy",
+        *strategy_lines,
         "",
         "## Claims",
         *claims_md,
@@ -352,6 +490,210 @@ def _blind_compromised(run_dir: Path) -> bool:
     except (OSError, json.JSONDecodeError):
         return False
     return bool(manifest.get("blind_compromised"))
+
+
+def _winning_slot(run_dir: Path) -> str | None:
+    """The slot the frozen scorecard names as winner, if it names one."""
+    scorecard = Path(run_dir) / "judge" / "scorecard.json"
+    try:
+        payload = json.loads(scorecard.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    slot = payload.get("winner_slot") or payload.get("winner")
+    return slot if isinstance(slot, str) and slot else None
+
+
+def _apply_strategy(
+    strategy: str,
+    claims_json: list[dict[str, Any]],
+    review_log: list[dict[str, Any]],
+    run_dir: Path,
+    snapshot: dict | None,
+) -> dict[str, Any]:
+    """Make the strategy SELECT claims, and report what it actually did.
+
+    F6: ``delivery_strategy`` used to be stamped onto every claim as
+    ``strategy_basis`` and nothing else, so "winner" and "fusion" produced the
+    same document. 10 §5 requires the strategy to change the CONTENT:
+
+    * winner — the winning slot's supported claims (the original race rule).
+      A claim the REVIEW itself established during correction belongs to no
+      candidate; it is delivered too, labelled ``review_correction``, because
+      dropping it would silently omit a verified fact the reviewed snapshot
+      (and 12 §B's reference report) contains.
+    * fusion — every accepted claim, deduplicated and grouped: the same claim
+      found by several candidates becomes ONE body row carrying its
+      corroboration, not N near-identical rows. If the merge adds nothing
+      beyond the winner the report says so (10 §5 "若融合无额外有效贡献…
+      要如实说明").
+
+    The included set is filtered in place (non-delivered claims become
+    ``excluded`` with an explicit note), so MD, JSON and every Office export
+    see one consistent body.
+    """
+    from ..review.claims import CORRECTION_SLOT
+
+    slots = {
+        claim["claim_id"]: claim.get("public_slot")
+        for claim in (snapshot or {}).get("claims") or []
+        if isinstance(claim, dict) and claim.get("claim_id")
+    }
+    included = [claim for claim in claims_json if claim.get("status") == "included"]
+    winner_slot = _winning_slot(run_dir)
+    report: dict[str, Any] = {
+        "strategy": strategy,
+        "winning_slot": winner_slot,
+        "included_before": len(included),
+    }
+    if strategy == "winner":
+        if winner_slot is None:
+            # No frozen winner means there is no winner path. Delivering every
+            # claim under the label "winner" is exactly the defect this fixes.
+            raise RuntimeError(
+                "DELIVERY_STRATEGY_UNRESOLVED: a winner delivery requires a frozen "
+                "scorecard naming the winning slot; use fusion to deliver across slots"
+            )
+        kept: list[str] = []
+        dropped: list[str] = []
+        review_owned: list[str] = []
+        for claim in claims_json:
+            if claim.get("status") != "included":
+                continue
+            slot = slots.get(claim["claim_id"])
+            if slot == winner_slot:
+                claim["strategy_basis"] = "winner"
+                kept.append(claim["claim_id"])
+            elif slot == CORRECTION_SLOT:
+                claim["strategy_basis"] = "review_correction"
+                kept.append(claim["claim_id"])
+                review_owned.append(claim["claim_id"])
+            else:
+                _exclude_by_strategy(
+                    claim,
+                    review_log,
+                    f"belongs to slot {slot}, not the winning slot {winner_slot}",
+                )
+                dropped.append(claim["claim_id"])
+        report["selection"] = "winning_slot_only"
+        report["kept"] = kept
+        report["dropped"] = dropped
+        report["review_correction_claims"] = review_owned
+        return report
+    if strategy == "fusion":
+        for claim in claims_json:
+            if claim.get("status") == "included":
+                claim["strategy_basis"] = "fusion"
+        merged_groups: list[dict[str, Any]] = []
+        for group in _fusion_groups(included, preferred_slot=winner_slot):
+            members = [claim_id for claim_id in group["claim_ids"] if claim_id in slots]
+            if len(members) < 2:
+                continue
+            lead = members[0]
+            lead_claim = next(item for item in included if item["claim_id"] == lead)
+            others = members[1:]
+            lead_claim["corroborated_by"] = sorted(
+                {str(slots.get(claim_id)) for claim_id in others}
+            )
+            for claim_id in others:
+                target = next(item for item in included if item["claim_id"] == claim_id)
+                _exclude_by_strategy(
+                    target,
+                    review_log,
+                    f"the same claim as {lead} (fusion merged {len(members)} corroborating candidates)",
+                )
+            merged_groups.append(
+                {"group_id": group["group_id"], "kept": lead, "merged": others}
+            )
+        report["selection"] = "deduped_across_slots"
+        report["merged_groups"] = merged_groups
+        delivered = [claim for claim in claims_json if claim.get("status") == "included"]
+        contributed = [
+            claim["claim_id"]
+            for claim in delivered
+            if slots.get(claim["claim_id"]) != winner_slot
+        ] if winner_slot else []
+        report["delivered"] = [claim["claim_id"] for claim in delivered]
+        if winner_slot is None:
+            report["adds_beyond_winner"] = None
+            report["added_beyond_winner"] = []
+        else:
+            report["added_beyond_winner"] = sorted(contributed)
+            report["adds_beyond_winner"] = bool(contributed)
+        return report
+    # Any other strategy delivers the decided claims as-is.
+    report["selection"] = "all_decided"
+    report["dropped"] = []
+    return report
+
+
+def _exclude_by_strategy(
+    claim: dict[str, Any], review_log: list[dict[str, Any]], note: str
+) -> None:
+    """Remove one accepted claim from the body, with a reviewable reason.
+
+    ``status`` stays inside the delivery schema's enum (``excluded``); the
+    strategy reason travels in ``note``/``exclusion_reason`` so the review log
+    distinguishes "operator rejected" from "not delivered by this strategy".
+    """
+    claim["status"] = "excluded"
+    claim["exclusion_reason"] = "strategy"
+    claim["note"] = note
+    review_log.append(
+        {"claim_id": claim["claim_id"], "status": "excluded_by_strategy", "note": note}
+    )
+
+
+def _fusion_groups(
+    included: list[dict[str, Any]], *, preferred_slot: str | None = None
+) -> list[dict[str, Any]]:
+    """Deterministic cross-slot grouping of accepted claims (BB01).
+
+    Reuses the product's own grouper — same (subject, period, unit) bucket,
+    statement similarity and anchor overlap thresholds, no amount conflicts —
+    so "the same claim from four candidates" collapses into one group instead
+    of four body rows.
+
+    The grouper's representative is the alphabetically first claim id. When the
+    frozen scorecard named a winner, the winning slot's copy leads instead: a
+    fused row should read as the winner's statement corroborated by others, not
+    as a non-winning candidate's wording that happened to sort first. Members
+    are re-ordered only within the group the grouper produced, so grouping
+    itself is unchanged.
+    """
+    from ..evidence.groups import build_claim_groups
+
+    payload = [
+        {
+            "claim_id": claim["claim_id"],
+            "subject": claim.get("subject") or "",
+            "period": claim.get("period") or "",
+            "unit": claim.get("unit") or "",
+            "statement": claim.get("statement") or "",
+            "anchor_ids": [
+                ref.get("anchor_id")
+                for ref in claim.get("evidence_refs") or []
+                if isinstance(ref, dict) and ref.get("anchor_id")
+            ],
+            "amount": claim.get("amount_decimal"),
+        }
+        for claim in included
+    ]
+    groups = build_claim_groups(payload)
+    if not preferred_slot:
+        return groups
+    for group in groups:
+        claim_ids = list(group.get("claim_ids") or [])
+        preferred = [
+            claim_id for claim_id in claim_ids
+            if claim_id.split(":", 1)[0] == preferred_slot
+        ]
+        if preferred and claim_ids[0] not in preferred:
+            group["claim_ids"] = preferred + [
+                claim_id for claim_id in claim_ids if claim_id not in preferred
+            ]
+    return groups
 
 
 def _anonymous_projection(run_dir: Path) -> dict | None:

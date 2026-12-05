@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Universal Agent Arena operator decision",
+  "description": "One operator decision on one claim. F13: the decision is bound to the reviewed ClaimSnapshot via snapshot_sha256, so a later review that rewrites the same claim id cannot inherit an approval given for text the operator never saw. Written by arena.delivery.version.create_decision.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -12,17 +13,46 @@
     "reason",
     "previous_id",
     "source_hashes",
+    "snapshot_sha256",
     "timestamp"
   ],
   "properties": {
-    "decision_id": {"type": "string"},
-    "version": {"type": "integer", "minimum": 1},
-    "claim_id": {"type": "string"},
-    "decision_type": {"type": "string", "enum": ["accept", "reject", "amend", "override"]},
-    "actor_type": {"type": "string"},
-    "reason": {"type": "string"},
-    "previous_id": {"type": ["string", "null"]},
-    "source_hashes": {"type": "array", "items": {"type": "string"}},
-    "timestamp": {"type": "string"}
+    "decision_id": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "claim_id": {
+      "type": "string"
+    },
+    "decision_type": {
+      "type": "string",
+      "enum": ["accept", "reject", "amend", "override"]
+    },
+    "actor_type": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string",
+      "description": "The reviewer's own note. It is never the delivered content."
+    },
+    "previous_id": {
+      "type": ["string", "null"]
+    },
+    "source_hashes": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "snapshot_sha256": {
+      "type": ["string", "null"],
+      "description": "The ClaimSnapshot content hash the operator was looking at. Null only when no reviewed snapshot exists yet (a decision cannot then be bound). Synthesis refuses to deliver an accepted claim whose bound snapshot is not the current one."
+    },
+    "timestamp": {
+      "type": "string"
+    }
   }
 }

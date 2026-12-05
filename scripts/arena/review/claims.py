@@ -330,7 +330,17 @@ def snapshot_v2(
             item["status"] = STATUS_WITHDRAWN
             item["withdrawn_reason"] = "withdrawn during review correction"
         elif item["status"] == STATUS_PROPOSED:
-            item["status"] = STATUS_ACCEPTED
+            # F7: "not withdrawn" is not "verified". A V1 claim whose citation
+            # was deterministically rejected, or which resolved to nothing, must
+            # not become accepted just because the correction left it alone —
+            # 10 §4 "未核验不进入接受". It stays unresolved with its reason.
+            if item.get("rejected_refs") or not item.get("evidence_refs"):
+                item["status"] = STATUS_UNRESOLVED
+                item["limitations"] = list(item.get("limitations") or []) + [
+                    "复核后仍未通过证据核验，未进入接受"
+                ]
+            else:
+                item["status"] = STATUS_ACCEPTED
         claims.append(item)
 
     for index, raw in enumerate(new_claims or []):
@@ -466,7 +476,18 @@ def load_snapshot(run_dir: Path | str, *, version: int) -> dict | None:
     stored = snapshot.get("snapshot_sha256")
     if not stored:
         return None
-    if _content_hash(snapshot) != stored:
+    try:
+        actual = _content_hash(snapshot)
+    except (ValueError, TypeError) as exc:
+        # F20: a snapshot holding NaN/Infinity cannot be canonically hashed.
+        # That used to escape as a bare ValueError — an unhandled 500 from the
+        # Web review endpoint and an uncaught crash for every other reader. A
+        # snapshot that cannot be hashed is a REFUSED snapshot, not a bug to
+        # surface as a server error.
+        raise ClaimSnapshotError(
+            f"snapshot v{version} is not canonically hashable ({exc})"
+        ) from exc
+    if actual != stored:
         raise ClaimSnapshotError(
             f"snapshot v{version} content does not match its recorded hash (tampered or stale)"
         )

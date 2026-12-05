@@ -1,15 +1,21 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Universal Agent Arena judge review",
+  "description": "One judge's review of one candidate version. F19: the candidate is bound ONCE (candidate_hash carries the ClaimSnapshot content hash the judge scored). Written by arena.review.baseline.judge_review and required to satisfy this schema as written.",
   "type": "object",
   "additionalProperties": false,
   "required": [
     "role",
     "rubric_hash",
+    "rubric_dimensions",
+    "score_validation",
     "baseline_hash",
     "candidate_hash",
     "order_seed",
     "scores",
+    "weighted_total",
+    "score_source",
+    "verdict",
     "veto",
     "evidence_refs",
     "rationale"
@@ -19,37 +25,73 @@
       "type": "string"
     },
     "rubric_hash": {
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": ["string", "null"],
+      "description": "Null only when neither a supplied rubric nor a rubric-bound baseline existed; the record then also reports score_validation=not_rubric_bound."
+    },
+    "rubric_dimensions": {
+      "type": "array",
+      "description": "The weighted dimensions the scores were checked against; empty when the set was not rubric-bound.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "weight", "score"],
+        "properties": {
+          "id": {"type": "string"},
+          "weight": {"type": ["number", "string"]},
+          "score": {"type": "number"}
+        }
+      }
+    },
+    "score_validation": {
+      "type": ["string", "null"],
+      "enum": ["rubric", "not_rubric_bound", null],
+      "description": "How the score set was checked: 'rubric' (validated against the frozen rubric), 'not_rubric_bound' (scores supplied but no rubric to check them), null (no scores)."
     },
     "baseline_hash": {
-      "type": "string"
+      "type": "string",
+      "description": "The shared baseline every judge in the run binds (exactly one BASELINE_FROZEN per run)."
     },
     "candidate_hash": {
-      "type": "string"
+      "type": "string",
+      "description": "The single candidate identity this review is bound to: the ClaimSnapshot content hash the judge actually scored. F19: the record carries no second copy of this value."
     },
     "order_seed": {
       "type": "integer"
     },
     "scores": {
-      "type": "object"
+      "type": ["object", "null"],
+      "description": "Per-dimension scores. Null when no real evaluator supplied them — scores are never fabricated from call order (Phase R R04)."
+    },
+    "weighted_total": {
+      "type": ["number", "null"]
+    },
+    "score_source": {
+      "type": ["string", "null"],
+      "description": "Where the scores came from (deterministic check, real adapter, human review; test doubles must say test_fixture). Required whenever scores are present."
+    },
+    "verdict": {
+      "type": "string",
+      "enum": ["scored", "unverified"]
     },
     "veto": {
       "type": "boolean"
     },
     "evidence_refs": {
       "type": "array",
+      "description": "Cited refs that resolved against the frozen anchors. Refs that failed verification are recorded separately in unverified_refs and never counted as evidence.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "unverified_refs": {
+      "type": "array",
+      "description": "Cited refs that did NOT resolve against the frozen anchors. Present only when at least one ref failed; never silently dropped.",
       "items": {
         "type": "string"
       }
     },
     "rationale": {
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": ["string", "null"]
     }
   }
 }

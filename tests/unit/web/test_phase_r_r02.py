@@ -114,29 +114,47 @@ class R02AtomicVersionTests(unittest.TestCase):
         self.assertNotIn("ESCALATION_RECORDED", kinds)
 
     def test_concurrent_same_version_mutation_applies_once(self):
-        # R-T10: two writers at the same expected_version — at most one CAS
+        # R-T10: two writers at the same expected_version — exactly one CAS
         # wins; the loser gets 409, no duplicated side effects.
+        #
+        # The run is LIVE here (the fake agent keeps appending events), so the
+        # version read before the race can legitimately advance between that
+        # read and the two writes. When it does, BOTH writers correctly get
+        # VERSION_CONFLICT — the CAS is right and the test's "quiescent run"
+        # precondition is what was wrong (observed as [409, 409] under load).
+        # Retry until the race is actually observed at one stable version. A
+        # CAS that can never be won still fails this test, and a run that went
+        # terminal fails it loudly instead of looping.
         self._exchange()
         run_id = self._create_run()
-        status, run_view = self.request("GET", f"/api/v1/runs/{run_id}")
-        version = run_view.get("version", 0)
-        statuses = []
-        barrier = threading.Barrier(2)
+        attempts = []
+        for _ in range(20):
+            _, run_view = self.request("GET", f"/api/v1/runs/{run_id}")
+            version = run_view.get("version", 0)
+            results = []
+            barrier = threading.Barrier(2)
 
-        def writer():
-            barrier.wait()
-            status, _ = self._escalate(run_id, {"reason": "race", "expected_version": version})
-            statuses.append(status)
+            def writer():
+                barrier.wait()
+                results.append(self._escalate(run_id, {"reason": "race", "expected_version": version}))
 
-        threads = [threading.Thread(target=writer) for _ in range(2)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-        self.assertEqual(
-            sorted(statuses), [201, 409],
-            f"both writers applied: {statuses}",
-        )
+            threads = [threading.Thread(target=writer) for _ in range(2)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            statuses = [status for status, _ in results]
+            attempts.append({"version": version, "results": results})
+            if statuses.count(201) > 1:
+                self.fail(f"both writers applied at version {version}: {results}")
+            if sorted(statuses) == [201, 409]:
+                return
+            for status, body in results:
+                self.assertNotEqual(
+                    body.get("code"), "STATE_CONFLICT",
+                    f"the run went terminal before the race could be observed: {results}",
+                )
+        self.fail(f"never observed a won CAS in 20 attempts: {attempts}")
 
     def test_create_key_scope_isolation_between_sessions(self):
         # R-T09: the same create_key from a DIFFERENT session must not replay

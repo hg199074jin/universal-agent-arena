@@ -639,6 +639,67 @@ class ReviewFindingRegressionTests(unittest.TestCase):
         self.assertEqual(candidates, [])
         self.assertEqual(source, "stream_unreadable")
 
+    def test_a_manifest_without_an_event_stream_is_not_reviewable(self):
+        """F10: an absent stream used to let a manifest flag alone authorize review.
+
+        Every real run writes RUN_CREATED at creation, so a manifest with no
+        stream is either damaged or hand-built. Its `eligible: true` is an
+        unbacked claim: no freeze event exists to prove the result was frozen.
+        """
+        from arena.review.evidence import _frozen_eligible_candidates
+
+        run_dir = self._bare()
+        self.assertFalse((run_dir / "events.jsonl").exists())
+        candidates, source = _frozen_eligible_candidates(run_dir)
+        self.assertEqual(candidates, [], "a manifest flag authorized review with no event stream")
+        self.assertEqual(source, "stream_absent")
+
+    def test_a_corrupt_manifest_never_falls_back_to_globbing_every_worker(self):
+        """F10: a truncated/hand-edited manifest used to glob ALL workers.
+
+        The fallback skipped eligibility and freeze entirely, so a broken run
+        directory became a MORE permissive review than an intact one. A
+        directory whose stream proves it was created by a runner must refuse.
+        """
+        from arena.review.evidence import _frozen_eligible_candidates
+        from arena.runtime.events import append
+
+        run_dir = self._bare()
+        append(run_dir / "events.jsonl", "RUN_CREATED", {"x": 1}, idempotency_key="k", run_id="r")
+        (run_dir / "manifest.json").write_text('{"workers": {"w": ')  # truncated
+        candidates, source = _frozen_eligible_candidates(run_dir)
+        self.assertEqual(candidates, [], "a corrupt manifest globbed every worker")
+        self.assertEqual(source, "manifest_corrupt")
+
+    def test_a_manifest_that_cannot_enumerate_workers_is_corrupt(self):
+        """A managed run's manifest must list workers; `{}` cannot be trusted."""
+        from arena.review.evidence import _frozen_eligible_candidates
+        from arena.runtime.events import append
+
+        run_dir = self._bare()
+        append(run_dir / "events.jsonl", "RUN_CREATED", {"x": 1}, idempotency_key="k", run_id="r")
+        (run_dir / "manifest.json").write_text(json.dumps({"run_id": "r", "config": {}}))
+        candidates, source = _frozen_eligible_candidates(run_dir)
+        self.assertEqual(candidates, [])
+        self.assertEqual(source, "manifest_corrupt")
+
+    def test_a_bare_fixture_directory_still_reviews(self):
+        """The compat path stays: a directory with no run authority artifacts.
+
+        Unit fixtures and the historical layout have no stream and no managed
+        manifest. That path is name-ordered and explicitly labelled
+        ``legacy_glob``, so a reader can tell it apart from a real run.
+        """
+        from arena.review.evidence import _frozen_eligible_candidates
+
+        run_dir = self.root / "plain"
+        (run_dir / "workers" / "claude").mkdir(parents=True)
+        (run_dir / "workers" / "claude" / "result.json").write_text(json.dumps({"findings": []}))
+        candidates, source = _frozen_eligible_candidates(run_dir)
+        self.assertEqual(source, "legacy_glob")
+        self.assertEqual([c["slot"] for c in candidates], ["A"])
+        self.assertEqual(candidates[0]["worker_id"], "claude", "the slot is anonymous, the worker id is internal")
+
     def test_supported_without_supporting_refs_never_completes(self):
         from arena.review.evidence import run_review
         from arena.runtime.events import append
@@ -679,6 +740,82 @@ class ReviewFindingRegressionTests(unittest.TestCase):
         report = run_review(run_dir, self.root, strategy="review", evaluator=Ev())
         self.assertFalse(report["completed"])
         self.assertIn("A:F-2", report["evidence_domain"]["unsupported_citations"])
+
+    def test_a_legacy_claim_id_finding_is_actually_reviewed(self):
+        """F17: a legacy-schema finding was snapshotted but never reviewed.
+
+        ``claims._finding_identity`` accepts a legacy ``claim_id`` as the
+        finding's identity (10 §4 compat mapping), so the snapshot and the
+        delivery contain it. The Standard review loop required ``finding_id``
+        and skipped it — the claim was delivered as reviewed content while the
+        Evidence/Domain evaluator never saw it.
+        """
+        from arena.review.evidence import run_review
+        from arena.runtime.events import append
+
+        run_dir = self._bare()
+        (run_dir / "workers" / "w" / "result.json").write_text(json.dumps({"findings": [
+            {"claim_id": "LEGACY-1", "statement": "C02 重复支付 5000",
+             "evidence_refs": [{"anchor_id": "A1"}]},
+        ]}))
+        append(run_dir / "events.jsonl", "RESULT_FROZEN", {"attempt_id": "att-1"},
+               idempotency_key="rf", run_id="r")
+        seen: list[dict] = []
+
+        class Ev:
+            def __call__(self, **kwargs):
+                seen.extend(kwargs.get("claims") or [])
+                return {"claims": []}
+
+        report = run_review(run_dir, self.root, strategy="review", evaluator=Ev())
+        self.assertTrue(seen, "the legacy finding never reached the evaluator")
+        # The legacy id IS the identity in that schema, so it is used verbatim —
+        # and the snapshot must agree on that one name (a second name for the
+        # same claim is how an answer stops matching the claim it is about).
+        self.assertEqual([claim["claim_id"] for claim in seen], ["LEGACY-1"])
+        from arena.review.claims import snapshot_v1
+
+        snapshot = snapshot_v1(run_dir)
+        self.assertEqual(
+            [claim["claim_id"] for claim in snapshot["claims"]], ["LEGACY-1"]
+        )
+        # With no evaluator answer for it, the review is honestly incomplete.
+        self.assertFalse(report["completed"])
+
+    def test_two_separate_approval_notes_are_not_an_enumeration(self):
+        """F18: "two approvals exist somewhere" is not "a list omits C04".
+
+        The enumeration heuristic counted approved contracts across ALL approval
+        anchors. Two independent one-line notes ("C01 审批通过", "C02 审批通过")
+        then made C03/C04/C05 look like omissions from a list — and the risk
+        cited both notes as evidence of the omission. Only a SINGLE document
+        approving >=2 contracts enumerates anything.
+        """
+        from arena.evidence.ingest import ingest_snapshot
+        from arena.manifest import create_run
+        from arena.review.baseline import derive_baseline
+
+        source = self.root / "src-split-notes"
+        source.mkdir(parents=True, exist_ok=True)
+        (source / "ledger.csv").write_text(LEDGER)
+        (source / "contract.md").write_text(CONTRACT)
+        (source / "payment.md").write_text(PAYMENT)
+        # Two SEPARATE approval documents, each approving exactly one contract.
+        (source / "approval-c01.md").write_text("# 审批记录\n\nC01 审批通过。\n")
+        (source / "approval-c02.md").write_text("# 审批记录\n\nC02 审批通过。\n")
+        run = create_run(self.root / "run-split-notes", task_sha256="a" * 64,
+                         workspace_type="Document")
+        run.run_dir.mkdir(parents=True, exist_ok=True)
+        (run.run_dir / "task.md").write_text("# t\n")
+        ingest_snapshot(run.run_dir, source)
+        content = derive_baseline(run.run_dir, rubric=build_rubric("Document"))
+        risk_ids = [risk["risk_id"] for risk in content["risk_hypotheses"]]
+        self.assertNotIn(
+            "R-APPROVAL-C04", risk_ids,
+            "two separate notes were treated as an enumeration that omits C04",
+        )
+        joined = " ".join(content["coverage_limitations"])
+        self.assertIn("C04", joined, "the unaddressed contract must still be reported as a limit")
 
     def _baseline_with_approval(self, approval: str):
         from arena.evidence.ingest import ingest_snapshot

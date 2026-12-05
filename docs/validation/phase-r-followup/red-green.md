@@ -296,3 +296,167 @@ V2 内容哈希 `e48eeeab…`，`previous_sha256 == V1`，X 不在任何 accepte
 -s tests -t .`，226s）；`compileall` scripts+tests OK；`git diff --check` 无空白问题；
 `node --check app.js` OK。既有 R04/R08/bb_remediation/synthesis 夹具按新契约更新（旧夹具用单维
 评分、旧签名 fake、workers glob 哈希——编码的正是被修掉的行为）。
+
+## V4 收尾 / F6·F10·F13–F20：策略语义、失败关闭边界、评审证据（真实业务内容）
+
+第二批实质整改。每条都先让对应测试在**未改源码**时失败（RED 命令与真实输出见下），再改实现，
+再确认同一测试转绿；`git stash` 只回退源码、保留测试，以证明失败来自缺陷而非夹具。
+
+### F6 — winner/fusion 只改标签（10 §5「不能仅改 strategy 标签」）
+
+**RED**：`test_winner_delivers_only_the_winning_slot` —— winner 交付把**所有**候选的 included 主张
+都写进正文；`test_fusion_dedupes_across_candidates` —— 同一主张在四个候选里出现四次，正文出现
+四次；无冻结胜出者时 winner 仍照常交付（`AssertionError: RuntimeError not raised`）。
+
+**GREEN**（`scripts/arena/delivery/synthesis.py`）：
+- `winner`：无冻结 scorecard 胜出槽位即 `RuntimeError DELIVERY_STRATEGY_UNRESOLVED`——winner 不是
+  默认值，而是"必须有一份冻结裁决"的承诺；有胜出者时只保留该槽位主张，其他槽位逐条以
+  `status=excluded` + `note` 说明"belongs to slot X, not the winning slot Y"。
+- `fusion`：`build_claim_groups` 跨槽位去重成组（归一化 subject/period/unit + 陈述相似度 ≥0.6 +
+  anchor 重叠 ≥0.5，且金额不冲突），组内**胜出槽位的副本领衔**，其余记 `corroborated_by` 不再重复列示。
+- `strategy_report` 如实报告：胜出槽位、合并组数、`adds_beyond_winner`。融合相对胜出者无额外贡献时
+  明写"无（融合内容与胜出者相同，如实说明）"；无冻结胜出者时明写"未冻结胜出者，无法比较"——
+  绝不因策略标签而暗示融合有增益。
+- 复核阶段自己确立的主张（`review:NEW-1`）以 `strategy_basis="review_correction"` 随 winner 一同交付：
+  它是修正带来的真实内容，不隶属于任何候选槽位。
+
+**修复过程中发现并修掉的自身缺陷**：首版 F6 补丁（a）把复核新增主张一并排除，会删掉 12 §B 的
+`Y=O2`（C05 6000 vs 上限 5835，超 165）；(b) 没有跨候选去重，融合只是换个标签；(c) 无胜出者时
+winner 照单全收。三者均由上述测试直接暴露。
+
+### F16 — `validate_delivery` 从不复核主张证据（"引用存在≠支持"）
+
+**RED**：`test_a_body_claim_quoting_text_the_anchor_lacks_fails` —— 正文行引用 `A1` 但摘录写
+"Payment is overdue."（anchor 实为"Payment due within 30 days."），校验仍 `valid: True`。
+
+**GREEN**：`validate_delivery` 对每条 included 主张调用 `_evidence_problems`：至少一条证据引用；
+每个 anchor 必须解析；引用摘录必须出现在 `anchor.excerpt_or_value` 中；记录的 `content_hash` 必须与
+anchor 一致；至少一条通过。`synthesis` 侧同步降级：复核未验证证据（`status=unresolved` 或只有
+`rejected_refs` 而无 `evidence_refs`）的主张即便被操作员接受也转 `unresolved`，理由写明
+"the review did not verify this claim's evidence; it is not delivered as a fact"。
+
+### F10 — 候选选择的失败开放边界
+
+**RED**（5 项）：manifest 损坏但目录里有一堆 worker → 全部被当作候选；无 `events.jsonl` 的 run 仍
+被评审；manifest 无法枚举 worker 时按 glob 兜底；等等。
+
+**GREEN**（`scripts/arena/review/evidence.py`）：以 `RUN_CREATED` 事件判定"这个流真的创建过"。
+`manifest_corrupt` 仅在流确实创建过时成立；裸目录（无 `RUN_CREATED`）仍走 `legacy_glob`；
+`stream_absent` / `stream_unreadable` 返回空集合并如实标注来源；每个候选都强制要求 freeze 事件。
+**代价**：两个 V4 夹具原本只靠 manifest 标记就期待可评审，按新契约补上 `RESULT_FROZEN` 事件——
+这正是被修掉的行为。
+
+### F13 — 决策未绑定快照（操作员的"接受"跟着 claim_id 漂移）
+
+**RED**：`test_a_decision_bound_to_another_snapshot_does_not_deliver` —— 对 V1 某主张 accept 后，
+把同 claim_id 的陈述改写并重冻结，交付仍把改写后的内容当作已接受事实。
+
+**GREEN**：`create_decision` 记录 `snapshot_sha256`（经 `review.claims.latest_snapshot` 复算，篡改即抛错）；
+`synthesis` 比对决策快照与当前快照，不一致则该主张 `unresolved` + note
+"the operator decision was made against snapshot … re-decision is required"，绝不沿用。
+
+### F14 — Deep 跑到一半死掉留下僵尸 JUDGING
+
+**RED**：`test_a_deep_run_that_died_mid_review_is_not_left_a_zombie` —— Standard 记录在 Deep 链
+开始**之前**就写了，所以它的存在证明不了 Deep 完成；孤儿探测看到"已有 review"便永不中断，run
+永远停在 JUDGING（freeze 又拒绝不完整的 Deep）。
+
+**GREEN**（`scripts/arena/runner.py`）：`review_depth == "Deep"` 时以 `manifest.review.deep` 是否
+含 `completed` 判定，而非只看 Standard 记录。正向对照
+`test_a_finished_deep_run_is_never_interrupted`：诚实声明 incomplete 的 Deep 是**已交付结果**，
+仍等操作员处理，不得被中断。
+
+### F15 — 未匹配的撤回被静默丢弃
+
+**RED**：`test_an_unmatched_withdrawal_is_recorded_not_silently_dropped` —— 修正要求撤回一个不存在的
+主张，`unmatched_withdrawals` 不存在、无事件、无拒绝理由，看上去像"撤回成功"。
+
+**GREEN**（`scripts/arena/review/deep.py`）：记录 `unmatched_withdrawals`；无匹配时
+`rejected_reason = "CORRECTION_WITHDRAWAL_UNMATCHED"` 并发出专用
+`CORRECTION_UNMATCHED_WITHDRAWAL` 事件（该分支在 `CORRECTION_RECORDED` 之前返回，所以必须单独发）。
+
+### F17 — legacy `claim_id` 主张从未被评审，且被双重识别
+
+**RED**：`test_a_legacy_claim_id_finding_is_actually_reviewed` —— 只带 `claim_id`（无 `finding_id`）的
+finding 在评审侧被跳过；且评审与快照对同一主张给出两个不同 id（`LEGACY-1` vs `A:LEGACY-1`）。
+
+**GREEN**（`scripts/arena/review/evidence.py`）：`_finding_identity` / `_claim_id_for` 委托给
+`claims._finding_identity` / `_canonical_claim_id`，两侧对同一主张永远得到同一 id，并记
+`legacy_claim_id`。
+
+### F18 — 枚举启发式把两份独立批准当成"漏了 C04"
+
+**RED**：`test_two_separate_approval_notes_are_not_an_enumeration` —— 两行独立批准（各批准一份合同）
+被判为"枚举批准清单却漏掉 C04"，凭空造出 3 条假风险（`R-APPROVAL-C03/-C04/-C05`）。
+
+**GREEN**（`scripts/arena/review/baseline.py`）：按来源文件分组批准，只有**同一份文件**批准 ≥2 份
+合同才算枚举，`enumeration_anchors` 也只取这些文件的 anchor。两条独立批准不再互相指控。
+
+### F19 — 一次评审可绑定两个不同候选；契约 schema 形同虚设
+
+**RED**（本批最严重的一类，且此前完全不可见）：
+```
+test_a_review_cannot_be_bound_to_two_different_candidates → AssertionError: ValueError not raised
+   （实测可记录 candidate_hash=AAAA… 且 snapshot_sha256=BBBB… 的评审）
+test_a_recorded_review_satisfies_its_published_schema
+  → SchemaError: $ has additional field: rubric_dimensions
+test_a_production_baseline_satisfies_its_published_schema
+  → SchemaError: $.candidate_hash must be string   （生产 Deep 路径传 None）
+```
+根因是三层叠在一起：`judge_review` 把同一个哈希以两个名字各存一份且分别由调用方传入；两份 schema
+用 `additionalProperties: false` 却漏声明写入器真实产出的字段；而仓库**自己的校验器**
+`arena.schema._validate` 在 `"type": ["string","null"]` 上直接崩溃（`TypeError: unhashable type: 'list'`），
+所以没有任何东西能发现记录与契约已经分叉。
+
+**GREEN**：
+- `judge_review`：`candidate_hash` 与 `snapshot_sha256` 是**同一身份**；两者不一致直接
+  `ValueError`（"a judge review binds ONE candidate"）；记录只存一次（`candidate_hash`）。
+- `scripts/arena/schema.py`：支持类型联合；补 `pattern` / `exclusiveMinimum` / `exclusiveMaximum`
+  （仓库 25 份 schema 里真实用到的另外两个关键字），未知关键字仍然拒绝——实现的是**闭合子集**，
+  没实现的关键字必须报错而不是被静默忽略（否则只校验懂的部分就叫"通过"）。`relative_path`
+  逃逸检查只对**存在的字符串**生效，`null` 不再被误报为逃逸路径。
+- `schemas/judge-review.schema.json` / `baseline.schema.json` / `claim.schema.json` /
+  `decision.schema.json` / `delivery.schema.json` 改为描述**真实产出**的记录：`candidate_hash` 可为
+  null（09 §C 已把候选完整性移出基线）、`decision.snapshot_sha256`（F13 新增）、delivery 的
+  `strategy_report`/`body_claims`/`review_log`/`validation`、claim 的 `amount_decimal`/`evidence_refs`
+  等。`claim.schema.json` 原描述的是**没有任何代码产出**的规格级实体（`evidence_ids`/`amount`）。
+- 新增 `tests/unit/test_contract_schemas.py::EmittedRecordMatchesSchemaTests`：用**生产写入器**
+  造出 claim/baseline/judge-review/decision/delivery 记录，逐条对 published schema 校验；外加
+  `test_every_shipped_schema_is_usable_by_this_validator` 遍历全部 25 份 schema。
+
+**falsifiability 验证**：`git stash push -- schemas/ scripts/arena/review/baseline.py scripts/arena/review/deep.py`
+（保留测试）→ 20 项中 13 项失败；恢复 → 全绿。
+
+### F20 — 非有限值快照导致未捕获 ValueError
+
+**RED**：`test_a_non_finite_snapshot_is_refused_not_a_crash` —— 含 `NaN` 的 snapshot 让
+`json.dumps(..., allow_nan=False)` 抛裸 `ValueError`。
+**GREEN**（`scripts/arena/review/claims.py`）：`load_snapshot` 捕获 `ValueError/TypeError` →
+`ClaimSnapshotError("snapshot v{n} is not canonically hashable (…)")`，是**拒绝**而不是崩溃。
+
+### 顺带修掉的真实测试缺陷：CAS 竞态测试的夹具前提
+
+全量 suite 间歇性出现 `[409, 409] != [201, 409]`（`test_concurrent_same_version_mutation_applies_once`）。
+不是"良性乱序"：`[409, 409]` 意味着**两个写者都没成功**。根因是 `_expected_version` 取事件流最大
+seq，而该 run 的 fake agent 仍在**活跃写入**，GET 到 race 之间版本合法前进，于是两个写者都基于过期
+版本被正确拒绝。CAS 无错，是测试假设了"静止的 run"。
+
+改为重试直到真正观察到同一版本上的竞争：`count(201) > 1` 立刻失败；`STATE_CONFLICT` 立刻失败
+（不空转）；20 次仍未观察到一次成功的 CAS 也失败。**falsifiability 验证**：把 `_check_version`
+的比较改成恒真后，该测试**第一次尝试**即报
+`both writers applied at version 8: [(201, {'version': 1}), (201, {'version': 2})]`——重试没有削弱它。
+连续 8 次单跑 OK。
+
+### F9 — Web 主张面板仍 glob `workers/*/result.json`（显式延后到 V9）
+
+`_claims_payload`（`scripts/arena/web/app.py:737`）仍直接遍历 `workers/*/result.json`，把**未评审**的
+worker findings 当作主张面板内容投影，`app.js:438` 真实消费该端点。这与 10 §4「评审读快照、不 glob
+workers」相冲突。**本轮不修**，理由：该端点属于 V9「证据+交付 Web」切片（claims/preview/review/
+decision/renderEvidence/renderDelivery/export/download 整体交付），单独改这一个端点会让面板
+一半读快照一半读 glob，比现状更危险。**V9 必须以 ClaimSnapshot 为唯一来源并补浏览器实测**。
+记录在此，不作为已完成项。
+
+### 回归
+
+全量 **856 tests / 0 fail / 2 skips**（`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .`，
+229s）。`compileall` scripts+tests OK；`git diff --check` 干净；`node --check app.js` OK。

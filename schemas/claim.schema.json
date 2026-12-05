@@ -1,6 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Universal Agent Arena claim",
+  "title": "Universal Agent Arena claim (ClaimSnapshot row)",
+  "description": "One reviewed claim inside a ClaimSnapshot. This describes the record arena.review.claims actually writes: claim_id is the stable public identity ('<slot>:<finding_id>', or the legacy claim_id verbatim), evidence_refs are the resolved anchors with their verification status, and status follows the review lifecycle. The earlier spec-level shape (evidence_ids/counter_evidence_ids/amount) described no emitted record and was never checkable.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -9,24 +10,111 @@
     "kind",
     "subject",
     "period",
-    "amount",
-    "unit",
-    "evidence_ids",
-    "counter_evidence_ids",
+    "amount_decimal",
+    "currency",
+    "evidence_refs",
+    "rejected_refs",
+    "unresolved_refs",
     "limitations",
-    "status"
+    "status",
+    "public_slot",
+    "source_finding_id"
   ],
   "properties": {
-    "claim_id": {"type": "string"},
-    "statement": {"type": "string"},
-    "kind": {"type": "string", "enum": ["fact", "inference", "risk"]},
-    "subject": {"type": "string"},
-    "period": {"type": ["string", "null"]},
-    "amount": {"type": ["number", "null"]},
-    "unit": {"type": ["string", "null"]},
-    "evidence_ids": {"type": "array", "items": {"type": "string"}},
-    "counter_evidence_ids": {"type": "array", "items": {"type": "string"}},
-    "limitations": {"type": "array", "items": {"type": "string"}},
-    "status": {"type": "string", "enum": ["supported", "contested", "unresolved", "rejected"]}
+    "claim_id": {
+      "type": "string",
+      "description": "Stable identity: '<public_slot>:<finding_id>', or the legacy claim_id used verbatim when the finding only has one (F17)."
+    },
+    "legacy_claim_id": {
+      "type": ["string", "null"],
+      "description": "The worker's original claim_id when it differs from the canonical identity; null when the finding carried no claim_id."
+    },
+    "source_finding_id": {
+      "type": ["string", "null"]
+    },
+    "public_slot": {
+      "type": "string",
+      "description": "The anonymous candidate slot the claim came from."
+    },
+    "statement": {
+      "type": "string"
+    },
+    "kind": {
+      "type": ["string", "null"],
+      "enum": ["fact", "inference", "risk", null]
+    },
+    "subject": {
+      "type": ["string", "null"]
+    },
+    "period": {
+      "type": ["string", "null"]
+    },
+    "amount_decimal": {
+      "type": ["string", "null"],
+      "description": "Money as an exact decimal string. Never a float: a rounded amount cannot be re-checked against its source row."
+    },
+    "currency": {
+      "type": ["string", "null"]
+    },
+    "confidence": {
+      "type": ["string", "number", "null"]
+    },
+    "severity": {
+      "type": ["string", "null"]
+    },
+    "recommendation": {
+      "type": ["string", "null"]
+    },
+    "evidence_refs": {
+      "type": "array",
+      "description": "Cited anchors, each with the deterministic check that resolved it. An empty list means the claim carries no evidence — it cannot then be delivered as a fact (F16).",
+      "items": {
+        "type": "object",
+        "required": ["anchor_id"],
+        "properties": {
+          "anchor_id": {"type": "string"},
+          "file_id": {"type": ["string", "null"]},
+          "relative_path": {"type": ["string", "null"]},
+          "excerpt": {"type": ["string", "null"]},
+          "content_hash": {"type": ["string", "null"]},
+          "check_id": {"type": ["string", "null"]},
+          "check_status": {"type": ["string", "null"]},
+          "locator": {"type": ["object", "null"]},
+          "locator_type": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "rejected_refs": {
+      "type": "array",
+      "description": "Cited anchors that failed verification. Recorded, never silently dropped, and never counted as evidence.",
+      "items": {"type": "object"}
+    },
+    "unresolved_refs": {
+      "type": "array",
+      "description": "Cited anchors that could not be resolved at all.",
+      "items": {"type": "object"}
+    },
+    "check_ids": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "limitations": {
+      "type": "array",
+      "items": {"type": "string"}
+    },
+    "status": {
+      "type": "string",
+      "enum": ["proposed", "accepted", "withdrawn", "unresolved"],
+      "description": "The review lifecycle: proposed on capture, accepted when verified, withdrawn by a correction, unresolved when the review could not verify it."
+    },
+    "input_snapshot_hash": {
+      "type": "string"
+    },
+    "baseline_hash": {
+      "type": "string"
+    },
+    "rubric_hash": {
+      "type": "string"
+    }
   }
 }

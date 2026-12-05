@@ -728,12 +728,25 @@ def _review_recorded(run: Run) -> bool:
     to its end. It does NOT mean the review passed — ``completed: false`` is a
     legitimate delivered outcome (no evaluator configured, uncovered claims),
     and treating it as a crash would mislabel a finished run as INTERRUPTED.
+
+    F14: for a Deep run the Standard record is written BEFORE the Deep chain
+    starts, so its presence says nothing about whether Deep finished. A runner
+    that died mid-Deep therefore left a zombie in JUDGING that the orphan probe
+    considered healthy — it would sit there forever, unfreezable (freeze refuses
+    an incomplete Deep) and un-interruptible. A Deep run counts as recorded only
+    once the manifest carries the Deep outcome, which is written after the chain
+    returns (or records its honest INCOMPLETE).
     """
     try:
         report = json.loads((run.run_dir / "review" / "report.json").read_text())
     except (OSError, ValueError, RecursionError):
         return False
-    return isinstance(report, dict)
+    if not isinstance(report, dict):
+        return False
+    if run.manifest.get("review_depth") == "Deep":
+        deep = (run.manifest.get("review") or {}).get("deep")
+        return isinstance(deep, dict) and "completed" in deep
+    return True
 
 
 

@@ -71,6 +71,176 @@ class ContractSchemaTests(unittest.TestCase):
             schema = self._schema(name)
             self.assertTrue(schema.get("required"))
 
+    def test_every_shipped_schema_is_usable_by_this_validator(self):
+        """F19: a schema the repo's own validator cannot walk is not a contract.
+
+        ``judge-review.schema.json`` used ``"type": ["string", "null"]`` while
+        ``arena.schema._validate`` assumed a bare type string, so the validator
+        crashed on the repo's own contract. Nothing enforced these files, which
+        is how records drifted away from them unnoticed.
+        """
+        from arena.schema import _check_keywords
+
+        for path in sorted(SCHEMA_DIR.glob("*.json")):
+            with self.subTest(schema=path.name):
+                schema = json.loads(path.read_text())
+                _check_keywords(schema, "$")
+                # A union must be a non-empty list of known type names; the
+                # validator rejects anything else, so prove it accepts this one.
+                self._assert_types_are_known(schema, "$")
+
+    def _assert_types_are_known(self, node, path):
+        from arena.schema import _TYPE_CHECKS
+
+        if not isinstance(node, dict):
+            return
+        declared = node.get("type")
+        if declared is not None:
+            names = declared if isinstance(declared, list) else [declared]
+            self.assertTrue(names, f"{path} declares an empty type union")
+            for name in names:
+                self.assertIn(name, _TYPE_CHECKS, f"{path} declares an unknown type {name!r}")
+        for key, child in (node.get("properties") or {}).items():
+            self._assert_types_are_known(child, f"{path}.properties.{key}")
+        if "items" in node:
+            self._assert_types_are_known(node["items"], f"{path}.items")
+
+
+class EmittedRecordMatchesSchemaTests(unittest.TestCase):
+    """F19: the schemas must describe the records the code actually writes.
+
+    Every schema in ``schemas/`` was unenforceable — the validator crashed on
+    a type union, so nothing ever compared a record to its contract. Records
+    drifted for months: ``baseline`` required a string candidate_hash that
+    production sets to null, ``judge-review`` forbade six fields its writer
+    emitted, ``decision`` and ``delivery`` omitted fields added later. This
+    test writes real records through the production producers and validates
+    each against its published schema, so the drift cannot silently return.
+    """
+
+    def _schema(self, name):
+        return json.loads((SCHEMA_DIR / name).read_text())
+
+    def _run_with_claim(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        run_dir = Path(tmp.name) / "run"
+        run_dir.mkdir(parents=True)
+        (run_dir / "evidence").mkdir()
+        (run_dir / "evidence" / "anchors.json").write_text(json.dumps({
+            "A1": {
+                "anchor_id": "A1",
+                "file_id": "F1",
+                "content_hash": "1" * 64,
+                "excerpt_or_value": "Payment due within 30 days.",
+                "locator_payload": {"path": "notes.md", "kind": "md"},
+            }
+        }))
+        workers = run_dir / "workers" / "claude"
+        workers.mkdir(parents=True)
+        (workers / "result.json").write_text(json.dumps({"findings": [
+            {
+                "claim_id": "c1",
+                "statement": "Payment is due within 30 days.",
+                "evidence_refs": [
+                    {"anchor_id": "A1", "excerpt_or_value": "Payment due within 30 days."}
+                ],
+                "kind": "fact",
+            },
+            {"finding_id": "F-2", "statement": "An unsupported reading.", "evidence_refs": []},
+        ]}))
+        judge = run_dir / "judge"
+        judge.mkdir()
+        (judge / "verdict.md").write_text("# Verdict\n")
+        (judge / "scorecard.json").write_text(json.dumps({"winner_slot": "A"}))
+        return run_dir
+
+    @staticmethod
+    def _evidenced_claim(snapshot):
+        """The claim that carries a resolving anchor.
+
+        Claims are ordered by id, and the fixture's unsupported claim sorts
+        first, so selecting by position would ask for a delivery of a claim
+        that legitimately cannot be delivered (F16).
+        """
+        return next(claim for claim in snapshot["claims"] if claim["evidence_refs"])
+
+    def test_a_frozen_claim_satisfies_the_claim_schema(self):
+        from arena.review.claims import snapshot_v1
+        from arena.schema import _validate
+
+        snapshot = snapshot_v1(self._run_with_claim())
+        self.assertTrue(snapshot["claims"])
+        schema = self._schema("claim.schema.json")
+        for claim in snapshot["claims"]:
+            with self.subTest(claim=claim["claim_id"]):
+                _validate(claim, schema, "$")
+
+    def test_a_production_baseline_satisfies_the_baseline_schema(self):
+        from arena.review.baseline import freeze_baseline
+        from arena.review.rubric import build_rubric
+        from arena.schema import _validate
+
+        run_dir = self._run_with_claim()
+        record = freeze_baseline(run_dir, rubric=build_rubric("Document"))
+        _validate(record, self._schema("baseline.schema.json"), "$")
+
+    def test_a_recorded_judge_review_satisfies_the_judge_review_schema(self):
+        from arena.review.baseline import freeze_baseline, judge_review
+        from arena.review.rubric import build_rubric
+        from arena.schema import _validate
+
+        run_dir = self._run_with_claim()
+        freeze_baseline(run_dir, rubric=build_rubric("Document"))
+        scored = judge_review(
+            run_dir, role="rule", order_seed=1, candidate_hash="c" * 64,
+            scores={"accuracy": 80, "completeness": 70, "evidence": 75,
+                    "safety": 90, "clarity": 85},
+            score_source="test_fixture",
+        )
+        unscored = judge_review(run_dir, role="red_team", order_seed=2, candidate_hash="c" * 64)
+        schema = self._schema("judge-review.schema.json")
+        _validate(scored, schema, "$")
+        _validate(unscored, schema, "$")
+
+    def test_an_operator_decision_satisfies_the_decision_schema(self):
+        from arena.delivery.version import RunContext, create_decision
+        from arena.review.claims import snapshot_v1
+        from arena.schema import _validate
+
+        run_dir = self._run_with_claim()
+        snapshot = snapshot_v1(run_dir)
+        decision = create_decision(
+            RunContext(run_dir),
+            claim_id=self._evidenced_claim(snapshot)["claim_id"],
+            decision_type="accept",
+            reason="the citation supports the claim",
+        )
+        _validate(decision, self._schema("decision.schema.json"), "$")
+
+    def test_a_delivery_satisfies_the_delivery_schema_for_both_strategies(self):
+        from arena.delivery.synthesis import build_delivery
+        from arena.delivery.version import RunContext, create_decision
+        from arena.review.claims import snapshot_v1
+        from arena.schema import _validate
+
+        run_dir = self._run_with_claim()
+        snapshot = snapshot_v1(run_dir)
+        context = RunContext(run_dir)
+        create_decision(
+            context,
+            claim_id=self._evidenced_claim(snapshot)["claim_id"],
+            decision_type="accept",
+            reason="the citation supports the claim",
+        )
+        schema = self._schema("delivery.schema.json")
+        for index, strategy in enumerate(("winner", "fusion")):
+            with self.subTest(strategy=strategy):
+                delivery = build_delivery(
+                    context, delivery_id=f"d{index}", delivery_strategy=strategy
+                )
+                _validate(delivery, schema, "$")
+
     def test_apply_and_export_schemas(self):
         for name in ("apply-plan.schema.json", "apply-approval.schema.json", "export-record.schema.json"):
             schema = self._schema(name)

@@ -23,10 +23,13 @@ SUPPORTED_KEYWORDS = {
     "additionalProperties",
     "minimum",
     "maximum",
+    "exclusiveMinimum",
+    "exclusiveMaximum",
     "minItems",
     "maxItems",
     "maxBytes",
     "maxProperties",
+    "pattern",
 }
 
 
@@ -72,21 +75,33 @@ def validate_worker_result(result: Any, schema: dict[str, Any]) -> None:
             _validate_relative_path(item)
 
 
+_TYPE_CHECKS = {
+    "object": lambda item: isinstance(item, dict),
+    "array": lambda item: isinstance(item, list),
+    "string": lambda item: isinstance(item, str),
+    "number": lambda item: isinstance(item, (int, float)) and not isinstance(item, bool),
+    "integer": lambda item: isinstance(item, int) and not isinstance(item, bool),
+    "boolean": lambda item: isinstance(item, bool),
+    "null": lambda item: item is None,
+}
+
+
 def _validate(value: Any, schema: dict[str, Any], path: str) -> None:
     expected = schema.get("type")
     if expected:
-        checks = {
-            "object": lambda item: isinstance(item, dict),
-            "array": lambda item: isinstance(item, list),
-            "string": lambda item: isinstance(item, str),
-            "number": lambda item: isinstance(item, (int, float)) and not isinstance(item, bool),
-            "integer": lambda item: isinstance(item, int) and not isinstance(item, bool),
-            "boolean": lambda item: isinstance(item, bool),
-            "null": lambda item: item is None,
-        }
-        if expected not in checks:
-            raise SchemaError(f"unsupported type at {path}: {expected}")
-        if not checks[expected](value):
+        # JSON Schema allows a UNION of types ("type": ["string", "null"]).
+        # The shipped contract schemas use it (judge-review.rubric_hash), so a
+        # validator that only accepts a bare string crashes on the repo's own
+        # contracts — the schema was unenforceable and nothing noticed.
+        alternatives = expected if isinstance(expected, list) else [expected]
+        if not alternatives:
+            raise SchemaError(f"empty type union at {path}")
+        unknown = [name for name in alternatives if name not in _TYPE_CHECKS]
+        if unknown:
+            raise SchemaError(
+                f"unsupported type at {path}: {unknown[0] if len(unknown) == 1 else unknown}"
+            )
+        if not any(_TYPE_CHECKS[name](value) for name in alternatives):
             raise SchemaError(f"{path} must be {expected}")
     if "const" in schema and value != schema["const"]:
         raise SchemaError(f"{path} must equal {schema['const']!r}")
@@ -97,9 +112,20 @@ def _validate(value: Any, schema: dict[str, Any], path: str) -> None:
             raise SchemaError(f"{path} must be >= {schema['minimum']}")
         if "maximum" in schema and value > schema["maximum"]:
             raise SchemaError(f"{path} must be <= {schema['maximum']}")
+        if "exclusiveMinimum" in schema and value <= schema["exclusiveMinimum"]:
+            raise SchemaError(f"{path} must be > {schema['exclusiveMinimum']}")
+        if "exclusiveMaximum" in schema and value >= schema["exclusiveMaximum"]:
+            raise SchemaError(f"{path} must be < {schema['exclusiveMaximum']}")
     if isinstance(value, str):
         if "maxBytes" in schema and len(value.encode("utf-8")) > schema["maxBytes"]:
             raise SchemaError(f"{path} exceeds maxBytes {schema['maxBytes']}")
+        if "pattern" in schema:
+            try:
+                matched = re.search(schema["pattern"], value)
+            except re.error as exc:
+                raise SchemaError(f"invalid pattern at {path}: {exc}") from exc
+            if matched is None:
+                raise SchemaError(f"{path} does not match pattern {schema['pattern']!r}")
     if isinstance(value, list):
         if "minItems" in schema and len(value) < schema["minItems"]:
             raise SchemaError(f"{path} must contain at least {schema['minItems']} items")
@@ -121,5 +147,12 @@ def _validate(value: Any, schema: dict[str, Any], path: str) -> None:
                 _validate(child, properties[key], f"{path}.{key}")
             elif additional is False:
                 raise SchemaError(f"{path} has additional field: {key}")
-        if "relative_path" in properties and "relative_path" in value:
+        if (
+            "relative_path" in properties
+            and isinstance(value.get("relative_path"), str)
+        ):
+            # Path-escape checking is a worker-result guard. Other contracts
+            # carry an optional relative_path (a claim's anchor may be null),
+            # so only a present STRING is checked — a null stays null rather
+            # than being reported as an escaping path.
             _validate_relative_path(value["relative_path"])

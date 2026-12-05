@@ -159,6 +159,13 @@ def _claim_note_text(claim: dict) -> str:
         parts.append(str(item))
     if claim.get("recommendation"):
         parts.append(str(claim["recommendation"]))
+    if claim.get("corroborated_by"):
+        # Fusion merged the same claim from other candidates into this row; the
+        # corroboration must be visible in every format, not only in the JSON.
+        parts.append(
+            "其他候选相同主张(已合并): "
+            + "、".join(str(slot) for slot in claim["corroborated_by"])
+        )
     decision = claim.get("decision") or {}
     if isinstance(decision, dict) and decision.get("reason"):
         parts.append(f"复核理由: {decision['reason']}")

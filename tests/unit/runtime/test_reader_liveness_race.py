@@ -89,6 +89,53 @@ class ReaderLivenessRaceTests(unittest.TestCase):
         ]
         self.assertFalse([event for event in events if event.get("to") == "INTERRUPTED"])
 
+    def test_a_deep_run_that_died_mid_review_is_not_left_a_zombie(self):
+        """F14: a Deep producer that died inside the chain left a zombie JUDGING.
+
+        The Standard review record is written BEFORE the Deep chain starts, so
+        its presence proved nothing about Deep. The run sat in JUDGING forever:
+        freeze refuses an incomplete Deep, and the orphan probe saw a "recorded"
+        review so it never interrupted. It must be recognised as orphaned.
+        """
+        run = self._run_at("PREFLIGHT", "INPUT_FROZEN", "QUEUED", "RUNNING")
+        for state in ("CANDIDATES_FROZEN", "VERIFYING", "JUDGING"):
+            transition_run(run, state)
+        run.manifest["strategy"] = "review"
+        run.manifest["review_depth"] = "Deep"
+        run.manifest.setdefault("review", {})["completed"] = True  # Standard finished
+        run.save_manifest()
+        # The Standard review record exists — but Deep never wrote its outcome.
+        review_dir = run.run_dir / "review"
+        review_dir.mkdir(parents=True, exist_ok=True)
+        (review_dir / "report.json").write_text(json.dumps({"completed": True}))
+        self.assertNotIn("deep", run.manifest["review"])
+        self._dead_runner(run)
+
+        status = status_run(self.root, run.manifest["run_id"])
+        self.assertEqual(
+            status["state"], "INTERRUPTED",
+            "a Deep run whose producer died inside the chain was left in JUDGING",
+        )
+
+    def test_a_finished_deep_run_is_never_interrupted(self):
+        """The F14 guard must not interrupt a Deep run that really finished."""
+        run = self._run_at("PREFLIGHT", "INPUT_FROZEN", "QUEUED", "RUNNING")
+        for state in ("CANDIDATES_FROZEN", "VERIFYING", "JUDGING"):
+            transition_run(run, state)
+        run.manifest["strategy"] = "review"
+        run.manifest["review_depth"] = "Deep"
+        run.manifest["review"] = {"completed": True, "deep": {"completed": False, "incomplete": True}}
+        run.save_manifest()
+        review_dir = run.run_dir / "review"
+        review_dir.mkdir(parents=True, exist_ok=True)
+        (review_dir / "report.json").write_text(json.dumps({"completed": True}))
+        self._dead_runner(run)
+
+        status = status_run(self.root, run.manifest["run_id"])
+        # An honestly INCOMPLETE Deep is a delivered outcome: the run waits for
+        # the operator (who may re-run or freeze with the incompleteness visible).
+        self.assertEqual(status["state"], "JUDGING")
+
     def test_operator_gate_state_in_the_view_is_never_interrupted(self):
         """AWAITING_JUDGE / AWAITING_INTEGRATION are operator-facing COMPAT
         states: they are not valid edges of the run machine, so the DERIVED

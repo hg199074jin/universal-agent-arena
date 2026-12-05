@@ -254,8 +254,10 @@ def run_deep_review(
                 run_dir,
                 role=role,
                 order_seed=len(report.judges) + 1,
+                # F19: ONE candidate identity. The reviewed snapshot hash IS the
+                # candidate hash; passing it under a second name let a record be
+                # bound to two candidates at once.
                 candidate_hash=corrected_hash,
-                snapshot_sha256=corrected_hash,
                 scores=outcome.get("scores") or None,
                 score_source=outcome.get("score_source"),
                 rubric_hash=report.baseline.get("rubric_hash"),
@@ -611,6 +613,7 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         "action": "none",
         "withdrawn_claims": [],
         "withdrawn_claim_ids": [],
+        "unmatched_withdrawals": [],
         "accepted_new_claims": [],
         "refused_new_claims": [],
         "verification_refused": [],
@@ -677,6 +680,7 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
     # the same wrong claim survives in the report under another slot).
     withdrawn_statements: list[str] = []
     withdrawn_ids: list[str] = []
+    unmatched_withdrawals: list[str] = []
     for named in outcome.get("withdrawn_claims") or []:
         if not isinstance(named, str):
             continue
@@ -684,6 +688,13 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         if not matched and named in _all_claim_ids(snapshot):
             matched = [named]
         if not matched:
+            # F15: a name that resolves to no claim used to be dropped in
+            # silence, so a correction could "withdraw" a statement that was
+            # never in the snapshot and the report would look like the
+            # withdrawal succeeded. Record it: the reader must see that the
+            # correction asked for something the reviewed set cannot honour.
+            if named not in unmatched_withdrawals:
+                unmatched_withdrawals.append(named)
             continue
         for claim_id in matched:
             if claim_id not in withdrawn_ids:
@@ -691,6 +702,8 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         statement = named if named in statements else (_statement_of(snapshot, matched[0]) or matched[0])
         if statement not in withdrawn_statements:
             withdrawn_statements.append(statement)
+    if unmatched_withdrawals:
+        correction["unmatched_withdrawals"] = unmatched_withdrawals
     candidates: list[dict] = []
     for claim in outcome.get("new_claims") or []:
         if not isinstance(claim, dict):
@@ -797,7 +810,33 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
                 )
     if not withdrawn_ids and not correction["accepted_new_claims"]:
         correction["action"] = "none"
-        correction["rejected_reason"] = "CORRECTION_NO_NEW_EVIDENCE"
+        # F15: a correction that named only un-matched withdrawals and added
+        # nothing did NOT "find no new evidence" — it asked to retract something
+        # the reviewed set does not contain. The reason has to say which, and
+        # the request has to survive in the event stream (a reader of the
+        # correction record alone would see "nothing happened").
+        correction["rejected_reason"] = (
+            "CORRECTION_WITHDRAWAL_UNMATCHED"
+            if correction["unmatched_withdrawals"] else
+            "CORRECTION_NO_NEW_EVIDENCE"
+        )
+        if correction["unmatched_withdrawals"]:
+            from ..runtime.events import append as _append_unmatched
+
+            _append_unmatched(
+                run_dir / "events.jsonl",
+                "CORRECTION_UNMATCHED_WITHDRAWAL",
+                {
+                    "snapshot_v1_sha256": correction["snapshot_v1_sha256"],
+                    "unmatched_withdrawals": correction["unmatched_withdrawals"],
+                },
+                idempotency_key=(
+                    f"correction-unmatched:{run_dir.name}:"
+                    f"{correction['snapshot_v1_sha256']}"
+                ),
+                stream_id=run_dir.name,
+                run_id=run_dir.name,
+            )
         _persist_correction(run_dir, correction, report)
         return correction, None
     correction["action"] = action if action != "none" else ("withdraw" if withdrawn_ids else "revise")
@@ -817,6 +856,7 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
             "snapshot_v2_sha256": correction["snapshot_v2_sha256"],
             "action": correction["action"],
             "withdrawn_claims": correction["withdrawn_claim_ids"],
+            "unmatched_withdrawals": correction["unmatched_withdrawals"],
             "accepted_new_claims": len(correction["accepted_new_claims"]),
             "refused_new_claims": len(correction["refused_new_claims"]),
             "verification_refused": len(correction["verification_refused"]),
@@ -862,6 +902,22 @@ def _all_claim_ids(snapshot: dict) -> set[str]:
         claim["claim_id"] for claim in snapshot.get("claims") or []
         if isinstance(claim.get("claim_id"), str)
     }
+
+
+def _claim_ids_for_positions(snapshot: dict, positions: list[Any]) -> list[str]:
+    """Every claim id asserting one of these positions.
+
+    A dispute is raised over a POSITION, which several candidates can assert
+    (12 §B: B/C/D repeat the wrong claim). The verdict therefore governs every
+    copy, so a downstream consumer can retire all of them.
+    """
+    _, ids_by_statement = _snapshot_index(snapshot)
+    found: list[str] = []
+    for position in positions:
+        for claim_id in ids_by_statement.get(str(position)) or []:
+            if claim_id not in found:
+                found.append(claim_id)
+    return found
 
 
 def _statement_of(snapshot: dict, claim_id: str) -> str | None:
@@ -961,7 +1017,10 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors, *, sn
                     if isinstance(decision, dict) and isinstance(decision.get("dispute_id"), str):
                         decisions[decision["dispute_id"]] = decision
     for dispute in report.disputes:
-        decision = decisions.get(dispute["dispute_id"]) or decisions.get("*")
+        # 10 §4 "禁 wildcard": every dispute needs its OWN verdict. A single
+        # catch-all answer would let one resolution silently decide unrelated
+        # disputes the chief never actually considered.
+        decision = decisions.get(dispute["dispute_id"])
         resolution = "unresolved"
         reason = skip_reason or "no chief verdict for this dispute - unresolved (never fabricated)"
         refs: list[str] = []
@@ -992,5 +1051,11 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors, *, sn
             resolution=resolution,
             reason=reason,
             evidence_refs=refs or None,
+            # F8: bind WHICH claims this verdict governs and WHICH snapshot it
+            # was decided against, so a `rejected` verdict can actually retire a
+            # claim downstream ("拒绝项不得复活") and cannot be applied to a
+            # snapshot the chief never saw.
+            claim_ids=_claim_ids_for_positions(snapshot, dispute.get("positions") or []),
+            snapshot_sha256=(snapshot or {}).get("snapshot_sha256"),
         )
     _persist_challenge_records(run_dir, report)

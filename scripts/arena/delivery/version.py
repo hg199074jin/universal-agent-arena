@@ -101,6 +101,21 @@ class RunContext:
         return json.loads((self.run_dir / "manifest.json").read_text())
 
 
+def _reviewed_snapshot_hash(run_dir: Path) -> str | None:
+    """The reviewed ClaimSnapshot hash at decision time (F13), or None.
+
+    Read through ``load_snapshot`` (which proves the content hash) rather than
+    by reading the file directly: binding a decision to an unproven hash would
+    let a tampered snapshot inherit the operator's approval. A tampered
+    snapshot raises out of here — the caller must not record a decision against
+    content that cannot be verified.
+    """
+    from ..review.claims import latest_snapshot
+
+    snapshot = latest_snapshot(run_dir)
+    return (snapshot or {}).get("snapshot_sha256") or None
+
+
 def create_decision(
     context: RunContext,
     *,
@@ -111,7 +126,16 @@ def create_decision(
     base_version: int | None = None,
     source_hashes: list[str] | None = None,
 ) -> dict:
-    """Record one operator decision; base_version guards against stale writes."""
+    """Record one operator decision; base_version guards against stale writes.
+
+    F13: the decision binds the ClaimSnapshot it was made against. Without it a
+    decision silently follows the claim ID onto DIFFERENT content — a re-review
+    that rewrites the statement, amount or evidence of the same id would ship
+    the operator's "accept" for text they never saw. ``snapshot_sha256`` is read
+    from the reviewed snapshot at decision time; when no snapshot exists the
+    field is null and the delivery treats the decision as unbound (it must then
+    re-prove the claim rather than assume it was approved as delivered).
+    """
     if decision_type not in VALID_DECISION_TYPES:
         raise DecisionError(f"invalid decision_type: {decision_type}")
     previous = [item for item in context.load_decisions() if item.get("claim_id") == claim_id]
@@ -148,6 +172,10 @@ def create_decision(
         "reason": reason,
         "previous_id": previous[-1]["decision_id"] if previous else None,
         "source_hashes": source_hashes or [],
+        # F13: the reviewed claim set this decision was made against. Read
+        # through load_snapshot so a tampered snapshot cannot be bound; a
+        # tampered snapshot raises rather than being silently ignored.
+        "snapshot_sha256": _reviewed_snapshot_hash(context.run_dir),
         "timestamp": _utc_now(),
     }
     with context.decisions_path.open("a", encoding="utf-8") as handle:

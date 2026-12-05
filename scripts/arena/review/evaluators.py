@@ -59,8 +59,8 @@ JUDGE_SCHEMA_HINT = (
     "business fact survives into the report. withdrawing an error needs no new ref. "
     "chief: {resolutions:[{dispute_id, resolution:'accepted'|'rejected'|'amended'|'unresolved', "
     "reason, evidence_refs:[anchor_id], minority_opinion?}]} — decide on verifiable anchors, never "
-    "by counting judge votes; cite the anchors that decide each dispute; dispute_id '*' applies "
-    "one verdict to every listed dispute."
+    "by counting judge votes; cite the anchors that decide each dispute. Return ONE resolution per "
+    "listed dispute_id; a catch-all '*' is not accepted."
 )
 
 

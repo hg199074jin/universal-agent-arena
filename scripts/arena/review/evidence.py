@@ -48,16 +48,58 @@ def review_required(strategy: str) -> bool:
     return strategy in {"review", "debate"}
 
 
+def _stream_was_created(stream: Path) -> bool:
+    """True when an event stream exists AND was opened by a runner.
+
+    ``create_run`` always writes ``RUN_CREATED`` before any work starts, so its
+    presence is what distinguishes a managed run from a bare fixture directory
+    that happens to hold a manifest-shaped file. Reading it (rather than merely
+    checking that the file exists) means a truncated stream cannot be mistaken
+    for a run's authority record either.
+    """
+    if not stream.exists():
+        return False
+    from ..runtime.events import replay
+
+    try:
+        return any(record.event.get("kind") == "RUN_CREATED" for record in replay(stream))
+    except Exception:
+        return True  # unreadable stream: it exists, so treat the directory as a run
+
+
 def _frozen_eligible_candidates(run_dir: Path) -> tuple[list[dict], str]:
     """Only eligible, FROZEN candidates may enter a review.
 
-    Returns ``(candidates, source)`` where source is ``manifest`` in production
-    and ``legacy_glob`` for a bare fixture directory without a manifest. The
-    source is reported so a reader can tell which contract was applied.
+    Returns ``(candidates, source)``. ``source`` is the contract actually
+    applied, so a reader can tell why a run reviewed nothing:
+
+    * ``manifest`` — a real run: manifest + event stream agree on the frozen
+      attempt of every candidate.
+    * ``legacy_glob`` — a BARE fixture directory (no manifest, no event stream,
+      no public status): nothing claims to be a run, so name-ordered slots are
+      assigned to the result files that exist.
+    * ``manifest_corrupt`` / ``stream_absent`` / ``stream_unreadable`` — the
+      directory claims to be a run but its authority artifacts are missing or
+      broken; NO candidate is reviewed.
+
+    F10: both fallbacks used to be fail-OPEN. A corrupt (or truncated, or
+    hand-edited) manifest fell through to globbing ``workers/*/result.json``
+    with no eligibility or freeze check at all, and an absent ``events.jsonl``
+    let a manifest boolean alone authorize review. A run directory that has
+    lost its authority artifacts is broken; it must not silently become a
+    more permissive review than an intact one.
     """
-    manifest = _load_json(run_dir / "manifest.json")
+    manifest_path = run_dir / "manifest.json"
     workers_dir = run_dir / "workers"
+    stream = run_dir / "events.jsonl"
+    manifest = _load_json(manifest_path)
+    managed_run = _stream_was_created(stream)
     if not isinstance(manifest, dict) or not isinstance(manifest.get("workers"), dict):
+        if managed_run:
+            # The event stream says a runner created this run, but the manifest
+            # cannot enumerate its workers: never fall back to an unfiltered
+            # glob (that would review ineligible and unfrozen candidates).
+            return [], "manifest_corrupt"
         candidates = []
         if workers_dir.exists():
             # The slot is the ANONYMIZED identity the review and every model
@@ -77,24 +119,22 @@ def _frozen_eligible_candidates(run_dir: Path) -> tuple[list[dict], str]:
         return candidates, "legacy_glob"
 
     frozen_attempts: set[str] = set()
-    stream = run_dir / "events.jsonl"
-    stream_state = "absent"
-    if stream.exists():
-        from ..runtime.events import replay
+    if not stream.exists():
+        # F10: every real run gets its stream at creation (create_initial_event).
+        # A manifest without one cannot prove any result was frozen, so its
+        # eligibility flags are unbacked claims.
+        return [], "stream_absent"
+    from ..runtime.events import replay
 
-        try:
-            for record in replay(stream):
-                if record.event.get("kind") == "RESULT_FROZEN":
-                    frozen_attempts.add(str(record.payload.get("attempt_id")))
-            stream_state = "ok"
-        except Exception:
-            # F-R01 (independent review finding): an UNREADABLE stream is not
-            # evidence that results were frozen. Treating it as "no freeze
-            # events, so trust the manifest flag" is fail-OPEN — a candidate
-            # whose freeze was never proven could be reviewed. Refuse instead.
-            frozen_attempts = set()
-            stream_state = "unreadable"
-    if stream_state == "unreadable":
+    try:
+        for record in replay(stream):
+            if record.event.get("kind") == "RESULT_FROZEN":
+                frozen_attempts.add(str(record.payload.get("attempt_id")))
+    except Exception:
+        # F-R01 (independent review finding): an UNREADABLE stream is not
+        # evidence that results were frozen. Treating it as "no freeze
+        # events, so trust the manifest flag" is fail-OPEN — a candidate
+        # whose freeze was never proven could be reviewed. Refuse instead.
         return [], "stream_unreadable"
     progress_map = _load_json(run_dir / "progress-map.json")
     slot_by_worker = {
@@ -105,12 +145,12 @@ def _frozen_eligible_candidates(run_dir: Path) -> tuple[list[dict], str]:
         if not isinstance(worker, dict) or not worker.get("eligible"):
             continue
         attempt_id = worker.get("current_attempt_id")
-        # A manifest flag alone is not "frozen": when the stream exists it must
-        # carry RESULT_FROZEN for THIS attempt. A worker with no attempt id, or
-        # an attempt with no freeze event, is never reviewed (fail closed).
+        # A manifest flag alone is not "frozen": the stream must carry
+        # RESULT_FROZEN for THIS attempt. A worker with no attempt id, or an
+        # attempt with no freeze event, is never reviewed (fail closed).
         if not isinstance(attempt_id, str) or not attempt_id:
             continue
-        if stream_state == "ok" and attempt_id not in frozen_attempts:
+        if attempt_id not in frozen_attempts:
             continue
         result_path = workers_dir / worker_id / "result.json"
         if not result_path.exists():
@@ -150,6 +190,34 @@ def _refs_of(items: Any) -> list[dict]:
     return refs
 
 
+def _finding_identity(finding: dict) -> tuple[str, str] | None:
+    """(finding_id, legacy_claim_id) — the SAME rule the snapshot normalizer uses.
+
+    F17: 10 §4 requires the stable id to be "匿名 slot+真实 finding_id（旧 schema
+    若叫 claim_id 用兼容映射）". ``claims._finding_identity`` implements exactly
+    that; the Standard review used to require ``finding_id`` only, so a legacy
+    result was snapshotted and delivered without ever being reviewed.
+    """
+    from .claims import _finding_identity as claims_identity
+
+    return claims_identity(finding)
+
+
+def _claim_id_for(slot: str, finding_id: str, legacy: str) -> str:
+    """The canonical claim id — imported, never re-derived.
+
+    ``claims._canonical_claim_id`` returns a legacy id VERBATIM (it is the
+    finding's real identity in that schema) and ``<slot>:<finding_id>``
+    otherwise. Building the id locally as ``f"{slot}:{finding_id}"`` produced a
+    second name for the same claim: the evaluator answered ``A:LEGACY-1`` while
+    the snapshot called it ``LEGACY-1``, so the answer never matched the claim
+    it was about.
+    """
+    from .claims import _canonical_claim_id
+
+    return _canonical_claim_id(slot, finding_id, legacy)
+
+
 def _claims_for(candidates: list[dict], anchors: dict[str, Any]) -> list[dict]:
     """Anonymised claim set with STABLE ids (slot + finding_id, never statement).
 
@@ -181,18 +249,26 @@ def _claims_for(candidates: list[dict], anchors: dict[str, Any]) -> list[dict]:
         for finding in payload.get("findings") or []:
             if not isinstance(finding, dict):
                 continue
-            finding_id = finding.get("finding_id")
-            if not isinstance(finding_id, str) or not finding_id.strip():
+            # F17: the Standard review and the ClaimSnapshot must agree on what
+            # a finding IS. The snapshot normalizer accepts a legacy `claim_id`
+            # as the finding's identity (10 §4 compat mapping); this loop used
+            # to require `finding_id` and silently skipped exactly those
+            # findings — so a legacy result was snapshotted and delivered but
+            # never actually reviewed. Same identity rule, both places.
+            identity = _finding_identity(finding)
+            if identity is None:
                 continue
+            finding_id = identity[0]
             statement = finding.get("statement")
             refs = _refs_of(finding.get("evidence_refs"))
             if not refs and not (isinstance(statement, str) and statement.strip()):
                 continue
             claims.append(
                 {
-                    "claim_id": f"{candidate['slot']}:{finding_id}",
+                    "claim_id": _claim_id_for(candidate["slot"], finding_id, identity[1]),
                     "public_slot": candidate["slot"],
                     "source_finding_id": finding_id,
+                    "legacy_claim_id": identity[1] or None,
                     "statement": statement.strip() if isinstance(statement, str) and statement.strip() else None,
                     "kind": finding.get("kind"),
                     "subject": finding.get("subject"),

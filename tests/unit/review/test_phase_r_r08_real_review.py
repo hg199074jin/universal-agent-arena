@@ -94,7 +94,16 @@ class RoleAwareEvaluator:
         if kind == "correction":
             return dict(self.correction)
         if kind == "chief":
-            return {"resolutions": self.chief.get("resolutions", [])}
+            # 10 §4 forbids a catch-all '*' verdict, so the fake answers each
+            # listed dispute explicitly — which is what a real chief must do.
+            listed = [d.get("dispute_id") for d in kw.get("disputes") or []]
+            out = []
+            for resolution in self.chief.get("resolutions", []):
+                if resolution.get("dispute_id") == "*":
+                    out.extend({**resolution, "dispute_id": dispute_id} for dispute_id in listed)
+                else:
+                    out.append(resolution)
+            return {"resolutions": out}
         raise AssertionError(f"unexpected kind {kind}")
 
 
@@ -550,6 +559,45 @@ class PersistenceTests(unittest.TestCase):
         # The frozen dispute record itself is append-only and untouched.
         for path in (self.run_dir / "review" / "disputes").glob("*.json"):
             self.assertEqual(json.loads(path.read_text())["challenges"], [])
+
+    def test_an_unmatched_withdrawal_is_recorded_not_silently_dropped(self):
+        """F15: a correction naming a statement the snapshot does not contain.
+
+        The name used to vanish, so the correction looked like it withdrew
+        nothing "because there was no new evidence" — a reader could not tell
+        that the model asked to retract something the reviewed set never held.
+        """
+        evaluator = RoleAwareEvaluator(
+            correction={"action": "withdraw",
+                        "withdrawn_claims": ["C99 was never a claim here."],
+                        "new_claims": [], "rationale": "hallucinated withdrawal"},
+        )
+        report = run_deep_review(self.run_dir, judge_evaluator=evaluator)
+        correction = json.loads(
+            (self.run_dir / "review" / "correction" / "correction.json").read_text()
+        )
+        self.assertEqual(
+            correction["unmatched_withdrawals"], ["C99 was never a claim here."]
+        )
+        self.assertEqual(correction["rejected_reason"], "CORRECTION_WITHDRAWAL_UNMATCHED")
+        self.assertEqual(correction["withdrawn_claim_ids"], [])
+        # The event stream carries the same fact, so it survives the record.
+        events = [
+            json.loads(line) for line in
+            (self.run_dir / "events.jsonl").read_text().splitlines() if line.strip()
+        ]
+        recorded = [
+            event for event in events
+            if event.get("kind") == "CORRECTION_UNMATCHED_WITHDRAWAL"
+        ]
+        self.assertTrue(recorded, "the unmatched withdrawal left no trace in the event stream")
+        self.assertEqual(
+            recorded[0]["payload"]["unmatched_withdrawals"],
+            ["C99 was never a claim here."],
+        )
+        # No claim was retired by the phantom withdrawal.
+        for claim in report.snapshot_v1["claims"]:
+            self.assertNotEqual(claim["status"], "withdrawn")
 
     def test_persistence_failure_marks_deep_incomplete(self):
         # Round-4 review: silently swallowing a persistence OSError allowed

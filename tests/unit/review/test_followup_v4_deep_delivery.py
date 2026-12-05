@@ -109,15 +109,21 @@ class _DeepRun:
                 return slot
         raise AssertionError(f"worker {worker_id!r} has no slot")
 
-    def freeze_verdict_artifacts(self) -> None:
+    def freeze_verdict_artifacts(self, winner_slot: str | None = None) -> None:
         """The anonymous projection delivery depends on (judge/verdict.md +
         scorecard.json). Delivery is refused without a frozen verdict, so a
         fixture that wants to deliver must have one — writing it here keeps
-        that precondition visible instead of weakening the refusal."""
+        that precondition visible instead of weakening the refusal.
+
+        The winning slot defaults to the slot that actually holds the decided
+        claims: the winner strategy now SELECTS claims by slot (F6), so a
+        scorecard naming an unrelated slot would (correctly) deliver nothing.
+        """
         judge = self.run.run_dir / "judge"
         judge.mkdir(parents=True, exist_ok=True)
         (judge / "verdict.md").write_text("# Verdict\nsynthetic fixture verdict\n")
-        (judge / "scorecard.json").write_text(json.dumps({"winner_slot": "A", "accuracy": 80}))
+        slot = winner_slot or self.slot_of("claude")
+        (judge / "scorecard.json").write_text(json.dumps({"winner_slot": slot, "accuracy": 80}))
 
     def write_result(self, worker_id: str, findings: list[dict], *, eligible: bool = True) -> None:
         worker_dir = self.run.run_dir / "workers" / worker_id
@@ -274,6 +280,26 @@ class ClaimSnapshotTests(unittest.TestCase):
         )
         by_id = {claim["claim_id"]: claim for claim in snap2["claims"]}
         self.assertNotEqual(by_id[f"{slot}:F-7"]["status"], "accepted")
+
+    def test_a_non_finite_snapshot_is_refused_not_a_crash(self):
+        """F20: a snapshot holding NaN cannot be canonically hashed.
+
+        ``_canonical`` uses ``allow_nan=False``, so the ValueError escaped
+        ``load_snapshot`` as an unhandled exception: a 500 from the Web review
+        endpoint and a crash for every other reader. A snapshot that cannot be
+        hashed is a REFUSED snapshot.
+        """
+        from arena.review.claims import ClaimSnapshotError, load_snapshot
+
+        snapshot_v1(self.h.run.run_dir, rubric=build_rubric("Document"))
+        path = self.h.run.run_dir / "review" / "claims" / "v1.json"
+        payload = json.loads(path.read_text())
+        payload["claims"][0]["confidence"] = float("nan")
+        # json.dumps writes NaN by default; the reader must refuse it.
+        path.write_text(json.dumps(payload, ensure_ascii=False))
+        with self.assertRaises(ClaimSnapshotError) as caught:
+            load_snapshot(self.h.run.run_dir, version=1)
+        self.assertIn("canonically hashable", str(caught.exception))
 
 
 class DeepSnapshotChainTests(unittest.TestCase):
@@ -635,8 +661,66 @@ class ProductionCorrectionValidationTests(unittest.TestCase):
         })
         self.assertIsNone(out["new_claims"][0]["amount_decimal"])
 
+    def test_unverified_v1_claim_is_not_auto_accepted_in_v2(self):
+        """F7: "not withdrawn" is not "verified".
+
+        V2 flipped every non-withdrawn proposed claim to accepted without
+        looking at its own verification, so a claim whose citation was
+        deterministically rejected became accepted with no evidence and could be
+        delivered once an operator accepted it.
+        """
+        from arena.review.claims import snapshot_v1, snapshot_v2
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_dir = Path(tmp) / "run"
+            (run_dir / "workers" / "claude").mkdir(parents=True)
+            (run_dir / "evidence").mkdir(parents=True)
+            (run_dir / "evidence" / "anchors.json").write_text(json.dumps({
+                "A1": {"file_id": "f1", "locator": "p1", "excerpt_or_value": "C03 单次付款 3800.00"},
+            }))
+            (run_dir / "evidence" / "manifest-summary.json").write_text(json.dumps({
+                "files": [{"file_id": "f1", "parse_status": "parsed"}],
+                "extractor_version": "1.0", "input_snapshot_id": "snap-1",
+            }))
+            (run_dir / "workers" / "claude" / "result.json").write_text(json.dumps({
+                "summary": "ok",
+                "findings": [
+                    # GOOD: the excerpt really is in the anchor.
+                    {"finding_id": "F-1", "statement": "C03 单次付款 3800.00",
+                     "evidence_refs": [{"anchor_id": "A1",
+                                        "excerpt_or_value": "C03 单次付款 3800.00"}]},
+                    # BAD: the anchor resolves but says something else.
+                    {"finding_id": "F-2", "statement": "C03 被重复支付",
+                     "evidence_refs": [{"anchor_id": "A1",
+                                        "excerpt_or_value": "C03 被重复支付"}]},
+                ],
+            }))
+            (run_dir / "task.md").write_text("# t\n")
+            (run_dir / "manifest.json").write_text(json.dumps({
+                "run_id": "run", "config": {},
+                "workers": {"claude": {"status": "SUCCESS", "eligible": True,
+                                       "current_attempt_id": "a-claude"}},
+            }))
+            # F10: a manifest flag alone no longer authorizes review — a real
+            # run's stream must carry the freeze event for this attempt.
+            from arena.runtime.events import append
+
+            append(run_dir / "events.jsonl", "RESULT_FROZEN", {"attempt_id": "a-claude"},
+                   idempotency_key="rf-a-claude", run_id="run")
+            v1 = snapshot_v1(run_dir)
+            by_id = {claim["claim_id"]: claim for claim in v1["claims"]}
+            # The normalizer already rejected F-2's citation deterministically.
+            self.assertTrue(by_id["A:F-2"]["rejected_refs"])
+            self.assertEqual(by_id["A:F-2"]["evidence_refs"], [])
+            self.assertTrue(by_id["A:F-1"]["evidence_refs"])
+
+            snap2 = snapshot_v2(run_dir, withdrawn=[])
+            v2 = {claim["claim_id"]: claim for claim in snap2["claims"]}
+            self.assertEqual(v2["A:F-1"]["status"], "accepted")
+            self.assertNotEqual(v2["A:F-2"]["status"], "accepted",
+                                "an unverified claim was auto-accepted by V2")
+
     def test_bare_anchor_id_new_claim_is_refused_by_v2_itself(self):
-        """F2 fail-closed at the snapshot layer, not only in the Deep chain."""
         from arena.review.claims import snapshot_v1, snapshot_v2
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -663,6 +747,10 @@ class ProductionCorrectionValidationTests(unittest.TestCase):
                 "workers": {"claude": {"status": "SUCCESS", "eligible": True,
                                        "current_attempt_id": "a-claude"}},
             }))
+            from arena.runtime.events import append
+
+            append(run_dir / "events.jsonl", "RESULT_FROZEN", {"attempt_id": "a-claude"},
+                   idempotency_key="rf-a-claude", run_id="run")
             snapshot_v1(run_dir)
             snap2 = snapshot_v2(
                 run_dir, withdrawn=[],
@@ -674,6 +762,268 @@ class ProductionCorrectionValidationTests(unittest.TestCase):
             # must never be accepted as support for a NEW claim.
             self.assertNotEqual(by_id["A:F-9"]["status"], "accepted")
             self.assertIn("A:F-9", json.dumps(snap2["refused"], ensure_ascii=False))
+
+
+class StrategySelectionTests(unittest.TestCase):
+    """F6: the delivery strategy must SELECT claims, not just label them.
+
+    RED (pre-fix code): ``_apply_strategy`` did not exist; ``delivery_strategy``
+    was written into the record and the document header, and every accepted
+    claim shipped in both "winner" and "fusion" deliveries. A reader of a
+    "winner" report could not tell which candidate it came from, and a "fusion"
+    report with four candidates repeating one claim printed it four times while
+    claiming to be a synthesis.
+    """
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.h = _DeepRun(self.root)
+        # Slot A: the true duplicate-payment fact.
+        self.h.write_result("claude", [
+            _finding("F-1", "C01/INV001 被重复支付，超出应付 5000.00 元。",
+                     [self.h.row_ref("r1"), self.h.row_ref("r2")], amount="5000.00"),
+            _finding("F-3", "C03/INV003 单次支付 3800.00 元，未见异常。",
+                     [self.h.row_ref("r4")], amount="3800.00"),
+        ])
+        # Slot B: a DIFFERENT claim the winner never made.
+        self.h.write_result("codex", [
+            _finding("F-2", "C05 实际支付 6000.00 元，超出合同上限 5835.00 元共 165.00 元。",
+                     [self.h.row_ref("r6")], amount="165.00"),
+        ])
+        snapshot_v1(self.h.run.run_dir, rubric=build_rubric("Document"))
+        self.h.freeze_verdict_artifacts(winner_slot=self.h.slot_of("claude"))
+        self.context = RunContext(self.h.run.run_dir)
+        for worker, finding in (("claude", "F-1"), ("claude", "F-3"), ("codex", "F-2")):
+            create_decision(
+                self.context,
+                claim_id=f"{self.h.slot_of(worker)}:{finding}",
+                decision_type="accept",
+                reason="evidence verified",
+            )
+
+    def tearDown(self):
+        self.h.close()
+
+    def test_winner_delivers_only_the_winning_slot(self):
+        winner_slot = self.h.slot_of("claude")
+        doc = build_delivery(self.context, delivery_id="w1", delivery_strategy="winner")
+        body_ids = [claim["claim_id"] for claim in doc["body_claims"]]
+        self.assertTrue(body_ids)
+        for claim_id in body_ids:
+            self.assertEqual(
+                claim_id.split(":", 1)[0], winner_slot,
+                f"winner delivery carried {claim_id}, which is not the winning slot",
+            )
+        report = doc["strategy_report"]
+        self.assertEqual(report["selection"], "winning_slot_only")
+        self.assertEqual(report["winning_slot"], winner_slot)
+        self.assertIn(f"{self.h.slot_of('codex')}:F-2", report["dropped"])
+        # The dropped claim is still accounted for — in the review log, not lost.
+        log = {entry["claim_id"]: entry["status"] for entry in doc["review_log"]}
+        self.assertEqual(log[f"{self.h.slot_of('codex')}:F-2"], "excluded_by_strategy")
+        # And the body really carries the winner's business facts.
+        self.assertIn("5000.00", json.dumps(doc["body_claims"], ensure_ascii=False))
+
+    def test_fusion_dedupes_the_same_claim_across_slots(self):
+        """Four candidates repeating one claim must not produce four body rows.
+
+        A dedicated fixture: slots are assigned from the frozen worker set, so
+        the four candidates must all exist BEFORE the snapshot is materialised
+        (adding a worker later re-letters the slots and would silently point
+        every decision at a claim id the snapshot never contained).
+        """
+        h = _DeepRun(Path(tempfile.mkdtemp()))
+        try:
+            duplicate = "C01/INV001 被重复支付，超出应付 5000.00 元。"
+            overcap = "C05 实际支付 6000.00 元，超出合同上限 5835.00 元共 165.00 元。"
+            for worker in ("claude", "codex", "agy", "opencode"):
+                h.write_result(worker, [
+                    _finding("F-1", duplicate, [h.row_ref("r1"), h.row_ref("r2")], amount="5000.00"),
+                    _finding("F-2", overcap, [h.row_ref("r6")], amount="165.00"),
+                ])
+            snapshot_v1(h.run.run_dir, rubric=build_rubric("Document"))
+            h.freeze_verdict_artifacts(winner_slot=h.slot_of("claude"))
+            context = RunContext(h.run.run_dir)
+            for worker in ("claude", "codex", "agy", "opencode"):
+                for finding in ("F-1", "F-2"):
+                    create_decision(
+                        context,
+                        claim_id=f"{h.slot_of(worker)}:{finding}",
+                        decision_type="accept",
+                        reason="evidence verified",
+                    )
+            doc = build_delivery(context, delivery_id="f1", delivery_strategy="fusion")
+            statements = [claim.get("statement") for claim in doc["body_claims"]]
+            self.assertEqual(
+                len(statements), 2,
+                f"fusion delivered {len(statements)} rows for 2 distinct claims: {statements}",
+            )
+            self.assertEqual(len([s for s in statements if s == duplicate]), 1)
+            merged = doc["strategy_report"]["merged_groups"]
+            self.assertTrue(merged, "fusion merged nothing — the grouping never ran")
+            group = next(item for item in merged if item["kept"] == f"{h.slot_of('claude')}:F-1")
+            self.assertEqual(len(group["merged"]), 3, group)
+            row = next(
+                claim for claim in doc["body_claims"] if claim["claim_id"] == group["kept"]
+            )
+            self.assertEqual(
+                sorted(row["corroborated_by"]),
+                sorted(h.slot_of(worker) for worker in ("codex", "agy", "opencode")),
+                "the merged row does not name its corroboration",
+            )
+            # Every other candidate's copy is excluded WITH a strategy reason,
+            # not silently dropped and not reported as an operator rejection.
+            excluded = [
+                claim for claim in doc["claims"] if claim["claim_id"] in group["merged"]
+            ]
+            self.assertEqual(len(excluded), 3)
+            for claim in excluded:
+                self.assertEqual(claim["status"], "excluded")
+                self.assertEqual(claim["exclusion_reason"], "strategy")
+            # The corroboration is visible in the rendered body, not only in JSON.
+            md = (h.run.run_dir / "deliveries" / "f1" / f"v{doc['version']}.md").read_text()
+            self.assertIn("其他候选的相同主张", md)
+        finally:
+            h.close()
+
+    def test_fusion_states_honestly_when_it_adds_nothing_beyond_the_winner(self):
+        """10 §5: 融合无额外有效贡献可与 Winner 相同但要如实说明."""
+        # Make every accepted claim belong to the winning slot: fusion then adds
+        # nothing, and the report must say so rather than imply a synthesis.
+        self.h.freeze_verdict_artifacts(winner_slot=self.h.slot_of("codex"))
+        create_decision(
+            self.context,
+            claim_id=f"{self.h.slot_of('claude')}:F-1",
+            decision_type="reject",
+            reason="not delivered in this comparison",
+        )
+        create_decision(
+            self.context,
+            claim_id=f"{self.h.slot_of('claude')}:F-3",
+            decision_type="reject",
+            reason="not delivered in this comparison",
+        )
+        doc = build_delivery(self.context, delivery_id="f2", delivery_strategy="fusion")
+        report = doc["strategy_report"]
+        self.assertFalse(report["adds_beyond_winner"])
+        self.assertEqual(report["added_beyond_winner"], [])
+        md = (self.h.run.run_dir / "deliveries" / "f2" / f"v{doc['version']}.md").read_text()
+        self.assertIn("无（融合内容与胜出者相同，如实说明）", md)
+
+    def test_winner_strategy_refuses_without_a_frozen_winner(self):
+        """A "winner" report with no frozen winner would silently be "everything"."""
+        scorecard = self.h.run.run_dir / "judge" / "scorecard.json"
+        scorecard.write_text(json.dumps({"accuracy": 80}))
+        with self.assertRaises(RuntimeError) as caught:
+            build_delivery(self.context, delivery_id="w2", delivery_strategy="winner")
+        self.assertIn("DELIVERY_STRATEGY_UNRESOLVED", str(caught.exception))
+        self.assertFalse((self.h.run.run_dir / "deliveries" / "w2").exists())
+
+    def test_a_review_established_claim_travels_with_the_winner(self):
+        """The review's own verified correction belongs to no candidate slot.
+
+        12 §B: the correction ADDS Y=O2 (C05 over-cap) after the candidates
+        failed to find it. Dropping it because "no candidate slot owns it" would
+        delete the most valuable fact in the report.
+        """
+        from arena.review.claims import CORRECTION_SLOT, snapshot_v2
+
+        snapshot_v2(
+            self.h.run.run_dir,
+            withdrawn=[],
+            new_claims=[{
+                "claim_id": f"{CORRECTION_SLOT}:NEW-1",
+                "statement": "C05 实际支付 6000.00 元，超出合同上限 5835.00 元共 165.00 元。",
+                "amount_decimal": "165.00",
+                "evidence_refs": [self.h.row_ref("r6")],
+            }],
+            rubric=build_rubric("Document"),
+        )
+        create_decision(
+            self.context,
+            claim_id=f"{CORRECTION_SLOT}:NEW-1",
+            decision_type="accept",
+            reason="review verified the over-cap payment",
+        )
+        doc = build_delivery(self.context, delivery_id="w3", delivery_strategy="winner")
+        body_ids = [claim["claim_id"] for claim in doc["body_claims"]]
+        self.assertIn(f"{CORRECTION_SLOT}:NEW-1", body_ids)
+        self.assertEqual(
+            doc["strategy_report"]["review_correction_claims"],
+            [f"{CORRECTION_SLOT}:NEW-1"],
+        )
+        md = (self.h.run.run_dir / "deliveries" / "w3" / f"v{doc['version']}.md").read_text()
+        self.assertIn("165.00", md)
+        # It is NOT attributed to the winning candidate in the body label.
+        row = next(claim for claim in doc["body_claims"] if claim["claim_id"] == f"{CORRECTION_SLOT}:NEW-1")
+        self.assertEqual(row["strategy_basis"], "review_correction")
+
+
+class DeliveryEvidenceTraceTests(unittest.TestCase):
+    """F16: ``validate_delivery`` promised the claim's evidence resolves; it
+    only ever re-read the decision's ``source_hashes``."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.h = _DeepRun(self.root)
+        self.h.write_result("claude", [
+            _finding("F-1", "C01/INV001 被重复支付，超出应付 5000.00 元。",
+                     [self.h.row_ref("r1"), self.h.row_ref("r2")], amount="5000.00"),
+        ])
+        snapshot_v1(self.h.run.run_dir, rubric=build_rubric("Document"))
+        self.h.freeze_verdict_artifacts(winner_slot=self.h.slot_of("claude"))
+        self.context = RunContext(self.h.run.run_dir)
+        create_decision(
+            self.context,
+            claim_id=f"{self.h.slot_of('claude')}:F-1",
+            decision_type="accept",
+            reason="verified",
+        )
+
+    def tearDown(self):
+        self.h.close()
+
+    def test_a_body_row_quoting_text_the_anchor_lacks_fails_validation(self):
+        from arena.delivery.validation import validate_delivery
+
+        doc = build_delivery(self.context, delivery_id="v1", delivery_strategy="winner")
+        self.assertTrue(doc["validation"]["valid"], doc["validation"]["problems"])
+        # Tamper with the delivered document: the row now quotes a sentence the
+        # anchored row never contained.
+        doc["body_claims"][0]["evidence_refs"][0]["excerpt"] = "P001 与 P002 合计支付 9999.00 元"
+        result = validate_delivery(self.context, doc)
+        self.assertFalse(result["valid"])
+        self.assertTrue(
+            any("does not contain" in problem for problem in result["problems"]),
+            result["problems"],
+        )
+
+    def test_a_body_row_citing_an_unknown_anchor_fails_validation(self):
+        from arena.delivery.validation import validate_delivery
+
+        doc = build_delivery(self.context, delivery_id="v2", delivery_strategy="winner")
+        doc["body_claims"][0]["evidence_refs"] = [
+            {"anchor_id": "A-does-not-exist", "excerpt": "anything"}
+        ]
+        result = validate_delivery(self.context, doc)
+        self.assertFalse(result["valid"])
+        self.assertTrue(any("does not resolve" in problem for problem in result["problems"]))
+
+    def test_an_unverified_claim_accepted_by_the_operator_is_not_a_fact(self):
+        """F7/F16: accept is a decision about a verified claim, not verification."""
+        from arena.delivery.validation import validate_delivery
+
+        # Rewrite the snapshot so the accepted claim's citations were rejected.
+        path = self.h.run.run_dir / "review" / "claims" / "v1.json"
+        snapshot = json.loads(path.read_text())
+        claim = snapshot["claims"][0]
+        claim["rejected_refs"] = claim.pop("evidence_refs")
+        claim["status"] = "unresolved"
+        path.write_text(json.dumps(snapshot, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
+        # The stored hash no longer matches, so the delivery must refuse to read
+        # the tampered snapshot at all — that is the stronger, correct outcome.
+        with self.assertRaises(RuntimeError):
+            build_delivery(self.context, delivery_id="v3", delivery_strategy="winner")
 
 
 if __name__ == "__main__":

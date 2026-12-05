@@ -69,8 +69,14 @@ class WorkerSchemaTests(unittest.TestCase):
                 validate_worker_result(result, self.schema)
 
     def test_unknown_schema_keyword_is_rejected(self):
+        # F19: this validator implements a CLOSED subset of JSON Schema. A
+        # keyword it does not implement must be rejected, never silently
+        # ignored — ignoring `oneOf` would check only the parts it understood
+        # and call the result valid (fail open). `pattern` used to stand in
+        # here, but it is now implemented, so the example must be a keyword
+        # this validator genuinely does not support.
         schema = copy.deepcopy(self.schema)
-        schema["properties"]["summary"]["pattern"] = ".*"
+        schema["properties"]["summary"]["oneOf"] = [{"type": "string"}]
         with self.assertRaises(SchemaError):
             validate_worker_result(self.valid_result(), schema)
 
