@@ -39,6 +39,21 @@ class IdempotencyConflict(EventStreamError):
         self.existing_seq = existing_seq
 
 
+class VersionConflict(EventStreamError):
+    """CAS failure: the caller wrote against a stale authoritative version.
+
+    F-R14/§10: version checks happen INSIDE the same OS lock that appends, after
+    the idempotency lookup — so a legitimate replay of an already-committed
+    operation still returns the original result even when the stream has moved
+    on, while a genuinely stale NEW write is refused (never a silent overwrite).
+    """
+
+    def __init__(self, expected: int, actual: int):
+        super().__init__(f"version conflict: expected seq {expected}, actual {actual}")
+        self.expected = expected
+        self.actual = actual
+
+
 # Creation/mutation/external-intent events must carry an idempotency key.
 REQUIRES_IDEMPOTENCY = {
     "INGEST_FROZEN",
@@ -325,7 +340,15 @@ def append(
     visibility: str = "private",
     public_slot: str | None = None,
     attempt_id: str | None = None,
+    expected_version: int | None = None,
 ) -> EventRecord:
+    """Append one event.
+
+    ``expected_version`` (optional) makes this a compare-and-set write: it must
+    equal the stream's current committed seq. Checked AFTER the idempotency
+    lookup and inside the same lock (a replay still returns the original
+    record); a stale new write raises VersionConflict.
+    """
     if kind in REQUIRES_IDEMPOTENCY and not idempotency_key:
         raise EventStreamError(f"idempotency_key is required for event kind {kind!r}")
     with locks.StreamWriteLock(stream):
@@ -360,6 +383,14 @@ def append(
                     return record
                 raise IdempotencyConflict(idempotency_key, record.seq)
         last = records[-1] if records else None
+        if expected_version is not None:
+            actual = last.seq if last else 0
+            if isinstance(expected_version, bool) or not isinstance(expected_version, int):
+                raise EventStreamError("expected_version must be an integer")
+            if expected_version < 0:
+                raise EventStreamError("expected_version must be non-negative")
+            if expected_version != actual:
+                raise VersionConflict(expected_version, actual)
         if recovered is not None:
             recovery_event = _make_event(
                 stream_id=stream_id_value,

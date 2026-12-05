@@ -63,3 +63,26 @@ p2: file={"...","logical_stage_calls": 1,...}   ← 两进程读到同一权威�
 命令：`PYTHONPATH=scripts python3 -m unittest tests.unit.review.test_followup_s10_cross_process_budget -v` → 5 OK。
 **负控制**：移除 OS 锁 + 锁内重读 → 恰一赢家测试变红（已实测）。
 **回归**：R06-R09 + phase_c_round2 + bb_deep_review + usage → 56 OK；全量 750 OK / 2 skip。
+
+## F-R14 / S12：权威流 CAS（V1 切片）
+
+**RED**：`events.append` 无 `expected_version`；`lifecycle.transition_run` 在锁外先读
+`canonical_state` 再追加——两个独立进程可同时通过 `validate_run_transition` 后各自追加，
+产生双重状态迁移（并发的"最后一个写者"胜出而非被拒绝）。
+
+**GREEN 实现**：
+- `events.append(..., expected_version=N)`：幂等查找**先于**版本比对（合法重放即使流已推进
+  仍返回原记录）；非整型/负/bool 版本拒绝；版本不符抛 `VersionConflict(expected, actual)`，
+  且**不追加**。检查与写入在同一 `StreamWriteLock` 内。
+- `lifecycle.transition_run`：版本 CAS + 冲突时基于**新权威状态**重新 validate 并重试一次，
+  第二次仍冲突则抛出（绝不盲目重试）。
+
+**测试**：`tests/unit/runtime/test_followup_s12_stream_cas.py`（4 项）
+- 陈旧版本写冲突且不追加（seq 保持）
+- 幂等重放优先于版本漂移（返回原 seq，不追加）
+- bool/负数版本拒绝
+- **两个真实 OS 进程**同版本并发：恰一个 APPENDED、一个 CONFLICT，最终 seq=3
+
+**负控制**：略去 `expected_version` 传入（等价于旧行为）→ 跨进程测试变红。
+命令：`PYTHONPATH=scripts python3 -m unittest tests.unit.runtime.test_followup_s12_stream_cas -v` → 4 OK。
+**回归**：gate_a_fixes + state + phase_r_r01 + S12 → 43 OK；全量 754 OK / 2 skips。

@@ -15,7 +15,7 @@ def run_stream(run) -> Path:
     return run.run_dir / "events.jsonl"
 
 
-def append_run_event(run, kind: str, payload: dict, *, key: str | None = None, visibility: str = "private", slot: str | None = None, attempt_id: str | None = None):
+def append_run_event(run, kind: str, payload: dict, *, key: str | None = None, visibility: str = "private", slot: str | None = None, attempt_id: str | None = None, expected_version: int | None = None):
     return append(
         run_stream(run),
         kind,
@@ -26,6 +26,7 @@ def append_run_event(run, kind: str, payload: dict, *, key: str | None = None, v
         visibility=visibility,
         public_slot=slot,
         attempt_id=attempt_id,
+        expected_version=expected_version,
     )
 
 
@@ -55,15 +56,37 @@ def canonical_state(run) -> str:
 
 
 def transition_run(run, to_state: str, *, reason: str | None = None, key: str | None = None) -> str:
-    from_state = canonical_state(run)
-    state.validate_run_transition(from_state, to_state)
-    append_run_event(
-        run,
-        "RUN_STATE_CHANGED",
-        {"from": from_state, "to": to_state, "reason": reason},
-        key=key or f"state:{run.manifest['run_id']}:{to_state}",
-        visibility="public",
-    )
+    """Transition the run, compare-and-set against the authoritative seq.
+
+    F-R14/§10: the from-state check and the append must be one atomic
+    decision. The stream's own CAS (expected_version) closes the window: if a
+    concurrent writer committed first, the stale transition is refused with
+    VersionConflict rather than producing a divergent dual transition.
+    """
+    from .events import VersionConflict, expected_version as _expected_version
+
+    stream = run_stream(run)
+    idempotency_key = key or f"state:{run.manifest['run_id']}:{to_state}"
+    for attempt in (1, 2):
+        from_state = canonical_state(run)
+        state.validate_run_transition(from_state, to_state)
+        version = _expected_version(stream) if stream.exists() else 0
+        try:
+            append_run_event(
+                run,
+                "RUN_STATE_CHANGED",
+                {"from": from_state, "to": to_state, "reason": reason},
+                key=idempotency_key,
+                visibility="public",
+                expected_version=version,
+            )
+            break
+        except VersionConflict:
+            if attempt == 2:
+                raise
+            # A concurrent appender won the CAS: re-derive the state and
+            # re-validate from the NEW authoritative state (never retry blindly).
+            continue
     run.manifest["run_state"] = to_state
     # R01: the compatibility view follows the authoritative write — both
     # fields move together, so public_status never reports a stale state.
