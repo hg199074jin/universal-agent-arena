@@ -303,19 +303,42 @@
         "S18",
         "S19"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
-      "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
-      "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "code_status": "PASS",
+      "automated_status": "S18_S19_GREEN",
+      "real_env_status": "REAL_V1_CLI_SYNTHETIC_WORKER_JUDGE",
+      "attempt": 1,
+      "code_sha": "a835188",
+      "red_evidence": [
+        "old run_three_arms: /bin/true default, v3_wait against the V1 run, one shared root, no oracle/scoring/write-back (source read; see red-green.md#V7)",
+        "worker result.json at the workspace root was rejected: 'worker-prepared inputs changed during run' (reproduced by execution)",
+        "workspace_root pointing at the input dir polluted the frozen source (reproduced by execution)",
+        "codex adapter received a claude envelope -> no_final_message (reproduced by execution)",
+        "guards removed one by one and their tests failed: V1 HEAD equality, agent_command injection refusal, scorecard hash, artifact overwrite"
+      ],
+      "green_evidence": [
+        "tests/integration/test_v7_comparison.py (11, real V1 arms execute)",
+        "tests/unit/benchmark/test_phase_r_round3_followups.py (N1 v1_identity semantics)",
+        "docs/validation/phase-r-followup/v7-three-arm.md",
+        "docs/validation/phase-r-followup/red-green.md#V7"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/benchmark/comparison.py::ComparisonSpec/spec_from_dict/run_comparison/v1_identity/create_v1_worktree/normalize_arm",
+        "tests/support/synthetic_agent.py",
+        "scripts/arena.py::compare run"
+      ],
+      "consumer_evidence_refs": [
+        "arena compare run exit 0 (all frozen) / 3 (blocked or failed) / 2 (spec or environment error)",
+        "report.recompute -> arena history --cohort track --root <scoring> --oracle-points ..."
+      ],
+      "business_output_refs": [
+        "A-r1/B-r1 recall 1.000; C-r1 (deliberately degraded) tp=1 fp=1 fn=3 recall 0.250 with a degradation line",
+        "arm B public-status carries V1's judge_packet (not V3's judge_packet_ready): the real V1 runner wrote it",
+        "per-arm independent roots and artifacts; same comparison id is never overwritten",
+        "history recompute grouped by units[].trial matches each arm's tp/fp/fn"
+      ],
+      "reviewer": "self (independent review at final SHA pending)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "independent review at the final SHA; real-model arms stay out of scope without authorization"
     },
     {
       "finding": "F-R10",
@@ -668,6 +691,46 @@
       ],
       "red_check": "each guard was removed and its test failed: ranking gate, scorecard hash, tombstone invalidation, report archiving, cohort isolation",
       "reviewer": "self (pending independent review at final SHA)",
+      "recorded_at": "2026-12-05"
+    },
+    "V7": {
+      "commit": "a835188",
+      "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
+      "ran": 924,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0,
+      "test_ids": [
+        "S18",
+        "S19"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/benchmark/comparison.py::spec_from_dict/run_comparison/v1_identity/normalize_arm",
+        "tests/support/synthetic_agent.py",
+        "scripts/arena.py::compare run"
+      ],
+      "business_output_refs": [
+        "real V1 CLI (start/wait/freeze/reveal) at full SHA 2a441d38d054b4cfac9c5445514cae7ab7e48e9b",
+        "A/B recall 1.0, C-degraded tp1/fp1/fn3 recall 0.25, degradation reported",
+        "oracle scoring written back as mappings + explicit completion; history recompute matches",
+        "missing V1 -> BLOCKED_EXTERNAL, exit 3, reproducible command; V3 checkout refused"
+      ],
+      "red_evidence": [
+        "/bin/true default produced no business result; v3_wait used against V1; shared root",
+        "output-path, workspace-root and wire-protocol defects reproduced by real execution"
+      ],
+      "green_evidence": [
+        "tests/integration/test_v7_comparison.py",
+        "docs/validation/phase-r-followup/v7-three-arm.md"
+      ],
+      "defects_found_and_fixed": [
+        "V1 was waited on with V3's wait and identified by a short SHA",
+        "synthetic worker result written outside output/ was rejected as a tampered input",
+        "workspace_root inside the source dir mutated the frozen input",
+        "synthetic worker answered the wrong adapter wire format"
+      ],
+      "red_check": "HEAD equality, agent_command refusal, scorecard hash and overwrite guards each removed -> their test failed",
+      "reviewer": "self (independent review at final SHA pending)",
       "recorded_at": "2026-12-05"
     }
   }
