@@ -51,6 +51,21 @@ class SevenPageStructureTests(unittest.TestCase):
         self.assertIn("pack.pack_hash || \"-\"", js)
         self.assertNotIn("pack.dag_hash", js)
 
+    def test_packs_page_implements_preview_confirm_import(self):
+        # S20: the page is a real two-step import flow, not a static table.
+        html = INDEX.read_text(encoding="utf-8")
+        for marker in ("pack-file", "pack-preview", "pack-confirm",
+                       "pack-preview-panel", "pack-manifest-table",
+                       "pack-permissions", "pack-warnings"):
+            self.assertIn(f'id="{marker}"', html, marker)
+        js = APP_JS.read_text(encoding="utf-8")
+        for marker in ('mode: "preview"', 'mode: "confirm"', "confirm_token",
+                       "pack_bytes_base64", "renderPreview", "verificationLabel",
+                       "arena.pending_pack"):
+            self.assertIn(marker, js, marker)
+        # The chosen pack is handed to the real run form.
+        self.assertIn("packSelect.value = pending", js)
+
     def test_html_document_well_formed(self):
         # P1-1 round-3: exactly ONE </html>, after </body>, at EOF — the
         # document must be parseable without browser error recovery.

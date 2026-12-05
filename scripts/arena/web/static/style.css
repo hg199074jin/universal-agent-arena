@@ -61,6 +61,16 @@ button { padding: 0.5rem 1rem; }
 table { width: 100%; border-collapse: collapse; }
 th, td { border-bottom: 1px solid var(--muted); padding: 0.4rem; text-align: left; }
 pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.pack-import {
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  padding: 0.75rem;
+  margin-bottom: 1rem;
+}
+.pack-import label { display: block; margin-bottom: 0.5rem; }
+.pack-import input[type="text"] { display: block; width: 100%; margin-top: 0.25rem; }
+#pack-import-status { min-height: 1.4rem; }
+#pack-import-status.success { color: var(--ok, #1a7f37); }
 @media (max-width: 40rem) {
   header { flex-direction: column; }
   .cards { flex-direction: column; }

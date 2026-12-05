@@ -207,6 +207,13 @@ def start_run(
     from .strategy.planner import build_execution_plan
     from .workspaces import content_input_hash
 
+    # S20: the plan cites the EXACT pack hash that is injected below, and the
+    # selection is resolved once so plan and workspace cannot disagree.
+    pack_selection = None
+    if pack_ref:
+        from .strategy.taskpacks import resolve_pack
+
+        pack_selection = resolve_pack(root, pack_ref)
     try:
         execution_plan = build_execution_plan(
             task_text=task_text,
@@ -219,6 +226,7 @@ def start_run(
             limits={},
             risk=None,
             pack_ref=pack_ref,
+            pack_hash=pack_selection[1]["pack_hash"] if pack_selection else None,
             strategy_budget=getattr(run_config, "strategy_budget", {}),
         )
     except Exception:  # planning must never block a run start
@@ -266,10 +274,10 @@ def start_run(
 
     # Phase C (C-T10): a selected pack is frozen with the run and injected
     # into every prepared workspace; oracle/ and golden-cases/ never enter.
-    if pack_ref:
-        from .strategy.taskpacks import inject_pack_into_workspace, pack_worker_files, resolve_pack
+    if pack_selection is not None:
+        from .strategy.taskpacks import inject_pack_into_workspace, pack_worker_files
 
-        pack_dir, pack_doc = resolve_pack(root, pack_ref)
+        pack_dir, pack_doc = pack_selection
         pack_files = pack_worker_files(pack_dir)
         run.manifest["pack"] = {
             "pack_id": pack_doc.get("id"),

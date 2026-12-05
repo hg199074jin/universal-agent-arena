@@ -885,3 +885,70 @@ FAIL test_an_existing_comparison_artifact_is_never_overwritten   not raised
 **全量回归：924 tests / 0 fail / 1 skip（253s）**；唯一 skip 是 Windows ACL 专属用例
 （`test_workspace_dirs_keep_acl_inheritance`），V7 的真实 V1 三臂 3 项**实际执行**而非 skip。
 
+
+### V8 — Pack 受控导入（S20–S21；06 §1、11 §2）
+
+**旧实现的实际行为**（读码 + 现有测试确认）：
+
+- `POST /packs` 收到字段就 `import_pack` 直接写盘：没有 preview、没有确认 token，
+  一次请求即可把外部内容写进 `<root>/packs`；页面还写着"导入端点为已冻结面"。
+- 校验只有：`..`/绝对路径、禁扩展名（`.sh/.py/.js/.exe/.ps1`）、1 MiB 载荷、
+  id/version 正则。没有大小写冲突、重复 JSON 键（`json.loads` 是 last-wins）、
+  设备名/控制字符路径、per-file/文件数上限、schema 白名单。
+- **外部 pack 声明 `network: true` 时，只要 `authorization_ref` 非空就放行**——
+  等于把审计引用当授权（旧测试 `test_valid_external_import_requires_authorization_for_network`
+  正是这样断言的）。
+- 写文件是"边校验边写进最终目录"，第二个文件失败会留下半个 pack；没有 fsync、
+  没有锁、没有注册事件、没有读时 hash 复核。
+- 计划只用 `pack_ref`，不含 `pack_hash`；plan 与 Worker 输入没有可核对的同一 hash。
+
+**实装**：
+
+- `loader.py`：`preview_pack`（全内存校验 + 归一化 manifest + `pack_hash` +
+  一次性 token，绑定 instance/session/payload sha256/权限/TTL 300s；token 只存
+  sha256）→ `confirm_pack`（校验绑定、原子 rename 消费 token、`import_pack`
+  原子发布 + `PACK_IMPORTED` 注册；任一步失败回滚，无半成品）。
+- 严格校验：≤512 KiB/≤64 文件/单文件 ≤256 KiB、NFC/控制字符/NUL/反斜杠/盘符/
+  `..`/空段/段尾点空格/Windows 设备名/大小写冲突/重复键、扩展名白名单、
+  禁止 `oracle/`、`golden-cases/`、schema 白名单、external 禁 network/shell。
+- `GET /packs` 与 `resolve_pack` 对已注册 pack 读时重算 hash 并与注册事件比对；
+  被改后 `verified: false` / `PACK_NOT_FOUND`，不默默使用。
+- `build_execution_plan` 新增 `pack_hash` 并进入 canonical hash；CLI plan/start、
+  Web /plans、Web /runs 复用 plan 全部传入；`start_run` 只解析一次 pack 并同时
+  用于 plan 与工作区注入。
+- Web：Pack 页真实两阶段导入（本地选文件 → 预览 manifest/权限/警告 → 确认 →
+  刷新目录 → "创建任务"把 `pack@version` 交给任务页），传给后端的是实际文件
+  字节，不是 fixture 文本。
+
+**Web 实跑（浏览器）**：隔离 root + 一次性交换码，真实 DOM 完成
+`预览通过：3 个文件，214 字节` → `已导入 p-browser@1.0.0` → 目录行
+`runtime/已校验/创建任务` → 任务页 `pack-select = p-browser@1.0.0`。截图
+`v8-pack-page.png`。HTTP 集成测试另起真实 race run，断言 manifest.pack、
+execution_plan.pack_hash 与预览 hash 三者相同，工作区有 `pack/RUBRIC.md` 且无
+`pack.yaml`。
+
+**Falsifiability**（逐项关闭 → 对应测试失败 → 恢复全绿）：
+
+```
+# A 去掉 confirm 的 payload hash 绑定
+FAIL test_a_tampered_payload_is_refused
+# B 不消费一次性 token
+FAIL test_replay_of_the_token_is_refused
+# C 去掉注册失败回滚
+FAIL test_a_failed_registration_rolls_the_pack_back   AssertionError: True is not false
+# D 去掉大小写冲突检查
+FAIL test_case_insensitive_collisions_are_refused     AssertionError: PackError not raised
+# E 去掉读时注册 hash 校验
+FAIL test_a_pack_modified_after_registration_is_refused   201 != 404
+# F 去掉 preview/confirm 硬门禁
+FAIL test_packs_reject_import_without_the_preview_protocol   200 != 403
+```
+
+**如实边界**：外部 pack 只收文本/数据模板（白名单），Office/PDF 模板未纳入；
+POSIX `fcntl` 锁，Windows 未验证（BLOCKED_EXTERNAL）；手工放入的 runtime pack
+仍可解析但标 `unregistered`，不冒充已校验。详见 `v8-pack-import.md`。
+
+**全量回归：959 tests / 0 fail / 1 skip（265s）**；唯一 skip 仍是 Windows ACL 用例。
+新增 35 项：loader 29（preview/confirm、路径/大小/schema、原子回滚、注册校验）、
+Web 契约 3、真实 run 集成 2、Pack 页 DOM 1。无 pack 的 plan hash 与 V8 前完全一致
+（已用 HEAD 旧 planner 对照验证），只有选中 pack 的计划才新增 `pack_hash` 分量。

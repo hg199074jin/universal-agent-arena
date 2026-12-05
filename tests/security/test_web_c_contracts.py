@@ -92,26 +92,106 @@ class PhaseCWebTests(unittest.TestCase):
         self.assertEqual(status, 422)
         self.assertEqual(body["error_code"], "INVALID_PLAN")
 
-    def test_packs_list_and_import(self):
+    def _pack_payload(self, *, pack_id="p-import", task="synthetic task", **extra) -> str:
+        doc = {"id": pack_id, "version": "1.0.0", "min_core_version": "1.5.0",
+               "workspace_type": "Document", "roles": ["a"], "rubric": "r"}
+        doc.update(extra)
+        return base64.b64encode(json.dumps({
+            "pack.yaml": json.dumps(doc), "task.md": task,
+        }).encode()).decode()
+
+    def test_packs_preview_confirm_then_list_verifies(self):
+        # S20: preview → confirm is the ONLY import path; the list reports the
+        # registration-verified hash afterwards.
         self._login()
+        encoded = self._pack_payload()
+        status, preview = self.request("POST", "/api/v1/packs", {
+            "mode": "preview", "pack_id": "p-import", "version": "1.0.0",
+            "source_ref": "test-fixture", "authorization_ref": "auth-1",
+            "pack_bytes_base64": encoded,
+        })
+        self.assertEqual(status, 200, preview)
+        self.assertEqual(preview["mode"], "preview")
+        self.assertEqual([row["path"] for row in preview["manifest"]], ["pack.yaml", "task.md"])
+        self.assertTrue(preview["confirm_token"])
+        self.assertIn("warnings", preview)
+        # Preview wrote nothing.
+        self.assertFalse((self.root / "packs" / "p-import").exists())
+
+        status, imported = self.request("POST", "/api/v1/packs", {
+            "mode": "confirm", "confirm_token": preview["confirm_token"],
+            "pack_bytes_base64": encoded, "idempotency_key": "idem-1",
+        })
+        self.assertEqual(status, 201, imported)
+        self.assertEqual(imported["pack_hash"], preview["pack_hash"])
+
         status, packs = self.request("GET", "/api/v1/packs")
         self.assertEqual(status, 200)
-        self.assertGreaterEqual(len(packs["packs"]), 1)
-        payload = {
-            "pack_id": "p-import",
-            "version": "1.0.0",
-            "source_ref": "test-fixture",
-            "authorization_ref": "auth-1",
-            "pack_bytes_base64": base64.b64encode(json.dumps({
-                "pack.yaml": json.dumps({"id": "p-import", "version": "1.0.0", "min_core_version": "1.5.0", "workspace_type": "Document", "roles": ["a"], "rubric": "r"}),
-                "task.md": "synthetic task",
-            }).encode()).decode(),
-        }
-        status, imported = self.request("POST", "/api/v1/packs", payload)
-        self.assertEqual(status, 201, imported)
-        self.assertEqual(imported["pack_id"], "p-import")
-        # git worktree never touched
+        rows = [row for row in packs["packs"] if row["pack_id"] == "p-import"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["source"], "runtime")
+        self.assertEqual(rows[0]["registration"], "registered")
+        self.assertTrue(rows[0]["verified"])
+        self.assertEqual(rows[0]["pack_hash"], preview["pack_hash"])
+        # The git worktree's own packs/ is never touched.
         self.assertFalse(Path("packs").exists() and Path("packs/p-import").exists())
+
+    def test_packs_reject_import_without_the_preview_protocol(self):
+        # S20/S21 hard gate: a bare POST (the old one-shot import) is refused
+        # with PACK_IMPORT_DISABLED and has no side effect.
+        self._login()
+        status, body = self.request("POST", "/api/v1/packs", {
+            "pack_id": "p-bypass", "version": "1.0.0",
+            "source_ref": "s", "authorization_ref": "a",
+            "pack_bytes_base64": self._pack_payload(pack_id="p-bypass"),
+        })
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "PACK_IMPORT_DISABLED")
+        self.assertFalse((self.root / "packs" / "p-bypass").exists())
+
+    def test_packs_refuse_tampering_and_replay(self):
+        self._login()
+        encoded = self._pack_payload(pack_id="p-tamper")
+        status, preview = self.request("POST", "/api/v1/packs", {
+            "mode": "preview", "pack_id": "p-tamper", "version": "1.0.0",
+            "source_ref": "s", "authorization_ref": "a",
+            "pack_bytes_base64": encoded,
+        })
+        self.assertEqual(status, 200, preview)
+        changed = self._pack_payload(pack_id="p-tamper", task="different task")
+        status, body = self.request("POST", "/api/v1/packs", {
+            "mode": "confirm", "confirm_token": preview["confirm_token"],
+            "pack_bytes_base64": changed, "idempotency_key": "idem-1",
+        })
+        self.assertEqual(status, 422)
+        self.assertEqual(body["error_code"], "PACK_IMPORT_REFUSED")
+        self.assertFalse((self.root / "packs" / "p-tamper").exists())
+
+        status, _ = self.request("POST", "/api/v1/packs", {
+            "mode": "confirm", "confirm_token": preview["confirm_token"],
+            "pack_bytes_base64": encoded, "idempotency_key": "idem-1",
+        })
+        self.assertEqual(status, 201)
+        status, body = self.request("POST", "/api/v1/packs", {
+            "mode": "confirm", "confirm_token": preview["confirm_token"],
+            "pack_bytes_base64": encoded, "idempotency_key": "idem-1",
+        })
+        self.assertEqual(status, 422)
+        self.assertIn("already used", body["message"])
+
+    def test_packs_refuse_path_escapes_before_any_write(self):
+        self._login()
+        encoded = base64.b64encode(json.dumps({
+            "pack.yaml": json.dumps({"id": "p-slip", "version": "1.0.0", "min_core_version": "1.5.0", "workspace_type": "Document", "roles": ["a"], "rubric": "r"}),
+            "../evil.md": "x",
+        }).encode()).decode()
+        status, body = self.request("POST", "/api/v1/packs", {
+            "mode": "preview", "source_ref": "s", "authorization_ref": "a",
+            "pack_bytes_base64": encoded,
+        })
+        self.assertEqual(status, 422)
+        self.assertEqual(body["error_code"], "PACK_IMPORT_REFUSED")
+        self.assertFalse((self.root / "packs" / "p-slip").exists())
 
     def test_agents_hide_secrets_and_paths(self):
         self._login()

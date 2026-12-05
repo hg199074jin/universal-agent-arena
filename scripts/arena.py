@@ -273,11 +273,12 @@ def main(argv=None) -> int:
                 print(json.dumps({"error": str(exc), "model_preflight": exc.report}, ensure_ascii=False))
                 return 2
         pack_ref = args.pack
+        pack_hash = None
         if pack_ref:
             import arena.strategy.taskpacks as _packs
 
             try:
-                _packs.resolve_pack(args.root, pack_ref)
+                pack_hash = _packs.resolve_pack(args.root, pack_ref)[1]["pack_hash"]
             except _packs.PackInjectionError as exc:
                 print(json.dumps({"error": str(exc)}, ensure_ascii=False))
                 return 2
@@ -298,6 +299,7 @@ def main(argv=None) -> int:
                     limits={},
                     risk=None,
                     pack_ref=pack_ref,
+                    pack_hash=pack_hash,
                     strategy_budget=getattr(config, "strategy_budget", {}),
                 )
             except _planner.PlanError as exc:
@@ -563,6 +565,16 @@ def main(argv=None) -> int:
         config = resolved.config
         task_text = Path(args.task).read_text()
         input_hash = content_input_hash(Path(args.input), workspace_type=args.workspace_type)
+        pack_hash = None
+        if args.pack:
+            # S20: the plan must cite the exact pack hash the run will inject.
+            from arena.strategy.taskpacks import PackInjectionError, pack_hash_for_ref
+
+            try:
+                pack_hash = pack_hash_for_ref(args.root, args.pack)
+            except PackInjectionError as exc:
+                print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+                return 2
         try:
             plan = build_execution_plan(
                 task_text=task_text,
@@ -575,12 +587,13 @@ def main(argv=None) -> int:
                 limits={},
                 risk=None,
                 pack_ref=args.pack,
+                pack_hash=pack_hash,
                 strategy_budget=getattr(config, "strategy_budget", {}),
             )
         except PlanError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
-        print(json.dumps({"plan_hash": plan["plan_hash"], "policy_hash": plan["policy_hash"], "strategy": plan["strategy"]}, ensure_ascii=False))
+        print(json.dumps({"plan_hash": plan["plan_hash"], "policy_hash": plan["policy_hash"], "strategy": plan["strategy"], "pack_hash": plan.get("pack_hash")}, ensure_ascii=False))
         return 0
 
     if args.command == "packs":

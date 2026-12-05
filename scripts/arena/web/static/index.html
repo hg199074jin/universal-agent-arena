@@ -154,9 +154,27 @@
   <template id="packs-template">
     <section aria-labelledby="packs-heading">
       <h2 id="packs-heading">Task Pack 目录</h2>
-      <p>pack 目录来自 GET /api/v1/packs（只读）。注册/结构校验见 CLI（arena plan / arena packs）；api-contract 冻结的 POST /api/v1/packs 导入端点为已冻结面。</p>
-      <button id="packs-load">加载 pack 目录</button>
-      <table id="packs-table" aria-live="polite"><thead><tr><th>pack_id</th><th>版本</th><th>pack_hash</th></tr></thead><tbody></tbody></table>
+      <p>目录来自 GET /api/v1/packs。导入分两步：本地选择文件 → 预览（只读校验）→ 确认。文件只在本地读取，不上传外部服务；后端拒绝任何未经预览确认的导入。</p>
+      <div class="pack-import">
+        <label>本地 pack 文件（JSON: {path: text}）
+          <input type="file" id="pack-file" accept=".json,application/json">
+        </label>
+        <label>source_ref <input type="text" id="pack-source" placeholder="来源说明（审计用）"></label>
+        <label>authorization_ref <input type="text" id="pack-auth" placeholder="授权引用（审计用，不授予权限）"></label>
+        <button id="pack-preview" disabled>预览</button>
+        <button id="pack-confirm" disabled>确认导入</button>
+        <p id="pack-import-status" role="status"></p>
+        <div id="pack-preview-panel" hidden>
+          <h3>预览 <code id="pack-preview-hash"></code></h3>
+          <table id="pack-manifest-table"><thead><tr><th>文件</th><th>字节</th><th>sha256</th></tr></thead><tbody></tbody></table>
+          <h4>请求的权限</h4>
+          <ul id="pack-permissions"></ul>
+          <h4>警告</h4>
+          <ul id="pack-warnings"></ul>
+        </div>
+      </div>
+      <button id="packs-load">刷新目录</button>
+      <table id="packs-table" aria-live="polite"><thead><tr><th>pack_id</th><th>版本</th><th>来源</th><th>校验</th><th>pack_hash</th><th>操作</th></tr></thead><tbody></tbody></table>
       <noscript>本页需要 JavaScript；CLI 可用 arena packs。</noscript>
     </section>
   </template>

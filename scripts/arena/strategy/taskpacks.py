@@ -108,8 +108,30 @@ def resolve_pack(root: Path, pack_ref: str) -> tuple[Path, dict]:
             raise PackInjectionError(f"pack {pack_ref} is not usable: {exc}") from exc
         doc["pack_hash"] = compute_pack_hash(candidate)
         doc["source"] = source
+        if source == "runtime":
+            # S21: a registered pack is hash-verified on read. Tampered content
+            # must never enter a run, even though the directory still exists.
+            from ..taskpacks.loader import pack_registry
+
+            try:
+                registered = pack_registry(Path(root)).get(
+                    (doc.get("id"), doc.get("version"))
+                )
+            except PackError as exc:
+                raise PackInjectionError(f"pack registry is unreadable: {exc}") from exc
+            if registered is not None and registered.get("pack_hash") != doc["pack_hash"]:
+                raise PackInjectionError(
+                    f"registered pack {pack_ref} changed on disk; refusing it"
+                )
         return candidate, doc
     raise PackInjectionError(f"pack not found: {pack_ref}")
+
+
+def pack_hash_for_ref(root: Path, pack_ref: str | None) -> str | None:
+    """The frozen hash a plan must cite for a selected pack (None when unused)."""
+    if not pack_ref:
+        return None
+    return resolve_pack(Path(root), str(pack_ref))[1]["pack_hash"]
 
 
 def pack_worker_files(pack_dir: Path) -> dict[str, bytes]:

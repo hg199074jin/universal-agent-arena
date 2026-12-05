@@ -106,12 +106,22 @@ async function renderTask(app) {
       const packs = await api("/api/v1/packs");
       const packSelect = document.getElementById("pack-select");
       for (const pack of packs.packs || []) {
+        // A pack whose registered hash no longer matches is not selectable.
+        if (pack.verified === false) continue;
         const option = el("option", `${pack.pack_id}@${pack.version} (${pack.workspace_type})`);
         option.value = `${pack.pack_id}@${pack.version}`;
         packSelect.appendChild(option);
       }
       if (!packSelect.options.length) {
         error.textContent = "没有可用任务包，将以无包方式启动。";
+      }
+      // S20: the Pack page hands the chosen pack over to this real form.
+      const pending = sessionStorage.getItem("arena.pending_pack");
+      if (pending) {
+        sessionStorage.removeItem("arena.pending_pack");
+        if ([...packSelect.options].some((option) => option.value === pending)) {
+          packSelect.value = pending;
+        }
       }
     } catch (err) { /* packs optional */ }
   } catch (err) {
@@ -733,34 +743,175 @@ async function renderAgents(app) {
   }
 }
 
+function bytesToBase64(bytes) {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+  }
+  return btoa(binary);
+}
+
+function verificationLabel(pack) {
+  if (pack.registration === "builtin") return "内建";
+  if (pack.verified === true) return "已校验";
+  if (pack.verified === false) return "校验失败";
+  return pack.registration === "unregistered" ? "未注册" : "未校验";
+}
+
 async function renderPacks(app) {
   app.appendChild(clone("packs-template"));
   const tbody = document.querySelector("#packs-table tbody");
-  try {
-    const data = await api("/api/v1/packs");
-    for (const pack of data.packs || []) {
+  const status = document.getElementById("pack-import-status");
+  const panel = document.getElementById("pack-preview-panel");
+  const fileInput = document.getElementById("pack-file");
+  const previewButton = document.getElementById("pack-preview");
+  const confirmButton = document.getElementById("pack-confirm");
+  let pending = null;
+
+  const fail = (err) => {
+    status.textContent = `${err.code || "ERROR"}: ${err.message}`;
+    status.className = "error";
+  };
+
+  async function loadPacks() {
+    tbody.replaceChildren();
+    try {
+      const data = await api("/api/v1/packs");
+      for (const pack of data.packs || []) {
+        const row = document.createElement("tr");
+        for (const cell of [pack.pack_id, pack.version || "-", pack.source || "-",
+                            verificationLabel(pack), pack.pack_hash || "-"]) {
+          const td = document.createElement("td");
+          td.textContent = cell;
+          if (cell === "校验失败" && pack.issue) td.title = pack.issue;
+          row.appendChild(td);
+        }
+        const action = document.createElement("td");
+        if (pack.verified !== false) {
+          const use = el("button", "创建任务");
+          use.addEventListener("click", () => {
+            sessionStorage.setItem("arena.pending_pack", `${pack.pack_id}@${pack.version}`);
+            location.hash = "#/task";
+          });
+          action.appendChild(use);
+        } else {
+          action.textContent = pack.issue || "不可用";
+        }
+        row.appendChild(action);
+        tbody.appendChild(row);
+      }
+      if (!tbody.children.length) {
+        const row = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 6;
+        td.textContent = "no packs registered";
+        row.appendChild(td);
+        tbody.appendChild(row);
+      }
+    } catch (err) {
       const row = document.createElement("tr");
-      for (const cell of [pack.pack_id, pack.version || "-", pack.pack_hash || "-"]) {
+      const td = document.createElement("td");
+      td.colSpan = 6;
+      td.textContent = `${err.code}: ${err.message}`;
+      row.appendChild(td);
+      tbody.appendChild(row);
+    }
+  }
+
+  function renderPreview(preview) {
+    document.getElementById("pack-preview-hash").textContent = preview.pack_hash;
+    const manifestBody = document.querySelector("#pack-manifest-table tbody");
+    manifestBody.replaceChildren();
+    for (const entry of preview.manifest || []) {
+      const row = document.createElement("tr");
+      for (const cell of [entry.path, String(entry.bytes), (entry.sha256 || "").slice(0, 16) + "…"]) {
         const td = document.createElement("td");
         td.textContent = cell;
         row.appendChild(td);
       }
-      tbody.appendChild(row);
+      manifestBody.appendChild(row);
     }
-    if (!tbody.children.length) {
-      const row = document.createElement("tr");
-      const td = document.createElement("td");
-      td.colSpan = 3;
-      td.textContent = "no packs registered";
-      row.appendChild(td);
-      tbody.appendChild(row);
+    const permissions = document.getElementById("pack-permissions");
+    permissions.replaceChildren();
+    const requested = Object.entries(preview.permissions || {});
+    if (!requested.length) permissions.appendChild(el("li", "无（network/shell 均未授予）"));
+    for (const [key, value] of requested) {
+      permissions.appendChild(el("li", `${key}: ${value ? "允许" : "拒绝"}`));
     }
-  } catch (err) {
-    const row = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 3;
-    td.textContent = `${err.code}: ${err.message}`;
-    row.appendChild(td);
-    tbody.appendChild(row);
+    const warnings = document.getElementById("pack-warnings");
+    warnings.replaceChildren();
+    if (!(preview.warnings || []).length) warnings.appendChild(el("li", "无"));
+    for (const warning of preview.warnings || []) warnings.appendChild(el("li", warning));
+    panel.hidden = false;
   }
+
+  fileInput.addEventListener("change", () => {
+    pending = null;
+    confirmButton.disabled = true;
+    panel.hidden = true;
+    previewButton.disabled = !fileInput.files.length;
+    status.textContent = "";
+    status.className = "";
+  });
+
+  previewButton.addEventListener("click", async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    status.textContent = "预览中…";
+    status.className = "";
+    try {
+      const encoded = bytesToBase64(new Uint8Array(await file.arrayBuffer()));
+      const preview = await api("/api/v1/packs", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "preview",
+          pack_bytes_base64: encoded,
+          source_ref: String(document.getElementById("pack-source").value || "") || "web-local-file",
+          authorization_ref: String(document.getElementById("pack-auth").value || "") || "operator-web-confirm",
+        }),
+      });
+      pending = { encoded, preview };
+      renderPreview(preview);
+      confirmButton.disabled = false;
+      status.textContent = `预览通过：${preview.files} 个文件，${preview.bytes} 字节。确认后才写入。`;
+    } catch (err) {
+      pending = null;
+      panel.hidden = true;
+      confirmButton.disabled = true;
+      fail(err);
+    }
+  });
+
+  confirmButton.addEventListener("click", async () => {
+    if (!pending) return;
+    confirmButton.disabled = true;
+    status.textContent = "导入中…";
+    status.className = "";
+    try {
+      const result = await api("/api/v1/packs", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "confirm",
+          confirm_token: pending.preview.confirm_token,
+          pack_bytes_base64: pending.encoded,
+          idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+        }),
+      });
+      status.textContent = `已导入 ${result.pack_id}@${result.version}，pack_hash ${result.pack_hash.slice(0, 16)}…`;
+      status.className = "success";
+      pending = null;
+      panel.hidden = true;
+      fileInput.value = "";
+      previewButton.disabled = true;
+      await loadPacks();
+    } catch (err) {
+      fail(err);
+      confirmButton.disabled = true;
+      pending = null;
+    }
+  });
+
+  document.getElementById("packs-load").addEventListener("click", loadPacks);
+  await loadPacks();
 }

@@ -168,11 +168,12 @@ class ArenaApp:
             # A web run request may choose the run strategy.
             config.strategy = requested_strategy
         pack_ref = body.get("pack_ref") or body.get("pack")
+        pack_hash = None
         if pack_ref:
             from ..strategy.taskpacks import PackInjectionError, resolve_pack
 
             try:
-                resolve_pack(self.root, str(pack_ref))
+                pack_hash = resolve_pack(self.root, str(pack_ref))[1]["pack_hash"]
             except PackInjectionError as exc:
                 raise ApiError(404, "PACK_NOT_FOUND", str(exc))
         if body.get("plan_hash"):
@@ -202,6 +203,7 @@ class ArenaApp:
                     limits=body.get("limits") or {},
                     risk=body.get("risk"),
                     pack_ref=pack_ref,
+                    pack_hash=pack_hash,
                     strategy_budget=getattr(config, "strategy_budget", {}),
                 )
             except _PlanError as exc:
@@ -621,7 +623,22 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 session = self._require_mutation()
                 self._require_instance_write(session)
                 body = self._read_json()
-                status, payload = self._packs_import_impl(self.app.root, body)
+                # S20: no single-shot import. The hard gate refuses anything
+                # that is not the explicit preview/confirm protocol.
+                mode = body.get("mode")
+                if mode == "preview":
+                    status, payload = self._packs_preview_impl(
+                        self.app.root, body, session,
+                    )
+                elif mode == "confirm":
+                    status, payload = self._packs_confirm_impl(
+                        self.app.root, body, session,
+                    )
+                else:
+                    raise ApiError(
+                        403, "PACK_IMPORT_DISABLED",
+                        "pack import requires mode=preview then mode=confirm",
+                    )
                 self._send_json(status, payload)
                 return
             match = re.fullmatch(r"/api/v1/history/metrics", path)
@@ -1039,6 +1056,14 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         race_type = body.get("race_type") or resolved.config.race_type
         review_depth = body.get("review_depth", "Standard")
         strategy = body.get("strategy") or resolved.config.strategy
+        pack_hash = None
+        if pack_ref:
+            from ..strategy.taskpacks import PackInjectionError, pack_hash_for_ref
+
+            try:
+                pack_hash = pack_hash_for_ref(root, str(pack_ref))
+            except PackInjectionError as exc:
+                raise ApiError(404, "PACK_NOT_FOUND", str(exc))
         try:
             plan = build_execution_plan(
                 task_text=task_text or "",
@@ -1051,6 +1076,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 limits=body.get("limits") or {},
                 risk=body.get("risk"),
                 pack_ref=pack_ref,
+                pack_hash=pack_hash,
                 strategy_budget=getattr(resolved.config, "strategy_budget", {}),
             )
         except PlanError as exc:
@@ -1073,74 +1099,94 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         return 201, {"plan_hash": plan["plan_hash"], "policy_hash": plan["policy_hash"]}
 
     def _packs_impl(self, root) -> dict:
-        """GET /packs: built-in + runtime packs only (safe fields)."""
-        from ..taskpacks.loader import compute_pack_hash
+        """GET /packs: built-in + runtime packs, hash-verified when registered."""
+        from ..taskpacks.loader import (PackError, compute_pack_hash,
+                                        registration_state)
 
+        repo_packs = Path(__file__).resolve().parents[3] / "packs"
         packs = []
-        for base in (Path(root) / "packs", Path(__file__).resolve().parents[3] / "packs"):
+        for base, source in ((Path(root) / "packs", "runtime"), (repo_packs, "builtin")):
             if not base.is_dir():
                 continue
             for pack_dir in sorted(base.iterdir()):
-                if not pack_dir.is_dir():
+                if not pack_dir.is_dir() or pack_dir.name.startswith("."):
                     continue
                 for version_dir in sorted(pack_dir.iterdir()):
                     doc_path = version_dir / "pack.yaml"
-                    if not doc_path.is_file():
+                    if not version_dir.is_dir() or not doc_path.is_file():
                         continue
                     try:
                         doc = json.loads(doc_path.read_text())
                     except (OSError, json.JSONDecodeError):
                         continue
-                    packs.append({
+                    entry = {
                         "pack_id": doc.get("id"),
                         "version": doc.get("version"),
                         "workspace_type": doc.get("workspace_type"),
                         "roles": doc.get("roles"),
+                        "permissions": doc.get("permissions") or {},
+                        "source": source,
                         "pack_hash": compute_pack_hash(version_dir),
-                    })
+                        "registration": "builtin" if source == "builtin" else None,
+                        "verified": True if source == "builtin" else None,
+                    }
+                    if source == "runtime":
+                        try:
+                            entry.update(registration_state(root, version_dir))
+                        except PackError as exc:
+                            raise ApiError(500, "PACK_REGISTRY_CORRUPT", str(exc))
+                    packs.append(entry)
         return {"packs": packs}
 
-    def _packs_import_impl(self, root, body: dict):
-        """POST /packs: runtime import (source + authorization required)."""
+    @staticmethod
+    def _decode_pack_body(body: dict) -> tuple[bytes, str, str]:
         import base64
 
-        from ..taskpacks.loader import PackError, import_pack
-
-        pack_id = body.get("pack_id")
-        version = body.get("version")
+        encoded = body.get("pack_bytes_base64")
         source_ref = str(body.get("source_ref") or "")
         authorization_ref = str(body.get("authorization_ref") or "")
-        encoded = body.get("pack_bytes_base64")
-        if not (pack_id and version and source_ref and authorization_ref and encoded):
-            raise ApiError(422, "MISSING_PACK_FIELDS", "pack_id/version/source_ref/authorization_ref/pack_bytes_base64 are required")
+        if not encoded:
+            raise ApiError(422, "MISSING_PACK_FIELDS", "pack_bytes_base64 is required")
         try:
             payload = base64.b64decode(str(encoded), validate=True)
         except Exception as exc:
             raise ApiError(422, "INVALID_PACK_BYTES", str(exc))
+        return payload, source_ref, authorization_ref
+
+    def _packs_preview_impl(self, root, body: dict, session):
+        """POST /packs mode=preview: read-only validation + one-time token."""
+        from ..taskpacks.loader import PackError, preview_pack
+
+        payload, source_ref, authorization_ref = self._decode_pack_body(body)
         try:
-            target = import_pack(
-                root, pack_id=pack_id, version=version,
+            preview = preview_pack(
+                root, pack_bytes=payload,
                 source_ref=source_ref, authorization_ref=authorization_ref,
-                pack_bytes=payload,
+                session_token=session.session_token,
+                instance_id=self.app.instance_id,
+                pack_id=(str(body["pack_id"]) if body.get("pack_id") else None),
+                version=(str(body["version"]) if body.get("version") else None),
             )
         except PackError as exc:
             raise ApiError(422, "PACK_IMPORT_REFUSED", str(exc))
-        from ..runtime.events import append as append_event
-        from ..taskpacks.loader import compute_pack_hash
+        return 200, preview
 
-        append_event(
-            Path(root) / "packs" / "events.jsonl",
-            "PACK_IMPORTED",
-            {
-                "pack_id": pack_id,
-                "version": version,
-                "pack_hash": compute_pack_hash(target),
-            },
-            idempotency_key=f"pack-import:{pack_id}:{version}",
-            stream_id="packs",
-            run_id=pack_id,
-        )
-        return 201, {"pack_id": pack_id, "version": version, "path": str(target.relative_to(root))}
+    def _packs_confirm_impl(self, root, body: dict, session):
+        """POST /packs mode=confirm: consume the token and publish atomically."""
+        from ..taskpacks.loader import PackError, confirm_pack
+
+        payload, _, _ = self._decode_pack_body(body)
+        try:
+            result = confirm_pack(
+                root, confirm_token=str(body.get("confirm_token") or ""),
+                pack_bytes=payload,
+                idempotency_key=str(body.get("idempotency_key") or ""),
+                session_token=session.session_token,
+                instance_id=self.app.instance_id,
+            )
+        except PackError as exc:
+            raise ApiError(422, "PACK_IMPORT_REFUSED", str(exc))
+        return 201, result
 
     @staticmethod
     def _production_attempt_counts(root) -> list[dict]:

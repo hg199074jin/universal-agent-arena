@@ -37,6 +37,7 @@ def build_execution_plan(
     limits: dict[str, Any],
     risk: str | None,
     pack_ref: str | None = None,
+    pack_hash: str | None = None,
     nodes: list[dict[str, Any]] | None = None,
     selection_reason: str | None = None,
     strategy_budget: dict[str, Any] | None = None,
@@ -84,6 +85,12 @@ def build_execution_plan(
         strategy_budget,
         pack_ref,
     ]
+    if pack_ref:
+        # Only a selected pack contributes its frozen hash. Plans with no pack
+        # keep their pre-V8 canonical hash, so existing frozen plans still
+        # match; a pack plan changes because it now cites the exact content.
+        execution_part.append(pack_hash)
+        policy_part.append(pack_hash)
     policy_hash = _sha256(_canonical(policy_part))
     plan_hash = _sha256(_canonical(execution_part + [policy_hash]))
     return {
@@ -95,7 +102,8 @@ def build_execution_plan(
         "review_depth": review_depth,
         "strategy": strategy,
         "nodes": nodes,
-        "execution_plan": {"plan_hash": plan_hash, "policy_hash": policy_hash, "pack_ref": pack_ref},
+        "execution_plan": {"plan_hash": plan_hash, "policy_hash": policy_hash,
+                           "pack_ref": pack_ref, "pack_hash": pack_hash},
         "risk": risk,
         "permissions": permissions,
         "limits": limits,
@@ -103,6 +111,7 @@ def build_execution_plan(
         "policy_hash": policy_hash,
         "plan_hash": plan_hash,
         "pack_ref": pack_ref,
+        "pack_hash": pack_hash,
     }
 
 
