@@ -399,19 +399,36 @@
       "test_ids": [
         "S22"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
-      "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
-      "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "code_status": "PASS_AUTOMATED_S22",
+      "automated_status": "S22_GREEN",
+      "real_env_status": "SYNTHETIC_BROWSER_RUN",
+      "attempt": 1,
+      "code_sha": "d120d81",
+      "red_evidence": [
+        "no-snapshot runs projected workers/*/result.json instead of refusing",
+        "fake claims_preview built from decisions.jsonl, not delivery body",
+        "docs/validation/phase-r-followup/v9-evidence-delivery.md#2"
+      ],
+      "green_evidence": [
+        "tests/security/test_web_v9_evidence.py",
+        "tests/unit/web/test_phase_r_r15_r17.py",
+        "docs/validation/phase-r-followup/v9-evidence-delivery.md"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/web/app.py::_claims_payload",
+        "scripts/arena/delivery/version.py::create_decision"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/web/static/app.js::renderEvidence"
+      ],
+      "business_output_refs": [
+        "browser: snapshot v1, A:F001 5000.00, P001/P002 row context, L1-L4 verified",
+        "browser: amend decision v2 recorded through the page and shown in history",
+        "legacy run with no snapshot projects zero claims with an explicit reason"
+      ],
+      "reviewer": "self (independent review at final SHA pending)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "V9 delivery consumes the snapshot/decisions; re-verify at final SHA"
     },
     {
       "finding": "F-R12",
@@ -421,19 +438,38 @@
       "test_ids": [
         "S23"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
-      "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
-      "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "code_status": "PASS_AUTOMATED_S23",
+      "automated_status": "S23_GREEN",
+      "real_env_status": "SYNTHETIC_BROWSER_RUN",
+      "attempt": 1,
+      "code_sha": "d120d81",
+      "red_evidence": [
+        "exports rendered the caller dict; DRAFT exported; no artifact hash check",
+        "docx failed pandoc, xlsx failed openpyxl, PDF was HTML",
+        "no authorized download endpoint; docs/validation/phase-r-followup/v9-evidence-delivery.md#2"
+      ],
+      "green_evidence": [
+        "tests/security/test_web_v9_delivery.py",
+        "tests/unit/delivery/test_export.py",
+        "docs/validation/phase-r-followup/v9-evidence-delivery.md"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/delivery/synthesis.py::build_delivery",
+        "scripts/arena/delivery/export.py::export_delivery",
+        "scripts/arena/web/app.py::_deliveries_impl/_send_export_download"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/web/static/app.js::renderDelivery"
+      ],
+      "business_output_refs": [
+        "browser: READY v1/v2, v1 SUPERSEDED, stale export refused",
+        "downloaded docx sha256 f0d61d95... parsed by pandoc: P001/P002/5000.00",
+        "downloaded pdf sha256 5bb8e47b... parsed by pdftotext: P001/P002/5000.00",
+        "second-version download and inventory re-verify artifacts; tamper -> TAMPERED/409"
+      ],
+      "reviewer": "self (independent review at final SHA pending)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "V10 seven-page operations; re-verify exports at final SHA"
     },
     {
       "finding": "F-R13",
@@ -804,6 +840,50 @@
       "red_check": "six guards removed one by one; each removal failed its own test (see red-green.md#V8)",
       "reviewer": "self (independent review at final SHA pending)",
       "recorded_at": "2026-12-05"
-    }
+    },
+    "V9": {
+      "commit": "d120d81",
+      "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
+      "ran": 979,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0,
+      "test_ids": [
+          "S22",
+          "S23"
+      ],
+      "producer_artifact_refs": [
+          "scripts/arena/web/app.py::_claims_payload/_deliveries_impl/_send_export_download",
+          "scripts/arena/delivery/version.py::create_decision/mark_delivery_ready",
+          "scripts/arena/delivery/synthesis.py::assemble_delivery/build_delivery",
+          "scripts/arena/delivery/export.py::export_delivery",
+          "scripts/arena.py::deliver"
+      ],
+      "business_output_refs": [
+          "browser evidence: snapshot v1; A:F001 5000.00; P001/P002 row context; L1-L4 verified; amend v2",
+          "browser delivery: v1/v2 READY; v1 SUPERSEDED; stale export EXPORT_REFUSED",
+          "downloaded docx/pdf hashes match records; pandoc/openpyxl/pdftotext read P001/P002/5000.00"
+      ],
+      "red_evidence": [
+          "worker-glob claims fallback, fake claims_preview, no decision idempotency",
+          "DRAFT export, caller-dict rendering, invalid docx/xlsx, HTML PDF, no download endpoint"
+      ],
+      "green_evidence": [
+          "tests/security/test_web_v9_evidence.py",
+          "tests/security/test_web_v9_delivery.py",
+          "tests/unit/delivery/test_export.py",
+          "docs/validation/phase-r-followup/v9-evidence-delivery.md"
+      ],
+      "defects_found_and_fixed": [
+          "claims projected from raw worker glob when no snapshot existed",
+          "decision replay returned 409 instead of the original record",
+          "exports could render unvalidated/in-memory content and DRAFT versions",
+          "docx/xlsx packages unreadable; PDF was HTML",
+          "no authenticated, hash-checked download or version inventory"
+      ],
+      "red_check": "seven guards removed one by one; each removal failed its own test (see red-green.md#V9)",
+      "reviewer": "self (independent review at final SHA pending)",
+      "recorded_at": "2026-12-05"
   }
+}
 }
