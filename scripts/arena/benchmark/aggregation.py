@@ -382,7 +382,23 @@ def _active_mappings(root: Path) -> list[dict]:
     return list(latest.values())
 
 
-def _unit_key(mapping: dict) -> tuple[str, str, str, str, str, str]:
+UNIT_KEY_FIELDS = (
+    "cohort",
+    "track_id",
+    "track_version",
+    "trial_id",
+    "arm",
+    "case_id",
+    "case_version",
+    "oracle_version",
+    "run_id",
+    "attempt_id",
+    "candidate_id",
+    "rule_hash",
+)
+
+
+def _unit_key(mapping: dict) -> tuple[str, ...]:
     """The evaluation unit a mapping belongs to (S15 / F-R08).
 
     An evaluation is per (track, trial, run, attempt, candidate, oracle
@@ -395,17 +411,23 @@ def _unit_key(mapping: dict) -> tuple[str, str, str, str, str, str]:
     and two declared completions overwrote each other in the projection.
     """
     return (
+        _cohort_of_mapping(mapping),
         str(mapping.get("track_ref") or ""),
+        str(mapping.get("track_version") or ""),
         str(mapping.get("trial") or ""),
+        str(mapping.get("arm") or ""),
+        str(mapping.get("case_id") or ""),
+        str(mapping.get("case_version") or ""),
+        str(mapping.get("oracle_version") or ""),
         str(mapping.get("run_id") or ""),
         str(mapping.get("attempt_id") or ""),
         str(mapping.get("candidate") or ""),
-        str(mapping.get("oracle_version") or ""),
+        str(mapping.get("rule_hash") or ""),
     )
 
 
 def _evaluate_unit(
-    key: tuple[str, str, str, str, str, str],
+    key: tuple[str, ...],
     rows: list[dict],
     oracle: set[str],
     *,
@@ -443,12 +465,27 @@ def _evaluate_unit(
     # the caller's oracle instead would score FN against points the reviewer
     # never saw (and could report a "complete" unit with an inflated FN), so
     # the recorded denominator wins whenever there is a completion.
+    completion_present = isinstance(completion, dict) and isinstance(
+        completion.get("oracle_points"), list
+    )
     completion_oracle_all = {
         str(point) for point in (completion or {}).get("oracle_points") or []
     }
     completion_oracle = completion_oracle_all - invalidated
-    scoring_oracle = completion_oracle if completion_oracle else (oracle - invalidated)
-    has_oracle = has_oracle and bool(scoring_oracle)
+    # RC10: a completion ALWAYS carries its own denominator. An explicitly
+    # empty oracle (`oracle_points: []`, confirmed by a human) is 0 truth and a
+    # real completed evaluation; it must not fall back to the caller's oracle,
+    # which would charge FN for points nobody reviewed. A run with NO completion
+    # and no oracle is "not available" — never the same thing as empty.
+    if completion_present:
+        scoring_oracle = completion_oracle
+        oracle_source = "completion"
+        oracle_state = "confirmed_empty" if not scoring_oracle else "oracle"
+    else:
+        scoring_oracle = oracle - invalidated
+        oracle_source = "frozen" if scoring_oracle else "none"
+        oracle_state = "oracle" if scoring_oracle else "not_available"
+    has_oracle = bool(scoring_oracle)
     tp_points = confirmed & scoring_oracle if has_oracle else set()
     # FP counts frozen FALSE-CLAIM units only. A rejected mapping is an
     # adjudication that the claim does not match the point — it may be a
@@ -461,38 +498,73 @@ def _evaluate_unit(
     outside_confirmed = (confirmed - scoring_oracle) if has_oracle else set()
     fp = len(false_claims | outside_confirmed)
     pending_points = len(scoring_oracle - adjudicated) if has_oracle else 0
-    complete = bool(completion) and has_oracle
-    if not has_oracle:
-        status = "no_oracle"
-    elif complete:
+    complete = bool(completion_present)
+    if complete:
         status = "ok"
+    elif oracle_state == "not_available":
+        status = "not_available"
     elif adjudicated or rows:
         status = "incomplete"
     else:
         status = "no_verdicts"
     fn = (len(scoring_oracle) - len(tp_points)) if complete else None
     recall = (len(tp_points) / (len(tp_points) + fn)) if (complete and (len(tp_points) + fn)) else None
-    precision = (len(tp_points) / (len(tp_points) + fp)) if (len(tp_points) + fp) else None
-    track_ref, trial, run_id, attempt_id, candidate, oracle_version = key
+    # RC10: formal precision/recall exist only for a COMPLETE evaluation. An
+    # incomplete review may still show its reviewed-subset numbers, but they are
+    # labelled and never presented as the unit's quality.
+    precision = (len(tp_points) / (len(tp_points) + fp)) if (complete and (len(tp_points) + fp)) else None
+    reviewed_precision = (
+        len(tp_points) / (len(tp_points) + fp)
+    ) if (len(tp_points) + fp) else None
+    (
+        cohort, track_ref, track_version, trial, arm, case_id, case_version,
+        oracle_version, run_id, attempt_id, candidate, rule_hash,
+    ) = key
     return {
+        "evaluation_key": {
+            "cohort": cohort,
+            "track_id": track_ref,
+            "track_version": track_version,
+            "trial_id": trial,
+            "arm": arm,
+            "case_id": case_id,
+            "case_version": case_version,
+            "oracle_version": oracle_version,
+            "run_id": run_id,
+            "attempt_id": attempt_id,
+            "candidate_id": candidate,
+            "rule_hash": rule_hash,
+        },
+        "cohort": cohort,
         "track_ref": track_ref,
+        "track_version": track_version,
         "trial": trial,
+        "arm": arm,
+        "rule_hash": rule_hash,
         "run_id": run_id,
         "attempt_id": attempt_id,
         "candidate": candidate,
         "oracle_version": oracle_version,
-        "case_id": ((completion or {}).get("evaluation_key") or {}).get("case_id"),
+        "case_id": case_id,
+        "case_version": case_version,
         "status": status,
         "complete": complete,
+        "oracle_state": oracle_state,
         "completion_actor": (completion or {}).get("completion_actor"),
         "completion_channel": (completion or {}).get("completion_channel"),
         "synthetic": bool((completion or {}).get("synthetic")),
-        "oracle_source": "completion" if completion_oracle else "frozen",
+        "oracle_source": oracle_source,
         "tp": len(tp_points),
         "fp": fp,
         "fn": fn,
         "precision": precision,
         "recall": recall,
+        "reviewed_subset": {
+            "label": "reviewed_subset_not_formal",
+            "tp": len(tp_points),
+            "fp": fp,
+            "precision": reviewed_precision,
+        },
         "oracle_points": len(scoring_oracle),
         "adjudicated_points": len(adjudicated & scoring_oracle) if has_oracle else len(adjudicated),
         "pending_points": pending_points,
@@ -508,7 +580,7 @@ def _evaluate_unit(
     }
 
 
-def _completions_by_unit(root: Path) -> dict[tuple[str, str, str, str, str, str], dict]:
+def _completions_by_unit(root: Path) -> dict[tuple[str, ...], dict]:
     """Explicit completions keyed by evaluation unit (S15 / 11 §1).
 
     The key is the WHOLE evaluation identity, exactly as ``_unit_key`` builds it
@@ -517,17 +589,10 @@ def _completions_by_unit(root: Path) -> dict[tuple[str, str, str, str, str, str]
     """
     from .mappings import list_completed_evaluations
 
-    by_unit: dict[tuple[str, str, str, str, str, str], dict] = {}
+    by_unit: dict[tuple[str, ...], dict] = {}
     for payload in list_completed_evaluations(Path(root)):
         key = payload.get("evaluation_key") or {}
-        unit = (
-            str(key.get("track_id") or ""),
-            str(key.get("trial_id") or ""),
-            str(key.get("run_id") or ""),
-            str(key.get("attempt_id") or ""),
-            str(key.get("candidate_id") or ""),
-            str(key.get("oracle_version") or ""),
-        )
+        unit = tuple(str(key.get(name) or "") for name in UNIT_KEY_FIELDS)
         by_unit[unit] = payload
     return by_unit
 
@@ -556,7 +621,7 @@ def evaluate_units(
     invalidated = _invalidated_points(root, oracle)
     completions = _completions_by_unit(root)
     scope_set = {str(item) for item in scope} if scope is not None else None
-    grouped: dict[tuple[str, str, str, str, str, str], list[dict]] = {}
+    grouped: dict[tuple[str, ...], list[dict]] = {}
     for mapping in _active_mappings(root):
         if cohort is not None and _cohort_of_mapping(mapping) != cohort:
             continue
@@ -574,8 +639,11 @@ def evaluate_units(
         # scope authorizes run / trial / track ids; the unit carries all three,
         # so a scoped production session still sees its OWN completions (keying
         # only on track/trial dropped a run-only completion entirely).
+        unit_fields = dict(zip(UNIT_KEY_FIELDS, unit))
         if scope_set is not None and not (
-            unit[0] in scope_set or unit[1] in scope_set or unit[2] in scope_set
+            unit_fields["run_id"] in scope_set
+            or unit_fields["trial_id"] in scope_set
+            or unit_fields["track_id"] in scope_set
         ):
             continue
         grouped.setdefault(unit, [])
@@ -791,6 +859,9 @@ def _cohort_of_mapping(mapping: dict) -> str:
     with neither is reported as "unknown" rather than being folded into
     whichever cohort the caller asked for.
     """
+    explicit = str(mapping.get("cohort") or "").strip()
+    if explicit in {"production", "track"}:
+        return explicit
     has_track = bool(str(mapping.get("track_ref") or "").strip())
     has_run = bool(str(mapping.get("run_id") or "").strip())
     if has_track and not has_run:
@@ -951,8 +1022,9 @@ def _profile_row(
     tp = sum(unit["tp"] for unit in units)
     fp = sum(unit["fp"] for unit in units)
     fn = sum(unit["fn"] for unit in complete) if all_complete else None
-    precision = (tp / (tp + fp)) if (tp + fp) else None
+    precision = (tp / (tp + fp)) if (all_complete and (tp + fp)) else None
     recall = (tp / (tp + fn)) if (all_complete and (tp + (fn or 0))) else None
+    reviewed_precision = (tp / (tp + fp)) if (tp + fp) else None
 
     run_ids = sorted(group["runs"])
     run_facts = [facts_by_run[run_id] for run_id in run_ids]
@@ -1021,6 +1093,12 @@ def _profile_row(
         "fn": fn,
         "precision": precision,
         "recall": recall,
+        "reviewed_subset": {
+            "label": "reviewed_subset_not_formal",
+            "tp": tp,
+            "fp": fp,
+            "precision": reviewed_precision,
+        },
         "coverage": {
             "units": len(units),
             "complete_units": len(complete),
@@ -1074,6 +1152,11 @@ def _profile_row(
                 "trial": unit["trial"],
                 "attempt_id": unit["attempt_id"],
                 "case_id": unit["case_id"],
+                "case_version": unit.get("case_version"),
+                "oracle_version": unit.get("oracle_version"),
+                "arm": unit.get("arm"),
+                "rule_hash": unit.get("rule_hash"),
+                "evaluation_key": unit.get("evaluation_key"),
                 "status": unit["status"],
                 "complete": unit["complete"],
                 "tp": unit["tp"],
@@ -1400,10 +1483,26 @@ def evaluate(
     has_verdicts = any(
         m.get("status") in {"confirmed", "rejected"} for m in active
     )
-    if not has_oracle:
-        status = "no_oracle" if (has_verdicts or complete_units) else "no_verdicts"
-    elif all_units_complete:
+    # The UNITS decide the oracle state. A caller-supplied oracle must never
+    # turn an explicitly-confirmed empty evaluation into a scored one.
+    unit_oracle_total = sum(int(unit.get("oracle_points") or 0) for unit in units)
+    confirmed_empty_units = [
+        unit for unit in units if unit.get("oracle_state") == "confirmed_empty"
+    ]
+    if not units:
+        aggregate_oracle_state = "oracle" if has_oracle else "not_available"
+    elif unit_oracle_total:
+        aggregate_oracle_state = "oracle"
+    elif confirmed_empty_units and len(confirmed_empty_units) == len(units):
+        aggregate_oracle_state = "confirmed_empty"
+    elif any(unit.get("oracle_state") == "not_available" for unit in units):
+        aggregate_oracle_state = "not_available"
+    else:
+        aggregate_oracle_state = "confirmed_empty"
+    if all_units_complete:
         status = "ok"
+    elif not has_oracle and aggregate_oracle_state == "not_available" and not complete_units:
+        status = "not_available" if (has_verdicts or units) else "no_verdicts"
     elif units:
         status = "incomplete"
     else:
@@ -1433,7 +1532,13 @@ def evaluate(
         units, facts_by_run=facts_by_run, trials=trials, families=families,
     )
     invalidated_here = sorted({point for unit in units for point in unit["invalidated_points"]})
-    precision_value = (tp / (tp + fp)) if (tp + fp) else None
+    # RC10: precision is formal only when every unit is complete. A partial
+    # review keeps its reviewed-subset number under an explicit label instead of
+    # presenting it as the evaluation's precision.
+    precision_value = (
+        tp / (tp + fp)
+    ) if (all_units_complete and (tp + fp)) else None
+    reviewed_precision = (tp / (tp + fp)) if (tp + fp) else None
 
     runs_failed = sum(
         1 for fact in facts
@@ -1524,10 +1629,20 @@ def evaluate(
         "precision": precision_value,
         "recall": recall,
         "fn": fn,
+        "oracle_state": aggregate_oracle_state,
+        "reviewed_subset": {
+            "label": "reviewed_subset_not_formal",
+            "tp": tp,
+            "fp": fp,
+            "precision": reviewed_precision,
+            "adjudicated_points": adjudicated_points,
+            "pending_points": pending_points,
+        },
         # S15: the denominators behind the numbers above, stated explicitly.
         "units_total": len(units),
         "units_complete": len(complete_units),
-        "oracle_points": len(oracle),
+        "oracle_points": unit_oracle_total if units else len(oracle),
+        "caller_oracle_points": len(oracle),
         "adjudicated_points": adjudicated_points,
         "coverage": {
             "pending_points": pending_points,
@@ -1541,10 +1656,11 @@ def evaluate(
             "fn": fn,
             "precision": precision_value,
             "recall": recall,
+            "oracle_state": aggregate_oracle_state,
             "coverage": {
                 "units": len(units),
                 "complete_units": len(complete_units),
-                "oracle_points": len(oracle),
+                "oracle_points": unit_oracle_total if units else len(oracle),
                 "adjudicated_points": adjudicated_points,
                 "pending_points": pending_points,
                 "invalidated_points": len(invalidated_here),

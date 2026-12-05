@@ -1,0 +1,18 @@
+{
+  "codex": {
+    "status": "ok",
+    "detail": "codex defaults match expectations"
+  },
+  "agy": {
+    "status": "ok",
+    "detail": "agy default model matches expectation"
+  },
+  "claude": {
+    "status": "ok",
+    "detail": "claude default model matches expectation"
+  },
+  "opencode": {
+    "status": "ok",
+    "detail": "opencode default model and effort variant match expectations"
+  }
+}

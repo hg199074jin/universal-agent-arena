@@ -279,15 +279,31 @@ class R11WebCliParityTests(unittest.TestCase):
             oracle_reviewed_hash=_oracle_content_hash(proposed),
             channel="cli_tty", actor="human", human_reviewer="operator",
         )
-        from arena.benchmark.mappings import confirm_mapping, propose_mapping
+        from arena.benchmark.mappings import (
+            complete_evaluation, confirm_mapping, evaluation_key, propose_mapping,
+        )
 
         mapping = propose_mapping(
             self.root, track_ref="t1", trial="trial-1", run_id="r1",
-            candidate="claude", point_id="case-a@1.0",
+            candidate="claude", point_id="case-a@1.0", oracle_version="o1",
         )
         confirm_mapping(
             self.root, mapping_id=mapping["mapping_id"], reviewer="op",
             channel="tty", reviewed_hash="h" * 32, reason="checked",
+        )
+        # RC10: formal precision exists only after an explicit completion over
+        # the full evaluation identity.
+        complete_evaluation(
+            self.root,
+            key=evaluation_key(
+                cohort="track", track_id="t1", trial_id="trial-1", run_id="r1",
+                candidate_id="claude", oracle_version="o1",
+            ),
+            oracle_points=["case-a@1.0"],
+            reviewed_point_ids=["case-a@1.0"],
+            confirmed_point_ids=["case-a@1.0"],
+            confirmed_false_claim_ids=[],
+            actor="op", channel="tty", reason="reviewed the frozen oracle point",
         )
 
     def test_web_and_cli_history_payloads_are_identical(self):

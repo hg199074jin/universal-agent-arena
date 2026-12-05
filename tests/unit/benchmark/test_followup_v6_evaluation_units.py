@@ -320,10 +320,25 @@ class FalsePositiveUnitTests(_Base):
             reviewed_hash="h" * 16,
             reason="this claim is wrong",
         )
+        complete_evaluation(
+            self.root,
+            key=evaluation_key(
+                cohort="track", track_id="t1", trial_id="T1",
+                run_id="run-T1", candidate_id="claude", oracle_version="v1",
+            ),
+            oracle_points=["O1"],
+            reviewed_point_ids=["O1"],
+            confirmed_point_ids=[],
+            confirmed_false_claim_ids=["X1"],
+            actor="human",
+            channel="cli",
+            reason="reviewed the oracle point and confirmed the false claim",
+        )
 
         result = evaluate(self.root, cohort="track", oracle_points=["O1"])
 
         self.assertEqual(result["fp"], 1)
+        self.assertEqual(result["fn"], 1)
         self.assertEqual(result["precision"], 0.0)
 
 

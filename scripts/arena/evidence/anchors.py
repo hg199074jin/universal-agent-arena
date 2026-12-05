@@ -49,7 +49,7 @@ def build_anchor_dictionary(
     anchors: dict[str, dict] = {}
     for source in sources:
         locator_type = source.get("locator_type")
-        if locator_type not in {"text", "csv", "docx"}:
+        if locator_type not in {"text", "csv", "docx", "xlsx", "pdf"}:
             raise ValueError(f"unsupported anchor locator type: {locator_type!r}")
         locator_payload = source["locator_payload"]
         key = anchor_id(

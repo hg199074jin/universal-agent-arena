@@ -15,8 +15,17 @@ import time
 import uuid
 from pathlib import Path
 
-METRICS = (
-    "logical_stage_calls", "api_requests", "tool_rounds", "cli_invocations", "turns", "tokens",
+from ..runtime.budget_plan import (
+    CHARGE_KIND,
+    MARK_KIND,
+    METRICS,
+    RELEASE_KIND,
+    BudgetPlanError,
+    check_budget,
+    ensure_plan_locked,
+    find_plan,
+    project_usage,
+    remaining_seconds,
 )
 
 
@@ -33,6 +42,8 @@ class BudgetLedger:
         wall_clock_seconds: int = 1800,
         concurrency: int = 4,
         ledger_path: Path | str | None = None,
+        run_stream: Path | str | None = None,
+        plan_metadata: dict | None = None,
     ):
         if hard_cap < planned_logical_calls:
             raise BudgetError("hard cap must be >= planned logical calls")
@@ -67,8 +78,62 @@ class BudgetLedger:
         self._lock = threading.Lock()
         self._corrupt_reason: str | None = None
         self._ledger_path = Path(ledger_path) if ledger_path else None
+        # RC01/02: when bound to a run event stream the stream is the ONE
+        # authority; ledger_path is only a derived cache of its projection.
+        self._run_stream = Path(run_stream) if run_stream else None
+        self._plan_metadata = dict(plan_metadata or {})
         if self._ledger_path is not None:
             self._load_persisted()
+        if self._run_stream is not None:
+            self._load_frozen_plan()
+
+    def _load_frozen_plan(self) -> None:
+        """Adopt a frozen plan's caps and event projection, if one exists.
+
+        A missing plan is not an error here (the first mutation freezes it);
+        an unreadable/tampered stream fails closed on that mutation.
+        """
+        try:
+            from ..runtime.events import replay
+
+            records = replay(self._run_stream)
+            plan = find_plan(records)
+            if plan is None:
+                return
+            self._apply_plan(plan)
+            usage, reached = project_usage(records, plan.get("opening_usage"))
+            self.metrics = {metric: int(usage.get(metric, 0)) for metric in METRICS}
+            self._reached = set(plan.get("opening_reached") or []) | reached
+        except Exception:
+            # Never adopt a half-valid plan; the mutation path will either
+            # rebuild from the stream under lock or fail closed there.
+            self._corrupt_reason = "budget stream unreadable at construction"
+
+    def _apply_plan(self, plan: dict) -> None:
+        """Make construction-time caps agree with the frozen plan (no expansion)."""
+        try:
+            planned = int(plan["planned_logical_calls"])
+            hard = int(plan["hard_cap"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise BudgetPlanError("frozen plan is missing planned/hard caps") from exc
+        if hard < planned or planned < 0:
+            raise BudgetPlanError("frozen plan caps are inconsistent")
+        self.planned_logical_calls = planned
+        self.hard_cap = hard
+        self.wall_clock_seconds = int(plan.get("wall_clock_seconds", self.wall_clock_seconds))
+        self.concurrency = int(plan.get("concurrency", self.concurrency))
+        caps = plan.get("metric_caps")
+        if isinstance(caps, dict):
+            self.metric_caps = {
+                metric: (int(caps[metric]) if isinstance(caps.get(metric), int)
+                         and not isinstance(caps.get(metric), bool) else None)
+                for metric in METRICS
+            }
+
+    def adopt_plan(self, plan: dict) -> None:
+        """Adopt frozen caps from the authoritative stream (thread-safe)."""
+        with self._lock:
+            self._apply_plan(plan)
 
     def _load_persisted(self) -> None:
         """Construction-time read: tolerate an unusable file.
@@ -170,8 +235,15 @@ class BudgetLedger:
         before deciding. Two independent processes racing for the last unit
         therefore resolve to exactly one winner; the loser gets BudgetError,
         never an unhandled rename error.
+
+        RC01/02: when a run stream is bound, the decision is made from the
+        stream projection under the stream's own lock, the charge is appended
+        as BUDGET_CHARGED, and only then is the derived cache refreshed.
         """
         with self._lock:
+            if self._run_stream is not None:
+                self._record_stream_locked(amounts)
+                return
             if self._ledger_path is None:
                 self._record_locked(**amounts)
                 return
@@ -183,6 +255,73 @@ class BudgetLedger:
                 # Strictly re-read the authoritative file INSIDE the OS lock.
                 self._reload_locked()
                 self._record_locked(**amounts)
+
+    def _record_stream_locked(self, amounts: dict[str, int]) -> None:
+        """Event-stream charge: check the frozen plan and append one fact."""
+        from ..runtime.events import append_locked, read_recover_locked
+        from ..runtime.locks import StreamWriteLock
+
+        with StreamWriteLock(self._run_stream):
+            view = read_recover_locked(
+                self._run_stream,
+                run_id=str(self._plan_metadata.get("run_id") or "") or None,
+            )
+            plan = ensure_plan_locked(
+                view,
+                ledger=self,
+                run_id=str(self._plan_metadata.get("run_id") or view.stream_id),
+                strategy=self._plan_metadata.get("strategy"),
+                config_fingerprint=self._plan_metadata.get("config_fingerprint"),
+                role_plan=self._plan_metadata.get("role_plan"),
+            )
+            self._apply_plan(plan)
+            usage, reached = project_usage(view.records, plan.get("opening_usage"))
+            check_budget(plan, usage, amounts)
+            append_locked(
+                view,
+                CHARGE_KIND,
+                {"amounts": dict(amounts), "reason": self._plan_metadata.get("charge_reason")},
+                idempotency_key=f"budget-charge:{plan.get('run_id')}:{uuid.uuid4().hex}",
+                visibility="private",
+            )
+            usage, reached = project_usage(view.records, plan.get("opening_usage"))
+            self._sync_from_usage(plan, usage, reached)
+
+    def _sync_from_usage(self, plan: dict, usage: dict[str, int], reached: set[str]) -> None:
+        """Refresh the DERIVED cache from an event projection.
+
+        The caller holds the stream lock (when there is one) and this object's
+        thread lock; only the ledger cache lock is taken here, preserving the
+        stream -> ledger lock order used by the legacy path.
+        """
+        reached = set(plan.get("opening_reached") or []) | set(reached)
+        if usage.get("logical_stage_calls", 0) >= self.planned_logical_calls:
+            reached.add("logical_stage_calls")
+        if self._ledger_path is None:
+            self.metrics = {metric: int(usage.get(metric, 0)) for metric in METRICS}
+            self._reached = reached
+            return
+        from ..runtime.locks import StreamWriteLock
+
+        with StreamWriteLock(self._ledger_path):
+            # Do NOT reload the cache: the event projection just computed from
+            # the authoritative stream wins over any stale/corrupt JSON.
+            self.metrics = {metric: int(usage.get(metric, 0)) for metric in METRICS}
+            self._reached = reached
+            self._persist_locked()
+
+    def apply_event_projection(self, usage: dict[str, int], reached: set[str] | None = None) -> None:
+        """Public cache sync for a reservation already committed to the stream."""
+        plan = None
+        try:
+            from ..runtime.events import replay
+
+            if self._run_stream is not None:
+                plan = find_plan(replay(self._run_stream))
+        except Exception:
+            plan = None
+        with self._lock:
+            self._sync_from_usage(plan or {}, usage, set(reached or ()))
 
     def _record_locked(self, **amounts: int) -> None:
         # R09: validate EVERY metric before mutating ANY — a mid-loop
@@ -223,6 +362,9 @@ class BudgetLedger:
         a general "refund" API.
         """
         with self._lock:
+            if self._run_stream is not None:
+                self._release_stream_locked(amounts)
+                return
             if self._ledger_path is not None:
                 from ..runtime.locks import StreamWriteLock
 
@@ -261,6 +403,45 @@ class BudgetLedger:
                 for metric, amount in amounts.items():
                     self.metrics[metric] -= amount
 
+    def _release_stream_locked(self, amounts: dict[str, int]) -> None:
+        """Append a BUDGET_RELEASED fact after proving the amount is held."""
+        from ..runtime.events import append_locked, read_recover_locked
+        from ..runtime.locks import StreamWriteLock
+
+        with StreamWriteLock(self._run_stream):
+            view = read_recover_locked(
+                self._run_stream,
+                run_id=str(self._plan_metadata.get("run_id") or "") or None,
+            )
+            plan = ensure_plan_locked(
+                view,
+                ledger=self,
+                run_id=str(self._plan_metadata.get("run_id") or view.stream_id),
+                strategy=self._plan_metadata.get("strategy"),
+                config_fingerprint=self._plan_metadata.get("config_fingerprint"),
+                role_plan=self._plan_metadata.get("role_plan"),
+            )
+            self._apply_plan(plan)
+            usage, _ = project_usage(view.records, plan.get("opening_usage"))
+            for metric, amount in amounts.items():
+                if metric not in METRICS:
+                    raise BudgetError(f"unknown metric: {metric}")
+                if not isinstance(amount, int) or isinstance(amount, bool) or amount < 0:
+                    raise BudgetError(f"invalid release amount for {metric}")
+                if amount > usage.get(metric, 0):
+                    raise BudgetError(
+                        f"cannot release {amount} of {metric}: only {usage.get(metric, 0)} reserved"
+                    )
+            append_locked(
+                view,
+                RELEASE_KIND,
+                {"amounts": dict(amounts), "reason": self._plan_metadata.get("release_reason")},
+                idempotency_key=f"budget-release:{plan.get('run_id')}:{uuid.uuid4().hex}",
+                visibility="private",
+            )
+            usage, reached = project_usage(view.records, plan.get("opening_usage"))
+            self._sync_from_usage(plan, usage, reached)
+
     def mark_reached(self, metric: str) -> None:
         """Persist an OBSERVED over-cap fact without charging a unit.
 
@@ -271,6 +452,34 @@ class BudgetLedger:
         with self._lock:
             if metric not in self.metrics:
                 raise BudgetError(f"unknown metric: {metric}")
+            if self._run_stream is not None:
+                from ..runtime.events import append_locked, read_recover_locked
+                from ..runtime.locks import StreamWriteLock
+
+                with StreamWriteLock(self._run_stream):
+                    view = read_recover_locked(
+                        self._run_stream,
+                        run_id=str(self._plan_metadata.get("run_id") or "") or None,
+                    )
+                    plan = ensure_plan_locked(
+                        view,
+                        ledger=self,
+                        run_id=str(self._plan_metadata.get("run_id") or view.stream_id),
+                        strategy=self._plan_metadata.get("strategy"),
+                        config_fingerprint=self._plan_metadata.get("config_fingerprint"),
+                        role_plan=self._plan_metadata.get("role_plan"),
+                    )
+                    self._apply_plan(plan)
+                    append_locked(
+                        view,
+                        MARK_KIND,
+                        {"metric": metric},
+                        idempotency_key=f"budget-reached:{plan.get('run_id')}:{metric}",
+                        visibility="private",
+                    )
+                    usage, reached = project_usage(view.records, plan.get("opening_usage"))
+                    self._sync_from_usage(plan, usage, reached)
+                return
             if self._ledger_path is None:
                 self._reached.add(metric)
                 return
@@ -282,6 +491,26 @@ class BudgetLedger:
                 self._persist_locked()
 
     def budget_reached(self, metric: str) -> bool:
+        # Stream-bound ledgers derive this from the authoritative projection so
+        # a second process's reservation is visible immediately.
+        if self._run_stream is not None:
+            try:
+                from ..runtime.events import replay
+
+                records = replay(self._run_stream)
+                plan = find_plan(records)
+                if plan is not None:
+                    self._apply_plan(plan)
+                    usage, reached = project_usage(records, plan.get("opening_usage"))
+                    reached = set(plan.get("opening_reached") or []) | reached
+                    if usage.get("logical_stage_calls", 0) >= self.planned_logical_calls:
+                        reached.add("logical_stage_calls")
+                    self.metrics = {name: int(usage.get(name, 0)) for name in METRICS}
+                    self._reached = reached
+            except Exception:
+                # An unreadable authoritative stream means the remaining budget
+                # is unprovable: fail closed.
+                return True
         # Only logical stage calls are planned-budgeted; other metrics are
         # capped observations, not planned budgets.
         if metric == "logical_stage_calls":
@@ -290,11 +519,22 @@ class BudgetLedger:
         return cap is not None and metric in self._reached
 
     def wall_reached(self) -> bool:
-        """Wall-clock budget (spec line 20): elapsed seconds vs the plan.
+        """Wall-clock budget (spec line 20): elapsed seconds vs the FROZEN plan.
 
         R09: the shared ledger persists the start time so a second process
         keeps measuring against the SAME wall clock, never a fresh one.
+        RC02: when a run stream is bound, the deadline comes from the frozen
+        BUDGET_PLAN_FROZEN event — a later config edit can never extend it.
         """
+        if self._run_stream is not None:
+            try:
+                from ..runtime.events import replay
+
+                plan = find_plan(replay(self._run_stream))
+                if plan is not None:
+                    return remaining_seconds(plan) <= 0.0
+            except Exception:
+                return True  # unprovable remaining time: fail closed
         started = self._started_at
         if self._ledger_path is not None:
             try:
@@ -321,6 +561,11 @@ class BudgetLedger:
         """A new authorization record may raise a cap; it never silently continues."""
         if not authorization_ref:
             raise BudgetError("continuation requires an authorization record")
+        if self._run_stream is not None and cap_delta:
+            raise BudgetError(
+                "a frozen run budget plan cannot be expanded in place; "
+                "create a new explicitly authorized run"
+            )
         if cap_delta > 0:
             self.hard_cap += cap_delta
             for key, cap in self.metric_caps.items():

@@ -1,0 +1,91 @@
+test_build_baseline_uses_spec_head_and_acceptance_not_invoices (tests.unit.review.test_release_closure_rc08.BuildBaselineTests.test_build_baseline_uses_spec_head_and_acceptance_not_invoices) ... FAIL
+test_build_without_a_frozen_head_is_incomplete (tests.unit.review.test_release_closure_rc08.BuildBaselineTests.test_build_without_a_frozen_head_is_incomplete) ... FAIL
+test_build_without_acceptance_command_is_incomplete (tests.unit.review.test_release_closure_rc08.BuildBaselineTests.test_build_without_acceptance_command_is_incomplete) ... FAIL
+test_a_code_task_with_no_anomaly_is_not_missing_a_fact (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_a_code_task_with_no_anomaly_is_not_missing_a_fact) ... FAIL
+test_a_plain_policy_memo_reaches_a_complete_baseline (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_a_plain_policy_memo_reaches_a_complete_baseline) ... FAIL
+test_acceptance_requirements_are_pending_checks_not_verified_facts (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_acceptance_requirements_are_pending_checks_not_verified_facts) ... ERROR
+test_an_unsupported_only_input_stays_incomplete (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_an_unsupported_only_input_stays_incomplete) ... FAIL
+test_frozen_generic_content_is_bound_and_rewriting_it_is_refused (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_frozen_generic_content_is_bound_and_rewriting_it_is_refused) ... FAIL
+test_one_frozen_baseline_reuses_the_same_generic_content (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_one_frozen_baseline_reuses_the_same_generic_content) ... ERROR
+
+======================================================================
+ERROR: test_acceptance_requirements_are_pending_checks_not_verified_facts (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_acceptance_requirements_are_pending_checks_not_verified_facts)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc08.py", line 124, in test_acceptance_requirements_are_pending_checks_not_verified_facts
+    requirements = content["generic_baseline"]["task"]["requirements"]
+                   ~~~~~~~^^^^^^^^^^^^^^^^^^^^
+KeyError: 'generic_baseline'
+
+======================================================================
+ERROR: test_one_frozen_baseline_reuses_the_same_generic_content (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_one_frozen_baseline_reuses_the_same_generic_content)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc08.py", line 187, in test_one_frozen_baseline_reuses_the_same_generic_content
+    self.assertEqual(first["generic_baseline"], second["generic_baseline"])
+                     ~~~~~^^^^^^^^^^^^^^^^^^^^
+KeyError: 'generic_baseline'
+
+======================================================================
+FAIL: test_build_baseline_uses_spec_head_and_acceptance_not_invoices (tests.unit.review.test_release_closure_rc08.BuildBaselineTests.test_build_baseline_uses_spec_head_and_acceptance_not_invoices)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc08.py", line 244, in test_build_baseline_uses_spec_head_and_acceptance_not_invoices
+    self.assertTrue(content["complete"], content["content_status"])
+AssertionError: False is not true : incomplete:no_frozen_evidence
+
+======================================================================
+FAIL: test_build_without_a_frozen_head_is_incomplete (tests.unit.review.test_release_closure_rc08.BuildBaselineTests.test_build_without_a_frozen_head_is_incomplete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc08.py", line 271, in test_build_without_a_frozen_head_is_incomplete
+    self.assertIn("build_source_head_missing", content["content_status"])
+AssertionError: 'build_source_head_missing' not found in 'incomplete:no_frozen_evidence'
+
+======================================================================
+FAIL: test_build_without_acceptance_command_is_incomplete (tests.unit.review.test_release_closure_rc08.BuildBaselineTests.test_build_without_acceptance_command_is_incomplete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc08.py", line 260, in test_build_without_acceptance_command_is_incomplete
+    self.assertIn("build_acceptance_not_configured", content["content_status"])
+AssertionError: 'build_acceptance_not_configured' not found in 'incomplete:no_frozen_evidence'
+
+======================================================================
+FAIL: test_a_code_task_with_no_anomaly_is_not_missing_a_fact (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_a_code_task_with_no_anomaly_is_not_missing_a_fact)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc08.py", line 106, in test_a_code_task_with_no_anomaly_is_not_missing_a_fact
+    self.assertTrue(content["complete"], content["content_status"])
+AssertionError: False is not true : incomplete:no_verified_fact
+
+======================================================================
+FAIL: test_a_plain_policy_memo_reaches_a_complete_baseline (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_a_plain_policy_memo_reaches_a_complete_baseline)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc08.py", line 79, in test_a_plain_policy_memo_reaches_a_complete_baseline
+    self.assertEqual(content["content_status"], "complete")
+AssertionError: 'incomplete:no_verified_fact' != 'complete'
+- incomplete:no_verified_fact
++ complete
+
+
+======================================================================
+FAIL: test_an_unsupported_only_input_stays_incomplete (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_an_unsupported_only_input_stays_incomplete)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc08.py", line 148, in test_an_unsupported_only_input_stays_incomplete
+    self.assertIn("no_parsed_input", content["content_status"])
+AssertionError: 'no_parsed_input' not found in 'incomplete:no_verified_fact'
+
+======================================================================
+FAIL: test_frozen_generic_content_is_bound_and_rewriting_it_is_refused (tests.unit.review.test_release_closure_rc08.GenericBaselineTests.test_frozen_generic_content_is_bound_and_rewriting_it_is_refused)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc08.py", line 162, in test_frozen_generic_content_is_bound_and_rewriting_it_is_refused
+    self.assertTrue(frozen["complete"], frozen["content_status"])
+AssertionError: False is not true : incomplete:no_verified_fact
+
+----------------------------------------------------------------------
+Ran 9 tests in 0.248s
+
+FAILED (failures=7, errors=2)

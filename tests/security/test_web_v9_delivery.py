@@ -43,6 +43,29 @@ class DeliveryWorkbenchTests(unittest.TestCase):
         judge.mkdir(parents=True, exist_ok=True)
         (judge / "verdict.md").write_text("# Verdict\naccepted\n")
         (judge / "scorecard.json").write_text(json.dumps({"winner_slot": "A", "accuracy": 95}))
+        # RC07: the delivery gate requires an immutable L3/L4 record. This
+        # suite exercises the Web delivery/export mechanics, so it publishes an
+        # explicit test_fixture verdict for the reviewed snapshot.
+        from arena.review.claims import latest_snapshot
+        from arena.review.support import record_support
+
+        snapshot = latest_snapshot(self.run_dir)
+        for claim in snapshot["claims"]:
+            record_support(
+                self.run_dir,
+                claim=claim,
+                snapshot_sha256=snapshot["snapshot_sha256"],
+                support_status="supported",
+                sufficiency_status="sufficient",
+                reason="explicit test fixture support (delivery mechanics)",
+                supporting_refs=[
+                    ref.get("anchor_id") for ref in claim.get("evidence_refs") or []
+                    if isinstance(ref, dict) and ref.get("anchor_id")
+                ],
+                checks=[],
+                rubric_hash=claim.get("rubric_hash"),
+                evaluator_source="test_fixture",
+            )
         self.server = create_server(self.root)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
         self.thread.start()
@@ -304,14 +327,16 @@ class DeliveryWorkbenchTests(unittest.TestCase):
         record["state"] = "DRAFT"
         record_path.write_text(json.dumps(record))
         _, inventory = self.request("GET", "/api/v1/runs/run-v9/deliveries")
-        self.assertEqual(inventory["versions"][0]["state"], "DRAFT")
+        # RC03: rewriting the READY record without its frozen event makes the
+        # version unverifiable; it is reported CORRUPT, never as a usable DRAFT.
+        self.assertEqual(inventory["versions"][0]["state"], "CORRUPT")
         self.assertFalse(inventory["versions"][0]["exportable"])
         status, body = self.request(
             "POST", "/api/v1/runs/run-v9/exports",
             {"expected_version": self._run_version(), "key": "draft-export", "format": "word"},
         )
         self.assertEqual(status, 422, body)
-        self.assertIn("not READY", body["message"])
+        self.assertIn("record does not match", body["message"].lower())
 
     def test_download_is_authorized_and_hash_checked(self):
         self._decide()

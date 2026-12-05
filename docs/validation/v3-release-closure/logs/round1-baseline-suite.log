@@ -1,0 +1,33 @@
+............PERF append 500: 2.877s (174/s)
+PERF replay 500: 0.007s
+PERF index rebuild 30 runs: 0.112s
+PERF metrics profiles/trends 2000 units: 0.029s
+S26 browser server http://127.0.0.1:57603 pid 23624
+S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261205-122826-193d4d2f v1 · READY","pdf_path":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/tmpkkq4nkmy/browser-download/s26-browser-20261205-122826-193d4d2f.pdf","pdf_sha256":"197e31e1c4a3078ab9db8e2be210a4b8f98b508bda69f7eeda3a9b3bf636b6db","page_errors":[]}
+ 
+........................................................................................................................................./Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 58182)>
+  for index, test in enumerate(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 58183)>
+  for index, test in enumerate(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 58187)>
+  for index, test in enumerate(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 58188)>
+  for index, test in enumerate(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 58191)>
+  for index, test in enumerate(self):
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+./Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:84: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 58192)>
+  return self.run(*args, **kwds)
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..........................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................done
+done
+...............................................................................................................................................................................................................................................................................................................s......................................................
+----------------------------------------------------------------------
+Ran 1002 tests in 297.198s
+
+OK (skipped=1)
+EXIT=0

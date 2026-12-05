@@ -15,6 +15,10 @@ def run_stream(run) -> Path:
     return run.run_dir / "events.jsonl"
 
 
+class StateConflict(RuntimeError):
+    """The authoritative state no longer matches the caller's expected state."""
+
+
 def append_run_event(run, kind: str, payload: dict, *, key: str | None = None, visibility: str = "private", slot: str | None = None, attempt_id: str | None = None, expected_version: int | None = None):
     return append(
         run_stream(run),
@@ -55,41 +59,55 @@ def canonical_state(run) -> str:
     return derived or (run.manifest.get("run_state") or "CREATED")
 
 
-def transition_run(run, to_state: str, *, reason: str | None = None, key: str | None = None) -> str:
-    """Transition the run, compare-and-set against the authoritative seq.
+def transition_run(run, to_state: str, *, reason: str | None = None, key: str | None = None,
+                   from_expected: str | None = None) -> str:
+    """Transition the run atomically against the authoritative stream.
 
-    F-R14/§10: the from-state check and the append must be one atomic
-    decision. The stream's own CAS (expected_version) closes the window: if a
-    concurrent writer committed first, the stale transition is refused with
-    VersionConflict rather than producing a divergent dual transition.
+    RC03/B1: state derivation, edge validation, idempotency and append happen
+    inside ONE StreamWriteLock transaction. The old read-state/read-seq/write
+    sequence could validate an edge against state at seq N while CAS-ing at
+    seq M, letting a concurrent writer slip a transition in between.
     """
-    from .events import VersionConflict, expected_version as _expected_version
+    from .events import append_locked, read_recover_locked
+    from .locks import StreamWriteLock
 
     stream = run_stream(run)
     idempotency_key = key or f"state:{run.manifest['run_id']}:{to_state}"
-    for attempt in (1, 2):
-        from_state = canonical_state(run)
-        state.validate_run_transition(from_state, to_state)
-        version = _expected_version(stream) if stream.exists() else 0
-        try:
-            append_run_event(
-                run,
+    if stream.exists():
+        with StreamWriteLock(stream):
+            view = read_recover_locked(stream, stream_id=run.manifest["run_id"],
+                                       run_id=run.manifest["run_id"])
+            from_state = None
+            for record in view.records:
+                kind = record.event.get("kind")
+                if kind == "RUN_CREATED":
+                    from_state = "CREATED"
+                elif kind == "RUN_STATE_CHANGED":
+                    target = (record.event.get("payload") or {}).get("to")
+                    if target:
+                        from_state = target
+            if from_state is None:
+                from_state = run.manifest.get("run_state") or "CREATED"
+            if from_expected is not None and from_state != from_expected:
+                raise StateConflict(
+                    f"state is {from_state!r}, not the expected {from_expected!r}"
+                )
+            state.validate_run_transition(from_state, to_state)
+            record = append_locked(
+                view,
                 "RUN_STATE_CHANGED",
                 {"from": from_state, "to": to_state, "reason": reason},
-                key=idempotency_key,
+                idempotency_key=idempotency_key,
                 visibility="public",
-                expected_version=version,
             )
-            break
-        except VersionConflict:
-            if attempt == 2:
-                raise
-            # A concurrent appender won the CAS: re-derive the state and
-            # re-validate from the NEW authoritative state (never retry blindly).
-            continue
+    else:
+        # Legacy run without an event stream: the manifest is the only view.
+        from_state = run.manifest.get("run_state") or "CREATED"
+        if from_expected is not None and from_state != from_expected:
+            return from_state
+        state.validate_run_transition(from_state, to_state)
+        record = None
     run.manifest["run_state"] = to_state
-    # R01: the compatibility view follows the authoritative write — both
-    # fields move together, so public_status never reports a stale state.
     run.manifest["state"] = to_state
     run.save_manifest()
     run.save_public_status()
@@ -174,7 +192,8 @@ def has_event_stream(run) -> bool:
 
 def transition_if(run, from_expected: str, to_state: str, *, reason: str | None = None) -> bool:
     """Best-effort lifecycle transition for compatibility paths; never fake an edge."""
-    if canonical_state(run) != from_expected:
+    try:
+        transition_run(run, to_state, reason=reason, from_expected=from_expected)
+    except StateConflict:
         return False
-    transition_run(run, to_state, reason=reason)
     return True

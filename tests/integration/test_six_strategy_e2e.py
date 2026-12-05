@@ -67,16 +67,25 @@ class SixStrategyE2ETests(unittest.TestCase):
         with self.assertRaises(Exception):
             start_run(self.root, self.task, self.source, config)
 
-    def test_hybrid_accepts_deep_and_ranks(self):
-        # hybrid reaches the judge when >= 2 valid candidates share a
-        # (task_ref, baseline_group); single-candidate groups never rank.
+    def test_hybrid_deep_is_rejected_at_preflight(self):
+        # RC09: Team/Hybrid Deep has no executable review plan, so it is
+        # refused explicitly (never silently downgraded to Standard).
+        from arena.config import ConfigError
+
         config = _config("hybrid", ("claude", "codex"))
         config.review_depth = "Deep"
+        with self.assertRaises(ConfigError):
+            start_run(self.root, self.task, self.source, config)
+        self.assertEqual(list((self.root / "runs").glob("*")) if (self.root / "runs").exists() else [], [])
+
+    def test_hybrid_standard_runs_with_same_baseline(self):
+        config = _config("hybrid", ("claude", "codex"))
         run_id = start_run(self.root, self.task, self.source, config)
         final = wait_run(self.root, run_id, timeout=60)
         self.assertEqual(final["state"], "AWAITING_JUDGE")
         manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
-        self.assertEqual(manifest["strategy"], "hybrid")
+        quorum = manifest.get("quorum") or {}
+        self.assertTrue(quorum.get("ranking_allowed"))
 
     def test_debate_accepts_deep_and_freezes(self):
         # debate reuses the Deep chain; two workers cross-examine, then the
@@ -89,21 +98,18 @@ class SixStrategyE2ETests(unittest.TestCase):
         manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
         self.assertEqual(manifest["strategy"], "debate")
 
-    def test_hybrid_ranking_allowed_with_same_baseline(self):
-        config = _config("hybrid", ("claude", "codex"))
-        config.review_depth = "Deep"
-        run_id = start_run(self.root, self.task, self.source, config)
-        final = wait_run(self.root, run_id, timeout=120)
-        self.assertEqual(final["state"], "AWAITING_JUDGE")
-        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
-        quorum = manifest.get("quorum") or {}
-        self.assertTrue(quorum.get("ranking_allowed"))
+    def test_team_deep_is_rejected_at_preflight(self):
+        from arena.config import ConfigError
 
-    def test_team_accepts_deep_then_waits_for_integration(self):
+        config = _config("team", ("claude",))
+        config.review_depth = "Deep"
+        with self.assertRaises(ConfigError):
+            start_run(self.root, self.task, self.source, config)
+
+    def test_team_standard_waits_for_integration(self):
         # team runs stop at the operator integration gate: heterogeneous
         # subtasks are never auto-judged (C-T06).
         config = _config("team", ("claude",))
-        config.review_depth = "Deep"
         run_id = start_run(self.root, self.task, self.source, config)
         final = wait_run(self.root, run_id, timeout=60)
         self.assertEqual(final["state"], "AWAITING_INTEGRATION")

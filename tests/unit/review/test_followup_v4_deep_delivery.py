@@ -129,6 +129,40 @@ class _DeepRun:
                 return slot
         raise AssertionError(f"worker {worker_id!r} has no slot")
 
+    def record_fixture_support(self) -> None:
+        """RC07 fixture: publish explicit test-only L3/L4 records.
+
+        These tests exercise delivery/strategy/export mechanics, not the
+        professional judgement (RC07 has its own tests). The fixture still has
+        to satisfy the real gate: a claim without an immutable support record is
+        not deliverable, so every non-withdrawn claim gets an explicit
+        ``test_fixture`` record bound to the LATEST snapshot.
+        """
+        from arena.review.claims import latest_snapshot
+        from arena.review.support import record_support
+
+        snapshot = latest_snapshot(self.run.run_dir) or snapshot_v1(
+            self.run.run_dir, rubric=build_rubric("Document")
+        )
+        for claim in snapshot.get("claims") or []:
+            if claim.get("status") == "withdrawn":
+                continue
+            record_support(
+                self.run.run_dir,
+                claim=claim,
+                snapshot_sha256=snapshot["snapshot_sha256"],
+                support_status="supported",
+                sufficiency_status="sufficient",
+                reason="explicit test fixture support (delivery mechanics test)",
+                supporting_refs=[
+                    ref.get("anchor_id") for ref in claim.get("evidence_refs") or []
+                    if isinstance(ref, dict) and ref.get("anchor_id")
+                ],
+                checks=[],
+                rubric_hash=claim.get("rubric_hash"),
+                evaluator_source="test_fixture",
+            )
+
     def freeze_verdict_artifacts(self, winner_slot: str | None = None) -> None:
         """The anonymous projection delivery depends on (judge/verdict.md +
         scorecard.json). Delivery is refused without a frozen verdict, so a
@@ -144,6 +178,7 @@ class _DeepRun:
         (judge / "verdict.md").write_text("# Verdict\nsynthetic fixture verdict\n")
         slot = winner_slot or self.slot_of("claude")
         (judge / "scorecard.json").write_text(json.dumps({"winner_slot": slot, "accuracy": 80}))
+        self.record_fixture_support()
 
     def write_result(self, worker_id: str, findings: list[dict], *, eligible: bool = True) -> None:
         worker_dir = self.run.run_dir / "workers" / worker_id
@@ -385,18 +420,26 @@ class DeepSnapshotChainTests(unittest.TestCase):
                          "reason": "P003 与 INV001 无关", "evidence_refs": [self_anchor]}
                         for d in kw.get("disputes") or []
                     ]}
-                return {"scores": {"accuracy": 80, "completeness": 70, "evidence": 75,
-                                   "safety": 90, "clarity": 85},
-                        "score_source": "model", "evidence_refs": [self_anchor],
-                        "rationale": "ok"}
+                if kind == "evidence_domain":
+                    return {"claims": [
+                        {"claim_id": claim.get("claim_id"), "support": "supported",
+                         "sufficiency": "sufficient",
+                         "supporting_refs": [
+                             ref.get("anchor_id") for ref in claim.get("refs") or []
+                             if isinstance(ref, dict) and ref.get("anchor_id")
+                         ],
+                         "reason": "cited anchors support the revised statement"}
+                        for claim in kw.get("claims") or []
+                    ]}
+                raise AssertionError(kind)
 
         self_anchor = self.h.row("r6")
         report = run_deep_review(self.h.run.run_dir, judge_evaluator=Evaluator())
         self.assertTrue(report.completed, report.reason)
 
         # Every real call was grounded on a snapshot hash + snapshot claims.
-        judge_calls = [c for c in calls if c[0] == "judge"]
-        self.assertTrue(judge_calls)
+        judge_calls = [c for c in calls if c[0] == "evidence_domain"]
+        self.assertEqual(len(judge_calls), 1, "one professional batch, not four scorecards")
         for _kind, _role, kw in judge_calls:
             self.assertTrue(kw.get("snapshot_id"), "judge call had no snapshot_id")
             self.assertTrue(kw.get("snapshot_sha256"), "judge call had no snapshot hash")
@@ -425,14 +468,14 @@ class ScoreValidationTests(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp())
         self.h = _DeepRun(self.root)
         self.h.write_result("claude", [
-            _finding("F-1", "C01/INV001 被重复支付 5000.00 元。",
-                     [self.h.row_ref("r1"), self.h.row_ref("r2")], amount="5000.00"),
+            _finding("F-1", "C01 付款记录存在异常。",
+                     [self.h.row_ref("r1")], amount="5000.00"),
         ])
 
     def tearDown(self):
         self.h.close()
 
-    def _run_with_scores(self, scores):
+    def _run_with_verdicts(self, override: dict | None = None):
         anchor = self.h.row("r1")
 
         class Evaluator:
@@ -450,35 +493,59 @@ class ScoreValidationTests(unittest.TestCase):
                         {"dispute_id": d["dispute_id"], "resolution": "unresolved",
                          "reason": "no material dispute"} for d in kw.get("disputes") or []
                     ]}
-                return {"scores": scores, "score_source": "model",
-                        "evidence_refs": [anchor], "rationale": "r"}
+                if kind == "evidence_domain":
+                    verdict = {
+                        "support": "supported", "sufficiency": "sufficient",
+                        "supporting_refs": [anchor], "reason": "cited row supports it",
+                    }
+                    verdict.update(override or {})
+                    return {"claims": [
+                        {"claim_id": claim.get("claim_id"), **verdict}
+                        for claim in kw.get("claims") or []
+                    ]}
+                raise AssertionError(kind)
 
         return run_deep_review(self.h.run.run_dir, judge_evaluator=Evaluator())
 
-    def test_single_accuracy_number_is_not_a_legal_score(self):
-        report = self._run_with_scores({"accuracy": 80})
+    def test_an_invalid_support_enum_is_refused(self):
+        report = self._run_with_verdicts({"support": "probably"})
         self.assertFalse(report.completed)
-        self.assertIn("score", (report.reason or "").lower())
+        self.assertIn("unusable", (report.reason or "").lower())
 
-    def test_bool_nan_and_unknown_dimensions_are_refused(self):
-        for bad in (
-            {"accuracy": True, "completeness": 70, "evidence": 75, "safety": 90, "clarity": 85},
-            {"accuracy": float("nan"), "completeness": 70, "evidence": 75, "safety": 90, "clarity": 85},
-            {"accuracy": 80, "completeness": 70, "evidence": 75, "safety": 90, "clarity": 85, "vibes": 99},
-            {"accuracy": 800, "completeness": 70, "evidence": 75, "safety": 90, "clarity": 85},
-        ):
-            with self.subTest(scores=bad):
-                report = self._run_with_scores(bad)
-                self.assertFalse(report.completed, f"{bad} was accepted as a score")
+    def test_a_missing_reason_is_refused(self):
+        report = self._run_with_verdicts({"reason": ""})
+        self.assertFalse(report.completed)
+        self.assertIn("unusable", (report.reason or "").lower())
 
-    def test_full_valid_scores_with_real_rubric_are_accepted(self):
-        report = self._run_with_scores({
-            "accuracy": 80, "completeness": 70, "evidence": 75, "safety": 90, "clarity": 85,
-        })
+    def test_an_invalid_sufficiency_enum_is_refused(self):
+        report = self._run_with_verdicts({"sufficiency": "maybe"})
+        self.assertFalse(report.completed)
+        self.assertIn("unusable", (report.reason or "").lower())
+
+    def test_supported_and_sufficient_is_accepted_with_an_l3_l4_record(self):
+        from arena.review.claims import latest_snapshot
+        from arena.review.support import load_support
+
+        report = self._run_with_verdicts()
         self.assertTrue(report.completed, report.reason)
-        review = report.judges[0]
-        self.assertEqual(review["rubric_hash"], report.baseline["rubric_hash"])
-        self.assertTrue(review["rubric_dimensions"])
+        snapshot = latest_snapshot(self.h.run.run_dir)
+        claim_id = next(iter(report.evidence_domain["claims"]))
+        record = load_support(self.h.run.run_dir, claim_id, snapshot["snapshot_sha256"])
+        self.assertEqual(record["support_status"], "supported")
+        self.assertEqual(record["sufficiency_status"], "sufficient")
+        self.assertEqual(record["evaluator_source"], "injected")
+
+    def test_contradicted_claim_is_recorded_but_not_accepted(self):
+        from arena.review.claims import latest_snapshot
+        from arena.review.support import load_support
+
+        report = self._run_with_verdicts({"support": "contradicted"})
+        self.assertTrue(report.completed, report.reason)
+        snapshot = latest_snapshot(self.h.run.run_dir)
+        claim_id = next(iter(report.evidence_domain["claims"]))
+        record = load_support(self.h.run.run_dir, claim_id, snapshot["snapshot_sha256"])
+        self.assertEqual(record["support_status"], "contradicted")
+        self.assertEqual(record["sufficiency_status"], "insufficient")
 
 
 class DeliveryContentTests(unittest.TestCase):
@@ -967,6 +1034,7 @@ class StrategySelectionTests(unittest.TestCase):
             decision_type="accept",
             reason="review verified the over-cap payment",
         )
+        self.h.record_fixture_support()
         doc = build_delivery(self.context, delivery_id="w3", delivery_strategy="winner")
         body_ids = [claim["claim_id"] for claim in doc["body_claims"]]
         self.assertIn(f"{CORRECTION_SLOT}:NEW-1", body_ids)

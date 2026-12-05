@@ -82,7 +82,7 @@ class StrategyGateTests(unittest.TestCase):
         gate_strategy("review", review_depth="Deep", quick=False, node_count=2)
         gate_strategy("race", review_depth="Standard", quick=True, node_count=2)
         gate_strategy("debate", review_depth="Deep", quick=False, node_count=2)
-        gate_strategy("team", review_depth="Deep", quick=False, node_count=3)
+        gate_strategy("team", review_depth="Standard", quick=False, node_count=3)
         gate_strategy("hybrid", review_depth="Standard", quick=False, node_count=2)
 
     def test_matrix_rejects_illegal_combinations(self):
@@ -96,6 +96,10 @@ class StrategyGateTests(unittest.TestCase):
             gate_strategy("review", review_depth="Standard", quick=True, node_count=2)
         with self.assertRaises(GateError):
             gate_strategy("debate", review_depth="Standard", quick=False, node_count=2)
+        with self.assertRaises(GateError):
+            gate_strategy("team", review_depth="Deep", quick=False, node_count=3)
+        with self.assertRaises(GateError):
+            gate_strategy("hybrid", review_depth="Deep", quick=False, node_count=2)
         with self.assertRaises(GateError):
             gate_strategy("race", review_depth="Standard", quick=True, node_count=5)
 

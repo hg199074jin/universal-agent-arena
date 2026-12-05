@@ -24,7 +24,7 @@ class SingleDefinitionTests(unittest.TestCase):
     def test_aggregation_uses_the_one_constant(self):
         # A second constant would let the surfaces drift apart again.
         self.assertIs(aggregation.METRIC_DEFINITION_VERSION, METRIC_DEFINITION_VERSION)
-        self.assertEqual(METRIC_DEFINITION_VERSION, "1.2")
+        self.assertEqual(METRIC_DEFINITION_VERSION, "1.3")
 
 
 class UniqueContributionTests(unittest.TestCase):

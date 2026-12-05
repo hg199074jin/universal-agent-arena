@@ -552,37 +552,41 @@ class DeepReviewEntryTests(_Case):
         final = wait_run(self.root, run_id, timeout=180)
         self.assertEqual(final["state"], "AWAITING_JUDGE")
 
-    def test_cli_deep_hybrid_plan_hash_matches_web(self):
-        from arena.strategy.planner import build_execution_plan
+    def test_cli_hybrid_deep_is_refused_not_silently_downgraded(self):
+        # RC09: team/hybrid + Deep has no executable review plan. The CLI must
+        # refuse it with an actionable error (and the planner must refuse to
+        # freeze a plan for it), not silently run Standard.
+        from arena.config import ConfigError
+        from arena.strategy.planner import PlanError, build_execution_plan
         from arena.workspaces import content_input_hash
 
+        with self.assertRaises(PlanError):
+            build_execution_plan(
+                task_text=TASK,
+                input_hash=content_input_hash(self.source, workspace_type="Document"),
+                workspace_type="Document",
+                race_type=default_config().race_type,
+                review_depth="Deep",
+                strategy="hybrid",
+                permissions={},
+                limits={},
+                risk=None,
+                pack_ref=None,
+                strategy_budget=default_config().strategy_budget,
+            )
         config_path = self._config_file("hybrid")
-        expected = build_execution_plan(
-            task_text=TASK,
-            input_hash=content_input_hash(self.source, workspace_type="Document"),
-            workspace_type="Document",
-            race_type=default_config().race_type,
-            review_depth="Deep",
-            strategy="hybrid",
-            permissions={},
-            limits={},
-            risk=None,
-            pack_ref=None,
-            strategy_budget=default_config().strategy_budget,
-        )
         result = subprocess.run(
             [sys.executable, str(CLI), "start", "--task", str(self.task), "--input", str(self.source),
              "--config", str(config_path), "--strategy", "hybrid",
-             "--review-depth", "Deep", "--plan-hash", expected["plan_hash"],
+             "--review-depth", "Deep",
              "--root", str(self.root)],
             capture_output=True, text=True, timeout=180,
             env={**{k: v for k, v in os.environ.items() if k != "ARENA_CONFIG"}, "PYTHONPATH": "scripts"},
         )
-        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
-        run_id = json.loads(result.stdout)["run_id"]
-        manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
-        self.assertEqual(manifest["execution_plan"]["review_depth"], "Deep")
-        self.assertEqual(manifest["execution_plan"]["plan_hash"], expected["plan_hash"])
+        self.assertEqual(result.returncode, 2, result.stderr or result.stdout)
+        self.assertIn("CONFIG_INVALID", result.stdout)
+        self.assertIn("no executable review plan", result.stdout)
+        self.assertFalse((self.root / "runs").exists())
 
     def test_over_cap_usage_keeps_event_and_record(self):
         from arena.review.budget import BudgetError

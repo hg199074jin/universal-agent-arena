@@ -58,6 +58,14 @@ class R13ScopedGrantTests(unittest.TestCase):
             "workers": {}, "integrity_events": [], "quorum": None,
         }))
         (run_dir / "progress-map.json").write_text("{}")
+        from arena.runtime.events import append as append_event
+
+        append_event(
+            run_dir / "events.jsonl", "RUN_CREATED",
+            {"task_hash": "a" * 64, "workspace_type": "Document",
+             "race_type": "Mission", "requested_workers": 0, "create_key": f"create:{run_id}"},
+            idempotency_key=f"create:{run_id}", stream_id=run_id, run_id=run_id,
+        )
         status, _, headers = self._request(
             "POST", "/api/v1/session/exchange",
             {"code": self.server.app.sessions.issue_code(), "landing_path": "/"},
@@ -138,6 +146,14 @@ class R13ScopedGrantNegativeTests(unittest.TestCase):
             "workers": {}, "integrity_events": [], "quorum": None,
         }))
         (run_dir / "progress-map.json").write_text("{}")
+        from arena.runtime.events import append as append_event
+
+        append_event(
+            run_dir / "events.jsonl", "RUN_CREATED",
+            {"task_hash": "a" * 64, "workspace_type": "Document",
+             "race_type": "Mission", "requested_workers": 0, "create_key": f"create:{run_id}"},
+            idempotency_key=f"create:{run_id}", stream_id=run_id, run_id=run_id,
+        )
 
     def _request(self, method, path, body=None, cookie=None, csrf=None):
         import http.client

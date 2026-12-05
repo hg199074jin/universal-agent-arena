@@ -15,11 +15,60 @@ from arena.delivery.build_apply import (
 from arena.review.deep import run_deep_review
 
 
-def _test_judge(*, role, candidate_hash, run_dir, baseline):
-    """Explicit test double: content-independent deterministic scores with
-    provenance — never used by production code paths."""
-    return {"scores": {"accuracy": 80, "evidence": 80},
-            "score_source": "test_fixture"}
+def _test_judge(*, role=None, kind="judge", run_dir=None, **kw):
+    """Explicit test double serving the RC09 role protocol."""
+    if kind == "challenger":
+        return {"challenges": []}
+    if kind == "evidence_domain":
+        return {"claims": [{
+            "claim_id": claim.get("claim_id"), "support": "supported",
+            "sufficiency": "sufficient", "supporting_refs": ["A1"],
+            "reason": "A1 states it",
+        } for claim in kw.get("claims") or []]}
+    if kind == "correction":
+        return {"action": "none"}
+    if kind == "chief":
+        return {"resolutions": [
+            {"dispute_id": dispute.get("dispute_id"), "resolution": "unresolved",
+             "reason": "no decisive evidence"}
+            for dispute in kw.get("disputes") or []
+        ]}
+    raise AssertionError(kind)
+
+
+# The protocol flags are attributes on the callable, exactly like the
+# production HttpJudgeEvaluator instance.
+_test_judge.supports_challenges = True
+_test_judge.supports_correction = True
+_test_judge.supports_chief = True
+
+
+def _deep_seed(run_dir: Path) -> Path:
+    """A complete baseline + one frozen claim for production-path Deep tests."""
+    (run_dir / "workers" / "claude").mkdir(parents=True)
+    (run_dir / "evidence").mkdir(parents=True)
+    (run_dir / "evidence" / "anchors.json").write_text(json.dumps({
+        "A1": {"file_id": "f1", "locator": "p1", "excerpt_or_value": "The total is 165.00."},
+    }))
+    (run_dir / "evidence" / "manifest-summary.json").write_text(json.dumps({
+        "input_snapshot_id": "snap-1",
+        "files": [{
+            "file_id": "f1", "relative_path": "input.md",
+            "sha256": "a" * 64, "parse_status": "parsed", "type": "markdown",
+        }],
+        "checks": [{"check_id": "c1", "anchor_id": "A1", "status": "passed", "layer": "L1"}],
+        "extractor_version": "1.0",
+    }))
+    (run_dir / "workers" / "claude" / "result.json").write_text(json.dumps({
+        "summary": "ok",
+        "findings": [{
+            "finding_id": "F-1", "statement": "The total is 165.00.",
+            "evidence_refs": [{"anchor_id": "A1"}],
+        }],
+    }))
+    (run_dir / "task.md").write_text("# task\n")
+    (run_dir / "manifest.json").write_text(json.dumps({"run_id": run_dir.name, "config": {}}))
+    return run_dir
 from arena.review.rule import run_rule_judge
 from arena.review.rubric import build_rubric
 
@@ -66,10 +115,7 @@ class DeepArbitrationTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.run_dir = Path(self.tmp.name)
-        evidence = self.run_dir / "evidence"
-        evidence.mkdir()
-        (evidence / "manifest-summary.json").write_text(json.dumps({"files": [], "checks": []}))
-        (evidence / "anchors.json").write_text("{}")
+        _deep_seed(self.run_dir)
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -123,22 +169,23 @@ class ApplySemanticsTests(unittest.TestCase):
 
     def test_verify_detects_content_mismatch(self):
         plan = self._plan()
-        # real verify path: hand-write a wrong index (as a tampered apply would leave)
-        index_dir = self.run_dir / "apply" / plan["plan_hash"] / "preimage"
-        index_dir.mkdir(parents=True)
-        (index_dir / "preimage-index.json").write_text(
-            json.dumps({"files": {"module.py": "nope"}, "HEAD": plan["target_head"]})
-        )
+        apply_plan(self.repo, plan, approve_apply(plan, reason="ok"), run_dir=self.run_dir)
+        # Tamper AFTER a real apply: verify must re-read the actual bytes.
+        (self.repo / "module.py").write_text("VALUE = 999\n")
         result = verify_apply(self.repo, plan, run_dir=self.run_dir)
         self.assertFalse(result["verified"])
         self.assertEqual(result["mismatches"], ["module.py"])
 
     def test_unsafe_path_refused(self):
-        plan = self._plan()
-        plan = {**plan, "files": ["../escape.py"], "patches": {"../escape.py": "x"}}
+        head = subprocess.run(
+            ["git", "-C", str(self.repo), "rev-parse", "HEAD"], capture_output=True, text=True
+        ).stdout.strip()
         with self.assertRaises(ApplyError) as ctx:
-            apply_plan(self.repo, plan, {**approve_apply(plan, reason="ok"), "plan_hash": plan["plan_hash"]}, run_dir=self.run_dir)
-        self.assertIn("unsafe path", str(ctx.exception))
+            plan_apply(
+                self.repo, files=["../escape.py"], patches={"../escape.py": "x"},
+                expected_head=head,
+            )
+        self.assertIn("BLOCKED", str(ctx.exception))
 
 
 class BudgetSemanticsTests(unittest.TestCase):
@@ -162,11 +209,12 @@ class BudgetSemanticsTests(unittest.TestCase):
         with self.assertRaises(BudgetError):
             ledger.record(logical_stage_calls=1)
 
-    def test_budget_exhaustion_stops_judges_and_emits_event(self):
-        # P2-3: exhaustion must stop the judge stage (never raise mid-stage)
-        # and record REVIEW_BUDGET_REACHED.
+    def test_budget_exhaustion_stops_required_roles_and_emits_event(self):
+        # P2-3/RC09: exhaustion must stop the required role chain (never raise
+        # mid-stage) and record REVIEW_BUDGET_REACHED. The first challenger
+        # consumes the only logical call; the second is refused.
         with tempfile.TemporaryDirectory() as tmp:
-            run_dir = Path(tmp)
+            run_dir = _deep_seed(Path(tmp))
             report = run_deep_review(
                 run_dir, planned_logical_calls=1, hard_cap=1,
                 judge_evaluator=_test_judge,

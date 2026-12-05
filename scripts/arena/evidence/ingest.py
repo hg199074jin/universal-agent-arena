@@ -27,7 +27,7 @@ from .anchors import (
     make_evidence_ref,
 )
 
-EXTRACTOR_VERSION = "arena.evidence/1.1"  # 1.1: DOCX parser added (D16 bump)
+EXTRACTOR_VERSION = "arena.evidence/1.2"  # 1.2: XLSX/PDF structured evidence (RC06)
 
 DEFAULT_LIMITS: dict[str, Any] = {
     "max_files": 2000,
@@ -40,11 +40,21 @@ DEFAULT_LIMITS: dict[str, Any] = {
 
 CSV_TYPE = "csv"
 DOCX_TYPE = "docx"
+XLSX_TYPE = "xlsx"
+PDF_TYPE = "pdf"
+BINARY_TYPE = "binary"
 TEXT_TYPES = {"text", "markdown"}
 
 
 def canonical(payload: dict) -> str:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+_BINARY_SUFFIXES = {
+    ".zip", ".tar", ".gz", ".tgz", ".bz2", ".7z", ".rar", ".exe", ".dll", ".so",
+    ".dylib", ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tiff", ".webp", ".mp3",
+    ".mp4", ".mov", ".avi", ".bin", ".dat", ".doc", ".xls", ".ppt", ".pptx",
+}
 
 
 def _detect_type(path: Path) -> str:
@@ -55,6 +65,12 @@ def _detect_type(path: Path) -> str:
         return "markdown"
     if name.endswith(".docx"):
         return DOCX_TYPE
+    if name.endswith((".xlsx", ".xlsm")):
+        return XLSX_TYPE
+    if name.endswith(".pdf"):
+        return PDF_TYPE
+    if path.suffix.lower() in _BINARY_SUFFIXES:
+        return BINARY_TYPE
     return "text"
 
 
@@ -264,6 +280,129 @@ def io_string(text: str):
     return io.StringIO(text)
 
 
+MAX_ANCHOR_EXCERPT_CHARS = 64 * 1024
+
+
+def _extract_xlsx_anchors(path: Path, record: dict, sources: list[dict], limits: dict) -> None:
+    """One anchor per real cell: sheet/cell ref, raw/formula/cached value."""
+    from .formats import xlsx_cells, xlsx_sheets
+
+    sheets = xlsx_sheets(path)
+    if not sheets.ok:
+        record["parse_status"] = "unsupported"
+        record["coverage_limitations"].extend(sheets.coverage_limitations)
+        return
+    names = [str(name) for name in sheets.locator_payload.get("sheets") or []]
+    record["sheets"] = names
+    emitted = 0
+    rows = 0
+    limitations: list[str] = []
+    for name in names[:200]:
+        parsed = xlsx_cells(path, sheet=name)
+        if not parsed.ok:
+            limitations.extend(f"{name}: {item}" for item in parsed.coverage_limitations)
+            continue
+        cells = parsed.locator_payload.get("cells") or []
+        rows += len(cells)
+        for cell in cells:
+            if emitted >= limits["max_anchors_per_file"]:
+                limitations.append(
+                    f"xlsx anchor coverage truncated at {limits['max_anchors_per_file']} cells"
+                )
+                break
+            ref = str(cell.get("ref") or "")
+            kind = str(cell.get("kind") or "raw")
+            value = str(cell.get("value") or "")
+            formula = cell.get("formula")
+            excerpt = value if value else (f"={formula}" if formula else "")
+            if len(excerpt) > 4096:
+                excerpt = excerpt[:4096]
+                limitations.append(f"{name}!{ref}: cell value truncated at 4096 characters")
+            locator = {
+                "path": record["relative_path"],
+                "sheet": name,
+                "cell": ref,
+                "cell_kind": kind,
+            }
+            display = f"{name}!{ref}={value}"
+            if kind == "formula" and formula:
+                display += f" [formula:={formula}]"
+            sources.append(
+                {
+                    "file_id": record["file_id"],
+                    "relative_path": record["relative_path"],
+                    "view_kind": "xlsx",
+                    "text": parsed.text,
+                    "locator_type": "xlsx",
+                    "locator_payload": locator,
+                    "excerpt_or_value": excerpt,
+                    "source_hash": record["sha256"],
+                }
+            )
+            emitted += 1
+        if emitted >= limits["max_anchors_per_file"]:
+            break
+    record["rows"] = rows
+    record["parse_status"] = "parsed" if emitted else "unsupported"
+    record["coverage_limitations"].extend(dict.fromkeys(limitations))
+
+
+def _extract_pdf_anchors(path: Path, record: dict, sources: list[dict], limits: dict) -> None:
+    """One anchor per REAL page when a page parser is available."""
+    from .formats import pdf_text
+
+    first = pdf_text(path, page=1)
+    page_count = int((first.locator_payload or {}).get("page_count") or 0)
+    if not first.ok:
+        record["parse_status"] = "unsupported"
+        record["coverage_limitations"].extend(first.coverage_limitations)
+        return
+    record["page_count"] = page_count
+    emitted = 0
+    limitations: list[str] = []
+    page = 1
+    while page <= max(page_count, 1) and emitted < limits["max_anchors_per_file"]:
+        parsed = first if page == 1 else pdf_text(path, page=page)
+        if not parsed.ok:
+            limitations.extend(f"page {page}: {item}" for item in parsed.coverage_limitations)
+            page += 1
+            continue
+        parser = str((parsed.locator_payload or {}).get("parser") or "unknown")
+        excerpt = str(parsed.excerpt_or_value or "")
+        if len(excerpt) > MAX_ANCHOR_EXCERPT_CHARS:
+            excerpt = excerpt[:MAX_ANCHOR_EXCERPT_CHARS]
+            limitations.append(
+                f"page {page}: anchor excerpt truncated at {MAX_ANCHOR_EXCERPT_CHARS} characters"
+            )
+        locator = {
+            "path": record["relative_path"],
+            "page": page,
+            "page_count": page_count,
+            "parser": parser,
+        }
+        sources.append(
+            {
+                "file_id": record["file_id"],
+                "relative_path": record["relative_path"],
+                "view_kind": "pdf",
+                "text": parsed.text,
+                "locator_type": "pdf",
+                "locator_payload": locator,
+                "excerpt_or_value": excerpt,
+                "source_hash": record["sha256"],
+            }
+        )
+        limitations.extend(parsed.coverage_limitations)
+        emitted += 1
+        page += 1
+    if page <= max(page_count, 1):
+        limitations.append(
+            f"pdf anchor coverage truncated at {limits['max_anchors_per_file']} pages of {page_count}"
+        )
+    record["parse_status"] = "parsed" if emitted else "unsupported"
+    record["coverage_limitations"].extend(dict.fromkeys(limitations))
+
+
 def ingest_snapshot(
     run_dir: Path | str,
     prepared_roots: Iterable[Path] | Path | str,
@@ -322,10 +461,14 @@ def ingest_snapshot(
             _extract_text_anchors(path, record, sources, limits)
         elif record["type"] == DOCX_TYPE:
             _extract_docx_anchors(path, record, sources, limits)
+        elif record["type"] == XLSX_TYPE:
+            _extract_xlsx_anchors(path, record, sources, limits)
+        elif record["type"] == PDF_TYPE:
+            _extract_pdf_anchors(path, record, sources, limits)
         else:
             record["parse_status"] = "unsupported"
             record["coverage_limitations"].append(
-                "structured parsing (xlsx/pdf) deferred to next extractor_version"
+                f"binary/unsupported file type is not parsed: {record['type']}"
             )
         if time.monotonic() - started > limits["ingest_timeout_seconds"]:
             raise IngestError("evidence ingest exceeded the time budget")
@@ -339,8 +482,12 @@ def ingest_snapshot(
                 "type": record["type"],
                 "size": record["size"],
                 "sha256": record["sha256"],
-                "page_count": None,
-                "sheets": record.get("columns") if record["type"] == CSV_TYPE else [],
+                "page_count": record.get("page_count"),
+                "sheets": (
+                    record.get("sheets")
+                    if record["type"] in {XLSX_TYPE, CSV_TYPE}
+                    else []
+                ),
                 "columns": record.get("columns", []),
                 "rows": record.get("rows"),
                 "parse_status": record["parse_status"],

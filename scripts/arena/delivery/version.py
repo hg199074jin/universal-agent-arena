@@ -57,15 +57,29 @@ def _canonical(value: Any) -> str:
 
 
 def _atomic(path: Path, payload: Any) -> None:
+    import os
+    import uuid
+
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
-    import os
-
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:12]}.tmp")
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
     os.chmod(tmp, 0o600)
-    import os
-
     os.replace(tmp, path)
+    try:
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
 class RunContext:
@@ -89,14 +103,50 @@ class RunContext:
         lifecycle.append_run_event(run, kind, payload, key=key, visibility=visibility)
 
     def load_decisions(self) -> list[dict]:
-        if not self.decisions_path.exists():
-            return []
-        decisions = []
-        for line in self.decisions_path.read_text().splitlines():
-            if line.strip():
-                decisions.append(json.loads(line))
-        decisions.sort(key=lambda item: (item.get("version") or 0, item.get("decision_id") or ""))
-        return decisions
+        """Decisions projected from the AUTHORITATIVE events, then the file.
+
+        RC03: ``decisions.jsonl`` is a projection. The DECISION_RECORDED event
+        carries the full decision content and its hash, so an event exists even
+        when the projection write crashed. Legacy runs without events fall back
+        to the file; when both exist, the event version wins by decision_id.
+        """
+        from ..runtime.events import replay
+
+        decisions: dict[str, dict] = {}
+        events_path = self.run_dir / "events.jsonl"
+        if events_path.exists():
+            for record in replay(events_path):
+                if record.event.get("kind") != "DECISION_RECORDED":
+                    continue
+                payload = record.event.get("payload") or {}
+                decision = payload.get("decision")
+                if not isinstance(decision, dict):
+                    continue
+                expected = payload.get("decision_sha256")
+                actual = hashlib.sha256(
+                    _canonical(decision).encode("utf-8")
+                ).hexdigest()
+                if expected != actual:
+                    raise DecisionError("a DECISION_RECORDED event is tampered")
+                decisions[str(decision.get("decision_id"))] = decision
+        if self.decisions_path.exists():
+            for line in self.decisions_path.read_text().splitlines():
+                if not line.strip():
+                    continue
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError:
+                    if decisions:
+                        # The event stream already carries the authoritative
+                        # decisions; a corrupt projection is rebuildable cache.
+                        continue
+                    raise DecisionError("decisions.jsonl projection is corrupt")
+                if not isinstance(item, dict):
+                    continue
+                decisions.setdefault(str(item.get("decision_id")), item)
+        ordered = list(decisions.values())
+        ordered.sort(key=lambda item: (item.get("version") or 0, item.get("decision_id") or ""))
+        return ordered
 
     def load_manifest(self) -> dict:
         return json.loads((self.run_dir / "manifest.json").read_text())
@@ -252,8 +302,10 @@ def _create_decision_locked(
         "snapshot_sha256": current_snapshot,
         "timestamp": _utc_now(),
     }
-    with context.decisions_path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(decision, sort_keys=True) + "\n")
+    decision_sha256 = hashlib.sha256(_canonical(decision).encode("utf-8")).hexdigest()
+    # Event FIRST: it is the authority and contains the full decision content.
+    # The append is idempotent on decision_id; a crash after it leaves a
+    # recoverable record that the projection repair below can re-materialise.
     context.append_event(
         "DECISION_RECORDED",
         {
@@ -261,9 +313,23 @@ def _create_decision_locked(
             "version": version,
             "claim_id": claim_id,
             "decision_type": decision_type,
+            "decision": decision,
+            "decision_sha256": decision_sha256,
         },
         key=f"decision:{decision['decision_id']}",
     )
+    # Projection: append only once, never a second authority.
+    try:
+        existing_projection = {
+            json.loads(line).get("decision_id")
+            for line in context.decisions_path.read_text().splitlines()
+            if line.strip()
+        } if context.decisions_path.exists() else set()
+    except json.JSONDecodeError:
+        existing_projection = set()
+    if decision["decision_id"] not in existing_projection:
+        with context.decisions_path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(decision, sort_keys=True) + "\n")
     return decision
 
 
@@ -317,6 +383,18 @@ def _create_delivery_version_locked(
         known = json.loads(previous_versions_path.read_text())
     known_for_delivery = [item for item in known if item.get("delivery_id") == delivery_id]
     latest = max((int(item.get("version", 0)) for item in known_for_delivery), default=0)
+    # The event stream wins over a stale projection: a crash between the record
+    # event and the .versions write must never hand out the same version twice.
+    events_path = context.run_dir / "events.jsonl"
+    if events_path.exists():
+        from ..runtime.events import replay as _replay
+
+        for record in _replay(events_path):
+            if record.event.get("kind") != "DELIVERY_VERSION_CREATED":
+                continue
+            payload = record.event.get("payload") or {}
+            if payload.get("delivery_id") == delivery_id:
+                latest = max(latest, int(payload.get("version") or 0))
     if expected_version is not None:
         try:
             expected = int(expected_version)
@@ -328,19 +406,9 @@ def _create_delivery_version_locked(
                 f"not {expected}"
             )
     version = latest + 1
-    # A new version invalidates prior approvals: supersede every earlier
-    # version of this delivery (old artifacts are kept, never mutated).
-    for item in known_for_delivery:
-        if int(item.get("version", 0)) >= version:
-            continue
-        already = context.deliveries_dir / f"{delivery_id}-v{int(item['version'])}-superseded.json"
-        if not already.exists():
-            supersede_delivery_version(
-                context,
-                delivery_id=delivery_id,
-                version=int(item["version"]),
-                reason=f"superseded by version {version}",
-            )
+    # RC03: a DRAFT allocation does NOT supersede an already usable version.
+    # The previous READY record stays current until this version actually
+    # reaches READY (mark_delivery_ready), so a failed build cannot erase it.
     record = {
         "delivery_id": delivery_id,
         "version": version,
@@ -348,24 +416,110 @@ def _create_delivery_version_locked(
         "delivery_strategy": strategy,
         "created_at": _utc_now(),
     }
-    _atomic(context.deliveries_dir / f"{delivery_id}-v{version}.json", record)
+    record_path = context.deliveries_dir / f"{delivery_id}-v{version}.json"
+    _atomic(record_path, record)
     known.append({"delivery_id": delivery_id, "version": version})
     _atomic(previous_versions_path, known)
     context.append_event(
         "DELIVERY_VERSION_CREATED",
-        {"delivery_id": delivery_id, "version": version, "delivery_strategy": strategy},
+        {
+            "delivery_id": delivery_id,
+            "version": version,
+            "delivery_strategy": strategy,
+            "artifact_path": record_path.name,
+            "record_sha256": _file_sha256(record_path),
+        },
         key=f"delivery-created:{delivery_id}:{version}",
     )
     return record
 
 
+def _delivery_events(context: RunContext, delivery_id: str, version: int) -> list[dict]:
+    events_path = context.run_dir / "events.jsonl"
+    if not events_path.exists():
+        return []
+    from ..runtime.events import replay
+
+    kinds = {"DELIVERY_VERSION_CREATED", "DELIVERY_READY", "DELIVERY_VERSION_SUPERSEDED"}
+    result = []
+    for record in replay(events_path):
+        event = record.event
+        if event.get("kind") not in kinds:
+            continue
+        payload = event.get("payload") or {}
+        if payload.get("delivery_id") != delivery_id:
+            continue
+        if int(payload.get("version") or 0) != int(version):
+            continue
+        result.append({"kind": event["kind"], "seq": event["seq"], **payload})
+    return result
+
+
 def delivery_version_record(context: RunContext, *, delivery_id: str, version: int) -> dict | None:
-    path = context.deliveries_dir / f"{delivery_id}-v{int(version)}.json"
+    """Read the effective record, verified against its frozen events (RC03).
+
+    The state file is small and mutable across DRAFT->READY; the AUTHORITY is
+    the event stream. Each state event binds the exact record bytes by hash, so
+    rewriting the JSON without the event is refused. A SUPERSEDED marker wins
+    over the READY record, so a superseded version can never look current.
+    """
+    main_path = context.deliveries_dir / f"{delivery_id}-v{int(version)}.json"
     try:
-        record = json.loads(path.read_text())
+        main = json.loads(main_path.read_text())
     except (OSError, json.JSONDecodeError):
-        return None
-    return record if isinstance(record, dict) else None
+        main = None
+    if main is not None and not isinstance(main, dict):
+        main = None
+    events = _delivery_events(context, delivery_id, int(version))
+    stream_exists = (context.run_dir / "events.jsonl").exists()
+    if not events:
+        if main is None:
+            return None
+        if stream_exists:
+            # A version file with no creation event is an orphan: not consumable.
+            raise DeliveryError(
+                f"delivery {delivery_id} v{version} has no frozen creation event"
+            )
+        # Legacy run without an event stream: read-only compatibility still
+        # honours the supersede marker that older versions wrote.
+        marker_path = context.deliveries_dir / f"{delivery_id}-v{int(version)}-superseded.json"
+        if marker_path.exists():
+            try:
+                marker = json.loads(marker_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                marker = None
+            if isinstance(marker, dict):
+                return marker
+        return main
+    created = [item for item in events if item["kind"] == "DELIVERY_VERSION_CREATED"]
+    ready = [item for item in events if item["kind"] == "DELIVERY_READY"]
+    superseded = [item for item in events if item["kind"] == "DELIVERY_VERSION_SUPERSEDED"]
+    if not created:
+        raise DeliveryError(f"delivery {delivery_id} v{version} has no creation event")
+    if superseded:
+        marker_path = context.deliveries_dir / (
+            f"{delivery_id}-v{int(version)}-superseded.json"
+        )
+        try:
+            marker = json.loads(marker_path.read_text())
+            marker_hash = _file_sha256(marker_path)
+        except (OSError, json.JSONDecodeError, ValueError):
+            raise DeliveryError(
+                f"delivery {delivery_id} v{version} is superseded but its marker is unreadable"
+            )
+        if superseded[-1].get("record_sha256") != marker_hash:
+            raise DeliveryError(
+                f"delivery {delivery_id} v{version} superseded marker does not match its event"
+            )
+        return marker
+    if main is None:
+        raise DeliveryError(f"delivery {delivery_id} v{version} record is missing")
+    expected = ready[-1].get("record_sha256") if ready else created[-1].get("record_sha256")
+    if expected != _file_sha256(main_path):
+        raise DeliveryError(
+            f"delivery {delivery_id} v{version} record does not match its frozen event"
+        )
+    return main
 
 
 def mark_delivery_ready(
@@ -376,44 +530,129 @@ def mark_delivery_ready(
     artifact_hashes: dict[str, str],
     validation: dict,
 ) -> dict:
-    """Promote a validated DRAFT to READY with its artifact hashes.
+    """Promote a validated DRAFT to READY; only then supersede older versions.
 
-    Only a version whose document validated AND whose written files hash to the
-    recorded values may become downloadable (10 §5). DRAFT never downloads.
+    RC03: the artifact bytes are re-hashed before promotion; the READY record
+    and its event carry the exact record hash; same-version/same-hash retries
+    are idempotent, different content is refused. Older READY versions are
+    superseded ONLY after this version is durably READY, so a failed build can
+    never destroy the last usable delivery.
     """
     validate_delivery_id(delivery_id)
+    from ..runtime.locks import StreamWriteLock
+
+    with StreamWriteLock(context.deliveries_dir / ".versions"):
+        return _mark_delivery_ready_locked(
+            context,
+            delivery_id=delivery_id,
+            version=version,
+            artifact_hashes=artifact_hashes,
+            validation=validation,
+        )
+
+
+def _mark_delivery_ready_locked(
+    context: RunContext,
+    *,
+    delivery_id: str,
+    version: int,
+    artifact_hashes: dict[str, str],
+    validation: dict,
+) -> dict:
     record = delivery_version_record(context, delivery_id=delivery_id, version=version)
     if record is None:
         raise DeliveryError(f"delivery version v{version} has no record")
+    normalized_validation = {
+        "valid": bool(validation.get("valid")),
+        "problems": list(validation.get("problems") or []),
+        "unresolved": list(validation.get("unresolved") or []),
+    }
+    if record.get("state") == DELIVERY_STATE_READY:
+        if (
+            record.get("artifact_hashes") == artifact_hashes
+            and record.get("validation") == normalized_validation
+        ):
+            return record
+        raise DeliveryError(
+            f"delivery v{version} is already READY with different content (refused)"
+        )
     if record.get("state") != DELIVERY_STATE_DRAFT:
         raise DeliveryError(
             f"delivery v{version} is {record.get('state')}, not {DELIVERY_STATE_DRAFT}"
         )
+    if not normalized_validation["valid"]:
+        raise DeliveryError("delivery validation is not valid; refusing READY")
+    for key, relative in (
+        ("json_file_sha256", context.deliveries_dir / delivery_id / f"v{version}.json"),
+        ("md_file_sha256", context.deliveries_dir / delivery_id / f"v{version}.md"),
+    ):
+        if not relative.is_file():
+            raise DeliveryError(f"delivery artifact is missing before READY: {relative.name}")
+        if hashlib.sha256(relative.read_bytes()).hexdigest() != artifact_hashes.get(key):
+            raise DeliveryError(
+                f"delivery artifact {relative.name} does not match the validated hash"
+            )
     record.update(
         state=DELIVERY_STATE_READY,
         artifact_hashes=artifact_hashes,
-        validation={
-            "valid": bool(validation.get("valid")),
-            "problems": list(validation.get("problems") or []),
-            "unresolved": list(validation.get("unresolved") or []),
-        },
+        validation=normalized_validation,
         ready_at=_utc_now(),
     )
-    _atomic(context.deliveries_dir / f"{delivery_id}-v{version}.json", record)
+    record_path = context.deliveries_dir / f"{delivery_id}-v{version}.json"
+    _atomic(record_path, record)
     context.append_event(
         "DELIVERY_READY",
         {
             "delivery_id": delivery_id,
             "version": version,
             "artifact_hashes": artifact_hashes,
+            "artifact_path": record_path.name,
+            "record_sha256": _file_sha256(record_path),
         },
         key=f"delivery-ready:{delivery_id}:{version}",
     )
+    # Now (and only now) older READY versions are superseded. Their artifacts
+    # stay on disk for audit, but they can no longer be exported as current.
+    known_path = context.deliveries_dir / ".versions"
+    known: list[dict] = []
+    if known_path.exists():
+        try:
+            known = json.loads(known_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            known = []
+    for item in known:
+        if item.get("delivery_id") != delivery_id:
+            continue
+        other_version = int(item.get("version", 0))
+        if other_version >= version:
+            continue
+        try:
+            other = delivery_version_record(
+                context, delivery_id=delivery_id, version=other_version
+            )
+        except DeliveryError:
+            continue
+        if other and other.get("state") == DELIVERY_STATE_READY:
+            _supersede_locked(
+                context,
+                delivery_id=delivery_id,
+                version=other_version,
+                reason=f"superseded by version {version}",
+            )
     return record
 
 
-def supersede_delivery_version(context: RunContext, *, delivery_id: str, version: int, reason: str) -> dict:
-    validate_delivery_id(delivery_id)
+def _supersede_locked(
+    context: RunContext, *, delivery_id: str, version: int, reason: str
+) -> dict:
+    marker_path = context.deliveries_dir / f"{delivery_id}-v{int(version)}-superseded.json"
+    if marker_path.exists():
+        try:
+            existing = json.loads(marker_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            existing = None
+        if isinstance(existing, dict) and existing.get("state") == DELIVERY_STATE_SUPERSEDED:
+            return existing
     record = {
         "delivery_id": delivery_id,
         "version": version,
@@ -421,10 +660,27 @@ def supersede_delivery_version(context: RunContext, *, delivery_id: str, version
         "superseded_reason": reason,
         "superseded_at": _utc_now(),
     }
-    _atomic(context.deliveries_dir / f"{delivery_id}-v{version}-superseded.json", record)
+    _atomic(marker_path, record)
     context.append_event(
         "DELIVERY_VERSION_SUPERSEDED",
-        {"delivery_id": delivery_id, "version": version, "reason": reason},
+        {
+            "delivery_id": delivery_id,
+            "version": version,
+            "reason": reason,
+            "artifact_path": marker_path.name,
+            "record_sha256": _file_sha256(marker_path),
+        },
         key=f"delivery-superseded:{delivery_id}:{version}",
     )
     return record
+
+
+
+def supersede_delivery_version(context: RunContext, *, delivery_id: str, version: int, reason: str) -> dict:
+    validate_delivery_id(delivery_id)
+    from ..runtime.locks import StreamWriteLock
+
+    with StreamWriteLock(context.deliveries_dir / ".versions"):
+        return _supersede_locked(
+            context, delivery_id=delivery_id, version=version, reason=reason
+        )

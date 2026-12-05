@@ -1,0 +1,19 @@
+{
+  "oracle_version_is_in_mapping_id": false,
+  "propose_collision_across_oracle_versions": "IdempotencyConflict: idempotency key 'mapping-proposed:m8babe641e6bf299d' already used at seq 1",
+  "partial_evaluation": {
+    "status": "incomplete",
+    "precision": 1.0,
+    "recall": null
+  },
+  "confirmed_empty_oracle": {
+    "status": "ok",
+    "oracle_state": null,
+    "tp": 0,
+    "fn": 1,
+    "recall": 0.0,
+    "error": null
+  },
+  "normalizer_has_separate_layers": false,
+  "normalizer_returns_worker_raw_as_score_input": true
+}

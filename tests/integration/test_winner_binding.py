@@ -64,7 +64,7 @@ class WinnerBindingProducerTests(unittest.TestCase):
         )
         (self.run_dir / "blind-map.json").write_text(json.dumps(slot_to_worker))
         (self.run_dir / "manifest.json").write_text(
-            json.dumps({"workspace_type": "Build", "input_path": str(self.repo)})
+            json.dumps({"workspace_type": "Build", "input_path": str(self.repo), "source_root": str(self.repo)})
         )
         runtime = {"workers": []}
         for worker, diff in diffs.items():
@@ -160,7 +160,8 @@ class WinnerBindingProducerTests(unittest.TestCase):
 
     def test_a_winner_with_an_empty_diff_is_honestly_no_changes(self):
         self._freeze_artifacts(
-            slot_to_worker={"A": "claude"}, winner_slot="A", diffs={"claude": ""}
+            slot_to_worker={"A": "claude"}, winner_slot="A", diffs={"claude": ""},
+            frozen_contents={"claude": {"module.py": "VALUE = 1\n"}},
         )
 
         binding = self._produce()
@@ -403,6 +404,11 @@ class FrozenBindingCliChainTests(unittest.TestCase):
         from arena.judge_packet import freeze_verdict
 
         freeze_verdict(self.run, "# Verdict\nA wins.\n", {"winner_slot": "A", "accuracy": 95})
+        from arena.runtime.lifecycle import transition_run as _transition
+
+        _transition(self.run, "COMPLETED", reason="test_reveal")
+        self.run.manifest["blind_state"] = "REVEALED"
+        self.run.save_manifest()
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -450,7 +456,7 @@ class FrozenBindingCliChainTests(unittest.TestCase):
     def test_a_hand_typed_plan_still_works(self):
         """The operator-authored path must not be broken by the binding path."""
         base = ["apply", self.run.manifest["run_id"], "--repo", str(self.source_repo), "--root", str(self.root)]
-        planned = self.cli(*base, "--mode", "plan", "--files", "module.py", "--patch", "module.py=VALUE = 9\n")
+        planned = self.cli(*base, "--mode", "plan", "--operator-plan", "--files", "module.py", "--patch", "module.py=VALUE = 9\n")
         self.assertEqual(planned.returncode, 0, planned.stdout + planned.stderr)
         plan = json.loads((self.run.run_dir / "apply" / "plan.json").read_text())
         self.assertEqual(plan["files"], ["module.py"])
@@ -476,7 +482,7 @@ class BindingFaithfulnessTests(unittest.TestCase):
         (self.run_dir / "judge").mkdir(parents=True)
         (self.run_dir / "judge" / "scorecard.json").write_text(json.dumps({"winner_slot": "A"}))
         (self.run_dir / "blind-map.json").write_text(json.dumps({"A": "claude"}))
-        (self.run_dir / "manifest.json").write_text(json.dumps({"workspace_type": "Build"}))
+        (self.run_dir / "manifest.json").write_text(json.dumps({"workspace_type": "Build", "source_root": str(self.repo)}))
         (self.run_dir / "worker-runtime.json").write_text(json.dumps({"workers": [
             {"worker_id": "claude", "source_head": self.head},
         ]}))
@@ -508,8 +514,8 @@ class BindingFaithfulnessTests(unittest.TestCase):
         self.assertEqual(binding["patches"]["module.py"], "VALUE = 2\n")
         self.assertNotIn("diff --git", binding["patches"]["module.py"])
 
-    def test_a_deletion_is_refused_rather_than_silently_emptied(self):
-        """apply_plan cannot delete; writing "" would leave an empty file and lie."""
+    def test_a_deletion_becomes_an_explicit_delete_operation(self):
+        """RC04: a real deletion is expressible; it is never an empty file."""
         (self.worker / "diff.patch").write_text(
             "diff --git a/module.py b/module.py\n"
             "deleted file mode 100644\n"
@@ -518,16 +524,27 @@ class BindingFaithfulnessTests(unittest.TestCase):
             "@@ -1 +0,0 @@\n-VALUE = 1\n"
         )
         (self.worker / "snapshot").mkdir()
+        binding = self._produce()
+        self.assertEqual(binding["files"], [])
+        self.assertEqual(binding["deletions"], ["module.py"])
+        self.assertEqual(binding["patches"], {})
+        plan = plan_apply(
+            self.repo,
+            files=binding["files"],
+            patches=binding["patches"],
+            deletions=binding["deletions"],
+            expected_head=binding["base_head"],
+        )
+        self.assertEqual([op["op"] for op in plan["operations"]], ["delete"])
 
+    def test_a_binary_snapshot_file_blocks_the_binding(self):
+        (self.worker / "diff.patch").write_text("Binary files a/blob.bin and b/blob.bin differ\n")
+        snapshot = self.worker / "snapshot"
+        snapshot.mkdir()
+        (snapshot / "blob.bin").write_bytes(b"\x00\x01\x02")
         with self.assertRaises(Exception) as caught:
             self._produce()
-        self.assertIn("deletes files", str(caught.exception))
-        self.assertFalse((self.run_dir / "apply" / "winner-binding.json").exists())
-
-    def test_a_binary_only_diff_does_not_become_an_empty_plan(self):
-        """A diff with no file header must not silently mean 'no changes'."""
-        (self.worker / "diff.patch").write_text("Binary files a/x and b/x differ\n")
-
-        with self.assertRaises(Exception) as caught:
-            self._produce()
-        self.assertIn("file header", str(caught.exception).lower())
+        self.assertIn("BLOCKED", str(caught.exception))
+        unsupported = self.run_dir / "apply" / "unsupported-winner-binding.json"
+        self.assertTrue(unsupported.exists())
+        self.assertIn("blob.bin", unsupported.read_text())

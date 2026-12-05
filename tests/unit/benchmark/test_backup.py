@@ -33,7 +33,7 @@ class BackupTests(unittest.TestCase):
     def test_export_report_is_sanitized(self):
         report = export_report(self.root, cohort="track")
         self.assertEqual(report["cohort"], "track")
-        self.assertEqual(report["metric_definition_version"], "1.2")
+        self.assertEqual(report["metric_definition_version"], "1.3")
         self.assertNotIn("secret claim", str(report))
         path = self.root / "benchmark" / "reports" / "report-track.json"
         self.assertTrue(path.is_file())
@@ -52,7 +52,7 @@ class BackupTests(unittest.TestCase):
         self._seed()
         backup_dir = self.root / "backups" / "snap-1"
         backup_root(self.root, backup_dir=backup_dir)
-        tampered = backup_dir / "golden-catalog.jsonl"
+        tampered = backup_dir / "benchmark" / "golden-catalog.jsonl"
         original = tampered.read_bytes()
         tampered.write_bytes(b"corrupted")
         with self.assertRaises(BackupError):
@@ -75,6 +75,7 @@ class BackupTests(unittest.TestCase):
         mapping = propose_mapping(
             self.root, track_ref="", trial="", run_id="run-x",
             candidate="claude", point_id="case-b@1.0.0", oracle_version="v1",
+            case_id="case-b", case_version="1.0.0",
         )
         confirm_mapping(
             self.root, mapping_id=mapping["mapping_id"], reviewer="op",
@@ -84,7 +85,7 @@ class BackupTests(unittest.TestCase):
             self.root,
             key=evaluation_key(
                 cohort="production", run_id="run-x", candidate_id="claude",
-                oracle_version="v1", case_id="case-b",
+                oracle_version="v1", case_id="case-b", case_version="1.0.0",
             ),
             oracle_points=["case-b@1.0.0"],
             reviewed_point_ids=["case-b@1.0.0"],

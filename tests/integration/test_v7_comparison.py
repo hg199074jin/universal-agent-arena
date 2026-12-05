@@ -112,7 +112,7 @@ class RealThreeArmTests(ComparisonHarness):
         )
         self.assertIn("judge_packet", status)
         self.assertNotIn("judge_packet_ready", status)
-        self.assertEqual(arm_b["normalized"]["normalizer_version"], "1")
+        self.assertEqual(arm_b["normalized"]["normalizer_version"], "2")
         self.assertEqual(arm_b["evaluation"]["tp"], 2)
         self.assertAlmostEqual(arm_b["evaluation"]["recall"], 1.0)
 
@@ -120,13 +120,25 @@ class RealThreeArmTests(ComparisonHarness):
         self.assertEqual(arm_a["evaluation"]["tp"], 2)
         self.assertAlmostEqual(arm_a["evaluation"]["recall"], 1.0)
 
-        # The deliberately degraded hybrid arm: one point, one false claim.
+        # The deliberately degraded hybrid arm. Its WORKER RAW layer holds one
+        # point and one false claim; the frozen scorecard then selects the
+        # worker carrying the false claim, so the FINAL delivered layer is
+        # scored separately and honestly reports TP0/FP1 — the raw and final
+        # layers are never mixed.
         arm_c = report["arms"]["C-r1"]
-        self.assertEqual(arm_c["evaluation"]["tp"], 1)
+        self.assertEqual(arm_c["evaluation"]["tp"], 0)
         self.assertEqual(arm_c["evaluation"]["fp"], 1)
-        self.assertEqual(arm_c["evaluation"]["fn"], 3)  # two units × two points
-        self.assertAlmostEqual(arm_c["evaluation"]["precision"], 0.5)
-        self.assertAlmostEqual(arm_c["evaluation"]["recall"], 0.25)
+        self.assertEqual(arm_c["evaluation"]["fn"], 2)  # one delivered unit
+        self.assertAlmostEqual(arm_c["evaluation"]["precision"], 0.0)
+        self.assertAlmostEqual(arm_c["evaluation"]["recall"], 0.0)
+        raw = arm_c["worker_raw_provisional"]["candidates"]
+        self.assertEqual((raw["claude"]["tp"], raw["claude"]["fp"]), (1, 0))
+        self.assertEqual((raw["codex"]["tp"], raw["codex"]["fp"]), (0, 1))
+        self.assertEqual(
+            arm_c["layers"]["final_delivery"]["source"],
+            "frozen_verdict_result_compat",
+        )
+        self.assertFalse(arm_c["layers"]["final_delivery"]["is_delivery"])
         self.assertIn("C-r1", report["summary"]["degradation"])
 
         # Each arm keeps its own root and artifacts.

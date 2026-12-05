@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from arena.config import resolve_config
+from arena.config import ConfigError, resolve_config
 from arena.preflight import PreflightError, run_model_preflight
 from arena.runner import RunRecoveryError, cancel_run, run_existing, start_run, status_run, wait_run
 from arena.version import __version__
@@ -77,7 +77,13 @@ def build_parser() -> argparse.ArgumentParser:
     apply_parser.add_argument("--repo", required=True)
     apply_parser.add_argument("--mode", choices=["plan", "preview", "approve", "apply", "verify"], required=True)
     apply_parser.add_argument("--files", nargs="*", default=[])
+    apply_parser.add_argument("--delete", nargs="*", default=[], help="paths the approved plan deletes")
     apply_parser.add_argument("--patch", nargs="*", default=[], help="path=content patch pairs for --mode plan")
+    apply_parser.add_argument(
+        "--operator-plan",
+        action="store_true",
+        help="explicit operator-authored plan source (not a frozen Build winner)",
+    )
     apply_parser.add_argument("--reason", default="operator approval")
     apply_parser.add_argument("--root", default=".")
 
@@ -152,6 +158,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="create a detached worktree of the spec's v1_sha at this path (never modifies the baseline)",
     )
     compare_run.add_argument("--json", action="store_true", help="print the full comparison report")
+    compare_import = compare_sub.add_parser(
+        "import",
+        help="Bind already-frozen real three-arm runs (human import; never launches models)",
+    )
+    compare_import.add_argument("--spec", required=True, help="comparison spec JSON (synthetic:false)")
+    compare_import.add_argument("--arms", required=True,
+                                help="JSON map arm name -> {run_dir, identity}")
+    compare_import.add_argument("--root", required=True,
+                                help="base dir for the scoring root and report")
+    compare_import.add_argument("--json", action="store_true", help="print the full comparison report")
     eval_parser = subparsers.add_parser(
         "evaluation",
         help="Declare one evaluation COMPLETE (the only source of completeness)",
@@ -253,6 +269,111 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _read_json_file(path: Path) -> dict | None:
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _frozen_build_binding(run_dir: Path, repo: Path) -> dict:
+    """Load the FROZEN winner binding and prove it matches its event hash.
+
+    RC04: a plan must never be built from an unverified, hand-editable
+    ``winner-binding.json``. The VERDICT_FROZEN event carries the binding hash;
+    a file whose bytes no longer match is refused.
+    """
+    manifest = _read_json_file(run_dir / "manifest.json")
+    if not isinstance(manifest, dict):
+        raise ValueError("no registered Build run manifest; use --operator-plan for an explicit operator source")
+    if manifest.get("workspace_type") != "Build":
+        raise ValueError("apply is only available for Build runs")
+    if manifest.get("run_state") not in {"COMPLETED", "DELIVERED"} or manifest.get("blind_state") != "REVEALED":
+        raise ValueError("apply requires a revealed terminal Build run")
+    source_root = manifest.get("source_root")
+    if not source_root:
+        raise ValueError("run has no registered source repository")
+    binding_path = run_dir / "apply" / "winner-binding.json"
+    binding = _read_json_file(binding_path)
+    if not isinstance(binding, dict):
+        raise ValueError("no frozen winner binding exists for this run")
+    registered = Path(str(source_root)).resolve()
+    target = Path(repo).resolve()
+    if registered != target:
+        # S14 isolated target: allow a faithful clone at the frozen base only.
+        base = str(binding.get("base_head") or "")
+        import subprocess
+
+        src_tree = subprocess.run(
+            ["git", "-C", str(registered), "rev-parse", f"{base}^{{tree}}"],
+            capture_output=True, text=True, check=False,
+        )
+        dst_tree = subprocess.run(
+            ["git", "-C", str(target), "rev-parse", "HEAD^{tree}"],
+            capture_output=True, text=True, check=False,
+        )
+        if (
+            src_tree.returncode != 0
+            or dst_tree.returncode != 0
+            or src_tree.stdout.strip() != dst_tree.stdout.strip()
+        ):
+            raise ValueError(
+                "plan repo is neither the registered source repository nor a faithful "
+                "clone at the frozen base HEAD"
+            )
+    binding_sha256 = hashlib.sha256(binding_path.read_bytes()).hexdigest()
+    from arena.runtime.events import replay
+
+    frozen = None
+    events_path = run_dir / "events.jsonl"
+    if events_path.exists():
+        for record in replay(events_path):
+            if record.event.get("kind") != "VERDICT_FROZEN":
+                continue
+            apply_binding = (record.event.get("payload") or {}).get("apply_binding") or {}
+            if apply_binding.get("status") == "written":
+                frozen = {
+                    **apply_binding,
+                    "verdict_hash": (record.event.get("payload") or {}).get("verdict_hash"),
+                }
+    if frozen is None:
+        raise ValueError("the run has no frozen apply binding event")
+    if frozen.get("binding_sha256") != binding_sha256:
+        raise ValueError("winner-binding.json does not match its frozen event hash")
+    if binding.get("base_head") != frozen.get("base_head"):
+        raise ValueError("winner binding base head differs from the frozen event")
+    return {
+        "binding": binding,
+        "binding_sha256": binding_sha256,
+        "verdict_hash": frozen.get("verdict_hash"),
+        "winning_worker": frozen.get("winning_worker"),
+        "winning_slot": frozen.get("winning_slot"),
+    }
+
+
+def _acceptance_argv(run_dir: Path) -> list[str] | None:
+    manifest = _read_json_file(run_dir / "manifest.json") or {}
+    config = manifest.get("config") or {}
+    argv = config.get("acceptance_argv")
+    if isinstance(argv, list) and argv and all(isinstance(item, str) and item for item in argv):
+        return list(argv)
+    return None
+
+
+def _emit_apply_event(run_dir: Path, kind: str, payload: dict, key: str) -> None:
+    from arena.runtime.events import append
+
+    append(
+        Path(run_dir) / "events.jsonl",
+        kind,
+        payload,
+        idempotency_key=key,
+        stream_id=Path(run_dir).name,
+        run_id=Path(run_dir).name,
+    )
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "start":
@@ -308,20 +429,26 @@ def main(argv=None) -> int:
             if expected["plan_hash"] != args.plan_hash:
                 print(json.dumps({"error": "PLAN_MISMATCH", "detail": "plan_hash does not match the requested task/input/parameters"}, ensure_ascii=False))
                 return 2
-        run_id = start_run(
-            args.root,
-            args.task,
-            args.input,
-            config=config,
-            workspace_type=args.workspace_type,
-            review_depth=args.review_depth,
-            quick=args.quick,
-            rotation=args.rotation,
-            allow_dirty=args.allow_dirty,
-            preflight_report=preflight_report,
-            config_source={"source": resolved.source, "path": resolved.path},
-            pack_ref=pack_ref,
-        )
+        try:
+            run_id = start_run(
+                args.root,
+                args.task,
+                args.input,
+                config=config,
+                workspace_type=args.workspace_type,
+                review_depth=args.review_depth,
+                quick=args.quick,
+                rotation=args.rotation,
+                allow_dirty=args.allow_dirty,
+                preflight_report=preflight_report,
+                config_source={"source": resolved.source, "path": resolved.path},
+                pack_ref=pack_ref,
+            )
+        except ConfigError as exc:
+            # An illegal strategy/depth combination is actionable, not a
+            # traceback: exit 2 with the frozen-compatibility reason.
+            print(json.dumps({"error": "CONFIG_INVALID", "detail": str(exc)}, ensure_ascii=False))
+            return 2
         result = {"run_id": run_id, "status": status_run(args.root, run_id)}
         if preflight_report:
             result["model_preflight"] = preflight_report
@@ -749,15 +876,28 @@ def main(argv=None) -> int:
         # written back as mappings so `history` can recompute it.
         try:
             data = json.loads(Path(args.spec).read_text(encoding="utf-8"))
-            spec = _comparison.spec_from_dict(
-                data, base_dir=Path(args.spec).resolve().parent,
-            )
-            report = _comparison.run_comparison(
-                spec,
-                base_root=Path(args.root),
-                v1_root=Path(args.v1_root) if args.v1_root else None,
-                v1_worktree=Path(args.v1_worktree) if args.v1_worktree else None,
-            )
+            if args.compare_command == "import":
+                spec = _comparison.spec_from_dict(
+                    data, base_dir=Path(args.spec).resolve().parent, allow_real=True,
+                )
+                arms = json.loads(Path(args.arms).read_text(encoding="utf-8"))
+                if not isinstance(arms, dict):
+                    raise _comparison.ComparisonError(
+                        "the arms file must map arm name -> {run_dir, identity}"
+                    )
+                report = _comparison.import_comparison(
+                    spec, base_root=Path(args.root), arms=arms,
+                )
+            else:
+                spec = _comparison.spec_from_dict(
+                    data, base_dir=Path(args.spec).resolve().parent,
+                )
+                report = _comparison.run_comparison(
+                    spec,
+                    base_root=Path(args.root),
+                    v1_root=Path(args.v1_root) if args.v1_root else None,
+                    v1_worktree=Path(args.v1_worktree) if args.v1_worktree else None,
+                )
         except (_comparison.ComparisonError, OSError, json.JSONDecodeError) as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
@@ -821,13 +961,26 @@ def main(argv=None) -> int:
     if args.command == "backup":
         import arena.benchmark.backup as _backup
 
-        if args.restore:
-            result = _backup.restore_backup(Path(args.root), backup_dir=Path(args.backup_dir))
-            print(json.dumps(result, ensure_ascii=False))
+        try:
+            if args.restore:
+                result = _backup.restore_backup(
+                    Path(args.root), backup_dir=Path(args.backup_dir),
+                )
+                print(json.dumps(result, ensure_ascii=False))
+                return 0
+            manifest = _backup.backup_root(
+                Path(args.root), backup_dir=Path(args.backup_dir),
+            )
+            print(json.dumps({
+                "schema": manifest["schema"],
+                "streams": len(manifest["streams"]),
+                "files": len(manifest["files"]),
+                "scope": manifest["scope"]["authority"],
+            }, ensure_ascii=False))
             return 0
-        manifest = _backup.backup_root(Path(args.root), backup_dir=Path(args.backup_dir))
-        print(json.dumps({"streams": len(manifest["streams"]), "files": len(manifest["files"])}, ensure_ascii=False))
-        return 0
+        except _backup.BackupError as exc:
+            print(json.dumps({"error": "BACKUP_REFUSED", "detail": str(exc)}, ensure_ascii=False))
+            return 2
 
     if args.command == "golden":
         import arena.benchmark.golden as _golden
@@ -936,6 +1089,7 @@ def main(argv=None) -> int:
             ApplyError,
             apply_plan,
             approve_apply,
+            compute_plan_hash,
             plan_apply,
             verify_apply,
         )
@@ -952,56 +1106,134 @@ def main(argv=None) -> int:
         plans_dir = run_dir / "apply"
         plans_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         plan_path = plans_dir / "plan.json"
+
+        def _load_plan() -> dict:
+            plan = _read_json_file(plan_path)
+            if not isinstance(plan, dict):
+                raise ApplyError("no persisted plan: run --mode plan first")
+            if plan.get("plan_hash") != compute_plan_hash(plan):
+                raise ApplyError("plan refused: persisted plan content does not match its plan hash")
+            return plan
+
         try:
             if args.mode == "plan":
-                # S14: prefer the FROZEN winner binding the run itself produced
-                # at freeze time. Hand-passed --files/--patch stays available
-                # for an operator-authored plan, but a Build run that froze a
-                # winner no longer needs its diff retyped on the command line.
-                files = args.files
-                expected_head = None
-                binding_path = plans_dir / "winner-binding.json"
-                if not args.files and not patches and binding_path.exists():
-                    binding = json.loads(binding_path.read_text())
-                    files = list(binding.get("files") or [])
-                    patches = dict(binding.get("patches") or {})
-                    expected_head = binding.get("base_head")
-                result = plan_apply(repo, files=files, patches=patches, expected_head=expected_head)
-                if expected_head:
-                    result["binding_base_head"] = expected_head
-                plan_path.write_text(json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+                if args.operator_plan:
+                    if not args.files and not args.patch and not args.delete:
+                        raise ApplyError(
+                            "BLOCKED: empty operator plan — name real add/modify/delete operations"
+                        )
+                    result = plan_apply(
+                        repo,
+                        files=args.files,
+                        patches=patches,
+                        deletions=args.delete,
+                        run_id=args.run_id,
+                        source="operator",
+                    )
+                else:
+                    frozen = _frozen_build_binding(run_dir, repo)
+                    binding = frozen["binding"]
+                    metadata = {
+                        "binding_sha256": frozen["binding_sha256"],
+                        "verdict_hash": frozen["verdict_hash"],
+                        "winning_worker": frozen["winning_worker"],
+                        "winning_slot": frozen["winning_slot"],
+                    }
+                    result = plan_apply(
+                        repo,
+                        files=list(binding.get("files") or []),
+                        patches=dict(binding.get("patches") or {}),
+                        deletions=list(binding.get("deletions") or []),
+                        modes=dict(binding.get("modes") or {}),
+                        expected_head=binding.get("base_head"),
+                        run_id=args.run_id,
+                        source="frozen_winner",
+                        binding=metadata,
+                        allow_empty=binding.get("no_changes") is True,
+                    )
+                    result["binding_base_head"] = binding.get("base_head")
+                tmp_plan = plan_path.with_name(plan_path.name + f".{__import__('os').getpid()}.tmp")
+                tmp_plan.write_text(json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+                tmp_plan.chmod(0o600)
+                tmp_plan.replace(plan_path)
+                _emit_apply_event(
+                    run_dir,
+                    "BUILD_APPLY_PLANNED",
+                    {
+                        "plan_hash": result["plan_hash"],
+                        "result_hash": result.get("result_hash"),
+                        "operations": len(result.get("operations") or []),
+                        "source": result.get("source"),
+                        "binding_sha256": (result.get("binding") or {}).get("binding_sha256"),
+                    },
+                    key=f"build-planned:{args.run_id}:{result['plan_hash']}",
+                )
             elif args.mode == "preview":
-                result = {"mode": "preview", "note": "preview records no writes"}
+                persisted = _load_plan() if plan_path.exists() else {}
+                result = {
+                    "mode": "preview",
+                    "plan_hash": persisted.get("plan_hash"),
+                    "operations": len(persisted.get("operations") or []),
+                    "note": "preview records no writes",
+                }
             elif args.mode == "approve":
-                if not plan_path.exists():
-                    print(json.dumps({"error": "no persisted plan: run --mode plan first"}, ensure_ascii=False))
-                    return 2
-                plan = json.loads(plan_path.read_text())
-                result = approve_apply(plan, reason=args.reason)
+                plan = _load_plan()
+                result = approve_apply(
+                    plan, reason=args.reason, approver="cli-operator", source="cli"
+                )
                 approvals_dir = plans_dir / "approvals"
                 approvals_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-                (approvals_dir / f"{plan['plan_hash']}.json").write_text(
+                approval_path = approvals_dir / f"{plan['plan_hash']}.json"
+                tmp_approval = approval_path.with_name(
+                    approval_path.name + f".{__import__('os').getpid()}.tmp"
+                )
+                tmp_approval.write_text(
                     json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
                 )
+                tmp_approval.chmod(0o600)
+                tmp_approval.replace(approval_path)
+                _emit_apply_event(
+                    run_dir,
+                    "BUILD_APPLY_APPROVED",
+                    {
+                        "plan_hash": plan["plan_hash"],
+                        "result_hash": result.get("result_hash"),
+                        "approver": result.get("approver"),
+                        "source": result.get("source"),
+                    },
+                    key=f"build-approved:{args.run_id}:{plan['plan_hash']}",
+                )
             elif args.mode == "apply":
-                # Never auto-approve: apply requires a persisted approval record.
-                if not plan_path.exists():
-                    print(json.dumps({"error": "no persisted plan: run --mode plan first"}, ensure_ascii=False))
-                    return 2
-                plan = json.loads(plan_path.read_text())
+                plan = _load_plan()
                 approval_path = plans_dir / "approvals" / f"{plan['plan_hash']}.json"
-                if not approval_path.exists():
-                    print(json.dumps({"error": "unapproved: no persisted approval for this plan"}, ensure_ascii=False))
-                    return 2
-                approval = json.loads(approval_path.read_text())
-                result = apply_plan(repo, plan, approval, run_dir=run_dir)
+                approval = _read_json_file(approval_path)
+                if not isinstance(approval, dict):
+                    raise ApplyError("unapproved: no persisted approval for this plan")
+                result = apply_plan(
+                    repo,
+                    plan,
+                    approval,
+                    run_dir=run_dir,
+                    acceptance_argv=_acceptance_argv(run_dir),
+                )
             else:
-                if not plan_path.exists():
-                    print(json.dumps({"error": "no persisted plan: run --mode plan first"}, ensure_ascii=False))
-                    return 2
-                plan = json.loads(plan_path.read_text())
-                result = verify_apply(repo, plan, run_dir=run_dir)
+                plan = _load_plan()
+                result = verify_apply(
+                    repo,
+                    plan,
+                    run_dir=run_dir,
+                    acceptance_argv=_acceptance_argv(run_dir),
+                )
+                if result.get("acceptance") is None:
+                    result["acceptance"] = {
+                        "status": "NOT_CONFIGURED",
+                        "passed": False,
+                        "reason": "no acceptance command was frozen in the run config",
+                    }
         except ApplyError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        except ValueError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
         print(json.dumps(result, ensure_ascii=False))

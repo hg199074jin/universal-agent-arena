@@ -22,7 +22,10 @@ from typing import Any
 
 MAX_READ_BYTES = 64 * 1024
 MAX_READ_LINES = 500
+MAX_CSV_BYTES = 8 * 1024 * 1024
 MAX_PDF_PAGES = 200
+PDF_MAX_INPUT_BYTES = 128 * 1024 * 1024
+PDF_MAX_PAGE_CHARS = 2 * 1024 * 1024
 XLSX_MAX_MEMBERS = 2000
 XLSX_MAX_MEMBER_BYTES = 32 * 1024 * 1024
 XLSX_MAX_TOTAL_BYTES = 128 * 1024 * 1024
@@ -53,8 +56,16 @@ def _fail(reason: str, **payload: Any) -> ParsedRange:
 
 
 def _read_bytes(path: Path, limit: int) -> tuple[bytes, bool]:
-    data = path.read_bytes()
-    return data, len(data) > limit
+    """Stat first, then read at most limit+1 bytes (never the whole file)."""
+    try:
+        if path.stat().st_size > limit:
+            with path.open("rb") as handle:
+                return handle.read(limit), True
+    except OSError:
+        return b"", True
+    with path.open("rb") as handle:
+        data = handle.read(limit + 1)
+    return data[:limit], len(data) > limit
 
 
 def read_text(path: Path | str, *, line_start: int | None = None, line_end: int | None = None) -> ParsedRange:
@@ -155,8 +166,15 @@ def csv_reader(
     if not path.is_file():
         return _fail(f"file does not exist: {path}")
     try:
-        text = path.read_bytes().decode("utf-8-sig")
-        rows = list(csv.reader(io.StringIO(text)))
+        if path.stat().st_size > MAX_CSV_BYTES:
+            return _fail(f"csv exceeds the {MAX_CSV_BYTES}-byte input cap")
+        with path.open("r", encoding="utf-8-sig", newline="") as handle:
+            reader = csv.reader(handle)
+            rows = []
+            for index, row in enumerate(reader):
+                rows.append(row)
+                if index > MAX_READ_LINES:
+                    break
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
         return _fail(f"csv parse failed: {exc}")
     if not rows:
@@ -230,35 +248,11 @@ def read_xlsx(
     path = Path(path)
     if not path.is_file():
         return _fail(f"file does not exist: {path}")
+    members, problem = _load_xlsx_members(path)
+    if problem is not None:
+        return problem
     try:
-        archive = zipfile.ZipFile(path)
-    except (zipfile.BadZipFile, OSError) as exc:
-        return _fail(f"xlsx is not a readable zip archive: {exc}")
-    names = archive.namelist()
-    if len(names) > XLSX_MAX_MEMBERS:
-        return _fail(f"xlsx member count {len(names)} exceeds cap {XLSX_MAX_MEMBERS}")
-    total = 0
-    members: dict[str, bytes] = {}
-    for name in names:
-        try:
-            raw = archive.read(name)
-            compressed = archive.getinfo(name).compress_size
-        except (zipfile.BadZipFile, OSError) as exc:
-            return _fail(f"xlsx member unreadable: {name}: {exc}")
-        if len(raw) > XLSX_MAX_MEMBER_BYTES:
-            return _fail(f"xlsx member {name} exceeds {XLSX_MAX_MEMBER_BYTES} bytes")
-        if compressed > 0 and len(raw) > XLSX_MAX_RATIO * compressed:
-            return _fail(f"xlsx member {name} compression ratio exceeds {XLSX_MAX_RATIO}:1")
-        if len(raw) == 0:
-            continue
-        total += len(raw)
-        if total > XLSX_MAX_TOTAL_BYTES:
-            return _fail(f"xlsx total decompressed size exceeds {XLSX_MAX_TOTAL_BYTES} bytes")
-        members[name] = raw
-    try:
-        shared: list[str] = []
-        if "xl/sharedStrings.xml" in members:
-            shared = _parse_shared_strings(members["xl/sharedStrings.xml"])
+        shared = _xlsx_shared(members)
         sheet_xml = _select_sheet_xml(members, sheet)
         if sheet_xml is None:
             return _fail(f"sheet not found: {sheet}")
@@ -300,6 +294,118 @@ def read_xlsx(
             "a1_range": a1_range,
             "cell_kind": cell_kind,
         },
+    )
+
+
+def _load_xlsx_members(path: Path) -> tuple[dict[str, bytes], ParsedRange | None]:
+    """Bound every archive member BEFORE reading/decompressing it.
+
+    RC06: ``ZipFile.read`` used to decompress first and compare afterwards, so
+    a zip bomb was fully materialised before the cap refused it. Metadata
+    (uncompressed size, ratio, encryption, count, total) is checked first; each
+    member is then read through a bounded stream of at most cap+1 bytes.
+    """
+    try:
+        if path.stat().st_size > XLSX_MAX_TOTAL_BYTES:
+            return {}, _fail(f"xlsx input exceeds the {XLSX_MAX_TOTAL_BYTES}-byte cap")
+        archive = zipfile.ZipFile(path)
+    except (zipfile.BadZipFile, OSError) as exc:
+        return {}, _fail(f"xlsx is not a readable zip archive: {exc}")
+    with archive:
+        infos = archive.infolist()
+        if len(infos) > XLSX_MAX_MEMBERS:
+            return {}, _fail(f"xlsx member count {len(infos)} exceeds cap {XLSX_MAX_MEMBERS}")
+        total = 0
+        for info in infos:
+            name = info.filename
+            if info.flag_bits & 0x1:
+                return {}, _fail(f"xlsx member {name} is encrypted")
+            if info.file_size > XLSX_MAX_MEMBER_BYTES:
+                return {}, _fail(f"xlsx member {name} exceeds {XLSX_MAX_MEMBER_BYTES} bytes")
+            if info.compress_size > 0 and info.file_size > XLSX_MAX_RATIO * info.compress_size:
+                return {}, _fail(f"xlsx member {name} compression ratio exceeds {XLSX_MAX_RATIO}:1")
+            total += info.file_size
+            if total > XLSX_MAX_TOTAL_BYTES:
+                return {}, _fail(f"xlsx total decompressed size exceeds {XLSX_MAX_TOTAL_BYTES} bytes")
+        members: dict[str, bytes] = {}
+        for info in infos:
+            try:
+                with archive.open(info) as handle:
+                    raw = handle.read(XLSX_MAX_MEMBER_BYTES + 1)
+            except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
+                return {}, _fail(f"xlsx member unreadable: {info.filename}: {exc}")
+            if len(raw) > XLSX_MAX_MEMBER_BYTES:
+                return {}, _fail(f"xlsx member {info.filename} exceeds {XLSX_MAX_MEMBER_BYTES} bytes")
+            if raw:
+                members[info.filename] = raw
+    return members, None
+
+
+def _xlsx_shared(members: dict[str, bytes]) -> list[str]:
+    if "xl/sharedStrings.xml" not in members:
+        return []
+    return _parse_shared_strings(members["xl/sharedStrings.xml"])
+
+
+def xlsx_sheets(path: Path | str) -> ParsedRange:
+    """List sheet names (bounded archive pre-checks, no cell parsing)."""
+    path = Path(path)
+    if not path.is_file():
+        return ParsedRange(ok=False, parse_status="unsupported",
+                           coverage_limitations=[f"file does not exist: {path}"])
+    members, problem = _load_xlsx_members(path)
+    if problem is not None:
+        return problem
+    try:
+        import xml.etree.ElementTree as ET
+
+        names: list[str] = []
+        if "xl/workbook.xml" in members:
+            root = ET.fromstring(members["xl/workbook.xml"])
+            for node in root.iter():
+                if node.tag.endswith("}sheet"):
+                    name = node.get("name")
+                    if isinstance(name, str) and name:
+                        names.append(name)
+        if not names:
+            names = sorted(
+                name for name in members
+                if name.startswith("xl/worksheets/") and name.endswith(".xml")
+            )
+    except (ValueError, SyntaxError) as exc:
+        return _fail(f"xlsx workbook parse failed: {exc}")
+    if not names:
+        return _fail("xlsx contains no sheets")
+    return ParsedRange(
+        ok=True,
+        text="\n".join(names),
+        excerpt_or_value="\n".join(names),
+        locator_payload={"path": str(path), "sheets": names},
+    )
+
+
+def xlsx_cells(path: Path | str, *, sheet: str | None = None) -> ParsedRange:
+    """Structured cells for one sheet (ref/kind/value/formula), bounded."""
+    path = Path(path)
+    if not path.is_file():
+        return ParsedRange(ok=False, parse_status="unsupported",
+                           coverage_limitations=[f"file does not exist: {path}"])
+    members, problem = _load_xlsx_members(path)
+    if problem is not None:
+        return problem
+    try:
+        shared = _xlsx_shared(members)
+        sheet_xml = _select_sheet_xml(members, sheet)
+        if sheet_xml is None:
+            return _fail(f"sheet not found: {sheet}")
+        cells = _parse_sheet_cells(sheet_xml, shared)
+    except (OSError, ValueError, SyntaxError) as exc:
+        return _fail(f"xlsx parse failed: {exc}")
+    return ParsedRange(
+        ok=True,
+        text="\n".join(f"{cell['ref']}={cell['value']}" for cell in cells),
+        excerpt_or_value=None,
+        locator_payload={"path": str(path), "sheet": sheet, "cells": cells},
     )
 
 
@@ -389,72 +495,211 @@ def _a1_to_indices(a1: str) -> tuple[int, int]:
     return (col, int(match.group(2)))
 
 
-def pdf_text(path: Path | str, *, page: int = 1) -> ParsedRange:
-    """Minimal text-PDF reader: Flate streams + literal Tj/TJ strings only.
+def _pdf_page_count(path: Path, data: bytes) -> tuple[int, str, list[str]]:
+    """Page count from a real parser (pypdf/pdfinfo), else the minimal scan."""
+    try:
+        import pypdf  # type: ignore
 
-    The minimal parser has no page tree association, so extracted text is
-    DOCUMENT-WIDE and the page argument is a requested scope, not a verified
-    one — this is recorded as a coverage limitation, never presented as
-    page-precise. Non-UTF-8 literal strings (CID fonts without ToUnicode) are
-    skipped rather than decoded as mojibake.
+        reader = pypdf.PdfReader(str(path))
+        if reader.is_encrypted:
+            return 0, "pypdf", ["encrypted PDF"]
+        return len(reader.pages), "pypdf", []
+    except Exception:
+        pass
+    import shutil
+    import subprocess
+
+    binary = shutil.which("pdfinfo")
+    if binary:
+        try:
+            proc = subprocess.run(
+                [binary, str(path)], capture_output=True, text=True, timeout=30, check=False
+            )
+            if proc.returncode == 0:
+                match = re.search(r"^Pages:\s+(\d+)$", proc.stdout, re.MULTILINE)
+                if match:
+                    return int(match.group(1)), "pdfinfo", []
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return len(re.findall(rb"/Type\s*/Page(?![s])", data)), "minimal", []
+
+
+def _pdf_page_via_pypdf(path: Path, page: int) -> tuple[str | None, list[str]]:
+    try:
+        import pypdf  # type: ignore
+
+        reader = pypdf.PdfReader(str(path))
+        if reader.is_encrypted:
+            return None, ["encrypted PDF: text extraction unsupported"]
+        text = reader.pages[page - 1].extract_text() or ""
+    except Exception as exc:
+        return None, [f"pypdf page extraction unavailable: {type(exc).__name__}"]
+    if len(text) > PDF_MAX_PAGE_CHARS:
+        text = text[:PDF_MAX_PAGE_CHARS]
+        return text, [f"page text truncated at {PDF_MAX_PAGE_CHARS} characters"]
+    return text, []
+
+
+def _pdf_page_via_pdftotext(path: Path, page: int) -> tuple[str | None, list[str]]:
+    import shutil
+    import subprocess
+
+    binary = shutil.which("pdftotext")
+    if not binary:
+        return None, []
+    try:
+        proc = subprocess.run(
+            [binary, "-q", "-enc", "UTF-8", "-f", str(page), "-l", str(page), "-layout",
+             str(path), "-"],
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return None, [f"pdftotext failed: {type(exc).__name__}"]
+    if proc.returncode != 0:
+        return None, [f"pdftotext rejected the PDF (exit {proc.returncode})"]
+    try:
+        text = proc.stdout.decode("utf-8")
+    except UnicodeDecodeError:
+        return None, ["pdftotext output was not UTF-8"]
+    limitations: list[str] = []
+    if len(text) > PDF_MAX_PAGE_CHARS:
+        text = text[:PDF_MAX_PAGE_CHARS]
+        limitations.append(f"page text truncated at {PDF_MAX_PAGE_CHARS} characters")
+    return text, limitations
+
+
+def _inflate_bounded(raw: bytes, limit: int) -> bytes | None:
+    """Decompress a zlib stream with a hard output cap (RC06)."""
+    try:
+        inflater = zlib.decompressobj()
+        output = inflater.decompress(raw, limit + 1)
+        if len(output) > limit or inflater.unconsumed_tail:
+            return None
+        tail = inflater.flush()
+        if len(output) + len(tail) > limit:
+            return None
+        return output + tail
+    except zlib.error:
+        return None
+
+
+def pdf_text(path: Path | str, *, page: int = 1) -> ParsedRange:
+    """Extract one PDF page with a real page parser when available.
+
+    Order: pypdf (project dependency when installed) -> poppler ``pdftotext``
+    (real page scope on this machine) -> the historical minimal document-wide
+    parser, which is explicitly reported as document-level. Encrypted/scanned/
+    damaged inputs are unsupported; no OCR is attempted and no text is invented.
     """
     path = Path(path)
     if not path.is_file():
         return _fail(f"file does not exist: {path}")
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        return _fail(f"pdf is unreadable: {exc}")
+    if size > PDF_MAX_INPUT_BYTES:
+        return _fail(f"pdf input exceeds the {PDF_MAX_INPUT_BYTES}-byte cap")
     data = path.read_bytes()
     if b"/Encrypt" in data:
         return _fail("encrypted PDF: text extraction unsupported")
-    page_count = len(re.findall(rb"/Type\s*/Page(?![s])", data))
+    page_count, counter, count_limitations = _pdf_page_count(path, data)
+    if any("encrypted" in item.lower() for item in count_limitations):
+        return _fail("encrypted PDF: text extraction unsupported")
     if page_count > MAX_PDF_PAGES:
         return _fail(f"pdf page count exceeds cap {MAX_PDF_PAGES}")
     if page < 1 or page > max(page_count, 1):
         return _fail(f"page {page} outside document (pages: {page_count})")
-    texts: list[str] = []
-    skipped_literals = 0
-    total = 0
-    for match in re.finditer(rb"stream\r?\n", data):
-        start = match.end()
-        end = data.find(b"endstream", start)
-        if end < 0:
-            continue
-        raw = data[start:end]
-        if len(raw) > PDF_MAX_STREAM_BYTES:
-            continue
-        total += len(raw)
-        if total > PDF_MAX_TOTAL_BYTES:
-            return _fail("pdf stream total exceeds the decompressed cap")
-        try:
-            decompressed = zlib.decompress(raw)
-        except zlib.error:
-            continue
-        extracted, skipped = _extract_literal_strings(decompressed)
-        texts.extend(extracted)
-        skipped_literals += skipped
-    if not texts:
-        reason = "no ToUnicode mapping or literal text operators found — text extraction unsupported for this PDF"
-        if skipped_literals:
+
+    text: str | None = None
+    limitations: list[str] = []
+    parser = None
+    text, limitations = _pdf_page_via_pypdf(path, page)
+    if text is not None:
+        parser = "pypdf"
+    else:
+        text, pdftotext_limitations = _pdf_page_via_pdftotext(path, page)
+        if text is not None:
+            parser = "pdftotext"
+            limitations = pdftotext_limitations
+        else:
+            limitations = limitations + pdftotext_limitations
+
+    if text is None:
+        # Last resort: the minimal parser (document-wide, page not verified).
+        texts: list[str] = []
+        skipped_literals = 0
+        total = 0
+        for match in re.finditer(rb"stream\r?\n", data):
+            start = match.end()
+            end = data.find(b"endstream", start)
+            if end < 0:
+                continue
+            raw = data[start:end]
+            if len(raw) > PDF_MAX_STREAM_BYTES:
+                limitations.append("a PDF stream exceeded the compressed-stream cap and was skipped")
+                continue
+            total += len(raw)
+            if total > PDF_MAX_TOTAL_BYTES:
+                return _fail("pdf stream total exceeds the compressed-stream cap")
+            decompressed = _inflate_bounded(raw, PDF_MAX_STREAM_BYTES)
+            if decompressed is None:
+                limitations.append("a PDF stream exceeded the decompressed cap and was skipped")
+                continue
+            extracted, skipped = _extract_literal_strings(decompressed)
+            texts.extend(extracted)
+            skipped_literals += skipped
+        if not texts:
             reason = (
-                "literal strings found but none decode as UTF-8 (CID font without ToUnicode) — "
-                "text extraction unsupported; no mojibake is emitted"
+                "no text layer found (encrypted, scanned, CID-without-ToUnicode or damaged) — "
+                "text extraction unsupported; OCR is not attempted"
             )
+            if skipped_literals:
+                reason = (
+                    "literal strings found but none decode as UTF-8 (CID font without ToUnicode) — "
+                    "text extraction unsupported; no mojibake is emitted"
+                )
+            return ParsedRange(
+                ok=False,
+                parse_status="unsupported",
+                locator_payload={"path": str(path), "page": page},
+                coverage_limitations=[reason],
+            )
+        text = "\n".join(texts)
+        parser = "minimal"
+        limitations.append(
+            "minimal parser extracts document-wide text; page-scoped mapping is unavailable, "
+            f"so page={page} is the requested scope only"
+        )
+        if skipped_literals:
+            limitations.append(
+                f"{skipped_literals} non-UTF-8 literal(s) skipped (CID font without ToUnicode)"
+            )
+    if text and len(text) > PDF_MAX_PAGE_CHARS:
+        text = text[:PDF_MAX_PAGE_CHARS]
+        limitations.append(f"page text truncated at {PDF_MAX_PAGE_CHARS} characters")
+    if not text or not text.strip():
         return ParsedRange(
             ok=False,
             parse_status="unsupported",
-            locator_payload={"path": str(path), "page": page},
-            coverage_limitations=[reason],
+            locator_payload={"path": str(path), "page": page, "parser": parser},
+            coverage_limitations=["page has no extractable text layer; OCR is not attempted"],
         )
-    excerpt = "\n".join(texts)
-    limitations = [
-        "minimal parser extracts document-wide text; page-scoped mapping is unavailable, "
-        f"so page={page} is the requested scope only"
-    ]
-    if skipped_literals:
-        limitations.append(f"{skipped_literals} non-UTF-8 literal(s) skipped (CID font without ToUnicode)")
     return ParsedRange(
         ok=True,
-        text=excerpt,
-        excerpt_or_value=excerpt,
-        locator_payload={"path": str(path), "page": page, "text_span": None, "char_start": 0, "char_end": len(excerpt)},
+        text=text,
+        excerpt_or_value=text,
+        locator_payload={
+            "path": str(path),
+            "page": page,
+            "page_count": page_count,
+            "parser": parser,
+            "text_span": None,
+            "char_start": 0,
+            "char_end": len(text),
+        },
         coverage_limitations=limitations,
     )
 

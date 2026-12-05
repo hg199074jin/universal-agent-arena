@@ -1,0 +1,15 @@
+{
+  "completed": false,
+  "reason": "budget reached before all judges scored",
+  "call_kinds": [
+    "challenger",
+    "challenger",
+    "correction",
+    "judge",
+    "judge",
+    "judge"
+  ],
+  "logical_calls": 11,
+  "planned": 11,
+  "hard_cap": 12
+}

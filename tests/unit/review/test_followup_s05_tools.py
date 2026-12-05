@@ -303,7 +303,7 @@ class ToolScopeTests(unittest.TestCase):
             "run_shell", {"run_id": self.run_id, "command": "id"}
         )
         with self.assertRaises(ToolError):
-            evaluator(kind="evidence_domain", run_dir=self.run.run_dir,
+            evaluator(kind="evidence_domain", role="tool-case-1", run_dir=self.run.run_dir,
                       claims=[{"claim_id": "C1", "statement": "x"}])
         self.assertEqual(len(capture), 1, "a refused tool must not trigger another request")
 
@@ -312,7 +312,7 @@ class ToolScopeTests(unittest.TestCase):
             {"run_id": "different-run", "anchor_id": self.anchor_id},
         )
         with self.assertRaises(ToolError):
-            evaluator(kind="evidence_domain", run_dir=self.run.run_dir,
+            evaluator(kind="evidence_domain", role="tool-case-2", run_dir=self.run.run_dir,
                       claims=[{"claim_id": "C2", "statement": "a different request"}])
         self.assertEqual(len(capture), 1)
 

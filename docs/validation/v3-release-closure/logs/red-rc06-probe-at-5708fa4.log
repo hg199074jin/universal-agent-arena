@@ -1,0 +1,3 @@
+FILE a.pdf TYPE text STATUS unsupported ANCHORS 0
+FILE p.xlsx TYPE text STATUS unsupported ANCHORS 0
+READ_TEXT_BOUNDED False read whole file

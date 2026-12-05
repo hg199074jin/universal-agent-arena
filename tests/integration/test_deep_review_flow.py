@@ -47,7 +47,7 @@ class DeepFlowTests(unittest.TestCase):
         self.assertEqual(kinds.count("BASELINE_FROZEN"), 1)
         manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
         self.assertFalse(manifest["review"]["deep"]["completed"])
-        self.assertIn("judge", manifest["review"]["deep"]["reason"].lower())
+        self.assertIn("evidence/domain", manifest["review"]["deep"]["reason"].lower())
 
     def _judging_run(self, review_record, artifacts=False):
         run = create_run(

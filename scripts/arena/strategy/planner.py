@@ -51,6 +51,11 @@ def build_execution_plan(
         raise PlanError("race strategy supports review_depth=Standard only")
     if strategy == "debate" and review_depth != "Deep":
         raise PlanError("debate strategy reuses Deep and requires review_depth=Deep")
+    if review_depth == "Deep" and strategy not in {"review", "debate"}:
+        raise PlanError(
+            f"{strategy} + Deep has no executable review plan; use Standard or "
+            "strategy=review/debate"
+        )
     if not nodes:
         nodes = [{"node_id": "n1", "role": "worker", "task_ref": "default", "dependencies": []}]
     validation_error = _validate_nodes(nodes)
@@ -59,6 +64,15 @@ def build_execution_plan(
     task_hash = _sha256(task_text)
     if selection_reason is None:
         selection_reason = f"strategy={strategy}; review_depth={review_depth}"
+    # RC09: ONE canonical role plan per strategy/depth (the four fixed duties,
+    # their dependencies, required flags and reserved logical/API/CLI/tool/time).
+    # It is a pure function of two fields ALREADY in the canonical hash, so
+    # storing it does not change existing plan hashes; consumers recompute and
+    # compare ``role_plan_hash`` so a rewritten role list is refused.
+    from ..review.panel import deep_role_plan, standard_role_plan
+
+    role_plan = deep_role_plan(strategy) if review_depth == "Deep" else standard_role_plan(strategy)
+    role_plan_hash = _sha256(_canonical(role_plan))
     execution_part = [
         1,
         task_hash,
@@ -102,8 +116,11 @@ def build_execution_plan(
         "review_depth": review_depth,
         "strategy": strategy,
         "nodes": nodes,
+        "role_plan": role_plan,
+        "role_plan_hash": role_plan_hash,
         "execution_plan": {"plan_hash": plan_hash, "policy_hash": policy_hash,
-                           "pack_ref": pack_ref, "pack_hash": pack_hash},
+                           "pack_ref": pack_ref, "pack_hash": pack_hash,
+                           "role_plan_hash": role_plan_hash},
         "risk": risk,
         "permissions": permissions,
         "limits": limits,

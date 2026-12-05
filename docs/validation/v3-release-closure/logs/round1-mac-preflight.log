@@ -1,0 +1,27 @@
+{
+  "codex": {
+    "status": "ok",
+    "detail": "codex defaults match expectations"
+  },
+  "agy": {
+    "status": "mismatch",
+    "changed": [
+      "model"
+    ],
+    "detail": "model: 'Gemini 4 Neon (Medium)' -> 'Gemini 4 Neon (High)' (check-only)"
+  },
+  "claude": {
+    "status": "mismatch",
+    "changed": [
+      "model"
+    ],
+    "detail": "model: 'workbuddy/hy4flash' -> 'stepfun/step-5[1m]' (check-only)"
+  },
+  "opencode": {
+    "status": "mismatch",
+    "changed": [
+      "model"
+    ],
+    "detail": "model: 'magpie/group/deepseek-pool' -> 'magpie/auto/deepseek-v4.1-flash' (check-only)"
+  }
+}

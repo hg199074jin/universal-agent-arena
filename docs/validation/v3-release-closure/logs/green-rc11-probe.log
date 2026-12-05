@@ -1,0 +1,21 @@
+{
+  "manifest_has_mappings_stream": true,
+  "manifest_has_evaluations_stream": true,
+  "manifest_has_target_size_type_entries": true,
+  "restore_succeeded_with_unlisted_file_in_backup": false,
+  "unlisted_file_was_installed": null,
+  "restore_result": {
+    "error": "BackupError: backup contains files not listed in its manifest: extra.txt"
+  },
+  "fresh_root_has_mapping_stream_after_clean_restore": true,
+  "fresh_root_has_evaluation_stream_after_clean_restore": true,
+  "clean_restore_result": {
+    "restored_streams": 3,
+    "files_verified": 4,
+    "tombstones_preserved": true,
+    "manifest_schema": "arena.benchmark.backup/2",
+    "scope": "benchmark-authority",
+    "run_data_copied": false
+  },
+  "oracle_point": "case-a@1.0"
+}

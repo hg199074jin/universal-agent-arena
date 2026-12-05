@@ -210,26 +210,15 @@ def complete_evaluation(
     # one production run be supported by a DIFFERENT run's confirmed mapping
     # (reproduced: run-b found P-1, run-a's completion was accepted), and let two
     # production runs collapse into one unit.
-    unit = (
-        str(key.get("track_id") or ""),
-        str(key.get("trial_id") or ""),
-        str(key.get("run_id") or ""),
-        str(key.get("attempt_id") or ""),
-        str(key.get("candidate_id") or ""),
-        str(key.get("oracle_version") or ""),
-    )
+    # RC10: the unit is the FULL evaluation key, not a six-field shortcut.
+    # The shorter key let a completion for one case/oracle/rule/arm be
+    # satisfied by a different case's mapping, and it made the identity used
+    # by completion disagree with the one aggregation later grouped by.
+    unit = _unit_key_from_key(key)
     unit_rows = [
         mapping
         for mapping in _active_projection(root)
-        if (
-            str(mapping.get("track_ref") or ""),
-            str(mapping.get("trial") or ""),
-            str(mapping.get("run_id") or ""),
-            str(mapping.get("attempt_id") or ""),
-            str(mapping.get("candidate") or ""),
-            str(mapping.get("oracle_version") or ""),
-        )
-        == unit
+        if _unit_key_from_mapping(mapping) == unit
     ]
     unit_confirmed_points = {
         str(mapping.get("point_id"))
@@ -253,6 +242,29 @@ def complete_evaluation(
             "the completion claims false claims no confirmed mapping supports: "
             + ", ".join(unsupported_false[:5])
         )
+    # RC10: every ACTUAL claim must be reviewed/confirmed-false/mapped/pending.
+    # A completion that names expected claims must have a mapping that actually
+    # references each one it claims to have reviewed; otherwise "reviewed" is
+    # just a string and an unmatched claim can vanish from the claim space.
+    if expected_claims:
+        unit_claim_refs: set[str] = set()
+        for mapping in unit_rows:
+            unit_claim_refs.update(str(item) for item in mapping.get("refs") or [])
+            unit_claim_refs.update(
+                str(item) for item in mapping.get("claim_group_ids") or []
+            )
+        undeclared = sorted(unit_claim_refs - expected_claims)
+        if undeclared:
+            raise MappingError(
+                "mappings reference claims the completion did not declare: "
+                + ", ".join(undeclared[:5])
+            )
+        unsupported_reviewed = sorted(reviewed_claims - unit_claim_refs)
+        if unsupported_reviewed:
+            raise MappingError(
+                "the completion claims reviewed claims no mapping references: "
+                + ", ".join(unsupported_reviewed[:5])
+            )
 
     payload = {
         "evaluation_key": {name: key.get(name) for name in EVALUATION_KEY_FIELDS},
@@ -306,6 +318,41 @@ def list_completed_evaluations(root: Path) -> list[dict]:
     return [payload for payload in latest.values() if payload.get("status") == "complete"]
 
 
+def _unit_key_from_mapping(mapping: dict) -> tuple[str, ...]:
+    """The full evaluation-unit identity of one mapping (RC10).
+
+    A mapping written before cohort was recorded is attributed by the same
+    production/controlled rule the aggregation uses (a trial makes it
+    controlled; a bare run is production); a record with neither stays
+    ``unknown``. New records carry the field explicitly and are never mixed
+    with another cohort.
+    """
+    cohort = str(mapping.get("cohort") or "").strip()
+    if cohort not in {"production", "track"}:
+        has_track = bool(str(mapping.get("track_ref") or "").strip())
+        has_run = bool(str(mapping.get("run_id") or "").strip())
+        cohort = "track" if has_track else ("production" if has_run else "unknown")
+    return (
+        cohort,
+        str(mapping.get("track_ref") or ""),
+        str(mapping.get("track_version") or ""),
+        str(mapping.get("trial") or ""),
+        str(mapping.get("arm") or ""),
+        str(mapping.get("case_id") or ""),
+        str(mapping.get("case_version") or ""),
+        str(mapping.get("oracle_version") or ""),
+        str(mapping.get("run_id") or ""),
+        str(mapping.get("attempt_id") or ""),
+        str(mapping.get("candidate") or ""),
+        str(mapping.get("rule_hash") or ""),
+    )
+
+
+def _unit_key_from_key(key: dict) -> tuple[str, ...]:
+    """The same tuple for a completion key (cohort is always explicit there)."""
+    return tuple(str(key.get(name) or "") for name in EVALUATION_KEY_FIELDS)
+
+
 def _mapping_id(
     *,
     track_ref: str,
@@ -315,6 +362,14 @@ def _mapping_id(
     point_id: str | None,
     false_claim_id: str | None,
     candidate: str | None = None,
+    cohort: str | None = None,
+    track_version: str | None = None,
+    case_id: str | None = None,
+    case_version: str | None = None,
+    arm: str | None = None,
+    rule_hash: str | None = None,
+    oracle_version: str | None = None,
+    claim_group_ids: list[str] | None = None,
 ) -> str:
     """The stable identity of one mapping claim.
 
@@ -335,13 +390,25 @@ def _mapping_id(
     return "m" + hashlib.sha256(
         json.dumps(
             {
+                # RC10: the mapping identity is the FULL evaluation key plus
+                # the matched point/false id and the sorted claim groups. A
+                # shorter id merged different oracle/case/rule/version units
+                # and silently attributed one unit's work to another.
+                "cohort": cohort,
                 "track_ref": track_ref,
+                "track_version": track_version,
                 "trial": trial,
+                "arm": arm,
+                "case_id": case_id,
+                "case_version": case_version,
+                "oracle_version": oracle_version,
                 "run_id": run_id,
                 "attempt_id": attempt_id,
                 "candidate": candidate,
+                "rule_hash": rule_hash,
                 "point_id": point_id,
                 "false_claim_id": false_claim_id,
+                "claim_group_ids": sorted(claim_group_ids or []),
             },
             sort_keys=True,
         ).encode()
@@ -363,6 +430,12 @@ def propose_mapping(
     refs: list[str] | None = None,
     holdout: bool = False,
     oracle_version: str | None = None,
+    cohort: str | None = None,
+    track_version: str | None = None,
+    case_id: str | None = None,
+    case_version: str | None = None,
+    arm: str | None = None,
+    rule_hash: str | None = None,
 ) -> dict:
     """Propose one mapping suggestion (status=proposed; never truth).
 
@@ -382,6 +455,14 @@ def propose_mapping(
         candidate=candidate,
         point_id=point_id,
         false_claim_id=false_claim_id,
+        cohort=cohort,
+        track_version=track_version,
+        case_id=case_id,
+        case_version=case_version,
+        arm=arm,
+        rule_hash=rule_hash,
+        oracle_version=oracle_version,
+        claim_group_ids=claim_group_ids,
     )
     if false_claim_id and point_id:
         raise MappingError("a mapping binds EITHER an oracle point OR a false claim, not both")
@@ -393,6 +474,12 @@ def propose_mapping(
         "run_id": run_id,
         "attempt_id": attempt_id,
         "candidate": candidate,
+        "cohort": cohort,
+        "track_version": track_version,
+        "case_id": case_id,
+        "case_version": case_version,
+        "arm": arm,
+        "rule_hash": rule_hash,
         "oracle_version": oracle_version,
         "point_id": point_id,
         "false_claim_id": false_claim_id,

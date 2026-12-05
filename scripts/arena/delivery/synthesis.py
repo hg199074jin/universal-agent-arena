@@ -335,6 +335,86 @@ def assemble_delivery(
                 }
             )
             continue
+        # RC07: L1/L2 citations are not professional support. The body admits a
+        # claim only when its immutable L3/L4 record for THIS snapshot says
+        # supported + sufficient. A real-but-insufficient citation, a
+        # deterministic contradiction, or a missing record all demote to
+        # unresolved — never into a delivered fact.
+        from ..review.support import SupportError, load_support, statement_hash
+
+        try:
+            support = load_support(run_dir, claim_id, str(current_snapshot or ""))
+        except SupportError as exc:
+            support = None
+            support_error = str(exc)
+        else:
+            support_error = None
+        if support is None:
+            review_log.append(
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    "decision": decision,
+                    "note": (
+                        "no frozen L3/L4 support record exists for this claim and snapshot; "
+                        "citation existence is not professional support"
+                        + (f" ({support_error})" if support_error else "")
+                    ),
+                }
+            )
+            claims_json.append(
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    "statement": source.get("statement"),
+                    "decision": decision,
+                }
+            )
+            continue
+        if support.get("statement_hash") != statement_hash(str(source.get("statement") or "")):
+            review_log.append(
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    "decision": decision,
+                    "note": "the L3/L4 record was decided on different claim text",
+                }
+            )
+            claims_json.append(
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    "statement": source.get("statement"),
+                    "decision": decision,
+                }
+            )
+            continue
+        if (
+            support.get("support_status") != "supported"
+            or support.get("sufficiency_status") != "sufficient"
+        ):
+            review_log.append(
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    "decision": decision,
+                    "note": (
+                        "L3/L4 did not accept this claim "
+                        f"(support={support.get('support_status')}, "
+                        f"sufficiency={support.get('sufficiency_status')}): "
+                        f"{support.get('reason')}"
+                    ),
+                }
+            )
+            claims_json.append(
+                {
+                    "claim_id": claim_id,
+                    "status": "unresolved",
+                    "statement": source.get("statement"),
+                    "decision": decision,
+                }
+            )
+            continue
         # F16/F7: an operator ACCEPT is a decision about a verified claim; it is
         # not itself verification. A claim the review left unresolved, whose
         # every citation was rejected, or which resolved to NO evidence at all
@@ -520,6 +600,29 @@ def assemble_delivery(
     return doc, md_text, validation
 
 
+def _write_artifact(path: Path, text: str) -> None:
+    """Atomic, fsynced delivery artifact (RC03: durable before READY)."""
+    import os
+    import uuid
+
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:12]}.tmp")
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(text)
+        handle.flush()
+        os.fsync(handle.fileno())
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+    try:
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
+
+
 def build_delivery(
     context: RunContext,
     *,
@@ -545,7 +648,7 @@ def build_delivery(
     delivery_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     md_path = delivery_dir / f"v{version}.md"
     json_path = delivery_dir / f"v{version}.json"
-    md_path.write_text(md_text)
+    _write_artifact(md_path, md_text)
     doc["version"] = version
     doc["delivery_md_sha256"] = _sha256(md_text)
     # Content hash excludes its own field, so a reader can re-derive it.
@@ -554,7 +657,7 @@ def build_delivery(
         indent=2, ensure_ascii=False, sort_keys=True,
     ) + "\n")
     json_text = json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
-    json_path.write_text(json_text)
+    _write_artifact(json_path, json_text)
     ready = mark_delivery_ready(
         context,
         delivery_id=delivery_id,

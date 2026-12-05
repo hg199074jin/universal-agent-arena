@@ -288,12 +288,22 @@ def _produce_apply_binding(run: Run) -> dict:
         binding = produce_winner_binding(run.run_dir)
     except WinnerBindingError as exc:
         return {"status": "unavailable", "reason": str(exc)[:300]}
+    binding_path = run.run_dir / "apply" / "winner-binding.json"
+    try:
+        import hashlib as _binding_hashlib
+
+        binding_sha256 = _binding_hashlib.sha256(binding_path.read_bytes()).hexdigest()
+    except OSError:
+        return {"status": "unavailable", "reason": "binding file disappeared after it was written"}
     return {
         "status": "written",
         "winning_slot": binding["winning_slot"],
         "winning_worker": binding["winning_worker"],
         "files": binding["files"],
+        "deletions": binding.get("deletions") or [],
         "no_changes": binding["no_changes"],
+        "base_head": binding["base_head"],
+        "binding_sha256": binding_sha256,
     }
 
 

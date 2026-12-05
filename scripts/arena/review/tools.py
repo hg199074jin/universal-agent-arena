@@ -37,7 +37,7 @@ TOOL_NAMES = ("get_manifest", "get_anchor", "read_range", "get_check_result")
 
 _SAFE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$")
 _ROW_ID = re.compile(r"^[rR][1-9][0-9]{0,5}$")
-_LOCATOR_TYPES = {"text", "markdown", "csv", "docx", "git"}
+_LOCATOR_TYPES = {"text", "markdown", "csv", "docx", "git", "xlsx", "pdf"}
 
 _MANIFEST_SCHEMA = {
     "type": "object",
@@ -65,7 +65,7 @@ _RANGE_SCHEMA = {
             "description": (
                 "range fields only; never a path. text/markdown: line_start/line_end/section; "
                 "csv: row_id/column_name; docx: block_index/section/table_id/row; git: commit/"
-                "relative_path/line_start/line_end"
+                "relative_path/line_start/line_end; xlsx: sheet/cell/cell_kind; pdf: page"
             ),
         },
     },
@@ -92,6 +92,8 @@ _ALLOWED_LOCATOR_KEYS = {
     "csv": {"row_id", "column_name"},
     "docx": {"block_index", "section", "table_id", "row"},
     "git": {"commit", "relative_path", "line_start", "line_end"},
+    "xlsx": {"sheet", "cell", "cell_kind"},
+    "pdf": {"page"},
 }
 
 
@@ -473,6 +475,58 @@ class EvidenceToolScope:
                 parsed.text = excerpt
                 parsed.excerpt_or_value = excerpt
                 parsed.locator_payload = parsed_locator
+        elif locator_type == "xlsx":
+            from ..evidence.formats import xlsx_cells
+
+            sheet = locator_payload.get("sheet")
+            cell_ref = locator_payload.get("cell")
+            cell_kind = locator_payload.get("cell_kind") or "raw"
+            if not isinstance(sheet, str) or not sheet or len(sheet) > 128:
+                raise ToolError("xlsx sheet must be a bounded string")
+            if not isinstance(cell_ref, str) or not re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]{0,6}", cell_ref):
+                raise ToolError("xlsx cell must look like A1")
+            if cell_kind not in {"raw", "formula", "cached"}:
+                raise ToolError("xlsx cell_kind must be raw/formula/cached")
+            parsed = xlsx_cells(path, sheet=sheet)
+            if not parsed.ok:
+                raise ToolError("; ".join(parsed.coverage_limitations) or "xlsx sheet unreadable")
+            cells = parsed.locator_payload.get("cells") or []
+            chosen = None
+            for cell in cells:
+                if cell.get("ref") != cell_ref:
+                    continue
+                if cell_kind == "formula" and cell.get("kind") != "formula":
+                    continue
+                if cell_kind == "cached" and cell.get("kind") != "formula":
+                    continue
+                if cell_kind == "raw" and cell.get("kind") == "formula":
+                    continue
+                chosen = cell
+                break
+            if chosen is None:
+                raise ToolError(f"xlsx cell {sheet}!{cell_ref} ({cell_kind}) was not found")
+            value = str(chosen.get("value") or "")
+            formula = chosen.get("formula")
+            excerpt = value if value else (f"={formula}" if formula else "")
+            parsed.text = excerpt
+            parsed.excerpt_or_value = excerpt
+            parsed.locator_payload = {
+                "path": str(path),
+                "sheet": sheet,
+                "cell": cell_ref,
+                "cell_kind": chosen.get("kind") or "raw",
+            }
+            if chosen.get("kind") == "formula" and formula:
+                parsed.coverage_limitations = list(parsed.coverage_limitations) + [
+                    f"formula cell cached value used; formula: ={formula}"
+                ]
+        elif locator_type == "pdf":
+            from ..evidence.formats import pdf_text
+
+            page = _bounded_int(locator_payload, "page", 1, 200)
+            if page is None:
+                raise ToolError("pdf read_range requires page")
+            parsed = pdf_text(path, page=page)
         else:  # git
             from ..evidence.formats import git_blob
 

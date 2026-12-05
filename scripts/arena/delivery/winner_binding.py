@@ -1,29 +1,33 @@
-"""S14 / F-R16: produce the real apply binding for a frozen Build winner.
-
-Before this module the Web plan endpoint read ``run/apply/winner-binding.json``
-and nothing in the repository wrote it (``grep -rn "winner-binding" scripts/``
-matched only the reader). A Build run could freeze a winner and still have no
-way to produce a plan, so the only route to a Web plan was hand-writing the
-binding — the fake fixture S14 explicitly forbids.
+"""S14 / F-R16 / RC04: produce the real apply binding for a frozen Build winner.
 
 The binding is DERIVED from artifacts the run already froze, never invented:
 
-  ``judge/scorecard.json``  -> which slot won
-  ``blind-map.json``        -> slot -> worker id (the run's own mapping)
-  ``workers/<worker>/diff.patch`` -> that worker's real diff
-  ``workers/<worker>/source-head.txt`` -> the base commit the candidate was cut from
+  ``judge/scorecard.json``            -> which slot won
+  ``blind-map.json``                  -> slot -> worker id
+  ``workers/<worker>/diff.patch``     -> proof the winner changed something
+  ``workers/<worker>/snapshot/``      -> the exact frozen candidate tree
+  ``workers/<worker>/source-head.txt``-> the base commit
 
-Only the winner's diff is used. A losing candidate's work must never appear in
-the patches, because apply writes files: including a loser would apply work the
-operator did not choose.
+RC04: changed paths and modes are computed by comparing the frozen snapshot
+with the real git tree at ``base_head`` (git blob hashes), not by parsing a
+unified diff with a regular expression. Text add/modify/delete are supported;
+binary/symlink/submodule/special files BLOCK the binding with the observed
+old/new state so an operator can handle them explicitly.
 """
 from __future__ import annotations
 
+import hashlib
 import json
-import re
+import stat
+import subprocess
 from pathlib import Path
 
 BINDING_VERSION = 1
+_RUNNER_ROOT = {"TASK.md", "opencode.jsonc", "worker-result.schema.json", "EVIDENCE.md"}
+_EXCLUDED_DIRS = {
+    ".git", "__pycache__", ".pytest_cache", ".mypy_cache", "evidence",
+    "node_modules", ".venv", ".tox",
+}
 
 
 class WinnerBindingError(RuntimeError):
@@ -40,67 +44,90 @@ def _read_json(path: Path, *, what: str) -> dict:
     return payload
 
 
-# A unified diff header pair: "--- a/<path>" then "+++ b/<path>". New files use
-# /dev/null on the left. Quoted paths (spaces/unicode) are handled by taking the
-# header text verbatim up to the tab that git appends for timestamps.
-_DIFF_HEADER = re.compile(r"^diff --git a/(?P<a>.+?) b/(?P<b>.+)$", re.MULTILINE)
+def _excluded(relative: str) -> bool:
+    parts = relative.split("/")
+    if parts[0] == "output":
+        return True
+    if len(parts) == 1 and parts[0] in _RUNNER_ROOT:
+        return True
+    if any(part in _EXCLUDED_DIRS for part in parts[:-1]):
+        return True
+    return parts[-1].endswith(".pyc")
 
 
-def _changed_paths(diff_text: str) -> list[str]:
-    """The target paths a unified diff touches, in diff order.
+def _git_blob_sha(data: bytes) -> str:
+    header = f"blob {len(data)}\0".encode("ascii")
+    return hashlib.sha1(header + data).hexdigest()
 
-    The diff is used to identify WHICH files changed. It is deliberately not
-    used as the patch payload: ``apply_plan`` writes each ``patches[path]``
-    entry wholesale as the file's new content, so a unified diff written there
-    would corrupt the file (it would contain the diff text, not the file).
-    """
-    if not diff_text.strip():
-        return []
-    paths: list[str] = []
-    boundaries = [match.start() for match in _DIFF_HEADER.finditer(diff_text)]
-    if not boundaries:
-        raise WinnerBindingError("the winner diff has no recognizable file header")
-    if boundaries[0] != 0:
-        raise WinnerBindingError("the winner diff has content before its first file header")
-    boundaries.append(len(diff_text))
-    for start, end in zip(boundaries, boundaries[1:]):
-        header = _DIFF_HEADER.match(diff_text[start:end])
-        if header is None:
+
+def _base_tree(repo: Path, base_head: str) -> dict[str, dict]:
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "ls-tree", "-r", "-z", "--full-tree", base_head],
+        capture_output=True,
+        text=False,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise WinnerBindingError(
+            "cannot read the base git tree: "
+            + proc.stderr.decode("utf-8", "replace")[-300:]
+        )
+    entries: dict[str, dict] = {}
+    for raw in proc.stdout.split(b"\0"):
+        if not raw:
             continue
-        target = header.group("b").strip()
-        if target == "/dev/null":
-            # A pure deletion: the file to rewrite is the left-hand side.
-            target = header.group("a").strip()
-        if target.startswith('"') and target.endswith('"'):
-            target = target[1:-1]
-        if not target or target == "/dev/null":
-            raise WinnerBindingError("a diff hunk does not name a target file")
-        if target in paths:
-            raise WinnerBindingError(f"the winner diff names {target!r} twice")
-        paths.append(target)
-    return paths
+        try:
+            meta, raw_path = raw.split(b"\t", 1)
+            mode, kind, sha = meta.split(b" ", 2)
+            path = raw_path.decode("utf-8")
+        except (ValueError, UnicodeDecodeError) as exc:
+            raise WinnerBindingError(f"unreadable git tree entry: {exc}")
+        entries[path] = {
+            "mode": mode.decode("ascii"),
+            "kind": kind.decode("ascii"),
+            "sha": sha.decode("ascii"),
+        }
+    return entries
 
 
-def _frozen_contents(worker_dir: Path, paths: list[str]) -> tuple[dict[str, str], list[str]]:
-    """Read each changed file's POST-CHANGE content from the frozen snapshot.
+def _snapshot_files(snapshot_dir: Path) -> tuple[dict[str, tuple[int, bytes]], list[str]]:
+    """Read every applicable regular file; return (path -> (mode, bytes), bad)."""
+    files: dict[str, tuple[int, bytes]] = {}
+    bad: list[str] = []
+    for root, dirs, names in os_walk(snapshot_dir):
+        root_path = Path(root)
+        for dirname in list(dirs):
+            if dirname in _EXCLUDED_DIRS or (root_path == snapshot_dir and dirname == "output"):
+                dirs.remove(dirname)
+        for name in names:
+            path = root_path / name
+            relative = path.relative_to(snapshot_dir).as_posix()
+            if _excluded(relative):
+                continue
+            if path.is_symlink():
+                bad.append(f"symlink:{relative}")
+                continue
+            if not stat.S_ISREG(path.lstat().st_mode):
+                bad.append(f"special:{relative}")
+                continue
+            data = path.read_bytes()
+            if b"\x00" in data:
+                bad.append(f"binary:{relative}")
+                continue
+            try:
+                data.decode("utf-8")
+            except UnicodeDecodeError:
+                bad.append(f"non-utf8:{relative}")
+                continue
+            mode = stat.S_IMODE(path.lstat().st_mode) & 0o777
+            files[relative] = (0o755 if mode & 0o111 else 0o644, data)
+    return files, bad
 
-    ``workers/<worker>/snapshot/`` is the frozen candidate tree the review and
-    verification actually scored, so it is the authoritative new content.
-    Returns (contents, deletions). A path absent from the snapshot is a
-    deletion — the file must not exist after apply.
-    """
-    snapshot_dir = worker_dir / "snapshot"
-    contents: dict[str, str] = {}
-    deletions: list[str] = []
-    for relative in paths:
-        candidate = snapshot_dir / relative
-        if candidate.is_file():
-            contents[relative] = candidate.read_text(errors="replace")
-        elif candidate.exists():
-            raise WinnerBindingError(f"the frozen snapshot path {relative!r} is not a regular file")
-        else:
-            deletions.append(relative)
-    return contents, deletions
+
+def os_walk(root: Path):
+    import os
+
+    return os.walk(root, followlinks=False)
 
 
 def _winner_worker(run_dir: Path) -> tuple[str, str]:
@@ -121,14 +148,6 @@ def _winner_worker(run_dir: Path) -> tuple[str, str]:
 
 
 def _source_head_from_runtime(run_dir: Path, worker: str, manifest: dict) -> str:
-    """The base commit the winning candidate was cut from.
-
-    ``worker-runtime.json`` is the authoritative record the runner writes before
-    launching the candidates (it carries ``source_head`` per worker). The
-    manifest's ``workers`` map is the second source. Never invent a commit: an
-    empty base head would let ``plan_apply`` bind "whatever HEAD is now", which
-    is exactly the stale-base risk apply exists to refuse.
-    """
     runtime_path = run_dir / "worker-runtime.json"
     if runtime_path.exists():
         runtime = _read_json(runtime_path, what="the worker runtime record")
@@ -145,13 +164,7 @@ def _source_head_from_runtime(run_dir: Path, worker: str, manifest: dict) -> str
 
 
 def produce_winner_binding(run_dir: Path) -> dict:
-    """Write ``run/apply/winner-binding.json`` for a frozen Build winner.
-
-    Returns the binding. Raises ``WinnerBindingError`` when no honest binding
-    exists — an absent diff is never silently reported as "no changes", because
-    that would tell the operator the winner changed nothing when in fact the
-    evidence is missing.
-    """
+    """Write ``run/apply/winner-binding.json`` for a frozen Build winner."""
     run_dir = Path(run_dir)
     manifest_path = run_dir / "manifest.json"
     if not manifest_path.exists():
@@ -164,7 +177,6 @@ def produce_winner_binding(run_dir: Path) -> dict:
         )
 
     slot, worker = _winner_worker(run_dir)
-
     worker_dir = run_dir / "workers" / worker
     diff_path = worker_dir / "diff.patch"
     if not diff_path.exists():
@@ -183,38 +195,99 @@ def produce_winner_binding(run_dir: Path) -> dict:
             f"the winning worker {worker!r} recorded no source head; the plan cannot bind a base commit"
         )
 
-    changed = _changed_paths(diff_text)
-    contents, deletions = _frozen_contents(worker_dir, changed)
-    if deletions:
-        # apply_plan can only WRITE content; it cannot delete a file. Recording
-        # a deletion as an empty patch would leave an empty file behind and
-        # silently report success, so a winner that deletes files cannot be
-        # applied through this path and must say so.
-        raise WinnerBindingError(
-            "the winning candidate deletes files, which this apply path cannot express: "
-            + ", ".join(sorted(deletions))
+    repo = Path(str(manifest.get("source_root") or manifest.get("input_path") or "")).resolve()
+    if not (repo / ".git").exists():
+        raise WinnerBindingError("the run's source repository is no longer available")
+    base_tree = _base_tree(repo, base_head)
+    snapshot_dir = worker_dir / "snapshot"
+    if not snapshot_dir.is_dir():
+        raise WinnerBindingError("the winning worker has no frozen snapshot")
+    snapshot, bad = _snapshot_files(snapshot_dir)
+
+    patches: dict[str, str] = {}
+    files: list[str] = []
+    deletions: list[str] = []
+    modes: dict[str, int] = {}
+    unsupported: list[dict] = []
+
+    for relative, (mode, data) in sorted(snapshot.items()):
+        base = base_tree.get(relative)
+        if base is not None and base["kind"] != "blob":
+            continue
+        if base is not None and base["mode"] in {"120000", "160000"}:
+            if base["sha"] != _git_blob_sha(data):
+                unsupported.append({
+                    "path": relative,
+                    "reason": "symlink/submodule base mode is not supported",
+                    "base_mode": base["mode"],
+                })
+            continue
+        if base is not None and base["sha"] == _git_blob_sha(data):
+            continue
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            unsupported.append({"path": relative, "reason": "non-utf-8 content"})
+            continue
+        patches[relative] = text
+        files.append(relative)
+        modes[relative] = mode
+
+    excluded_deletions: list[str] = []
+    for relative, base in sorted(base_tree.items()):
+        if _excluded(relative) or relative in snapshot:
+            continue
+        if base["kind"] != "blob":
+            continue
+        if base["mode"] in {"120000", "160000"}:
+            excluded_deletions.append(relative)
+            continue
+        deletions.append(relative)
+
+    for entry in bad:
+        kind, _, relative = entry.partition(":")
+        unsupported.append({
+            "path": relative,
+            "reason": f"{kind} content is not supported by text apply",
+            "base": base_tree.get(relative),
+        })
+    for relative in excluded_deletions:
+        unsupported.append({
+            "path": relative,
+            "reason": "symlink/submodule deletion is not supported",
+            "base": base_tree.get(relative),
+        })
+
+    if unsupported:
+        target = run_dir / "apply" / "unsupported-winner-binding.json"
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        target.write_text(
+            json.dumps({"winner": worker, "base_head": base_head, "unsupported": unsupported},
+                       indent=2, sort_keys=True) + "\n"
         )
+        listed = ", ".join(item["path"] for item in unsupported[:8])
+        raise WinnerBindingError(
+            f"BLOCKED: the winning candidate needs unsupported operations: {listed}. "
+            "See apply/unsupported-winner-binding.json for the observed state."
+        )
+
     binding = {
         "binding_version": BINDING_VERSION,
         "winning_slot": slot,
         "winning_worker": worker,
         "workspace_type": workspace_type,
         "base_head": base_head,
-        "files": sorted(contents),
-        "patches": {path: contents[path] for path in sorted(contents)},
-        "no_changes": not contents,
-        "diff_sha256": _sha256(diff_text),
+        "files": sorted(files),
+        "deletions": sorted(deletions),
+        "modes": {path: modes[path] for path in sorted(modes)},
+        "patches": {path: patches[path] for path in sorted(patches)},
+        "no_changes": not files and not deletions,
+        "diff_sha256": hashlib.sha256(diff_text.encode()).hexdigest(),
     }
     target = run_dir / "apply" / "winner-binding.json"
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = target.with_suffix(".json.tmp")
+    tmp = target.with_name(target.name + f".{__import__('os').getpid()}.tmp")
     tmp.write_text(json.dumps(binding, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
     tmp.chmod(0o600)
     tmp.replace(target)
     return binding
-
-
-def _sha256(text: str) -> str:
-    import hashlib
-
-    return hashlib.sha256(text.encode()).hexdigest()

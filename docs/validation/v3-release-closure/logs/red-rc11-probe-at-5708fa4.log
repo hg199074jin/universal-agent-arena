@@ -1,0 +1,20 @@
+{
+  "manifest_has_mappings_stream": false,
+  "manifest_has_evaluations_stream": false,
+  "manifest_has_target_size_type_entries": false,
+  "restore_succeeded_with_unlisted_file_in_backup": true,
+  "unlisted_file_was_installed": false,
+  "restore_result": {
+    "restored_streams": 1,
+    "files_verified": 2,
+    "tombstones_preserved": true
+  },
+  "fresh_root_has_mapping_stream_after_clean_restore": false,
+  "fresh_root_has_evaluation_stream_after_clean_restore": false,
+  "clean_restore_result": {
+    "restored_streams": 1,
+    "files_verified": 2,
+    "tombstones_preserved": true
+  },
+  "oracle_point": "case-a@1.0"
+}

@@ -116,17 +116,20 @@ class ExternalTicketTests(unittest.TestCase):
                              ledger_path=self.run.run_dir / "tight.json")
         reserve_external_call(self.run, tight, stage="a", kind="api", request={"p": 5})
         intents_before = len(self._payloads("EXTERNAL_INTENT"))
-        with self.assertRaises(BudgetError):
+        with self.assertRaises(TicketError):
             reserve_external_call(self.run, tight, stage="b", kind="api", request={"p": 6})
         self.assertEqual(len(self._payloads("EXTERNAL_INTENT")), intents_before,
                          "an over-budget call must not leave an intent")
 
-    def test_intent_append_failure_releases_the_reservation(self):
-        # Proven-unused reservation must be refunded so the run is not silently
-        # charged for a call that never happened.
+    def test_intent_append_failure_leaves_no_charge(self):
+        # RC01: the reservation and the intent are one transaction. If the
+        # durable intent cannot be written, no budget fact exists either, so
+        # there is nothing to refund and the call must never be sent.
         from unittest import mock
 
-        with mock.patch.object(lifecycle, "append_run_event", side_effect=RuntimeError("stream down")):
+        from arena.runtime import events as events_module
+
+        with mock.patch.object(events_module, "_write_event", side_effect=RuntimeError("disk down")):
             with self.assertRaises(RuntimeError):
                 reserve_external_call(
                     self.run, self.ledger, stage="judge", kind="api", request={"p": 7},

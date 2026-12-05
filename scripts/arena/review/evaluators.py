@@ -604,6 +604,9 @@ class HttpJudgeEvaluator:
             call_kwargs["ledger"] = self.ledger
             call_kwargs["run"] = self.run
             call_kwargs["charge_budget"] = self.charge_budget
+            # RC01: deterministic operation namespace per role + kind, so a
+            # restarted stage finds its own intent instead of sending again.
+            call_kwargs["operation_id"] = f"{kind}:{role or 'none'}"
         # S05/F-R03: expose the four read-only evidence tools only on a real
         # HTTP adapter (a protocol double keeps its minimal signature). The
         # baseline pass is input-only and gets no tools; every other role may

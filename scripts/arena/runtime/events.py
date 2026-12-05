@@ -74,6 +74,7 @@ REQUIRES_IDEMPOTENCY = {
     "DELIVERY_VERSION_SUPERSEDED",
     "DELIVERY_VALIDATED",
     "BASELINE_FROZEN",
+    "CLAIM_SUPPORT_RECORDED",
     "DISPUTE_RECORDED",
     "JUDGE_REVIEW_RECORDED",
     "ARBITRATION_RECORDED",
@@ -109,6 +110,12 @@ REQUIRES_IDEMPOTENCY = {
     "BUILD_POSTRUN_VERIFIED",
     "CHECK_COMPLETED",
     "QUICK_ROTATION_ALLOCATED",
+    # RC01/RC02: the frozen budget plan and every budget mutation are durable
+    # events; ledger.json is only a derived cache of this projection.
+    "BUDGET_PLAN_FROZEN",
+    "BUDGET_CHARGED",
+    "BUDGET_RELEASED",
+    "BUDGET_MARKED_REACHED",
 }
 
 
@@ -242,6 +249,170 @@ def _read_records(stream: Path) -> list[EventRecord]:
     return _parse_records(committed)
 
 
+@dataclass
+class LockedStream:
+    """Authoritative view of one stream while StreamWriteLock is held.
+
+    ``records`` is the validated committed history *including* a
+    RECOVERY_RECORDED event when a torn tail was recovered by this read.
+    """
+
+    stream: Path
+    stream_id: str
+    run_id: str | None
+    records: list[EventRecord]
+    recovery: dict | None = None
+
+    @property
+    def last(self) -> EventRecord | None:
+        return self.records[-1] if self.records else None
+
+
+def read_recover_locked(
+    stream: Path,
+    *,
+    stream_id: str | None = None,
+    run_id: str | None = None,
+) -> LockedStream:
+    """Read + recover a stream. The caller MUST hold StreamWriteLock(stream).
+
+    RC03/contract B1: the complete-line hash chain is validated FIRST; only
+    then is a torn tail backed up and truncated. The RECOVERY_RECORDED event is
+    written immediately, before any idempotency or CAS decision by the caller,
+    so a replay or a conflicting mutation can never erase the recovery fact.
+    """
+    stream.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    data = stream.read_bytes() if stream.exists() else b""
+    end = data.rfind(b"\n")
+    complete = data[: end + 1] if end >= 0 else b""
+    tail = data[end + 1:] if end >= 0 else data
+    # Fail closed on a corrupt *complete* line BEFORE mutating the file.
+    records = _parse_records(complete)
+    sid = stream_id or stream.stem
+    recovery = None
+    if tail:
+        backup = _fsync_backup(stream, tail)
+        _truncate_to(stream, complete)
+        last = records[-1] if records else None
+        event = _make_event(
+            stream_id=sid,
+            run_id=run_id,
+            seq=(last.seq + 1) if last else 1,
+            kind="RECOVERY_RECORDED",
+            payload={
+                "reason": "torn_tail",
+                "tail_bytes": len(tail),
+                "backup_name": backup.name,
+                "tail_sha256": hashlib.sha256(tail).hexdigest(),
+            },
+            visibility="private",
+            idempotency_key=None,
+            prev_hash=last.event["sha256"] if last else None,
+            public_slot=None,
+            attempt_id=None,
+        )
+        _write_event(stream, event)
+        records.append(EventRecord(seq=event["seq"], event_id=event["event_id"], event=event))
+        recovery = {
+            "tail_bytes": len(tail),
+            "backup_name": backup.name,
+            "tail_sha256": hashlib.sha256(tail).hexdigest(),
+            "seq": event["seq"],
+        }
+    return LockedStream(stream=stream, stream_id=sid, run_id=run_id, records=records, recovery=recovery)
+
+
+def _find_idempotent(
+    records: list[EventRecord],
+    *,
+    kind: str,
+    stream_id: str,
+    run_id: str | None,
+    visibility: str,
+    public_slot: str | None,
+    attempt_id: str | None,
+    payload: dict,
+    idempotency_key: str | None,
+) -> EventRecord | None:
+    if not idempotency_key:
+        return None
+    incoming = {
+        "kind": kind,
+        "stream_id": stream_id,
+        "run_id": run_id,
+        "visibility": visibility,
+        "public_slot": public_slot,
+        "attempt_id": attempt_id,
+        "payload": payload,
+    }
+    for record in records:
+        if record.event.get("idempotency_key") != idempotency_key:
+            continue
+        if _mutation_fingerprint(record.event) == _mutation_fingerprint(incoming):
+            return record
+        raise IdempotencyConflict(idempotency_key, record.seq)
+    return None
+
+
+def append_locked(
+    view: LockedStream,
+    kind: str,
+    payload: dict,
+    *,
+    idempotency_key: str | None = None,
+    visibility: str = "private",
+    public_slot: str | None = None,
+    attempt_id: str | None = None,
+    expected_version: int | None = None,
+) -> EventRecord:
+    """Append one event using an already-locked, validated stream view.
+
+    Performs the idempotency lookup and CAS inside the caller's transaction so
+    a reserve-only decision (RC01) can be one atomic write, not a read followed
+    by a separate public append.
+    """
+    if kind in REQUIRES_IDEMPOTENCY and not idempotency_key:
+        raise EventStreamError(f"idempotency_key is required for event kind {kind!r}")
+    existing = _find_idempotent(
+        view.records,
+        kind=kind,
+        stream_id=view.stream_id,
+        run_id=view.run_id,
+        visibility=visibility,
+        public_slot=public_slot,
+        attempt_id=attempt_id,
+        payload=payload,
+        idempotency_key=idempotency_key,
+    )
+    if existing is not None:
+        return existing
+    last = view.last
+    actual = last.seq if last else 0
+    if expected_version is not None:
+        if isinstance(expected_version, bool) or not isinstance(expected_version, int):
+            raise EventStreamError("expected_version must be an integer")
+        if expected_version < 0:
+            raise EventStreamError("expected_version must be non-negative")
+        if expected_version != actual:
+            raise VersionConflict(expected_version, actual)
+    event = _make_event(
+        stream_id=view.stream_id,
+        run_id=view.run_id,
+        seq=actual + 1,
+        kind=kind,
+        payload=payload,
+        visibility=visibility,
+        idempotency_key=idempotency_key,
+        prev_hash=last.event["sha256"] if last else None,
+        public_slot=public_slot,
+        attempt_id=attempt_id,
+    )
+    _write_event(view.stream, event)
+    record = EventRecord(seq=event["seq"], event_id=event["event_id"], event=event)
+    view.records.append(record)
+    return record
+
+
 def replay(stream: Path) -> list[EventRecord]:
     """Validate the whole chain read at a pinned committed boundary."""
     if not stream.exists():
@@ -352,73 +523,17 @@ def append(
     if kind in REQUIRES_IDEMPOTENCY and not idempotency_key:
         raise EventStreamError(f"idempotency_key is required for event kind {kind!r}")
     with locks.StreamWriteLock(stream):
-        stream.parent.mkdir(parents=True, exist_ok=True)
-        data = stream.read_bytes() if stream.exists() else b""
-        end = data.rfind(b"\n")
-        complete = data[: end + 1] if end >= 0 else b""
-        tail = data[end + 1:] if end >= 0 else data
-        recovered = None
-        if tail:
-            # CR-004: recover a torn tail durably before appending anything.
-            backup = _fsync_backup(stream, tail)
-            _truncate_to(stream, complete)
-            recovered = {"tail_bytes": len(tail), "backup_name": backup.name, "tail_sha256": hashlib.sha256(tail).hexdigest()}
-            data = complete
-        records = _parse_records(data)
-        stream_id_value = stream_id or stream.stem
-        if idempotency_key:
-            for record in records:
-                if record.event.get("idempotency_key") != idempotency_key:
-                    continue
-                incoming = {
-                    "kind": kind,
-                    "stream_id": stream_id_value,
-                    "run_id": run_id,
-                    "visibility": visibility,
-                    "public_slot": public_slot,
-                    "attempt_id": attempt_id,
-                    "payload": payload,
-                }
-                if _mutation_fingerprint(record.event) == _mutation_fingerprint(incoming):
-                    return record
-                raise IdempotencyConflict(idempotency_key, record.seq)
-        last = records[-1] if records else None
-        if expected_version is not None:
-            actual = last.seq if last else 0
-            if isinstance(expected_version, bool) or not isinstance(expected_version, int):
-                raise EventStreamError("expected_version must be an integer")
-            if expected_version < 0:
-                raise EventStreamError("expected_version must be non-negative")
-            if expected_version != actual:
-                raise VersionConflict(expected_version, actual)
-        if recovered is not None:
-            recovery_event = _make_event(
-                stream_id=stream_id_value,
-                run_id=run_id,
-                seq=(last.seq + 1) if last else 1,
-                kind="RECOVERY_RECORDED",
-                payload={"reason": "torn_tail", **recovered},
-                visibility="private",
-                idempotency_key=None,
-                prev_hash=last.event["sha256"] if last else None,
-                public_slot=None,
-                attempt_id=None,
-            )
-            _write_event(stream, recovery_event)
-            last = EventRecord(recovery_event["seq"], recovery_event["event_id"], recovery_event)
-        event = _make_event(
-            stream_id=stream_id_value,
-            run_id=run_id,
-            seq=(last.seq + 1) if last else 1,
-            kind=kind,
-            payload=payload,
-            visibility=visibility,
+        view = read_recover_locked(stream, stream_id=stream_id, run_id=run_id)
+        return append_locked(
+            view,
+            kind,
+            payload,
             idempotency_key=idempotency_key,
-            prev_hash=last.event["sha256"] if last else None,
+            visibility=visibility,
             public_slot=public_slot,
             attempt_id=attempt_id,
+            expected_version=expected_version,
         )
-        return _write_event(stream, event)
 
 
 def recover(stream: Path) -> dict | None:
@@ -426,36 +541,10 @@ def recover(stream: Path) -> dict | None:
     with locks.StreamWriteLock(stream):
         if not stream.exists():
             return None
-        data = stream.read_bytes()
-        end = data.rfind(b"\n")
-        complete = data[: end + 1] if end >= 0 else b""
-        tail = data[end + 1:] if end >= 0 else data
-        if not tail:
-            _read_records(stream)  # full-line corruption still fails closed here
+        view = read_recover_locked(stream)
+        if view.recovery is None:
             return None
-        backup = _fsync_backup(stream, tail)
-        _truncate_to(stream, complete)
-        records = _parse_records(complete)
-        last = records[-1] if records else None
-        event = _make_event(
-            stream_id=stream.stem,
-            run_id=None,
-            seq=(last.seq + 1) if last else 1,
-            kind="RECOVERY_RECORDED",
-            payload={
-                "reason": "torn_tail",
-                "tail_bytes": len(tail),
-                "backup_name": backup.name,
-                "tail_sha256": hashlib.sha256(tail).hexdigest(),
-            },
-            visibility="private",
-            idempotency_key=None,
-            prev_hash=last.event["sha256"] if last else None,
-            public_slot=None,
-            attempt_id=None,
-        )
-        record = _write_event(stream, event)
-        return {"recovered": True, "seq": record.seq, "backup_name": backup.name}
+        return {"recovered": True, "seq": view.recovery["seq"], "backup_name": view.recovery["backup_name"]}
 
 
 @dataclass

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
@@ -178,21 +179,33 @@ class HttpApiAdapter(BaseAdapter):
             headers["Authorization"] = f"Bearer {self.config.credential()}"
         return headers
 
-    def _send(self, body: dict, path: str):
+    def _send(self, body: dict, path: str, timeout: float):
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         request = urllib.request.Request(
             self.config.request_url(path), data=data, headers=self._headers(), method="POST"
         )
         opener = urllib.request.build_opener(_RefuseRedirects)
-        with opener.open(request, timeout=self.config.timeout_seconds) as response:
-            # Read max+1: an over-limit body is REFUSED, never silently truncated.
-            raw = response.read(self.config.max_output_bytes + 1)
-            if len(raw) > self.config.max_output_bytes:
-                raise HttpApiError(
-                    f"http api response exceeded max_output_bytes={self.config.max_output_bytes} "
-                    "(truncated bodies are refused, not accepted)"
-                )
-            return raw, response.headers
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        with opener.open(request, timeout=max(0.001, float(timeout))) as response:
+            # Read max+1: an over-limit body is REFUSED, never silently
+            # truncated. The wall check bounds a slow stream that would
+            # otherwise keep resetting its per-chunk socket timeout.
+            chunks: list[bytes] = []
+            total = 0
+            while True:
+                if time.monotonic() > deadline:
+                    raise HttpApiError("http api response exceeded the remaining wall deadline")
+                chunk = response.read(min(65536, self.config.max_output_bytes + 1 - total))
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > self.config.max_output_bytes:
+                    raise HttpApiError(
+                        f"http api response exceeded max_output_bytes={self.config.max_output_bytes} "
+                        "(truncated bodies are refused, not accepted)"
+                    )
+                chunks.append(chunk)
+            return b"".join(chunks), response.headers
 
     def judge(
         self,
@@ -206,6 +219,7 @@ class HttpApiAdapter(BaseAdapter):
         ledger=None,
         run=None,
         charge_budget: bool = True,
+        operation_id: str | None = None,
     ) -> Envelope:
         """One logical judge call, possibly with a bounded tool round-loop.
 
@@ -221,7 +235,11 @@ class HttpApiAdapter(BaseAdapter):
         ``tools``/``tool_executor`` implement the read-only evidence tools; each
         round is a fresh request whose usage is added to the reported total.
         """
-        from ..runtime.tickets import reserve_external_call, settle_external_call
+        from ..runtime.tickets import (
+            remaining_wall_seconds,
+            reserve_external_call,
+            settle_external_call,
+        )
 
         if self.config.profile == "anthropic-compatible":
             path = "/v1/messages"
@@ -230,8 +248,15 @@ class HttpApiAdapter(BaseAdapter):
             path = "/chat/completions"
             build = self._openai_body
 
-        total_usage: dict[str, Any] = {"prompt_tokens": 0, "completion_tokens": 0, "rounds": 0,
-                                       "classification": "unknown"}
+        # RC02: unknown usage stays null/unknown — never a fabricated zero.
+        total_usage: dict[str, Any] = {
+            "prompt_tokens": None,
+            "completion_tokens": None,
+            "rounds": 0,
+            "classification": "unknown",
+        }
+        usage_real_rounds = 0
+        usage_known_rounds = 0
         observed_model = None
         last_text = ""
         responses: list[dict[str, Any]] = list(tool_responses or [])
@@ -253,24 +278,48 @@ class HttpApiAdapter(BaseAdapter):
                     counters["logical_stage_calls"] = 1
                 ticket = reserve_external_call(
                     run, ledger, stage="judge", kind="api", request=body,
-                    operation_id=None if rounds == 0 else f"judge:{request_sha(body)}",
+                    # Deterministic per role+round: a restart of the same stage
+                    # finds its own intent and is refused, never re-sent.
+                    operation_id=f"{operation_id or 'judge'}:r{rounds}",
                     counters=counters,
                 )
-                if ticket.is_replay and ticket.settled:
-                    # Never resend a call we already have an outcome for.
+                if ticket.is_replay:
+                    # RC01: an existing intent is never a licence to send again,
+                    # even when no result was recorded (unknown outcome).
                     return Envelope(
                         status="BLOCKED",
                         final_message="",
-                        reason=f"operation already settled as {ticket.outcome} (no resend)",
+                        reason=(
+                            f"operation {ticket.operation_id} already has a durable intent "
+                            f"(settled={ticket.settled}, outcome={ticket.outcome}); no resend"
+                        ),
                         usage=total_usage, model=observed_model, provider=self.config.provider,
                     )
+            attempt_timeout = float(self.config.timeout_seconds)
+            if ticket is not None:
+                remaining = remaining_wall_seconds(ticket)
+                attempt_timeout = min(attempt_timeout, remaining)
+                if attempt_timeout <= 0:
+                    settle_external_call(
+                        run, ticket, status="known_failure",
+                        error_class="deadline_exceeded_before_send",
+                    )
+                    raise HttpApiError(
+                        "frozen run deadline exceeded before the request could be sent"
+                    )
             try:
-                raw, headers = self._send(body, path)
+                raw, headers = self._send(body, path, timeout=attempt_timeout)
             except urllib.error.HTTPError as exc:
                 if ticket is not None:
                     settle_external_call(run, ticket, status="known_failure",
                                          error_class=f"http_{exc.code}")
                 raise HttpApiError(f"http api rejected the request: HTTP {exc.code}") from exc
+            except HttpApiError as exc:
+                if ticket is not None:
+                    # Sent, but the response was unusable/slow: outcome unknown.
+                    settle_external_call(run, ticket, status="unknown",
+                                         error_class="protocol_after_send")
+                raise
             except (urllib.error.URLError, OSError, TimeoutError) as exc:
                 if ticket is not None:
                     # Ambiguous transport: keep the reservation, never retry.
@@ -291,12 +340,11 @@ class HttpApiAdapter(BaseAdapter):
                 raise HttpApiError("http api returned a non-object JSON body")
 
             usage = _classify_usage(headers, len(raw), data)
-            for key in ("prompt_tokens", "completion_tokens"):
-                value = usage.get(key)
-                if isinstance(value, int):
-                    total_usage[key] = total_usage.get(key, 0) + value
+            usage_known_rounds += 1
+            if usage.get("classification") == "real":
+                usage_real_rounds += 1
+            _merge_usage(total_usage, usage)
             total_usage["rounds"] = rounds + 1
-            total_usage["classification"] = usage.get("classification", "unknown")
             if usage.get("model"):
                 observed_model = usage["model"]
             text, calls = _extract_text(data, self.config.profile, with_tool_calls=True)
@@ -324,6 +372,17 @@ class HttpApiAdapter(BaseAdapter):
             if assistant_turn is not None:
                 responses = responses + [assistant_turn]
             responses = tool_executor(calls, responses)
+
+        # Only a fully real accounting may expose token totals; a mixed or
+        # estimated round remains unknown rather than pretending partial=total.
+        if usage_real_rounds != usage_known_rounds or usage_known_rounds == 0:
+            total_usage["prompt_tokens"] = None
+            total_usage["completion_tokens"] = None
+            total_usage["classification"] = (
+                "estimated" if total_usage["classification"] == "estimated" else "unknown"
+            )
+        else:
+            total_usage["classification"] = "real"
 
         if run_dir is not None:
             _record_intent_result(run_dir, last_text)
@@ -425,6 +484,27 @@ def _extract_text(data: dict[str, Any], profile: str, *, with_tool_calls: bool =
     if with_tool_calls:
         return text, calls
     return text
+
+
+def _merge_usage(total: dict[str, Any], usage: dict[str, Any]) -> None:
+    """Accumulate a per-request usage fact without inventing missing values."""
+    classification = usage.get("classification", "unknown")
+    if classification == "real":
+        for key in ("prompt_tokens", "completion_tokens"):
+            value = usage.get(key)
+            if isinstance(value, int) and not isinstance(value, bool):
+                total[key] = (total.get(key) or 0) + value
+        total["classification"] = "real"
+        return
+    if classification == "estimated":
+        size = usage.get("bytes")
+        if isinstance(size, int) and not isinstance(size, bool):
+            total["bytes"] = (total.get("bytes") or 0) + size
+        if total.get("classification") != "real":
+            total["classification"] = "estimated"
+        return
+    if total.get("classification") != "real":
+        total["classification"] = "unknown"
 
 
 def _classify_usage(headers, bytes_read: int, data: dict[str, Any] | None = None) -> dict[str, Any]:

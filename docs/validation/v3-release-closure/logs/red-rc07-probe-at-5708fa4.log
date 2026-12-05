@@ -1,0 +1,11 @@
+{
+  "review_completed": true,
+  "body_statements": [
+    "C03/INV003 存在重复支付，同一发票被支付两次。",
+    "C05 实际支付 6000.00 元，超出合同上限 5835.00 元共 166.00 元。",
+    "C04 确定从未审批。"
+  ],
+  "wrong_duplicate_delivered": true,
+  "wrong_amount_delivered": true,
+  "unsupported_approval_delivered": true
+}

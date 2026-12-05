@@ -56,6 +56,10 @@ from ..evidence.checks import (
 BASELINE_SCHEMA_VERSION = 2
 BASELINE_RULE_VERSION = "arena.review.baseline/2.0"
 CONTRACT_RULE_VERSION = "arena.review.contract-terms/1.0"
+#: RC08: the generic layer is versioned separately from the domain extractor.
+#: A future change to the task/input/coverage rules must move this version so a
+#: frozen baseline cannot be silently re-derived with different semantics.
+GENERIC_RULE_VERSION = "arena.review.generic-baseline/1.0"
 
 #: Non-semantic fields excluded from the baseline's content identity: its own
 #: hash, the freeze timestamp, and the CANDIDATE hash (09 §C: a candidate never
@@ -653,6 +657,297 @@ def _derived_input_hash(summary: dict, files: list[dict]) -> str:
     )
 
 
+_TASK_EXCERPT_LIMIT = 4000
+_ACCEPTANCE_HEADING_RE = re.compile(
+    r"(验收|acceptance|accept criteria|completion criteria|完成标准|要求)", re.IGNORECASE
+)
+_BULLET_RE = re.compile(r"^\s*(?:[-*+]|\d{1,3}[.)、])\s+(.+?)\s*$")
+_REQUIREMENT_MARKER_RE = re.compile(
+    r"(必须|须|不得|应当|应|需要|must|shall|should|required|acceptance|验收)", re.IGNORECASE
+)
+_BUILD_HEAD_RE = re.compile(r"^[0-9a-f]{40}$")
+
+
+def _read_text_bounded(path: Path, cap: int = 256 * 1024) -> tuple[str, bool]:
+    """Read at most ``cap`` bytes; never pull an unbounded task into memory."""
+    try:
+        with path.open("rb") as handle:
+            data = handle.read(cap + 1)
+    except OSError:
+        return "", False
+    return data[:cap].decode("utf-8", errors="replace"), len(data) > cap
+
+
+def _task_requirements(task_text: str) -> list[dict[str, str]]:
+    """Extract the task's own acceptance requirements, deterministically.
+
+    These are the ONLY statement-level propositions the generic layer knows
+    before any candidate exists. They stay ``pending``: the baseline has no
+    candidate content to check them against, so they can never be reported as
+    verified facts or as findings.
+    """
+    requirements: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def _add(statement: str) -> None:
+        statement = statement.strip().strip("`").strip()
+        if not statement or statement in seen:
+            return
+        seen.add(statement)
+        requirements.append({
+            "requirement_id": f"REQ-{len(requirements) + 1:03d}",
+            "statement": statement,
+            "source": "task.md",
+            "status": "pending",
+        })
+
+    in_section = False
+    section_level = 0
+    for line in task_text.splitlines():
+        heading = re.match(r"^(#{1,6})\s+(.+?)\s*$", line)
+        if heading:
+            level = len(heading.group(1))
+            if _ACCEPTANCE_HEADING_RE.search(heading.group(2)):
+                in_section = True
+                section_level = level
+            elif in_section and level <= section_level:
+                in_section = False
+            continue
+        if not in_section:
+            continue
+        bullet = _BULLET_RE.match(line)
+        if bullet:
+            _add(bullet.group(1))
+    if requirements:
+        return requirements[:50]
+    # No headed section: only explicit requirement-marked bullets qualify.
+    for line in task_text.splitlines():
+        bullet = _BULLET_RE.match(line)
+        if bullet and _REQUIREMENT_MARKER_RE.search(bullet.group(1)):
+            _add(bullet.group(1))
+    return requirements[:50]
+
+
+def _generic_task(task_text: str, task_hash: str, truncated: bool) -> dict[str, Any]:
+    requirements = _task_requirements(task_text)
+    return {
+        "sha256": task_hash,
+        "excerpt": task_text[:_TASK_EXCERPT_LIMIT],
+        "truncated": truncated,
+        "requirements": requirements,
+    }
+
+
+def _generic_inputs(
+    files: list[dict], anchors_by_path: dict[str, list[dict]], *, total_anchors: int = 0
+) -> tuple[list[dict], list[dict], dict, list[str]]:
+    """Inventory + deterministic input facts + format coverage.
+
+    A parsed file with a frozen hash is a real verified baseline fact even when
+    the task has no financial content and the material contains no anomaly.
+    That is what makes "reviewed the memo, found nothing" representable without
+    pretending a finding exists.
+    """
+    inputs: list[dict] = []
+    facts: list[dict] = []
+    limitations: list[str] = []
+    formats: set[str] = set()
+    unsupported: list[str] = []
+    anchor_total = 0
+    for record in sorted(files, key=lambda item: str(item.get("relative_path") or "")):
+        path = str(record.get("relative_path") or "")
+        anchors = anchors_by_path.get(path, [])
+        anchor_ids = [str(anchor.get("anchor_id")) for anchor in anchors if anchor.get("anchor_id")]
+        anchor_total += len(anchor_ids)
+        parsed = record.get("parse_status") == "parsed"
+        entry = {
+            "file_id": record.get("file_id"),
+            "relative_path": path,
+            "sha256": record.get("sha256"),
+            "format": record.get("type"),
+            "parse_status": record.get("parse_status"),
+            "anchor_count": len(anchor_ids),
+        }
+        inputs.append(entry)
+        if parsed:
+            formats.add(str(record.get("type") or "text"))
+            facts.append({
+                "fact_id": f"input:{record.get('file_id') or path}",
+                "kind": "input_inventory",
+                "statement": (
+                    f"输入文件 {path} 已冻结（sha256 {record.get('sha256')}，"
+                    f"格式 {record.get('type')}），并在输入快照中产生 {len(anchor_ids)} 个可定位锚点。"
+                ),
+                "file_id": record.get("file_id"),
+                "relative_path": path,
+                "format": record.get("type"),
+                "anchor_count": len(anchor_ids),
+                "evidence_refs": anchor_ids[:20],
+                "status": "verified",
+            })
+            if not anchor_ids:
+                limitations.append(f"{path}: parsed but produced no locatable evidence anchor")
+        else:
+            unsupported.append(path)
+            limitations.append(
+                f"{path}: parse_status={record.get('parse_status')} (the file contributes no anchor)"
+            )
+    coverage = {
+        "file_count": len(files),
+        "parsed_files": len(files) - len(unsupported),
+        "formats": sorted(formats),
+        "unsupported_files": unsupported,
+        # A fixture/legacy snapshot may carry anchors without a path mapping;
+        # the frozen snapshot still HAS locatable evidence, so coverage counts
+        # the real anchor dictionary size, never a fabricated per-file mapping.
+        "anchor_count": max(anchor_total, total_anchors),
+    }
+    return inputs, facts, coverage, limitations
+
+
+def _build_acceptance_results(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    results: dict[str, dict[str, Any]] = {}
+    workers = manifest.get("workers")
+    if not isinstance(workers, dict):
+        return results
+    for worker_id in sorted(workers):
+        worker = workers[worker_id]
+        if not isinstance(worker, dict):
+            continue
+        verification = worker.get("postrun_verification")
+        if not isinstance(verification, dict):
+            continue
+        results[worker_id] = {
+            "status": verification.get("status"),
+            "passed": verification.get("passed"),
+            "returncode": verification.get("returncode"),
+            "argv_id": verification.get("argv_id"),
+            "stdout_hash": verification.get("stdout_hash"),
+            "isolated_post_run": verification.get("isolated_post_run"),
+        }
+    return results
+
+
+def _generic_build(manifest: dict[str, Any], task_hash: str) -> dict[str, Any]:
+    """The Build baseline: frozen spec + source HEAD + acceptance plan/results.
+
+    A Build task has no invoices or contracts.  Its evidence is the immutable
+    spec (``task.md``), the pinned source HEAD, and the frozen acceptance
+    command with the per-candidate post-run results — all read from the run
+    manifest, never from worker prose.
+    """
+    input_manifest = manifest.get("input_manifest")
+    if not isinstance(input_manifest, dict):
+        input_manifest = {}
+    source_head = str(input_manifest.get("head") or manifest.get("source_head") or "")
+    config = manifest.get("config")
+    if not isinstance(config, dict):
+        config = {}
+    acceptance_argv = config.get("acceptance_argv")
+    if not isinstance(acceptance_argv, list) or not acceptance_argv:
+        acceptance_argv = []
+    acceptance_argv = [str(part) for part in acceptance_argv]
+    results = _build_acceptance_results(manifest)
+    clean = input_manifest.get("clean")
+    checks = [
+        {
+            "check_id": "build:spec",
+            "layer": "L2",
+            "status": "verified" if task_hash else "unverified",
+            "detail": "task.md is the frozen build spec",
+        },
+        {
+            "check_id": "build:source_head",
+            "layer": "L2",
+            "status": "verified" if _BUILD_HEAD_RE.match(source_head) else "unverified",
+            "detail": f"source HEAD pinned to {source_head or '<missing>'}",
+        },
+        {
+            "check_id": "build:acceptance_plan",
+            "layer": "L2",
+            "status": "verified" if acceptance_argv else "unverified",
+            "detail": "an independent acceptance command is configured",
+        },
+        {
+            "check_id": "build:acceptance_result",
+            "layer": "L2",
+            "status": "verified" if results else "unverified",
+            "detail": "post-run isolated acceptance results exist",
+        },
+    ]
+    return {
+        "rule_version": GENERIC_RULE_VERSION,
+        "spec_sha256": task_hash,
+        "source_head": source_head,
+        "source_clean": clean,
+        "source_status": input_manifest.get("status"),
+        "acceptance_required": True,
+        "acceptance_argv": acceptance_argv,
+        "acceptance_fixture_dir": config.get("acceptance_fixture_dir"),
+        "acceptance_results": results,
+        "checks": checks,
+    }
+
+
+def _generic_baseline(
+    run_dir: Path,
+    *,
+    manifest: dict[str, Any],
+    files: list[dict],
+    anchors_by_path: dict[str, list[dict]],
+    task_hash: str,
+    rubric: dict[str, Any] | None,
+    total_anchors: int = 0,
+) -> dict[str, Any]:
+    task_text, truncated = _read_text_bounded(run_dir / "task.md")
+    computed = _sha256_hex(task_text) if task_text else ""
+    effective_task_hash = task_hash or computed
+    limitations: list[str] = []
+    if task_hash and computed and task_hash != computed:
+        limitations.append("the supplied task hash does not match task.md")
+    inputs, facts, coverage, input_limitations = _generic_inputs(
+        files, anchors_by_path, total_anchors=total_anchors
+    )
+    limitations.extend(input_limitations)
+    requirements = _task_requirements(task_text)
+    pending_checks = [
+        {
+            "check_id": f"requirement:{requirement['requirement_id']}",
+            "layer": "requirement",
+            "claim_id": requirement["requirement_id"],
+            "statement": requirement["statement"],
+            "status": "unverified",
+            "source": "task.md",
+        }
+        for requirement in requirements
+    ]
+    unknowns: list[str] = []
+    if requirements:
+        unknowns.append("no candidate content has been checked against the task requirements yet")
+    if coverage["parsed_files"] and not coverage["anchor_count"]:
+        unknowns.append("parsed input produced no locatable evidence anchor")
+    workspace_type = str(manifest.get("workspace_type") or "Document")
+    pack = manifest.get("pack") if isinstance(manifest.get("pack"), dict) else None
+    generic: dict[str, Any] = {
+        "rule_version": GENERIC_RULE_VERSION,
+        "task": _generic_task(task_text, effective_task_hash, truncated),
+        "inputs": inputs,
+        "format_coverage": coverage,
+        "verified_facts": facts,
+        "pending_checks": pending_checks,
+        "applicable_rules": {
+            "rubric_hash": _rubric_hash(rubric) if rubric is not None else "",
+            "pack_id": (pack or {}).get("pack_id"),
+            "pack_hash": (pack or {}).get("pack_hash"),
+        },
+        "unknowns": unknowns,
+        "coverage_limitations": list(limitations),
+    }
+    if workspace_type == "Build":
+        generic["build"] = _generic_build(manifest, effective_task_hash)
+    return generic
+
+
 def derive_baseline(
     run_dir: Path | str,
     *,
@@ -665,17 +960,50 @@ def derive_baseline(
 
     Returns the content dict (no hash, no candidate, no timestamp) so it can be
     hashed canonically and compared across candidates.
+
+    RC08 adds the independent ``generic_baseline`` layer.  The domain extractor
+    below (contracts / payments / approvals) is now an OPTIONAL component: a
+    normal policy, code or Build task derives a complete baseline from the
+    frozen task content, input inventory/format coverage and acceptance
+    evidence without it.  Completeness means "the input was really captured and
+    the checks that can be run on it did run" — NOT "an anomaly was found".
     """
     run_dir = Path(run_dir)
+    manifest = _load_json(run_dir / "manifest.json")
+    if not isinstance(manifest, dict):
+        manifest = {}
+    workspace_type = str(manifest.get("workspace_type") or "Document")
     summary = _load_json(run_dir / "evidence" / "manifest-summary.json")
     anchors_doc = _load_json(run_dir / "evidence" / "anchors.json")
-    if not isinstance(summary, dict) or not isinstance(anchors_doc, dict):
+    has_evidence = isinstance(summary, dict) and isinstance(anchors_doc, dict)
+
+    files: list[dict] = []
+    anchors_by_path: dict[str, list[dict]] = {}
+    if has_evidence:
+        files = [record for record in (summary.get("files") or []) if isinstance(record, dict)]
+        anchors_by_path = _anchors_by_path(anchors_doc)
+
+    generic = _generic_baseline(
+        run_dir,
+        manifest=manifest,
+        files=files,
+        anchors_by_path=anchors_by_path,
+        task_hash=task_hash,
+        rubric=rubric,
+        total_anchors=len(anchors_doc) if isinstance(anchors_doc, dict) else 0,
+    )
+
+    if not has_evidence and workspace_type != "Build":
+        # A Document task with no frozen evidence snapshot has nothing to
+        # review.  Keep the original honest marker; the generic layer still
+        # records the task text/requirements and the missing coverage.
         return {
             "schema_version": BASELINE_SCHEMA_VERSION,
             "rule_version": BASELINE_RULE_VERSION,
             "contract_rule_version": CONTRACT_RULE_VERSION,
             "check_rule_version": CHECK_RULE_VERSION,
-            "task_hash": task_hash,
+            "generic_rule_version": GENERIC_RULE_VERSION,
+            "task_hash": generic["task"]["sha256"],
             "input_snapshot_hash": input_snapshot_hash,
             "input_snapshot_id": None,
             "rubric_hash": _rubric_hash(rubric) if rubric is not None else "",
@@ -684,27 +1012,38 @@ def derive_baseline(
             "expected_checks": [],
             "risk_hypotheses": [],
             "evidence_refs": [],
-            "coverage_limitations": ["no frozen evidence snapshot exists for this run"],
+            "coverage_limitations": ["no frozen evidence snapshot exists for this run"]
+            + generic["coverage_limitations"],
             "unresolved": ["the baseline cannot be derived without a frozen evidence snapshot"],
             "sources": {"files": []},
+            "generic_baseline": generic,
             "content_status": "incomplete:no_frozen_evidence",
             "complete": False,
         }
 
-    files = [record for record in (summary.get("files") or []) if isinstance(record, dict)]
-    extractor = extractor_version or str(summary.get("extractor_version") or "")
-    input_snapshot_id = str(summary.get("input_snapshot_id") or "")
-    if not input_snapshot_hash:
+    extractor = extractor_version or (str(summary.get("extractor_version") or "") if has_evidence else "")
+    input_snapshot_id = str(summary.get("input_snapshot_id") or "") if has_evidence else ""
+    if not input_snapshot_hash and has_evidence:
         # The caller's empty string is NOT a valid input hash (the RED defect):
         # derive the real one from the frozen manifest when it is available.
         input_snapshot_hash = _derived_input_hash(summary, files)
-    anchors_by_path = _anchors_by_path(anchors_doc)
 
-    terms, term_limitations = _derive_contract_terms(anchors_by_path)
-    payments, payment_limitations = _derive_payments(anchors_by_path, files)
-    input_checks, input_limitations = _derive_input_checks(terms, payments)
-    facts, fact_limitations = _derive_facts(terms, payments, input_checks)
-    risks, risk_limitations, unresolved = _derive_risks(payments, anchors_by_path)
+    if has_evidence:
+        terms, term_limitations = _derive_contract_terms(anchors_by_path)
+        payments, payment_limitations = _derive_payments(anchors_by_path, files)
+        input_checks, input_limitations = _derive_input_checks(terms, payments)
+        facts, fact_limitations = _derive_facts(terms, payments, input_checks)
+        risks, risk_limitations, unresolved = _derive_risks(payments, anchors_by_path)
+    else:
+        term_limitations = []
+        payment_limitations = []
+        input_limitations = []
+        fact_limitations = []
+        facts = []
+        input_checks = {}
+        risks = []
+        risk_limitations = []
+        unresolved = []
 
     coverage: list[str] = []
     for record in files:
@@ -717,6 +1056,8 @@ def derive_baseline(
     coverage.extend(input_limitations)
     coverage.extend(fact_limitations)
     coverage.extend(risk_limitations)
+    coverage.extend(generic["coverage_limitations"])
+    unresolved = list(unresolved) + generic["unknowns"]
 
     evidence_refs = sorted(
         {ref for fact in facts for ref in fact["evidence_refs"]}
@@ -730,14 +1071,29 @@ def derive_baseline(
     parsed_files = [record for record in files if record.get("parse_status") == "parsed"]
 
     reasons: list[str] = []
-    if not input_snapshot_id:
-        reasons.append("input_snapshot_id_missing")
-    if not input_snapshot_hash:
-        reasons.append("input_snapshot_hash_missing")
-    if not parsed_files:
-        reasons.append("no_parsed_input")
-    if not facts:
-        reasons.append("no_verified_fact")
+    if not generic["task"]["sha256"]:
+        reasons.append("task_missing")
+    if workspace_type == "Build":
+        build = generic["build"]
+        if not _BUILD_HEAD_RE.match(str(build.get("source_head") or "")):
+            reasons.append("build_source_head_missing")
+        if build.get("source_clean") is False:
+            reasons.append("build_source_dirty")
+        if not build.get("acceptance_argv"):
+            reasons.append("build_acceptance_not_configured")
+        elif not build.get("acceptance_results"):
+            reasons.append("build_acceptance_not_run")
+    else:
+        if not input_snapshot_id:
+            reasons.append("input_snapshot_id_missing")
+        if not input_snapshot_hash:
+            reasons.append("input_snapshot_hash_missing")
+        if not parsed_files:
+            reasons.append("no_parsed_input")
+        if not facts and not generic["verified_facts"]:
+            reasons.append("no_verified_fact")
+        if parsed_files and not generic["format_coverage"]["anchor_count"]:
+            reasons.append("no_evidence_anchor")
     if rejected_facts:
         # A fact whose own source row or contract line does not support it is a
         # failed derivation, not a fact: the baseline cannot be complete while
@@ -750,7 +1106,8 @@ def derive_baseline(
         "rule_version": BASELINE_RULE_VERSION,
         "contract_rule_version": CONTRACT_RULE_VERSION,
         "check_rule_version": CHECK_RULE_VERSION,
-        "task_hash": task_hash,
+        "generic_rule_version": GENERIC_RULE_VERSION,
+        "task_hash": generic["task"]["sha256"],
         "input_snapshot_hash": input_snapshot_hash,
         "input_snapshot_id": input_snapshot_id or None,
         "rubric_hash": _rubric_hash(rubric) if rubric is not None else "",
@@ -772,6 +1129,7 @@ def derive_baseline(
                 for record in files
             ]
         },
+        "generic_baseline": generic,
         "content_status": content_status,
         "complete": content_status == "complete",
     }
@@ -810,6 +1168,14 @@ def _atomic(path: Path, payload: Any) -> None:
         except OSError:
             pass
         raise
+    try:
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
 
 
 def baseline_content_hash(content: dict[str, Any]) -> str:
@@ -919,6 +1285,7 @@ def freeze_baseline(
         # required. A different CANDIDATE is never a reason to refuse — that
         # guard belonged to candidate integrity, not to the baseline (09 §C).
         if existing.get("baseline_hash") == baseline_hash:
+            _append_baseline_event(run_dir, existing, baseline_path)
             return existing
         raise RuntimeError("baseline inputs changed; a new baseline version is required (old baseline preserved)")
 
@@ -929,31 +1296,69 @@ def freeze_baseline(
         **content,
     }
     _atomic(baseline_path, baseline)
+    _append_baseline_event(run_dir, baseline, baseline_path)
+    return baseline
+
+
+def _append_baseline_event(run_dir: Path, baseline: dict, path: Path) -> None:
+    import hashlib as _hashlib
+
+    try:
+        relative = path.relative_to(Path(run_dir)).as_posix()
+    except ValueError:
+        relative = path.name
     _append_event(
         run_dir,
         "BASELINE_FROZEN",
         {
             "baseline_hash": baseline["baseline_hash"],
-            "candidate_hash": candidate_hash,
+            "candidate_hash": baseline.get("candidate_hash"),
             "schema_version": BASELINE_SCHEMA_VERSION,
             "content_status": baseline["content_status"],
             "verified_fact_count": len(baseline["verified_facts"]),
             "evidence_ref_count": len(baseline["evidence_refs"]),
-            "ai_baseline": ai_status,
+            "ai_baseline": baseline.get("ai_baseline"),
+            "artifact_path": relative,
+            "artifact_sha256": _hashlib.sha256(path.read_bytes()).hexdigest(),
         },
-        key=f"baseline-frozen:{run_dir.name}",
+        key=f"baseline-frozen:{Path(run_dir).name}",
     )
-    return baseline
+
+
+def _frozen_baseline_event(run_dir: Path) -> dict | None:
+    stream = Path(run_dir) / "events.jsonl"
+    if not stream.exists():
+        return None
+    from ..runtime.events import replay
+
+    found = None
+    for record in replay(stream):
+        if record.event.get("kind") == "BASELINE_FROZEN":
+            found = record.event.get("payload") or {}
+    return found
 
 
 def load_baseline(run_dir: Path | str) -> dict | None:
-    """Read the frozen baseline, or None when this run has none."""
+    """Read the frozen baseline and verify its completion event (RC03)."""
+    import hashlib as _hashlib
+
     path = Path(run_dir) / "review" / "baseline" / "baseline.json"
     try:
         data = json.loads(path.read_text())
     except (OSError, json.JSONDecodeError):
         return None
-    return data if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return None
+    frozen = _frozen_baseline_event(Path(run_dir))
+    if frozen is not None:
+        if frozen.get("baseline_hash") != data.get("baseline_hash"):
+            raise RuntimeError("baseline file does not match the hash frozen in the event stream")
+        artifact_sha = frozen.get("artifact_sha256")
+        if artifact_sha and _hashlib.sha256(path.read_bytes()).hexdigest() != artifact_sha:
+            raise RuntimeError("baseline file bytes do not match the frozen artifact hash")
+    elif (Path(run_dir) / "events.jsonl").exists():
+        raise RuntimeError("baseline file has no frozen completion event (orphan is not consumable)")
+    return data
 
 
 class ScoreError(ValueError):

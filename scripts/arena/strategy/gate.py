@@ -17,8 +17,8 @@ STRATEGY_BOUNDS = {
     "review": {"quick": False, "review_depth": {"Standard", "Deep"}, "min_candidates": 2, "max_candidates": 2},
     "race": {"quick": True, "review_depth": {"Standard"}, "min_candidates": 2, "max_candidates": 4},
     "debate": {"quick": False, "review_depth": {"Deep"}, "min_candidates": 2, "max_candidates": 4},
-    "team": {"quick": False, "review_depth": {"Standard", "Deep"}, "min_candidates": 1, "max_candidates": 4},
-    "hybrid": {"quick": False, "review_depth": {"Standard", "Deep"}, "min_candidates": 2, "max_candidates": 4},
+    "team": {"quick": False, "review_depth": {"Standard"}, "min_candidates": 1, "max_candidates": 4},
+    "hybrid": {"quick": False, "review_depth": {"Standard"}, "min_candidates": 2, "max_candidates": 4},
 }
 
 

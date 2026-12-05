@@ -781,7 +781,7 @@ class ReviewFindingRegressionTests(unittest.TestCase):
         )
         from arena.review.claims import snapshot_v1
 
-        snapshot = snapshot_v1(run_dir)
+        snapshot = snapshot_v1(run_dir, rubric=build_rubric("Document"))
         self.assertEqual(
             [claim["claim_id"] for claim in snapshot["claims"]], ["A:LEGACY-1"]
         )

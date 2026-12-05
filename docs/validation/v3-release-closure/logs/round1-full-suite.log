@@ -1,0 +1,8 @@
+............PERF append 500: 2.936s (170/s)
+PERF replay 500: 0.009s
+PERF index rebuild 30 runs: 0.125s
+PERF metrics profiles/trends 2000 units: 0.030s
+S26 browser server http://127.0.0.1:59443 pid 69402
+S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261205-134621-48a55030 v1 · READY","pdf_path":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/tmp7h6wmjg3/browser-download/s26-browser-20261205-134621-48a55030.pdf","pdf_sha256":"2e640e17bfed5c31b52950765070ab2335cadf69340cf3d4f21fff7ccf0c42c8","page_errors":[]}
+ 
+................................................................................................................................exit:143

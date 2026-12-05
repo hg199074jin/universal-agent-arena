@@ -227,7 +227,7 @@ class HistoryMetricsTests(WebHarness):
         # 1.2: S17 added real profiles/leaderboard/trends and moved the ranking
         # gate onto evaluable samples, so the payload is not a 1.1 payload; the
         # assertion reads the module constant below.
-        self.assertEqual(body["cohorts"][0]["metric_definition_version"], "1.2")
+        self.assertEqual(body["cohorts"][0]["metric_definition_version"], "1.3")
         cohort = body["cohorts"][0]
         self.assertIn("tp", cohort)
         self.assertIn("fp", cohort)

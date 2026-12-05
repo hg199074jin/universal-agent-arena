@@ -26,7 +26,7 @@ from dataclasses import dataclass
 #: depend on EVALUABLE SAMPLES instead of launch counts. The TP/FP/recall
 #: formulas did not change, but the payload and the comparability rules did, so
 #: a 1.1 report and a 1.2 report are not interchangeable.
-METRIC_DEFINITION_VERSION = "1.2"
+METRIC_DEFINITION_VERSION = "1.3"
 
 #: A rank needs real evaluated samples, not launches: "30 启动 1 有效" is not a
 #: sample of 30. The threshold is on complete evaluations per profile.

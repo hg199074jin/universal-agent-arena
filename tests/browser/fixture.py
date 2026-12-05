@@ -302,6 +302,26 @@ def finalize(root: Path, run_id: str) -> dict:
             f"freeze failed ({proc.returncode}): {proc.stdout.strip()} {proc.stderr.strip()}"
         )
     snapshot = snapshot_v1(run_dir)
+    # RC07 makes delivery admit only claims with an immutable L3/L4 record for
+    # this exact snapshot. This fixture's worker is a deterministic test double
+    # and no review engine runs in the browser flow, so seed the synthetic
+    # support decision the fixture represents — explicitly labelled as such,
+    # never presented as a model-quality judgement.
+    from arena.review.support import record_support
+
+    for claim in snapshot["claims"]:
+        if claim.get("status") == "withdrawn" or not claim.get("evidence_refs"):
+            continue
+        record_support(
+            run_dir,
+            claim=claim,
+            snapshot_sha256=snapshot["snapshot_sha256"],
+            support_status="supported",
+            sufficiency_status="sufficient",
+            reason="synthetic browser fixture: deterministic fake worker cites the two real ledger rows",
+            supporting_refs=[ref["anchor_id"] for ref in claim["evidence_refs"]],
+            evaluator_source="browser-fixture",
+        )
     # The explicit index refresh the operator already runs via doctor; the
     # history page reads this index (no hand-edited JSON).
     index_proc = subprocess.run(

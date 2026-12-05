@@ -42,6 +42,14 @@
     "check_rule_version": {
       "type": "string"
     },
+    "generic_rule_version": {
+      "type": "string",
+      "description": "RC08: version of the independent generic task/input/coverage layer."
+    },
+    "generic_baseline": {
+      "type": "object",
+      "description": "RC08: task content + acceptance requirements, input inventory/hash/format coverage, deterministic input facts, pending checks, applicable rules and Build spec/HEAD/acceptance evidence. Always present in new baselines; older frozen records may omit it."
+    },
     "task_hash": {
       "type": "string"
     },

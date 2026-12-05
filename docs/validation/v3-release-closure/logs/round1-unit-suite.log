@@ -1,0 +1,26 @@
+..................................................................................................................................................................................................................................................................................................................................................................................................................................................................................done
+done
+..................................................----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 61534)
+.Traceback (most recent call last):
+  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+    self.handle()
+  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/http/server.py", line 440, in handle
+    self.handle_one_request()
+  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/http/server.py", line 428, in handle_one_request
+    method()
+  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 59, in do_POST
+    self.wfile.write(payload)
+  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 845, in write
+    self._sock.sendall(b)
+BrokenPipeError: [Errno 32] Broken pipe
+----------------------------------------
+...............................................................................................................................................................................................................................................................................s......................................................
+----------------------------------------------------------------------
+Ran 843 tests in 83.683s
+
+OK (skipped=1)

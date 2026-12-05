@@ -12,6 +12,11 @@ import zlib
 from pathlib import Path
 
 from arena.config import AgentConfig, default_config
+from arena.delivery.version import (
+    RunContext,
+    create_delivery_version,
+    mark_delivery_ready,
+)
 from arena.web import handles
 from arena.web.app import create_server
 
@@ -136,11 +141,26 @@ class DeepReviewApiTests(unittest.TestCase):
         return len((self.root / "runs" / run_id / "events.jsonl").read_text().splitlines())
 
     def _make_ready_delivery(self, run_id, versions):
-        """The on-disk shape build_delivery leaves: READY record + artifacts."""
-        deliveries = self.root / "runs" / run_id / "deliveries"
+        """Create delivery versions through the PRODUCTION API.
+
+        RC03: a hand-written READY record has no frozen creation event, so the
+        export path now (correctly) refuses it. The fixture therefore allocates
+        versions and marks READY via the same functions the Web/CLI use.
+        """
+        run_dir = self.root / "runs" / run_id
+        context = RunContext(run_dir)
+        deliveries = run_dir / "deliveries"
         version_dir = deliveries / run_id
         version_dir.mkdir(parents=True, exist_ok=True)
-        for v in versions:
+        wanted = set(versions)
+        for v in range(1, max(versions) + 1):
+            created = create_delivery_version(
+                context, delivery_id=run_id, strategy="winner"
+            )
+            if created["version"] != v:
+                raise AssertionError(f"expected version {v}, got {created['version']}")
+            if v not in wanted:
+                continue
             doc = {
                 "delivery_id": run_id,
                 "version": v,
@@ -150,17 +170,15 @@ class DeepReviewApiTests(unittest.TestCase):
             md_text = f"# delivery v{v}\n"
             (version_dir / f"v{v}.json").write_text(json_text)
             (version_dir / f"v{v}.md").write_text(md_text)
-            record = {
-                "delivery_id": run_id,
-                "version": v,
-                "state": "READY",
-                "artifact_hashes": {
+            mark_delivery_ready(
+                context,
+                delivery_id=run_id,
+                version=v,
+                artifact_hashes={
                     "json_file_sha256": _sha(json_text.encode("utf-8")),
                     "md_file_sha256": _sha(md_text.encode("utf-8")),
                 },
-            }
-            (deliveries / f"{run_id}-v{v}.json").write_text(
-                json.dumps(record, indent=2, sort_keys=True) + "\n"
+                validation={"valid": True, "problems": [], "unresolved": []},
             )
 
     def _run_with_deliveries(self, key, versions):
@@ -173,13 +191,21 @@ class DeepReviewApiTests(unittest.TestCase):
         run_id = self._run_with_deliveries("exp-ver-1", [1, 2, 10])
         status, exported = self.request(
             "POST", f"/api/v1/runs/{run_id}/exports",
-            {"expected_version": self._version(run_id), "key": "k", "format": "pdf", "version": 1},
+            {"expected_version": self._version(run_id), "key": "k", "format": "pdf", "version": 10},
         )
         self.assertEqual(status, 201, exported)
-        self.assertEqual(exported["version"], 1)
+        self.assertEqual(exported["version"], 10)
         text = _pdf_text_layer(self.root / "runs" / run_id / "deliveries" / exported["path"])
-        self.assertIn("c-v1", text)
-        self.assertNotIn("c-v10", text)
+        self.assertIn("c-v10", text)
+        self.assertNotIn("c-v1 ", text)
+        # RC03: v1 was superseded by the later READY versions; it is no longer
+        # exportable as the current product even when explicitly requested.
+        status, stale = self.request(
+            "POST", f"/api/v1/runs/{run_id}/exports",
+            {"expected_version": self._version(run_id), "key": "k2", "format": "pdf", "version": 1},
+        )
+        self.assertIn(status, {409, 422}, stale)
+        self.assertEqual(stale["error_code"], "EXPORT_REFUSED")
 
     def test_exports_without_version_pick_highest_integer(self):
         # Lexicographic sort would pick v2 over v10; the highest integer wins.

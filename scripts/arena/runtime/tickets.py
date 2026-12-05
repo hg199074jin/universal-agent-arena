@@ -1,24 +1,25 @@
-"""Phase R follow-up F-R05a / S11: authoritative external-call tickets.
+"""Phase R follow-up F-R05a / S11 / RC01: authoritative external-call tickets.
 
 The rule (10 §2): a real external call must never be able to consume budget
 without a durable INTENT, and must never be silently re-sent after an unknown
-outcome. This module is the single place that binds a budget reservation to an
-EXTERNAL_INTENT event, and settles it with exactly one EXTERNAL_RESULT.
+outcome. RC01 closes the remaining holes:
 
-Design in one sentence: reserve-then-intent under the ledger's OS lock, call
-outside the lock, settle under the lock — with an unknown outcome keeping the
-reservation (never released without proof it was not sent).
+* one OS-lock transaction reads+recovers the stream, validates the frozen
+  budget plan, checks the operation_id and appends the EXTERNAL_INTENT — the
+  reservation and the intent are the SAME durable fact;
+* a replayed operation_id is never sent, even when it has no result yet
+  (unknown outcome keeps the reservation; it is not a licence to retry);
+* settlement verifies the original intent and appends exactly one result;
+* the ledger is a derived cache, refreshed from the event projection.
 
-The ticket is deliberately NOT a second ledger: it charges the existing
-BudgetLedger (which now re-reads under a cross-process OS lock) and appends to
-the existing authoritative event stream.
+The request is sent only after the lock is released and the intent is durable.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -41,6 +42,7 @@ class ExternalTicket:
     deadline_utc: str
     config_fingerprint: str | None = None
     authorized_scope_ref: str | None = None
+    call_timeout_seconds: float = 120.0
     is_replay: bool = False
     settled: bool = False
     outcome: str | None = None
@@ -54,6 +56,7 @@ class ExternalTicket:
             "request_sha256": self.request_sha256,
             "reserved": dict(self.reserved),
             "deadline_utc": self.deadline_utc,
+            "call_timeout_seconds": self.call_timeout_seconds,
             "config_fingerprint": self.config_fingerprint,
             "authorized_scope_ref": self.authorized_scope_ref,
         }
@@ -67,6 +70,41 @@ def request_sha256(payload: Any) -> str:
 
 def _now_utc() -> datetime:
     return datetime.now(timezone.utc)
+
+
+def _find_intent(records: list[Any], operation_id: str) -> Any | None:
+    for record in records:
+        event = record.event
+        if event.get("kind") != "EXTERNAL_INTENT":
+            continue
+        payload = event.get("payload") or {}
+        if payload.get("operation_id") == operation_id:
+            return record
+    return None
+
+
+def _find_result(records: list[Any], operation_id: str) -> dict | None:
+    for record in records:
+        event = record.event
+        if event.get("kind") != "EXTERNAL_RESULT":
+            continue
+        payload = event.get("payload") or {}
+        if payload.get("operation_id") == operation_id:
+            return payload
+    return None
+
+
+def remaining_wall_seconds(ticket: ExternalTicket, *, now: float | None = None) -> float:
+    """Seconds until the FROZEN run deadline (0 if already passed)."""
+    value = ticket.deadline_utc
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return 0.0
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    current = now if now is not None else _now_utc().timestamp()
+    return max(0.0, parsed.timestamp() - current)
 
 
 def reserve_external_call(
@@ -84,90 +122,100 @@ def reserve_external_call(
 ) -> ExternalTicket:
     """Atomically reserve budget AND record the durable intent BEFORE the call.
 
-    Order matters and is the whole point (RED at b78a032: intent was recorded
-    after the request, and budget was charged at finalization, so a crash could
-    consume quota with no evidence and vice versa):
-
-      1. reserve the caller-declared counters on the shared ledger (cross-process
-         safe, re-reads under an OS lock) — this is the authoritative budget;
-      2. append EXTERNAL_INTENT with the same operation_id and request hash.
-
-    Callers declare the exact counters for the request: the Deep adapter passes
-    ``api_requests`` for every HTTP request (including tool rounds) and adds
-    ``logical_stage_calls`` only when it owns the logical charge; the Deep
-    orchestrator passes no logical counter because it already charged the role.
-    A tool continuation therefore never double-charges the logical task.
-
-    If step 2 fails, the reservation is released only when we can prove the
-    request was never sent (it never was — we have not left this function), so
-    this is the one safe release case. Any later failure keeps the reservation.
+    RC01: the whole decision is one transaction under the stream's write lock:
+    read+recover, find the operation_id, project usage from events, check the
+    frozen caps/deadline, append EXTERNAL_INTENT. The caller may only send after
+    this returns a NEW ticket. A replay ticket (same operation_id, whether or
+    not a result exists) must not be sent again.
     """
     from ..runtime import lifecycle
-    from ..runtime.events import replay
-    from ..review.budget import BudgetError
+    from ..runtime.budget_plan import (
+        BudgetPlanError,
+        check_budget,
+        ensure_plan_locked,
+        project_usage,
+    )
+    from ..runtime.events import append_locked, read_recover_locked
+    from ..runtime.locks import StreamWriteLock
 
+    if ledger is None:
+        raise TicketError("an external call requires a run-scoped budget ledger")
     counters = dict(counters) if counters is not None else {"logical_stage_calls": 1}
     request_hash = request_sha256(request)
     operation_id = operation_id or f"{stage}:{request_hash[:16]}"
-    deadline = (_now_utc() + timedelta(seconds=float(timeout_seconds))).isoformat()
-
-    # Replay detection BEFORE reserving: an intent with this operation_id means
-    # the call may already have happened — never reserve twice, never resend.
+    run_id = str(run.manifest["run_id"])
     stream = lifecycle.run_stream(run)
-    if stream.exists():
-        for record in replay(stream):
-            if record.event.get("kind") != "EXTERNAL_INTENT":
-                continue
-            payload = record.event.get("payload") or {}
-            if payload.get("operation_id") != operation_id:
-                continue
+
+    with StreamWriteLock(stream):
+        stream.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        view = read_recover_locked(stream, stream_id=run_id, run_id=run_id)
+        plan = ensure_plan_locked(
+            view,
+            ledger=ledger,
+            run_id=run_id,
+            strategy=run.manifest.get("strategy"),
+            config_fingerprint=config_fingerprint,
+        )
+        adopt = getattr(ledger, "adopt_plan", None)
+        if adopt is not None:
+            adopt(plan)
+        old = _find_intent(view.records, operation_id)
+        if old is not None:
+            payload = old.event.get("payload") or {}
             if payload.get("request_sha256") not in (None, request_hash):
                 raise TicketError(
                     f"operation {operation_id!r} already used for a different request"
                 )
-            settled = _settlement_status(stream, operation_id)
+            result = _find_result(view.records, operation_id)
             return ExternalTicket(
                 operation_id=operation_id,
-                run_id=run.manifest["run_id"],
+                run_id=run_id,
                 stage=stage,
                 kind=kind,
                 request_sha256=request_hash,
                 reserved={},
-                deadline_utc=str(payload.get("deadline_utc") or deadline),
+                deadline_utc=str(payload.get("deadline_utc") or plan.get("deadline_utc")),
+                config_fingerprint=config_fingerprint,
+                authorized_scope_ref=authorized_scope_ref,
+                call_timeout_seconds=float(payload.get("call_timeout_seconds") or timeout_seconds),
                 is_replay=True,
-                settled=settled is not None,
-                outcome=settled,
+                settled=result is not None,
+                outcome=(str(result.get("status") or UNKNOWN) if result is not None else None),
             )
-
-    try:
-        if counters:
-            ledger.record(**counters)
-    except BudgetError:
-        raise
-
-    ticket = ExternalTicket(
-        operation_id=operation_id,
-        run_id=run.manifest["run_id"],
-        stage=stage,
-        kind=kind,
-        request_sha256=request_hash,
-        reserved=counters,
-        deadline_utc=deadline,
-        config_fingerprint=config_fingerprint,
-        authorized_scope_ref=authorized_scope_ref,
-    )
-    try:
-        lifecycle.append_run_event(
-            run,
+        usage, reached = project_usage(view.records, plan.get("opening_usage"))
+        try:
+            check_budget(plan, usage, counters)
+        except BudgetPlanError as exc:
+            raise TicketError(str(exc)) from exc
+        ticket = ExternalTicket(
+            operation_id=operation_id,
+            run_id=run_id,
+            stage=stage,
+            kind=kind,
+            request_sha256=request_hash,
+            reserved=counters,
+            deadline_utc=str(plan.get("deadline_utc")),
+            config_fingerprint=config_fingerprint,
+            authorized_scope_ref=authorized_scope_ref,
+            call_timeout_seconds=float(timeout_seconds),
+        )
+        append_locked(
+            view,
             "EXTERNAL_INTENT",
             ticket.as_intent_payload(),
-            key=f"intent:{operation_id}",
+            idempotency_key=f"intent:{operation_id}",
+            visibility="private",
         )
+        usage_after, reached_after = project_usage(view.records, plan.get("opening_usage"))
+
+    # The event is durable; refreshing the derived cache may fail without
+    # weakening the reservation (the next decision re-projects from events).
+    try:
+        sync = getattr(ledger, "apply_event_projection", None)
+        if sync is not None:
+            sync(usage_after, reached_after)
     except Exception:
-        # The request was never sent (we are still inside the reserve helper),
-        # so releasing the reservation is provably safe.
-        _release_quietly(ledger, counters)
-        raise
+        pass
     return ticket
 
 
@@ -182,14 +230,14 @@ def settle_external_call(
     error_class: str | None = None,
     response: Any = None,
 ) -> dict[str, Any]:
-    """Record exactly one EXTERNAL_RESULT. Unknown keeps the reservation.
+    """Record exactly one EXTERNAL_RESULT after verifying its intent.
 
-    ``status`` must be success / known_failure / unknown. A business-level
-    rejection of a successfully-transported response is NOT the same thing as a
-    transport failure — callers pass ``status`` accordingly and the event keeps
-    both facts.
+    Idempotent for the identical result; a second, different result for the
+    same operation is refused (no double settlement).
     """
     from ..runtime import lifecycle
+    from ..runtime.events import IdempotencyConflict, append_locked, read_recover_locked
+    from ..runtime.locks import StreamWriteLock
 
     if status not in SETTLED_STATUSES:
         raise TicketError(f"status must be one of {sorted(SETTLED_STATUSES)}, got {status!r}")
@@ -201,17 +249,37 @@ def settle_external_call(
         "status": status,
         "response_artifact_hash": response_artifact_hash,
         "observed_model": observed_model,
-        "usage": usage or {},
+        "usage": usage if usage is not None else {},
         "error_class": error_class,
     }
     if response is not None:
         payload["response_sha256"] = request_sha256(response)
-    record = lifecycle.append_run_event(
-        run,
-        "EXTERNAL_RESULT",
-        payload,
-        key=f"result:{ticket.operation_id}",
-    )
+    stream = lifecycle.run_stream(run)
+    run_id = str(run.manifest["run_id"])
+    with StreamWriteLock(stream):
+        view = read_recover_locked(stream, stream_id=run_id, run_id=run_id)
+        intent = _find_intent(view.records, ticket.operation_id)
+        if intent is None:
+            raise TicketError(f"no durable intent for operation {ticket.operation_id!r}")
+        intent_payload = intent.event.get("payload") or {}
+        if intent_payload.get("request_sha256") not in (None, ticket.request_sha256):
+            raise TicketError(
+                f"intent for {ticket.operation_id!r} is bound to a different request"
+            )
+        existing = _find_result(view.records, ticket.operation_id)
+        if existing is not None:
+            if existing == payload:
+                ticket.settled = True
+                ticket.outcome = status
+                return {"seq": None, "payload": payload, "idempotent": True}
+            raise IdempotencyConflict(f"result:{ticket.operation_id}", int(intent.seq))
+        record = append_locked(
+            view,
+            "EXTERNAL_RESULT",
+            payload,
+            idempotency_key=f"result:{ticket.operation_id}",
+            visibility="private",
+        )
     ticket.settled = True
     ticket.outcome = status
     return {"seq": record.seq, "payload": payload}
@@ -220,21 +288,5 @@ def settle_external_call(
 def _settlement_status(stream: Path, operation_id: str) -> str | None:
     from ..runtime.events import replay
 
-    for record in replay(stream):
-        if record.event.get("kind") != "EXTERNAL_RESULT":
-            continue
-        payload = record.event.get("payload") or {}
-        if payload.get("operation_id") == operation_id:
-            return str(payload.get("status") or UNKNOWN)
-    return None
-
-
-def _release_quietly(ledger, counters: dict[str, int]) -> None:
-    """Undo a reservation we can PROVE was never used (request never sent)."""
-    release = getattr(ledger, "release", None)
-    if release is None:
-        return
-    try:
-        release(**counters)
-    except Exception:
-        return
+    result = _find_result(replay(stream), operation_id)
+    return str(result.get("status") or UNKNOWN) if result is not None else None

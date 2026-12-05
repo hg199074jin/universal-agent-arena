@@ -95,7 +95,7 @@ class DocxIngestWiringTests(unittest.TestCase):
     def test_docx_import_yields_docx_anchors(self):
         _docx(self.source / "invoice.docx")
         snapshot = ingest_snapshot(self.root / "runs" / "run-1", self.source)
-        self.assertEqual(EXTRACTOR_VERSION, "arena.evidence/1.1")
+        self.assertEqual(EXTRACTOR_VERSION, "arena.evidence/1.2")
         docx_anchors = [
             anchor
             for anchor in snapshot.anchors.values()

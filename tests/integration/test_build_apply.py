@@ -93,22 +93,22 @@ class BuildApplyTests(unittest.TestCase):
         self.assertTrue(verified["verified"])
         self.assertEqual(verified["mismatches"], [])
 
-    def test_failure_emits_failed_event_without_rollback(self):
+    def test_tampered_plan_is_refused_before_any_write(self):
         plan = self._plan()
-        plan = {
+        tampered = {
             **plan,
             "files": ["module.py", "does-not-exist.py"],
             "patches": {**plan["patches"], "does-not-exist.py": "x = 1\n"},
         }
-        with self.assertRaises(ApplyError):
-            apply_plan(self.repo, plan, approve_apply(plan, reason="ok"), run_dir=self.run_dir)
-        failed = self.run_dir / "apply" / plan["plan_hash"] / "BUILD_APPLY_FAILED.json"
-        self.assertTrue(failed.exists())
-        payload = json.loads(failed.read_text())
-        self.assertFalse(payload["rollback_attempted"])
-        self.assertEqual(payload["applied"], ["module.py"])
-        events = [json.loads(line) for line in (self.run_dir / "events.jsonl").read_text().splitlines()]
-        self.assertEqual(events[-1]["kind"], "BUILD_APPLY_FAILED")
+        with self.assertRaises(ApplyError) as ctx:
+            apply_plan(self.repo, tampered, approve_apply(plan, reason="ok"), run_dir=self.run_dir)
+        self.assertIn("plan_hash", str(ctx.exception))
+        self.assertEqual((self.repo / "module.py").read_text(), "VALUE = 1\n")
+        self.assertFalse((self.repo / "does-not-exist.py").exists())
+        self.assertFalse(
+            (self.run_dir / "apply" / plan["plan_hash"] / "BUILD_APPLY_FAILED.json").exists()
+        )
+        self.assertFalse((self.run_dir / "apply" / plan["plan_hash"] / "applied.jsonl").exists())
 
 
 class ApprovalBindingTests(unittest.TestCase):
@@ -183,20 +183,32 @@ class ApprovalBindingTests(unittest.TestCase):
         self.assertNotIn("BUILD_APPLY_APPLY", events)
         self.assertNotIn("BUILD_APPLY_VERIFY", events)
 
-    def test_failure_preserves_winner_content_and_recovery_evidence(self):
-        # BB-T13: a mid-apply failure leaves applied files intact (winner
-        # content), an isolated run_dir, and recovery evidence.
-        plan = {
-            **self.plan,
-            "files": ["module.py", "missing.py"],
-            "patches": {**self.plan["patches"], "missing.py": "x = 1\n"},
-        }
-        with self.assertRaises(ApplyError):
-            apply_plan(self.repo, plan, approve_apply(plan, reason="ok"), run_dir=self.run_dir)
+    def test_mid_apply_failure_preserves_winner_content_and_recovery_evidence(self):
+        # A real write failure after the first file: the applied file keeps the
+        # approved content, the unwritten path is reported, no rollback occurs.
+        blocked = self.repo / "zz-blocked"
+        blocked.mkdir()
+        plan = plan_apply(
+            self.repo,
+            files=["module.py", "zz-blocked/x.py"],
+            patches={"module.py": "VALUE = 2\n", "zz-blocked/x.py": "x = 1\n"},
+            expected_head=git(self.repo, "rev-parse", "HEAD"),
+        )
+        blocked.chmod(0o500)
+        try:
+            with self.assertRaises(ApplyError):
+                apply_plan(self.repo, plan, approve_apply(plan, reason="ok"), run_dir=self.run_dir)
+        finally:
+            blocked.chmod(0o700)
         failed = self.run_dir / "apply" / plan["plan_hash"] / "BUILD_APPLY_FAILED.json"
         self.assertTrue(failed.exists())
-        # The applied file keeps the new content; the repo is untouched otherwise.
+        payload = json.loads(failed.read_text())
+        self.assertEqual(payload["applied"], ["module.py"])
+        self.assertEqual(payload["failed_path"], "zz-blocked/x.py")
+        self.assertIn("zz-blocked/x.py", payload["not_applied"])
+        self.assertFalse(payload["rollback_attempted"])
         self.assertEqual((self.repo / "module.py").read_text(), "VALUE = 2\n")
+        self.assertFalse((self.repo / "zz-blocked" / "x.py").exists())
         events = [json.loads(line) for line in (self.run_dir / "events.jsonl").read_text().splitlines()]
         self.assertEqual(events[-1]["kind"], "BUILD_APPLY_FAILED")
 
@@ -231,6 +243,7 @@ class CliApplyTests(unittest.TestCase):
     def test_plan_then_apply_requires_persisted_approval(self):
         plan = self.cli(
             "apply", "run-1", "--repo", str(self.repo), "--mode", "plan",
+            "--operator-plan",
             "--files", "module.py", "--patch", "module.py=VALUE = 2\n", "--root", str(self.root),
         )
         self.assertEqual(plan.returncode, 0, plan.stderr)
@@ -245,7 +258,7 @@ class CliApplyTests(unittest.TestCase):
 
     def test_approve_apply_verify_roundtrip(self):
         base = ["apply", "run-1", "--repo", str(self.repo), "--root", str(self.root)]
-        self.assertEqual(self.cli(*base, "--mode", "plan", "--files", "module.py", "--patch", "module.py=VALUE = 2\n").returncode, 0)
+        self.assertEqual(self.cli(*base, "--mode", "plan", "--operator-plan", "--files", "module.py", "--patch", "module.py=VALUE = 2\n").returncode, 0)
         self.assertEqual(self.cli(*base, "--mode", "approve", "--reason", "operator").returncode, 0)
         applied = self.cli(*base, "--mode", "apply")
         self.assertEqual(applied.returncode, 0, applied.stdout + applied.stderr)

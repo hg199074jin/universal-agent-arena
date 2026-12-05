@@ -54,10 +54,32 @@ class DeepFlowTests(unittest.TestCase):
         self.run_dir = Path(self.tmp.name)
         evidence = self.run_dir / "evidence"
         evidence.mkdir()
-        (evidence / "manifest-summary.json").write_text(json.dumps({"files": [], "checks": []}))
-        (evidence / "anchors.json").write_text("{}")
-        workers = self.run_dir / "workers"
-        workers.mkdir()
+        (evidence / "manifest-summary.json").write_text(json.dumps({
+            "input_snapshot_id": "snap-1",
+            "files": [{
+                "file_id": "f1", "relative_path": "input.md",
+                "sha256": "a" * 64, "parse_status": "parsed", "type": "markdown",
+            }],
+            "checks": [{"check_id": "c1", "anchor_id": "A1", "status": "passed", "layer": "L1"}],
+            "extractor_version": "1.0",
+        }))
+        (evidence / "anchors.json").write_text(json.dumps({
+            "A1": {"file_id": "f1", "locator": "p1",
+                   "excerpt_or_value": "The total is 165.00."},
+        }))
+        workers = self.run_dir / "workers" / "claude"
+        workers.mkdir(parents=True)
+        (workers / "result.json").write_text(json.dumps({
+            "summary": "ok",
+            "findings": [{
+                "finding_id": "F-1", "statement": "The total is 165.00.",
+                "evidence_refs": [{"anchor_id": "A1"}],
+            }],
+        }))
+        (self.run_dir / "task.md").write_text("# task\n")
+        (self.run_dir / "manifest.json").write_text(
+            json.dumps({"run_id": self.run_dir.name, "config": {}})
+        )
 
     def tearDown(self):
         self.tmp.cleanup()

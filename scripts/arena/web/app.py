@@ -310,6 +310,60 @@ class ArenaApp:
         # the first Web session (scoped one-shot — never blanket access).
         self.scoped_run = scoped_run
         self._scoped_granted = False
+        self._scoped_valid = False
+        self._scoped_reason: str | None = None
+        if scoped_run:
+            self._scoped_valid, self._scoped_reason = self._validate_scoped_run()
+
+    def _validate_scoped_run(self) -> tuple[bool, str | None]:
+        """A CLI scope is usable only for a registered run with a real stream.
+
+        RC05: an unknown/deleted/unregistered id yields NO grant and a
+        read-only session (never a full-operator fallback). Validation failures
+        are deliberately non-fatal at startup so the operator gets a working
+        read-only server plus a precise reason instead of a hidden full session.
+        """
+        from ..runtime.events import replay as _replay_events
+        from ..storage.catalog import catalog_path, validate_run_id
+
+        run_id = str(self.scoped_run)
+        try:
+            validate_run_id(run_id)
+        except Exception as exc:
+            return False, f"invalid scoped run id: {exc}"
+        runs_root = (self.root / "runs").resolve()
+        run_dir = (runs_root / run_id).resolve()
+        if runs_root not in run_dir.parents:
+            return False, "scoped run path escapes the runs root"
+        manifest_path = run_dir / "manifest.json"
+        try:
+            manifest = json.loads(manifest_path.read_text())
+        except (OSError, json.JSONDecodeError):
+            return False, "scoped run is not registered (manifest unreadable)"
+        if not isinstance(manifest, dict) or manifest.get("run_id") != run_id:
+            return False, "scoped run manifest does not identify this run"
+        events_path = run_dir / "events.jsonl"
+        try:
+            if not events_path.exists() or not _replay_events(events_path):
+                return False, "scoped run has no authoritative event stream"
+        except Exception as exc:
+            return False, f"scoped run stream unreadable: {exc}"
+        catalog = catalog_path(runs_root)
+        if catalog.exists():
+            registered: dict[str, Any] = {}
+            tombstoned: set[str] = set()
+            try:
+                for record in _replay_events(catalog):
+                    event = record.event
+                    if event.get("kind") == "RUN_REGISTERED":
+                        registered[str((event.get("payload") or {}).get("run_id"))] = event
+                    elif event.get("kind") == "RUN_TOMBSTONED":
+                        tombstoned.add(str((event.get("payload") or {}).get("run_id")))
+            except Exception as exc:
+                return False, f"catalog unreadable: {exc}"
+            if run_id not in registered or run_id in tombstoned:
+                return False, "scoped run is not registered in the catalog"
+        return True, None
 
     def _mutation_lock(self, run_id: str) -> threading.Lock:
         # R02: CAS + event append + side effect run inside one per-run critical
@@ -349,7 +403,8 @@ class ArenaApp:
         # same create_key from a different session must never replay the
         # original run (no cross-session leakage). Permission (session/
         # mutation/CSRF) is already enforced by the route before this point.
-        scoped_key = f"{session.session_token}:{create_key}"
+        # RC05: persist a non-secret namespace, never the session bearer value.
+        scoped_key = f"{session.namespace}:{create_key}"
         request_hash = json.dumps({k: body[k] for k in sorted(body) if k != "expected_version"}, sort_keys=True)
         with self._lock:
             store = self._load_idempotency()
@@ -435,10 +490,10 @@ class ArenaApp:
                 raise ApiError(422, "INVALID_PLAN", str(exc))
             if expected_plan["plan_hash"] != body["plan_hash"]:
                 raise ApiError(409, "PLAN_MISMATCH", "plan_hash does not match the requested task/input/parameters")
-        if body.get("review_depth") == "Deep" and config.strategy not in {"review", "debate", "team", "hybrid"}:
+        if body.get("review_depth") == "Deep" and config.strategy not in {"review", "debate"}:
             # Deep is gated on the EFFECTIVE strategy (request override or the
             # referenced config), never on the request body alone.
-            raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review requires strategy=review, debate, team or hybrid")
+            raise ApiError(422, "DEEP_UNSUPPORTED", "Deep review requires strategy=review or debate; team/hybrid Deep has no executable review plan")
         if body.get("review_depth") == "Standard" and config.strategy == "debate":
             raise ApiError(422, "DEEP_UNSUPPORTED", "debate strategy requires review_depth=Deep")
         preflight_report = None
@@ -644,6 +699,20 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             raise ApiError(404, "EXPORT_NOT_FOUND", "export is not available")
         if record.get("run_id") != run_id:
             raise ApiError(404, "EXPORT_NOT_FOUND", "export is not available")
+        # RC03 stale policy: an export of a superseded/withdrawn delivery is no
+        # longer a current result; the audit record remains, download does not.
+        from ..delivery.version import DeliveryError, RunContext, delivery_version_record
+
+        try:
+            current = delivery_version_record(
+                RunContext(run_dir),
+                delivery_id=str(record.get("delivery_id") or ""),
+                version=int(record.get("version") or 0),
+            )
+        except (DeliveryError, ValueError):
+            current = None
+        if not current or current.get("state") != "READY":
+            raise ApiError(409, "DELIVERY_STALE", "export belongs to a superseded delivery version")
         deliveries = (run_dir / "deliveries").resolve()
         artifact = (deliveries / str(record.get("path") or "")).resolve()
         if not artifact.is_relative_to(deliveries) or not artifact.is_file():
@@ -715,6 +784,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 session = self._session()
                 self._send_json(200, {
                     "csrf_token": session.csrf_token,
+                    "mode": session.mode,
                     # S22: a scoped read-only grant is visible to the client so
                     # the UI can disable mutations WITH the reason; the backend
                     # still refuses them regardless.
@@ -722,7 +792,9 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 })
                 return
             if method == "GET" and path == "/api/v1/handles":
-                self._session()
+                session = self._session()
+                if getattr(session, "scoped_readonly", False):
+                    raise ApiError(403, "RUN_READONLY", "scoped sessions cannot list instance handles")
                 public = [
                     {"handle": item["handle"], "kind": item["kind"], "label": item.get("label")}
                     for item in list_handles(self.app.root)
@@ -743,8 +815,20 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 self._send_json(status, payload)
                 return
             if method == "GET" and path == "/api/v1/runs":
-                self._session()
-                self._send_json(200, self.app.list_runs())
+                session = self._session()
+                payload = self.app.list_runs()
+                if getattr(session, "scoped_readonly", False):
+                    # A scoped session sees only its authorized runs — never the
+                    # existence/metadata of other runs (RC05).
+                    payload = {
+                        **payload,
+                        "items": [
+                            item for item in payload.get("items") or []
+                            if str(item.get("run_id") or "") in session.run_ids
+                        ],
+                        "scoped": True,
+                    }
+                self._send_json(200, payload)
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)", path)
             if method == "GET" and match:
@@ -972,7 +1056,11 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 return
             match = re.fullmatch(r"/api/v1/golden-cases/([A-Za-z0-9._-]+)/oracle", path)
             if method == "GET" and match:
-                self._session()
+                session = self._session()
+                # RC05: Oracle/holdout truth is FULL_OPERATOR-only (or an
+                # explicit evaluator scope, which this build does not grant).
+                if getattr(session, "scoped_readonly", False):
+                    raise ApiError(403, "ORACLE_FORBIDDEN", "scoped sessions cannot read oracle truth")
                 self._send_json(200, self._golden_show_impl(match.group(1)))
                 return
             match = re.fullmatch(r"/api/v1/golden-cases/([A-Za-z0-9._-]+)/tombstone", path)
@@ -1342,9 +1430,15 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 if not match or not candidate.is_file():
                     continue
                 delivery_id, version = match.group(1), int(match.group(2))
+                from ..delivery.version import DeliveryError, RunContext, delivery_version_record
+
                 try:
-                    record = json.loads(candidate.read_text())
-                except (OSError, json.JSONDecodeError):
+                    record = delivery_version_record(
+                        RunContext(run_dir), delivery_id=delivery_id, version=version
+                    )
+                except (DeliveryError, ValueError):
+                    record = None
+                if not isinstance(record, dict):
                     versions.append({
                         "delivery_id": delivery_id, "version": version,
                         "state": "CORRUPT", "exportable": False,
@@ -1753,7 +1847,12 @@ A run that failed/was cancelled/tombstoned is never reported completed
         # A session with a restricted run set is scoped: it gets aggregate
         # numbers for its own runs only. A full session (no per-run grant list)
         # keeps the whole cohort.
-        scope = sorted(session.run_ids) if session.run_ids else None
+        # RC05: a scoped session with zero grants must get EMPTY aggregates, not
+        # the global cohort (empty run_ids is not "full operator").
+        if getattr(session, "scoped_readonly", False):
+            scope = sorted(session.run_ids)
+        else:
+            scope = sorted(session.run_ids) if session.run_ids else None
         cohorts = [
             aggregation.evaluate(root, cohort=cohort_name, scope=scope)
             for cohort_name in ("production", "track")
@@ -2048,7 +2147,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
             raise ApiError(409, "STATE_CONFLICT", "apply is only available for Build runs")
         run_state = manifest.get("run_state") or "CREATED"
         revealed = run_state in {"COMPLETED", "DELIVERED"} and manifest.get("blind_state") == "REVEALED"
-        if mode in {"approve", "apply", "verify"} and not revealed:
+        if mode in {"plan", "approve", "apply", "verify"} and not revealed:
             raise ApiError(409, "STATE_CONFLICT", "apply requires a revealed terminal run")
         if mode in {"approve", "apply"}:
             # ADR-R03: Build actual approval/Apply is CLI-only. The Web
@@ -2084,11 +2183,52 @@ A run that failed/was cancelled/tombstoned is never reported completed
                         binding = json.loads(binding_path.read_text())
                     except (OSError, json.JSONDecodeError):
                         binding = {}
+                if not isinstance(binding, dict) or not binding:
+                    raise ApiError(
+                        409,
+                        "PLAN_NOT_FROZEN",
+                        "no frozen winner diff binding; real plans are CLI-only",
+                    )
+                # RC04: the binding must match the hash frozen in VERDICT_FROZEN;
+                # a hand-edited binding file is never a plan source.
+                from ..runtime.events import replay as _replay_events
+
+                frozen = None
+                events_path = run_dir / "events.jsonl"
+                if events_path.exists():
+                    for record in _replay_events(events_path):
+                        if record.event.get("kind") != "VERDICT_FROZEN":
+                            continue
+                        apply_binding = (record.event.get("payload") or {}).get("apply_binding") or {}
+                        if apply_binding.get("status") == "written":
+                            frozen = dict(apply_binding)
+                            frozen["verdict_hash"] = (
+                                (record.event.get("payload") or {}).get("verdict_hash")
+                            )
+                if frozen is None:
+                    raise ApiError(409, "PLAN_NOT_FROZEN", "no frozen apply binding event")
+                binding_sha256 = hashlib.sha256(binding_path.read_bytes()).hexdigest()
+                if frozen.get("binding_sha256") != binding_sha256:
+                    raise ApiError(409, "PLAN_NOT_FROZEN", "winner binding does not match its frozen hash")
+                if binding.get("base_head") != frozen.get("base_head"):
+                    raise ApiError(409, "PLAN_NOT_FROZEN", "winner binding base head differs from the frozen event")
                 files = sorted(str(f) for f in (binding.get("files") or []))
                 patches = {str(k): str(v) for k, v in (binding.get("patches") or {}).items()}
-                if not files and not patches:
+                deletions = sorted(str(f) for f in (binding.get("deletions") or []))
+                modes = {str(k): int(v) for k, v in (binding.get("modes") or {}).items()}
+                if not files and not patches and not deletions:
                     if binding.get("no_changes") is True:
-                        payload = plan_apply(repo, files=[], patches={}, expected_head=binding.get("base_head"))
+                        payload = plan_apply(
+                            repo, files=[], patches={}, deletions=[], modes={},
+                            expected_head=binding.get("base_head"),
+                            run_id=run_id, source="frozen_winner",
+                            binding={
+                                "binding_sha256": binding_sha256,
+                                "verdict_hash": frozen.get("verdict_hash"),
+                                "winning_worker": frozen.get("winning_worker"),
+                            },
+                            allow_empty=True,
+                        )
                         payload["no_changes"] = True
                         self._persist_json(plans_dir, payload)
                         self._emit_apply_event(run_dir, payload, "PLANNED")
@@ -2099,7 +2239,19 @@ A run that failed/was cancelled/tombstoned is never reported completed
                         "no frozen winner diff binding; real plans are CLI-only",
                     )
                 payload = plan_apply(
-                    repo, files=files, patches=patches, expected_head=binding.get("base_head"),
+                    repo,
+                    files=files,
+                    patches=patches,
+                    deletions=deletions,
+                    modes=modes,
+                    expected_head=binding.get("base_head"),
+                    run_id=run_id,
+                    source="frozen_winner",
+                    binding={
+                        "binding_sha256": binding_sha256,
+                        "verdict_hash": frozen.get("verdict_hash"),
+                        "winning_worker": frozen.get("winning_worker"),
+                    },
                 )
                 self._persist_json(plans_dir, payload)
                 self._emit_apply_event(run_dir, payload, "PLANNED")
@@ -2119,7 +2271,18 @@ A run that failed/was cancelled/tombstoned is never reported completed
             if mode == "apply":
                 payload = apply_plan(repo, plan, approval, run_dir=run_dir)
                 return 202, payload
-            payload = verify_apply(repo, plan, run_dir=run_dir)
+            acceptance_argv = (manifest.get("config") or {}).get("acceptance_argv")
+            if not (isinstance(acceptance_argv, list) and acceptance_argv):
+                acceptance_argv = None
+            payload = verify_apply(
+                repo, plan, run_dir=run_dir, acceptance_argv=acceptance_argv
+            )
+            if payload.get("acceptance") is None:
+                payload["acceptance"] = {
+                    "status": "NOT_CONFIGURED",
+                    "passed": False,
+                    "reason": "no acceptance command was frozen in the run config",
+                }
             return 200, payload
         except ApplyError as exc:
             self._emit_apply_rejected(run_dir, plan_hash, str(exc))
@@ -2337,7 +2500,20 @@ A run that failed/was cancelled/tombstoned is never reported completed
         locator = (anchor or {}).get("locator_payload") or {}
         view_dir = run_dir / "evidence" / "view"
         file_type = str(entry.get("type") or "")
-        if file_type == "csv":
+        if file_type in {"xlsx", "pdf"} and anchor:
+            # RC06: the anchor carries the REAL cell/page locator and the text
+            # extracted by the structured parser; never a fabricated line view.
+            from ..evidence.formats import ParsedRange
+
+            parsed = ParsedRange(
+                ok=True,
+                text=str(anchor.get("excerpt_or_value") or ""),
+                excerpt_or_value=str(anchor.get("excerpt_or_value") or ""),
+                locator_payload=locator,
+                coverage_limitations=list(entry.get("coverage_limitations") or []),
+            )
+            context = parsed.text
+        elif file_type == "csv":
             view = view_dir / f"{artifact_id}.csv"
             if not view.is_file():
                 return {"run_id": run_id, "artifact_id": artifact_id, "supported": False,
@@ -2548,16 +2724,17 @@ A run that failed/was cancelled/tombstoned is never reported completed
         except ExchangeError as exc:
             raise ApiError(exc.http_status, exc.error_code, str(exc))
         if self.app.scoped_run:
-            # R13 + M15/M16: the one-shot grant is ATOMIC (check-and-set under
-            # the app lock — two concurrent first exchanges cannot both win)
-            # and only fires for a REGISTERED run (an unknown --run id yields
-            # no grant at all).
+            # RC05: scoped mode is explicit and deny-by-default. Every session
+            # is SCOPED_READ_ONLY; only a VALID registered run is granted (once).
+            session.scoped_readonly = True
             with self.app._lock:
                 if not self.app._scoped_granted:
-                    run_dir = self.app.root / "runs" / self.app.scoped_run
-                    if (run_dir / "manifest.json").is_file():
-                        # Read-only by default (ADR-R01: minimal read, explicit
-                        # write approval).
+                    # Re-validate at grant time: the run may have been
+                    # registered after the server started, or deleted since.
+                    self.app._scoped_valid, self.app._scoped_reason = (
+                        self.app._validate_scoped_run()
+                    )
+                    if self.app._scoped_valid:
                         self.app.sessions.grant_run(
                             session.session_token, self.app.scoped_run, readonly=True,
                         )

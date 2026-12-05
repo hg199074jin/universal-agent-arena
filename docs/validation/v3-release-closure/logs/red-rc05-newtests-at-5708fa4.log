@@ -1,0 +1,32 @@
+FFF
+======================================================================
+FAIL: test_invalid_scoped_run_never_becomes_a_full_session (tests.security.test_release_closure_rc05.ScopedWebTests.test_invalid_scoped_run_never_becomes_a_full_session)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/security/test_release_closure_rc05.py", line 100, in test_invalid_scoped_run_never_becomes_a_full_session
+    self.assertEqual(body.get("mode", "FULL_OPERATOR"), "SCOPED_READ_ONLY")
+AssertionError: 'FULL_OPERATOR' != 'SCOPED_READ_ONLY'
+- FULL_OPERATOR
++ SCOPED_READ_ONLY
+
+
+======================================================================
+FAIL: test_scoped_session_cannot_list_instance_handles (tests.security.test_release_closure_rc05.ScopedWebTests.test_scoped_session_cannot_list_instance_handles)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/security/test_release_closure_rc05.py", line 151, in test_scoped_session_cannot_list_instance_handles
+    self.assertEqual(status, 403, body)
+AssertionError: 200 != 403 : {'handles': []}
+
+======================================================================
+FAIL: test_valid_scoped_session_is_read_only_and_cannot_read_oracle (tests.security.test_release_closure_rc05.ScopedWebTests.test_valid_scoped_session_is_read_only_and_cannot_read_oracle)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/private/tmp/arena-rc-baseline/tests/security/test_release_closure_rc05.py", line 130, in test_valid_scoped_session_is_read_only_and_cannot_read_oracle
+    self.assertEqual(status, 403, body)
+AssertionError: 404 != 403 : {'error_code': 'NOT_FOUND', 'message': 'no golden cases yet', 'retryable': False, 'request_id': '69b20f8e3a5143fbafd518936bc727fb'}
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.658s
+
+FAILED (failures=3)

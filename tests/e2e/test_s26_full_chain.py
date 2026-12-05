@@ -4,9 +4,9 @@ This is the integrated demo, not a unit test of pieces. It uses the PRODUCTION
 runner path, not a hand-assembled chain:
 
   real Runner -> synthetic worker result (O1 + wrong FP-X1)
-  -> real Standard review (evidence_domain over a real loopback HTTP server)
-  -> real Deep review (challengers/correction/4 judges/chief over the same
-     server; the correction withdraws X and adds O2/O3)
+  -> real Standard deterministic L1/L2 review
+  -> real Deep review (two challengers + correction + ONE Evidence/Domain
+     batch + chief over the same server; the correction withdraws X and adds O2/O3)
   -> V2 ClaimSnapshot consumed by the judge requests
   -> legal CLI freeze -> operator decisions -> READY delivery -> Word/PDF export
   -> independent oracle mappings/evaluation (5000/165) -> three-arm comparison
@@ -371,8 +371,7 @@ class FullChainAuditTests(unittest.TestCase):
         kinds = [item["prompt"]["kind"] for item in self.capture.requests]
         self.assertEqual(
             kinds,
-            ["evidence_domain", "challenger", "challenger", "correction",
-             "judge", "judge", "judge", "judge", "chief"],
+            ["challenger", "challenger", "correction", "evidence_domain", "chief"],
         )
         for request in self.capture.requests:
             self.assertEqual(request["path"], "/v1/chat/completions")
@@ -385,7 +384,7 @@ class FullChainAuditTests(unittest.TestCase):
         # adapter must not double-charge them).
         events = _run_events(run_dir)
         intents = [event for event in events if event.get("kind") == "EXTERNAL_INTENT"]
-        self.assertEqual(len(intents), 10)  # worker + Standard + 8 Deep requests
+        self.assertEqual(len(intents), 6)  # worker + 5 Deep role requests
         # The worker spawn is now a real ticket (kind=cli) carrying its own
         # pre-launch CLI + logical reservation; HTTP intents are kind=api.
         worker_intents = [
@@ -397,7 +396,7 @@ class FullChainAuditTests(unittest.TestCase):
         http_intents = [
             event for event in intents if (event.get("payload") or {}).get("kind") == "api"
         ]
-        self.assertEqual(len(http_intents), 9)
+        self.assertEqual(len(http_intents), 5)
         intent_hashes = {event["payload"]["request_sha256"] for event in http_intents}
         for request in self.capture.requests:
             self.assertIn(request_sha256(request["body"]), intent_hashes)
@@ -407,20 +406,22 @@ class FullChainAuditTests(unittest.TestCase):
             event for event in http_intents
             if "logical_stage_calls" not in event["payload"]["reserved"]
         ]
-        self.assertEqual(len(deep_intents), 8)
+        self.assertEqual(len(deep_intents), 5)
         standard_intents = [
             event for event in http_intents
             if event["payload"]["reserved"].get("logical_stage_calls") == 1
         ]
-        self.assertEqual(len(standard_intents), 1)
+        # RC09: Deep performs the ONE Evidence/Domain batch; there is no
+        # separate Standard AI request to double-charge.
+        self.assertEqual(len(standard_intents), 0)
         budget = json.loads((run_dir / "budget-ledger.json").read_text())
-        self.assertEqual(budget["api_requests"], 9)
-        # Worker launch + Standard + 9 Deep logical stages = 11; finalization
-        # added none (the worker was reserved before launch).
-        self.assertEqual(budget["logical_stage_calls"], 11)
+        self.assertEqual(budget["api_requests"], 5)
+        # Worker launch (1) + two challengers + correction + Evidence/Domain +
+        # chief (5) = 6 logical calls, inside the frozen 11/12 plan.
+        self.assertEqual(budget["logical_stage_calls"], 6)
         self.assertEqual(budget["cli_invocations"], 1)
         settled = [event for event in events if event.get("kind") == "EXTERNAL_RESULT"]
-        self.assertEqual(len(settled), 10)
+        self.assertEqual(len(settled), 6)
 
         # The independent, content-bearing baseline was derived from the frozen
         # inputs only: 5000 duplicate and 165 cap excess with real anchors, and
@@ -444,10 +445,14 @@ class FullChainAuditTests(unittest.TestCase):
         self.assertTrue(any(claim["amount_decimal"] == "165.00" for claim in v2["claims"]))
         self.assertNotIn(ERROR, [claim["statement"] for claim in v2["claims"] if claim["status"] == "accepted"])
 
-        # V2 is what the judges consumed: the actual request payload carries the
-        # revised statements, not only a hash attached to the v1 set.
-        judge_requests = [item for item in self.capture.requests if item["prompt"]["kind"] == "judge"]
-        self.assertTrue(judge_requests)
+        # V2 is what the single Evidence/Domain batch consumed: the actual
+        # request payload carries the revised statements, not only a hash
+        # attached to the v1 set.
+        judge_requests = [
+            item for item in self.capture.requests
+            if item["prompt"]["kind"] == "evidence_domain"
+        ]
+        self.assertEqual(len(judge_requests), 1, "one professional batch, not four scores")
         for request in judge_requests:
             payload = request["prompt"]["input"]
             self.assertEqual(payload["snapshot_sha256"], v2["snapshot_sha256"])

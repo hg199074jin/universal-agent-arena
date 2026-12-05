@@ -45,7 +45,11 @@ def _seed_run(root: Path, *, cited_refs=("A1",)) -> Path:
                "excerpt_or_value": "footnote two"},
     }))
     (run_dir / "evidence" / "manifest-summary.json").write_text(json.dumps({
-        "files": [{"file_id": "f1", "parse_status": "ok"}],
+        "input_snapshot_id": "snap-1",
+        "files": [{
+            "file_id": "f1", "relative_path": "input.md",
+            "sha256": "a" * 64, "parse_status": "parsed", "type": "markdown",
+        }],
         "checks": [{"check_id": "c1", "anchor_id": "A1", "status": "pass", "layer": "L1"}],
         "extractor_version": "1.0",
     }))
@@ -82,6 +86,28 @@ class RoleAwareEvaluator:
 
     def __call__(self, *, role=None, kind="judge", **kw):
         self.calls.append((kind, role, kw))
+        if kind == "evidence_domain":
+            # RC09: ONE batch over every reviewed claim (the replacement for
+            # four shallow judge scorecards). ``judge_minority`` makes the first
+            # claim carry an evidence-backed dissent so the minority path is
+            # still exercised.
+            claims = kw.get("claims") or []
+            out = []
+            for index, claim in enumerate(claims):
+                contradict = self.judge_minority
+                out.append({
+                    "claim_id": claim.get("claim_id"),
+                    "support": "contradicted" if contradict else "supported",
+                    "sufficiency": "sufficient",
+                    "supporting_refs": ["A2"] if contradict else ["A1"],
+                    "counter_refs": [],
+                    "reason": (
+                        "A2 shows the minority position holds"
+                        if contradict else "A1 supports the claim as stated"
+                    ),
+                    "limitations": [],
+                })
+            return {"claims": out}
         if kind == "judge":
             self._judge_index += 1
             if self.judge_minority and self._judge_index == 4:
@@ -103,6 +129,14 @@ class RoleAwareEvaluator:
                     out.extend({**resolution, "dispute_id": dispute_id} for dispute_id in listed)
                 else:
                     out.append(resolution)
+            if not out:
+                # A required chief role still ANSWERS every dispute. The fake's
+                # default is an explicit unresolved verdict, not silence.
+                out = [
+                    {"dispute_id": dispute_id, "resolution": "unresolved",
+                     "reason": "no evidence settles this dispute"}
+                    for dispute_id in listed
+                ]
             return {"resolutions": out}
         raise AssertionError(f"unexpected kind {kind}")
 
@@ -165,13 +199,23 @@ class R08RealReviewTests(unittest.TestCase):
         self.assertEqual(second_dispute["challenges"][0]["counter_evidence_refs"], ["A2"])
 
     def test_no_challenger_adapter_writes_no_fake_challenges(self):
-        # R-T27/R-T29: without a real challenger adapter NO challenge is
-        # fabricated — the dispute says so explicitly.
-        def plain_judge(*, role, candidate_hash, run_dir, baseline, **kw):
+        # R-T27/R-T29 + RC09: without a real challenger adapter NO challenge is
+        # fabricated — and because the two red-team batches are REQUIRED in the
+        # frozen Deep plan, the review is INCOMPLETE rather than silently
+        # "unchallenged".
+        def plain_judge(*, role=None, kind="judge", run_dir=None, **kw):
+            if kind == "evidence_domain":
+                return {"claims": [
+                    {"claim_id": claim.get("claim_id"), "support": "supported",
+                     "sufficiency": "sufficient", "supporting_refs": ["A1"],
+                     "reason": "A1 supports"}
+                    for claim in kw.get("claims") or []
+                ]}
             return {"scores": _scores(5.0), "score_source": "model"}
 
         self.last_report = report = run_deep_review(self.run_dir, judge_evaluator=plain_judge)
-        self.assertTrue(report.completed, report.reason)
+        self.assertTrue(report.incomplete)
+        self.assertIn("challenger", (report.reason or "").lower())
         for dispute in report.disputes:
             self.assertEqual(dispute["challenges"], [])
             self.assertEqual(dispute["challenge_status"], "not_generated")
@@ -202,9 +246,15 @@ class R08RealReviewTests(unittest.TestCase):
         events = [json.loads(l) for l in (self.run_dir / "events.jsonl").read_text().splitlines() if l.strip()]
         kinds = [e["kind"] for e in events]
         self.assertIn("CORRECTION_RECORDED", kinds)
-        judge_calls = [c for c in evaluator.calls if c[0] == "judge"]
-        self.assertTrue(all(c[2]["candidate_hash"] == correction["new_candidate_hash"] for c in judge_calls),
-                        "judges must score the POST-correction candidate")
+        judge_calls = [c for c in evaluator.calls if c[0] == "evidence_domain"]
+        self.assertEqual(len(judge_calls), 1, "ONE Evidence/Domain batch over the corrected snapshot")
+        for call in judge_calls:
+            self.assertEqual(call[2].get("snapshot_sha256"), correction["new_candidate_hash"])
+            self.assertEqual(
+                {claim.get("claim_id") for claim in call[2].get("claims") or []},
+                {claim.get("claim_id") for claim in report.snapshot_v2["claims"]},
+                "the professional batch reviews the POST-correction claim set",
+            )
 
     def test_new_claim_requires_a_new_valid_ref(self):
         # R-T28: a NEW substantive claim needs a NEW valid evidence ref —
@@ -284,19 +334,41 @@ class R08RealReviewTests(unittest.TestCase):
             self.assertIn("verifiable evidence", record["reason"])
 
     def test_without_chief_adapter_arbitration_stays_unresolved(self):
-        def plain_judge(*, role, candidate_hash, run_dir, baseline, **kw):
-            return {"scores": _scores(5.0), "score_source": "model"}
+        class NoChief:
+            supports_challenges = True
 
-        self.last_report = report = run_deep_review(self.run_dir, judge_evaluator=plain_judge)
+            def __call__(self, *, role=None, kind="judge", run_dir=None, **kw):
+                if kind == "challenger":
+                    return {"challenges": []}
+                if kind == "evidence_domain":
+                    return {"claims": [
+                        {"claim_id": claim.get("claim_id"), "support": "supported",
+                         "sufficiency": "sufficient", "supporting_refs": ["A1"],
+                         "reason": "A1 supports"}
+                        for claim in kw.get("claims") or []
+                    ]}
+                raise AssertionError(kind)
+
+        self.last_report = report = run_deep_review(self.run_dir, judge_evaluator=NoChief())
+        self.assertTrue(report.incomplete, "the chief is a required Deep role")
+        self.assertIn("chief", (report.reason or "").lower())
         for record in self._arbitrations().values():
             self.assertEqual(record["resolution"], "unresolved")
 
     def test_every_real_call_is_charged_to_the_ledger(self):
-        # analysis 1 + challengers 2 + correction 1 + judges 4 + chief 1 = 9
+        # RC09 frozen plan: analysis is deterministic (0 AI), two challengers
+        # (2), one correction (1), ONE Evidence/Domain batch (1), one chief (1)
+        # = 5 logical calls. No four-scorecard judge loop.
         evaluator = RoleAwareEvaluator(correction={"action": "none"})
         self.last_report = run_deep_review(self.run_dir, judge_evaluator=evaluator)
         ledger = json.loads((self.run_dir / "budget-ledger.json").read_text())
-        self.assertEqual(ledger["logical_stage_calls"], 9)
+        self.assertEqual(ledger["logical_stage_calls"], 5)
+        kinds = [call[0] for call in evaluator.calls]
+        self.assertEqual(kinds.count("challenger"), 2)
+        self.assertEqual(kinds.count("correction"), 1)
+        self.assertEqual(kinds.count("evidence_domain"), 1)
+        self.assertEqual(kinds.count("chief"), 1)
+        self.assertEqual(kinds.count("judge"), 0, "no duplicate four-judge panel")
 
 
 class ProductionWiringTests(unittest.TestCase):
@@ -405,7 +477,6 @@ class UnusableModelOutputTests(unittest.TestCase):
             "judge": '{"scores": {"accuracy": 5, "completeness": 5, "evidence": 5, "safety": 5, "clarity": 5}, "score_source": "model"}',
             "challenger": '{"challenges": []}',
             "correction": '{"action": "none"}',
-            "chief": '{"resolutions": [{"dispute_id": "*", "resolution": "unresolved", "reason": "no basis"}]}',
         }
         if texts:
             answers.update(texts)
@@ -415,9 +486,30 @@ class UnusableModelOutputTests(unittest.TestCase):
             def judge(self, *, messages, run_dir=None):
                 import json as _json
 
-                kind = _json.loads(messages[0]["content"]).get("kind", "judge")
+                prompt = _json.loads(messages[0]["content"])
+                kind = prompt.get("kind", "judge")
+                if kind == "evidence_domain":
+                    if "evidence_domain" in answers:
+                        text = answers["evidence_domain"]
+                    else:
+                        claims = ((prompt.get("input") or {}).get("claims") or [])
+                        text = _json.dumps({"claims": [
+                            {"claim_id": claim.get("claim_id"), "support": "supported",
+                             "sufficiency": "sufficient", "supporting_refs": ["A1"],
+                             "reason": "A1 supports"}
+                            for claim in claims
+                        ]})
+                elif kind == "chief" and "chief" not in answers:
+                    disputes = ((prompt.get("input") or {}).get("disputes") or [])
+                    text = _json.dumps({"resolutions": [
+                        {"dispute_id": dispute.get("dispute_id"),
+                         "resolution": "unresolved", "reason": "no evidence settles this dispute"}
+                        for dispute in disputes
+                    ]})
+                else:
+                    text = answers.get(kind, default)
                 class E:
-                    final_message = answers.get(kind, default)
+                    final_message = text
                     status = "SUCCESS"
                     usage = {}
                 return E()
@@ -431,14 +523,15 @@ class UnusableModelOutputTests(unittest.TestCase):
         return out
 
     def test_non_json_judge_output_is_incomplete_not_a_crash(self):
-        # I1: before the fix judge_review raised ValueError OUTSIDE the try and
-        # the whole run went FAILED with the reason lost.
-        report = run_deep_review(self.run_dir, judge_evaluator=self._evaluator(texts={"judge": "I cannot answer in JSON"}))
+        # I1/RC09: the professional Evidence/Domain batch is the only scoring
+        # role left. Non-JSON output is a FAILED role -> INCOMPLETE, never a
+        # crash and never a scored record.
+        report = run_deep_review(self.run_dir, judge_evaluator=self._evaluator(texts={"evidence_domain": "I cannot answer in JSON"}))
         self.assertFalse(report.completed)
         self.assertTrue(report.incomplete)
         self.assertIn("unusable", (report.reason or "").lower())
         self.assertTrue(all(j.get("scores") is None for j in self._judge_files()),
-                        "a judge never carries scores from an unusable answer")
+                        "an unusable answer never turns into scores")
 
     def test_unparseable_challenger_is_incomplete_not_no_challenge(self):
         # I2: unparseable challenger text was recorded as "challenger raised no
@@ -479,7 +572,7 @@ class UnusableModelOutputTests(unittest.TestCase):
             "action_bogus": {"correction": '{"action": "bogus"}'},
             "action_null": {"correction": '{"action": null}'},
             "resolutions_null": {"chief": '{"resolutions": null}'},
-            "scores_null": {"judge": '{"scores": null}'},
+            "evidence_domain_claims_null": {"evidence_domain": '{"claims": null}'},
         }
         for name, texts in cases.items():
             with self.subTest(case=name):
@@ -505,17 +598,27 @@ class UnusableModelOutputTests(unittest.TestCase):
             self.assertIn("failed", record["reason"].lower())
 
     def test_judge_evidence_refs_are_verified_against_anchors(self):
-        # M6: judge refs get the same verification as challenger/chief refs.
-        def judge(*, role, candidate_hash, run_dir, baseline, **kw):
-            return {"scores": _scores(6.0), "score_source": "model",
-                    "evidence_refs": ["A2", "GHOST"], "rationale": "A2"}
+        # M6: professional refs get the same verification as challenger/chief
+        # refs. A resolvable anchor is kept; an unknown one is recorded as
+        # rejected, never used as evidence.
+        def ed(*, kind="evidence_domain", run_dir=None, **kw):
+            claims = kw.get("claims") or []
+            return {"claims": [
+                {"claim_id": claim.get("claim_id"), "support": "supported",
+                 "sufficiency": "sufficient",
+                 "supporting_refs": ["A2", "GHOST"], "reason": "A2 supports"}
+                for claim in claims
+            ]}
 
-        run_deep_review(self.run_dir, judge_evaluator=judge)
+        report = run_deep_review(self.run_dir, judge_evaluator=ed)
         reviews = self._judge_files()
         self.assertTrue(reviews)
+        self.assertEqual({review["role"] for review in reviews}, {"evidence_domain"})
         for review in reviews:
             self.assertEqual(review["evidence_refs"], ["A2"])
-            self.assertEqual(review["unverified_refs"], ["GHOST"])
+            self.assertNotIn("GHOST", review["evidence_refs"])
+        for verdict in report.evidence_domain["claims"].values():
+            self.assertEqual(verdict["rejected_refs"], ["GHOST"])
 
 
 class PersistenceTests(unittest.TestCase):

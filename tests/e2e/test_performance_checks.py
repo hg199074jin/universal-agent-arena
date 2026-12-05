@@ -115,7 +115,7 @@ class PerformanceChecks(unittest.TestCase):
             units, facts_by_run=facts, trials=trials, families=families,
         )
         elapsed = time.monotonic() - started
-        self.assertEqual(aggregation.METRIC_DEFINITION_VERSION, "1.2")
+        self.assertEqual(aggregation.METRIC_DEFINITION_VERSION, "1.3")
         self.assertGreaterEqual(len(profiles), 4)
         self.assertGreaterEqual(len(leaderboard), 4)
         self.assertGreaterEqual(len(trends["buckets"]), 1)

@@ -65,6 +65,18 @@ class Session:
     scoped_readonly: bool = False
     created_at: float = field(default_factory=time.time)
 
+    @property
+    def mode(self) -> str:
+        """Explicit capability: never inferred from ``run_ids`` truthiness."""
+        return "SCOPED_READ_ONLY" if self.scoped_readonly else "FULL_OPERATOR"
+
+    @property
+    def namespace(self) -> str:
+        """Non-secret, stable idempotency namespace (never the bearer token)."""
+        return hashlib.sha256(
+            f"{self.instance_id}:{self.session_token}".encode("utf-8")
+        ).hexdigest()[:32]
+
     def is_valid(self) -> bool:
         return time.time() - self.created_at < SESSION_TTL_SECONDS
 

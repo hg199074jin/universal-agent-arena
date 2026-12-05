@@ -83,14 +83,22 @@ def export_delivery(
     # 10 §5: only a READY version whose written artifacts still hash to the
     # recorded values may be exported. A DRAFT or a tampered/superseded version
     # is refused instead of being rendered as if it were deliverable.
-    record_path = source_root / f"{delivery_id}-v{version}.json"
-    if not record_path.is_file():
-        raise ExportError("export refused: delivery version has no state record")
+    # RC03: the effective state is derived from the frozen events, not from a
+    # mutable file and a marker glob. A superseded/tampered version is refused.
+    from .version import DeliveryError, RunContext, delivery_version_record
+
+    run_dir = source_root.parent if source_root.name == "deliveries" else source_root
     try:
-        version_record = json.loads(record_path.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
-        raise ExportError(f"export refused: delivery version record unreadable: {exc}") from exc
-    if (source_root / f"{delivery_id}-v{version}-superseded.json").exists():
+        context = RunContext(run_dir)
+        context.deliveries_dir = source_root
+        version_record = delivery_version_record(
+            context, delivery_id=delivery_id, version=version
+        )
+    except DeliveryError as exc:
+        raise ExportError(f"export refused: {exc}") from exc
+    if version_record is None:
+        raise ExportError("export refused: delivery version has no state record")
+    if version_record.get("state") == "SUPERSEDED":
         raise ExportError("export refused: delivery version is superseded")
     if version_record.get("state") != "READY":
         raise ExportError(

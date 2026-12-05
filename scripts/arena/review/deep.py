@@ -37,7 +37,7 @@ DEEP_STAGES = (
     "challenges",
     "recheck",
     "correction",
-    "judges_arbitration",
+    "evidence_domain_arbitration",
     "blind_synthesis",
 )
 
@@ -55,6 +55,7 @@ class DeepReport:
     correction: dict = field(default_factory=dict)
     correction_rejected_first: str | None = None
     judges: list[dict] = field(default_factory=list)
+    evidence_domain: dict = field(default_factory=dict)
     completed: bool = False
     incomplete: bool = False
     reason: str | None = None
@@ -142,6 +143,17 @@ def run_deep_review(
     # on every stage reads the SNAPSHOT, never the raw workers/ glob (10-core-
     # contracts §4: build_evidence_context must not fall back to the workers).
     # The snapshot binds the baseline/input/rubric hashes it was reviewed under.
+    if not report.baseline.get("complete"):
+        # RC08/RC09: a verdict grounded on a baseline that established nothing
+        # (no frozen input/coverage) is not a review. Freeze refuses it too;
+        # stop before any role call so no budget is spent on unusable ground.
+        report.incomplete = True
+        report.reason = (
+            "baseline is not complete: "
+            + str(report.baseline.get("content_status") or "unknown")
+            + " - Deep review cannot proceed"
+        )
+        return report
     from .claims import ClaimSnapshotError, load_snapshot, snapshot_v1
 
     try:
@@ -154,10 +166,9 @@ def run_deep_review(
     positions = _analysis_positions(v1.get("claims") or [])
     candidates = [{"position": position} for position in positions]
 
-    # Stage 1 is charged BEFORE any other real call (M9: one guarded charge in
-    # true stage order — never an unguarded record that can raise mid-chain).
-    if not _charge_or_stop(run_dir, report, ledger, stage="the analysis stage"):
-        return report
+    # RC09: analysis is a DETERMINISTIC projection of the frozen snapshot
+    # (claim statements -> dispute positions). It is not an AI role and must
+    # not consume a logical call.
 
     # Stage 4-6: Top-K disputes + two INDEPENDENT single-round challengers.
     # R08 (R-T27): each challenger makes ONE real batch request over Top-K
@@ -196,98 +207,246 @@ def run_deep_review(
     reviewed = v2 or v1
     corrected_hash = reviewed["snapshot_sha256"]
 
-    # Stage 8: judges score the post-correction snapshot (the ONLY
-    # JudgeReview producer); then disputes are arbitrated. The budget is
-    # checked BEFORE each judge call: exhaustion stops the stage and emits
-    # REVIEW_BUDGET_REACHED — it never raises mid-stage.
-    from .panel import select_panel
-
-    # R04: scores come ONLY from a real evaluator (production adapter or an
-    # explicitly injected test double). Without one the chain is INCOMPLETE —
-    # scores are never derived from judge order or fabricated.
-    if judge_evaluator is None:
-        report.incomplete = True
-        report.reason = "no real judge adapter configured - Deep review incomplete (scores are never fabricated)"
-        return report
-    judged_claims = reviewed.get("claims") or []
-    for role in select_panel({"judges": 4}, roles=roles):
-        if report.incomplete:
-            break  # an earlier real role failed/exhausted: no further calls
-        if ledger.budget_reached("logical_stage_calls") or ledger.wall_reached():
-            _emit_budget_reached(run_dir, ledger)
-            report.incomplete = True
-            report.reason = "budget reached before all judges scored"
-            break
-        try:
-            ledger.record(logical_stage_calls=1)
-        except BudgetError:
-            _emit_budget_reached(run_dir, ledger)
-            report.incomplete = True
-            report.reason = "budget reached before all judges scored"
-            break
-        try:
-            outcome = judge_evaluator(
-                role=role,
-                candidate_hash=corrected_hash,
-                run_dir=run_dir,
-                baseline=report.baseline,
-                # F-R04: the judge reads the SNAPSHOT it must review — never a
-                # fresh workers/ glob — and the hash it was told to review.
-                snapshot_id=reviewed.get("snapshot_id"),
-                snapshot_sha256=corrected_hash,
-                claims=judged_claims,
-                rubric_hash=report.baseline.get("rubric_hash"),
-            ) or {}
-        except Exception as exc:
-            # A failed adapter call — or an unusable model answer (I1) — is a
-            # MISSING judge, never a zero: the panel stops here and the review
-            # is INCOMPLETE with the real reason.
-            report.incomplete = True
-            report.reason = f"judge adapter produced no usable output: {str(exc)[:200]}"
-            break
-        # M6: judge refs get the same verification as challenger/chief refs;
-        # M7: the rubric the judge scored against is bound into the review.
-        cited = [r for r in (outcome.get("evidence_refs") or []) if r in anchors]
-        unverified = [r for r in (outcome.get("evidence_refs") or []) if r not in anchors]
-        try:
-            review = judge_review(
-                run_dir,
-                role=role,
-                order_seed=len(report.judges) + 1,
-                # F19: ONE candidate identity. The reviewed snapshot hash IS the
-                # candidate hash; passing it under a second name let a record be
-                # bound to two candidates at once.
-                candidate_hash=corrected_hash,
-                scores=outcome.get("scores") or None,
-                score_source=outcome.get("score_source"),
-                rubric_hash=report.baseline.get("rubric_hash"),
-                rubric=_rubric,
-                evidence_refs=cited,
-                rationale=outcome.get("rationale"),
-                veto=bool(outcome.get("veto", False)),
-                unverified_refs=unverified,
-            )
-        except ScoreError as exc:
-            # S08: an illegal score set is a MISSING judge, not a low score.
-            report.incomplete = True
-            report.reason = f"judge produced an illegal score set: {exc}"
-            break
-        report.judges.append(review)
+    # Stage 8 (RC09): ONE Evidence/Domain evaluation of the post-correction
+    # snapshot. The old chain ran Standard's AI evaluation and then FOUR more
+    # judge calls; with four workers that exceeded the frozen 11/12 plan and
+    # double-charged the same duty. The four fixed panel duties are now:
+    # rule = deterministic (Standard stage), red_team = the two challengers,
+    # evidence_domain = this ONE batch, chief = arbitration below.
+    _evidence_domain_stage(
+        run_dir, report, ledger, judge_evaluator, reviewed, _rubric,
+        anchors=anchors,
+    )
     # Stage 8b: Chief arbitration (R-T26). The verdict is the chief's
     # EVIDENCE-BACKED call — never a tally of judge votes. An evidence-backed
     # minority opinion is preserved on the dispute; a "decided" verdict
     # without verifiable anchors is forced to unresolved (never fabricated).
+    # Even an incomplete panel records honest unresolved arbitrations, so a
+    # later reader can see WHAT was left undecided (and why).
     _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors, snapshot=reviewed)
 
-    # Stage 9: blind synthesis (anonymous projection only).
-    scored = [j for j in report.judges if j.get("scores") is not None]
-    if not report.incomplete and len(scored) < len(report.judges):
-        report.incomplete = True
-        report.reason = "judge review missing scores from a real source"
+    # Stage 9: blind synthesis (anonymous projection only; deterministic).
     report.completed = not report.incomplete
     report.incomplete = not report.completed
-    report.reason = None if report.completed else (report.reason or "budget reached before judges completed")
+    report.reason = None if report.completed else (report.reason or "Deep review incomplete")
     return report
+
+
+def _evidence_domain_stage(
+    run_dir: Path,
+    report: DeepReport,
+    ledger: BudgetLedger,
+    judge_evaluator: Any,
+    snapshot: dict,
+    rubric: dict,
+    *,
+    anchors: set[str],
+) -> dict:
+    """The ONE professional Evidence/Domain pass over the reviewed snapshot.
+
+    Every claim is answered exactly once in a single batch request; supporting
+    and counter refs are verified against the frozen anchor set. The result is
+    bound to the snapshot id + content hash (never to a worker glob) and
+    persisted as a JudgeReview plus an L3/L4 verdict record. An adapter that is
+    absent, unusable, or covers only some claims leaves Deep INCOMPLETE —
+    missing professional judgement is never replaced by four shallow scores.
+    """
+    claims = snapshot.get("claims") or []
+    required = [claim["claim_id"] for claim in claims if claim.get("statement")]
+    # The evaluator prompt uses the ``refs`` spelling (the Standard Review
+    # shape). ClaimSnapshot stores ``evidence_refs``; translate so the model
+    # receives the SAME citations the claim actually carries instead of an
+    # empty ref list that would make every "supported" verdict look unsupported.
+    claims_payload: list[dict] = []
+    for claim in claims:
+        refs: list[dict] = []
+        for ref in claim.get("evidence_refs") or []:
+            if isinstance(ref, str):
+                refs.append({"anchor_id": ref})
+            elif isinstance(ref, dict) and isinstance(ref.get("anchor_id"), str):
+                entry = {"anchor_id": ref["anchor_id"]}
+                if isinstance(ref.get("excerpt_or_value"), str):
+                    entry["excerpt_or_value"] = ref["excerpt_or_value"]
+                refs.append(entry)
+        claims_payload.append({**claim, "refs": refs})
+    report.evidence_domain = {
+        "claims_required": required,
+        "claims_answered": [],
+        "claims": {},
+        "refused_claims": [],
+        "uncovered_claims": [],
+        "evaluator_source": "none",
+        "snapshot_sha256": snapshot.get("snapshot_sha256"),
+    }
+    if judge_evaluator is None:
+        report.incomplete = True
+        report.reason = (
+            "no real Evidence/Domain evaluator configured - Deep review incomplete "
+            "(professional support is never fabricated)"
+        )
+        return report.evidence_domain
+    if not _charge_or_stop(run_dir, report, ledger, stage="the Evidence/Domain evaluation"):
+        return report.evidence_domain
+    try:
+        outcome = judge_evaluator(
+            kind="evidence_domain",
+            role="evidence_domain",
+            run_dir=run_dir,
+            rubric=rubric,
+            rubric_hash=(report.baseline or {}).get("rubric_hash"),
+            claims=claims_payload,
+            baseline=report.baseline,
+            snapshot_id=snapshot.get("snapshot_id"),
+            snapshot_sha256=snapshot.get("snapshot_sha256"),
+        ) or {}
+    except Exception as exc:
+        report.incomplete = True
+        report.reason = f"Evidence/Domain evaluator produced no usable output: {str(exc)[:200]}"
+        return report.evidence_domain
+    from .evidence import _validate_ai_claims
+
+    anchors_doc = _anchors_doc(run_dir)
+    try:
+        validated = _validate_ai_claims(outcome, required, anchors_doc)
+    except Exception as exc:
+        report.incomplete = True
+        report.reason = f"Evidence/Domain answer was unusable: {str(exc)[:200]}"
+        return report.evidence_domain
+    answered = validated["claims"]
+    uncovered = [claim_id for claim_id in required if claim_id not in answered]
+    if validated["refused"] and not answered:
+        # The evaluator answered, but every entry was schema-invalid (bad enum,
+        # missing reason, wrong type). That is an UNUSABLE professional answer,
+        # not a legitimate "no claim reviewed" result.
+        report.incomplete = True
+        first = validated["refused"][0]
+        report.reason = (
+            "Evidence/Domain answer was unusable: "
+            + str(first.get("reason") or "invalid claim verdict")
+        )
+        return report.evidence_domain
+    report.evidence_domain.update({
+        "claims_answered": sorted(answered),
+        "claims": answered,
+        "refused_claims": validated["refused"],
+        "uncovered_claims": uncovered,
+        "evaluator_source": "http_api" if getattr(judge_evaluator, "adapter", None) is not None else "injected",
+    })
+    if uncovered:
+        report.incomplete = True
+        report.reason = (
+            f"Evidence/Domain did not answer {len(uncovered)} required claim(s): "
+            + ", ".join(uncovered[:10])
+        )
+    cited: list[str] = []
+    for verdict in answered.values():
+        for ref in (verdict.get("supporting_refs") or []) + (verdict.get("counter_refs") or []):
+            if ref in anchors and ref not in cited:
+                cited.append(ref)
+    try:
+        review = judge_review(
+            run_dir,
+            role="evidence_domain",
+            order_seed=1,
+            candidate_hash=snapshot["snapshot_sha256"],
+            scores=None,
+            score_source=None,
+            rubric_hash=(report.baseline or {}).get("rubric_hash"),
+            rubric=rubric,
+            evidence_refs=cited,
+            rationale="single Evidence/Domain batch over the reviewed ClaimSnapshot",
+            veto=False,
+        )
+        report.judges.append(review)
+    except Exception as exc:
+        report.incomplete = True
+        report.reason = f"Evidence/Domain review could not be recorded: {str(exc)[:200]}"
+    _persist_evidence_domain(run_dir, report, snapshot, answered)
+    _record_deep_support(run_dir, report, snapshot, answered)
+    return report.evidence_domain
+
+
+def _record_deep_support(
+    run_dir: Path, report: DeepReport, snapshot: dict, answered: dict[str, dict]
+) -> None:
+    """Publish the immutable L3/L4 record for every claim in the reviewed snapshot."""
+    from .support import SupportError, evaluate_support, record_support
+
+    try:
+        summary_doc = json.loads((Path(run_dir) / "evidence" / "manifest-summary.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        summary_doc = {}
+    files = [
+        item for item in (summary_doc.get("files") or []) if isinstance(item, dict)
+    ] if isinstance(summary_doc, dict) else []
+    anchors_doc = _anchors_doc(run_dir)
+    rubric_hash = (report.baseline or {}).get("rubric_hash")
+    for claim in snapshot.get("claims") or []:
+        claim_id = claim.get("claim_id")
+        if not isinstance(claim_id, str):
+            continue
+        outcome = evaluate_support(
+            claim, anchors_doc, files,
+            evaluator_verdict=answered.get(claim_id),
+        )
+        try:
+            record_support(
+                run_dir,
+                claim=claim,
+                snapshot_sha256=str(snapshot.get("snapshot_sha256") or ""),
+                support_status=outcome["support_status"],
+                sufficiency_status=outcome["sufficiency_status"],
+                reason=outcome["reason"],
+                supporting_refs=outcome["supporting_refs"],
+                counter_refs=outcome["counter_refs"],
+                checks=outcome["checks"],
+                rubric_hash=rubric_hash,
+                evaluator_source=report.evidence_domain.get("evaluator_source") or "evidence_domain",
+            )
+        except SupportError as exc:
+            report.incomplete = True
+            report.reason = f"L3/L4 support record could not be published: {exc}"
+            return
+
+
+def _anchors_doc(run_dir: Path) -> dict:
+    try:
+        anchors = json.loads((Path(run_dir) / "evidence" / "anchors.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return anchors if isinstance(anchors, dict) else {}
+
+
+def _persist_evidence_domain(run_dir: Path, report: DeepReport, snapshot: dict,
+                             answered: dict[str, dict]) -> None:
+    """Persist the per-claim L3/L4 verdicts bound to the reviewed snapshot."""
+    payload = {
+        "snapshot_id": snapshot.get("snapshot_id"),
+        "snapshot_sha256": snapshot.get("snapshot_sha256"),
+        "claims": [
+            {
+                "claim_id": claim.get("claim_id"),
+                "snapshot_sha256": snapshot.get("snapshot_sha256"),
+                "support_status": (answered.get(claim.get("claim_id")) or {}).get("support"),
+                "sufficiency_status": (answered.get(claim.get("claim_id")) or {}).get("sufficiency"),
+                "supporting_refs": (answered.get(claim.get("claim_id")) or {}).get("supporting_refs") or [],
+                "counter_refs": (answered.get(claim.get("claim_id")) or {}).get("counter_refs") or [],
+                "reason": (answered.get(claim.get("claim_id")) or {}).get("reason"),
+                "limitations": (answered.get(claim.get("claim_id")) or {}).get("limitations") or [],
+                "evaluator_source": report.evidence_domain.get("evaluator_source"),
+            }
+            for claim in (snapshot.get("claims") or [])
+        ],
+    }
+    payload["record_hash"] = _record_hash(payload)
+    try:
+        _write_record(Path(run_dir) / "review" / "l3l4" / "evidence-domain.json", payload)
+    except OSError as exc:
+        report.incomplete = True
+        report.reason = (
+            f"Evidence/Domain verdict record could not be persisted ({exc.__class__.__name__})"
+            " - Deep review incomplete"
+        )
 
 
 def _emit_budget_reached(run_dir: Path, ledger: BudgetLedger) -> None:
@@ -476,6 +635,15 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, bas
         dispute["challenge_reason"] = "no real challenger adapter - challenges are never fabricated"
     evaluator = judge_evaluator if getattr(judge_evaluator, "supports_challenges", False) else None
     if evaluator is None or not report.disputes:
+        if report.disputes and evaluator is None:
+            # RC09: the two red-team challenges are a REQUIRED role in the
+            # frozen Deep plan. Their absence is a missing duty, not a
+            # legitimate "nothing challenged" result.
+            report.incomplete = True
+            report.reason = (
+                "no real challenger adapter configured - Deep review incomplete "
+                "(challenges are never fabricated)"
+            )
         _persist_challenge_records(run_dir, report)
         return
     snapshot_id = snapshot.get("snapshot_id")
@@ -488,6 +656,7 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, bas
         try:
             outcome = evaluator(
                 kind="challenger",
+                role=challenger_id,
                 challenger_id=challenger_id,
                 positions=list(positions),
                 candidate_hash=snapshot_sha256,
@@ -550,6 +719,13 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, bas
             # M4: one challenger ran, the other did not — never "generated".
             dispute["challenge_status"] = "partial"
             dispute["challenge_reason"] = report.reason or "only one challenger produced output"
+    if len(batches) != 2 and not report.incomplete:
+        # RC09: both challengers are required by the frozen plan.
+        report.incomplete = True
+        report.reason = (
+            f"only {len(batches)} of 2 required challengers produced output - "
+            "Deep review incomplete"
+        )
     _persist_challenge_records(run_dir, report)
 
 
@@ -653,6 +829,7 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
     try:
         outcome = evaluator(
             kind="correction",
+            role="correction",
             positions=positions,
             candidate_hash=snapshot.get("snapshot_sha256"),
             snapshot_id=snapshot.get("snapshot_id"),
@@ -959,28 +1136,42 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors, *, sn
     """
     judges_anon = [
         {
-            "scores": judge.get("scores"),
-            "evidence_refs": list(judge.get("evidence_refs") or []),
-            "rationale": judge.get("rationale"),
+            "claim_id": claim_id,
+            "support": verdict.get("support"),
+            "sufficiency": verdict.get("sufficiency"),
+            "evidence_refs": list(
+                (verdict.get("supporting_refs") or []) + (verdict.get("counter_refs") or [])
+            ),
+            "rationale": verdict.get("reason"),
+            "limitations": list(verdict.get("limitations") or []),
         }
-        for judge in report.judges
+        for claim_id, verdict in sorted((report.evidence_domain.get("claims") or {}).items())
     ]
-    tally: dict[str, int] = {}
-    for judge in judges_anon:
-        key = json.dumps(judge["scores"], sort_keys=True)
-        tally[key] = tally.get(key, 0) + 1
-    minority = [
-        judge for judge in judges_anon
-        if judge["evidence_refs"] and any(ref in anchors for ref in judge["evidence_refs"])
-        and tally.get(json.dumps(judge["scores"], sort_keys=True), 0) * 2 <= len(judges_anon)
-    ]
+    by_claim = {entry["claim_id"]: entry for entry in judges_anon}
     for dispute in report.disputes:
-        dispute["minority_opinions"] = list(minority)
+        entries = [
+            by_claim[claim_id]
+            for claim_id in _claim_ids_for_positions(snapshot, dispute.get("positions") or [])
+            if claim_id in by_claim
+        ]
+        dispute["claim_verdicts"] = entries
+        # Preserve every evidence-backed dissent: a professional verdict that
+        # contradicts/insufficiently supports the claim is a recorded minority
+        # view, not a vote that can override the chief.
+        dispute["minority_opinions"] = [
+            entry for entry in entries
+            if entry["support"] in {"contradicted", "insufficient"} and entry["evidence_refs"]
+        ]
     evaluator = judge_evaluator if getattr(judge_evaluator, "supports_chief", False) else None
     decisions: dict[str, dict] = {}
     skip_reason = None
     if evaluator is None:
         skip_reason = "no real chief adjudication available - unresolved (never fabricated)"
+        # RC09: the chief is a required Deep role. Without it the disputes have
+        # no authority to decide them, so the review cannot be complete. Keep an
+        # earlier role failure as the primary reason (it is the root cause).
+        report.incomplete = True
+        report.reason = report.reason or "no real chief adapter configured - Deep review incomplete"
     elif not report.disputes:
         skip_reason = None
     elif report.incomplete:
@@ -993,9 +1184,11 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors, *, sn
             try:
                 outcome = evaluator(
                     kind="chief",
+                    role="chief",
                     disputes=[
                         {"dispute_id": d["dispute_id"], "positions": d["positions"],
-                         "challenges": d.get("challenges") or []}
+                         "challenges": d.get("challenges") or [],
+                         "claim_verdicts": d.get("claim_verdicts") or []}
                         for d in report.disputes
                     ],
                     judges=judges_anon,
@@ -1016,6 +1209,18 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors, *, sn
                 for decision in outcome.get("resolutions") or []:
                     if isinstance(decision, dict) and isinstance(decision.get("dispute_id"), str):
                         decisions[decision["dispute_id"]] = decision
+                missing = [
+                    dispute["dispute_id"] for dispute in report.disputes
+                    if dispute["dispute_id"] not in decisions
+                ]
+                if missing:
+                    # 10 §4: a catch-all / partial answer cannot stand in for the
+                    # disputes the chief never answered.
+                    report.incomplete = True
+                    report.reason = (
+                        f"chief did not decide {len(missing)} dispute(s): "
+                        + ", ".join(missing[:10])
+                    )
     for dispute in report.disputes:
         # 10 §4 "禁 wildcard": every dispute needs its OWN verdict. A single
         # catch-all answer would let one resolution silently decide unrelated

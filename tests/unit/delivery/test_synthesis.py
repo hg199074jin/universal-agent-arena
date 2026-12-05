@@ -7,6 +7,9 @@ from pathlib import Path
 from arena.delivery.synthesis import build_delivery
 from arena.delivery.validation import validate_delivery
 from arena.delivery.version import RunContext, create_decision
+from arena.review.claims import snapshot_v1
+from arena.review.rubric import build_rubric
+from arena.review.support import record_support
 
 
 class SynthesisTests(unittest.TestCase):
@@ -44,12 +47,41 @@ class SynthesisTests(unittest.TestCase):
         self.judge.mkdir()
         (self.judge / "verdict.md").write_text("# Verdict\n")
         (self.judge / "scorecard.json").write_text(json.dumps({"winner_slot": "A", "accuracy": 90}))
-
     def tearDown(self):
         self.tmp.cleanup()
 
+    def _deliver(self, **kwargs):
+        """Record test-only L3/L4 support for the snapshot delivery will read.
+
+        These tests exercise synthesis mechanics, not professional judgement.
+        The fixture is created lazily so tests that add a second candidate
+        before delivering still snapshot the full frozen worker set.
+        """
+        from arena.review.claims import latest_snapshot
+
+        snapshot = latest_snapshot(self.run_dir) or snapshot_v1(
+            self.run_dir, rubric=build_rubric("Document")
+        )
+        for claim in snapshot["claims"]:
+            record_support(
+                self.run_dir,
+                claim=claim,
+                snapshot_sha256=snapshot["snapshot_sha256"],
+                support_status="supported",
+                sufficiency_status="sufficient",
+                reason="explicit test fixture support",
+                supporting_refs=[
+                    ref.get("anchor_id") for ref in claim.get("evidence_refs") or []
+                    if isinstance(ref, dict) and ref.get("anchor_id")
+                ],
+                checks=[],
+                rubric_hash=claim.get("rubric_hash"),
+                evaluator_source="test_fixture",
+            )
+        return build_delivery(self.context, **kwargs)
+
     def test_only_decided_claims_are_delivered(self):
-        delivery = build_delivery(self.context, delivery_id="d1", delivery_strategy="winner")
+        delivery = self._deliver(delivery_id="d1", delivery_strategy="winner")
         statuses = {claim["claim_id"]: claim["status"] for claim in delivery["claims"]}
         # F17: the canonical identity is "<slot>:<legacy_id>". The operator's
         # decision on "c1" is mapped onto it (the legacy id is unambiguous
@@ -74,7 +106,7 @@ class SynthesisTests(unittest.TestCase):
             ]}))
         (self.run_dir / "progress-map.json").write_text(json.dumps({"A": "claude", "B": "w2"}))
 
-        delivery = build_delivery(self.context, delivery_id="d6", delivery_strategy="fusion")
+        delivery = self._deliver(delivery_id="d6", delivery_strategy="fusion")
 
         # Neither A:c1 nor B:c1 may receive the decision by guesswork.
         by_id = {claim["claim_id"]: claim for claim in delivery["claims"]}
@@ -85,7 +117,7 @@ class SynthesisTests(unittest.TestCase):
         self.assertIn("c1", unresolved, "the ambiguous decision must stay visibly unmatched")
 
     def test_md_and_json_are_consistent(self):
-        delivery = build_delivery(self.context, delivery_id="d2", delivery_strategy="fusion")
+        delivery = self._deliver(delivery_id="d2", delivery_strategy="fusion")
         delivery_dir = self.run_dir / "deliveries" / "d2"
         md = (delivery_dir / "v1.md").read_text()
         doc = json.loads((delivery_dir / "v1.json").read_text())
@@ -95,13 +127,13 @@ class SynthesisTests(unittest.TestCase):
         self.assertEqual(doc["version"], 1)
 
     def test_validation_reports_unresolved_without_blocking(self):
-        delivery = build_delivery(self.context, delivery_id="d3")
+        delivery = self._deliver(delivery_id="d3")
         result = validate_delivery(self.context, delivery)
         self.assertTrue(result["valid"])
         self.assertEqual(result["unresolved"], ["A:c3"])
 
     def test_validation_rejects_included_claim_without_decision(self):
-        delivery = build_delivery(self.context, delivery_id="d4")
+        delivery = self._deliver(delivery_id="d4")
         delivery["claims"][0]["decision"] = {}
         result = validate_delivery(self.context, delivery)
         self.assertFalse(result["valid"])
@@ -109,7 +141,7 @@ class SynthesisTests(unittest.TestCase):
 
     def test_blind_compromised_is_recorded_not_blocking(self):
         (self.run_dir / "manifest.json").write_text(json.dumps({"blind_compromised": True}))
-        delivery = build_delivery(self.context, delivery_id="d5")
+        delivery = self._deliver(delivery_id="d5")
         self.assertTrue(delivery["blind_compromised"])
         self.assertTrue(delivery["anonymous_projection"])
 
@@ -146,14 +178,10 @@ class SynthesisTests(unittest.TestCase):
         rewritten["snapshot_sha256"] = hashlib.sha256(canonical.encode()).hexdigest()
         path.write_text(json.dumps(rewritten, ensure_ascii=False, indent=2, sort_keys=True) + "\n")
 
-        delivery = build_delivery(self.context, delivery_id="d-bound")
-        self.assertNotIn(
-            target,
-            [claim["claim_id"] for claim in delivery["body_claims"]],
-            "a decision made against a different snapshot delivered the current content",
-        )
-        log = {entry["claim_id"]: entry for entry in delivery["review_log"]}
-        self.assertIn("re-decision is required", log[target]["note"])
+        # RC03: the rewritten snapshot no longer matches its frozen event, so
+        # the stronger outcome is a refusal to deliver from unproven content.
+        with self.assertRaises(RuntimeError):
+            self._deliver(delivery_id="d-bound")
 
     def test_a_chief_rejection_retires_the_claim_from_the_body(self):
         """F8: a chief `rejected` verdict was never consumed by synthesis.
@@ -176,7 +204,7 @@ class SynthesisTests(unittest.TestCase):
             claim_ids=[target],
             snapshot_sha256=snapshot["snapshot_sha256"],
         )
-        delivery = build_delivery(self.context, delivery_id="d-retire")
+        delivery = self._deliver(delivery_id="d-retire")
         self.assertNotIn(
             target,
             [claim["claim_id"] for claim in delivery["body_claims"]],

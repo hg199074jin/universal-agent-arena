@@ -119,10 +119,12 @@ class _Base(unittest.TestCase):
         )
         return run_dir
 
-    def _confirm_point(self, *, run_id, candidate, point_id, trial="", track=""):
+    def _confirm_point(self, *, run_id, candidate, point_id, trial="", track="",
+                       case_id="case-a", track_version=None):
         mapping = propose_mapping(
             self.root, track_ref=track, trial=trial, run_id=run_id,
             candidate=candidate, point_id=point_id, oracle_version="v1",
+            case_id=case_id, track_version=track_version,
         )
         return confirm_mapping(
             self.root, mapping_id=mapping["mapping_id"], reviewer="human",
@@ -284,7 +286,7 @@ class CohortIsolationInProfilesTests(_Base):
         )
         self._confirm_point(
             track="t1", trial=trial["trial_id"], run_id="run-trial",
-            candidate="claude", point_id=point,
+            candidate="claude", point_id=point, track_version="1.0",
         )
         self._complete_track(
             track_id="t1", track_version="1.0", trial_id=trial["trial_id"],
@@ -331,7 +333,7 @@ class CohortIsolationInProfilesTests(_Base):
         )
         self._confirm_point(
             track="t1", trial=trial["trial_id"], run_id="run-trial",
-            candidate="claude", point_id=point,
+            candidate="claude", point_id=point, track_version="1.0",
         )
         self._complete_track(
             track_id="t1", track_version="1.0", trial_id=trial["trial_id"],
@@ -512,7 +514,7 @@ class ReportParityTests(_Base):
         self.assertEqual(len(metrics["profiles"]), len(evaluation["profiles"]))
         self.assertEqual(metrics["profiles"][0]["tp"], evaluation["profiles"][0]["tp"])
         self.assertEqual(metrics["trends"], evaluation["trends"])
-        self.assertEqual(report["metric_definition_version"], "1.2")
+        self.assertEqual(report["metric_definition_version"], "1.3")
 
     def test_sanitization_masks_the_human_actor_only(self):
         report = export_report(self.root, cohort="production")
@@ -530,7 +532,7 @@ class ReportParityTests(_Base):
                       "metrics": {"quality": {"tp": 99}}})
         report = export_report(self.root, cohort="production")
 
-        self.assertEqual(report["metric_definition_version"], "1.2")
+        self.assertEqual(report["metric_definition_version"], "1.3")
         archived = list((path.parent / "archive").glob("report-production-1.1-*.json"))
         self.assertEqual(len(archived), 1, "the 1.1 report was silently overwritten")
         self.assertEqual(json.loads(archived[0].read_text())["metric_definition_version"], "1.1")
@@ -548,7 +550,7 @@ class ReportParityTests(_Base):
         self.assertEqual(proc.returncode, 0, proc.stderr)
         summary = json.loads(proc.stdout)
         self.assertEqual(summary["tp"], 1)
-        self.assertEqual(summary["metric_definition_version"], "1.2")
+        self.assertEqual(summary["metric_definition_version"], "1.3")
         self.assertTrue((self.root / "benchmark" / "reports" / "report-production.json").is_file())
 
 
@@ -556,7 +558,8 @@ class TombstoneInvalidationTests(_Base):
     def test_a_tombstoned_point_is_invalidated_not_a_false_positive(self):
         point = self._golden_case(case_id="case-t")
         self._register_run("run-a", workers={"claude": self._worker()})
-        self._confirm_point(run_id="run-a", candidate="claude", point_id=point)
+        self._confirm_point(run_id="run-a", candidate="claude", point_id=point,
+                            case_id="case-t")
         self._complete(run_id="run-a", candidate="claude", case_id="case-t",
                        oracle=[point], confirmed=[point])
 

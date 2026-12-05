@@ -249,6 +249,22 @@ def start_run(
                 for index, worker_id in enumerate(enabled_ids, start=1)
             ]
             execution_plan["nodes"] = nodes
+    if execution_plan:
+        # RC09: bind the canonical role plan to the ACTUAL adapters selected
+        # for this run. The binding sits beside plan_hash/role_plan_hash; every
+        # executor consumes the same frozen role list.
+        role_plan = execution_plan.get("role_plan") or {}
+        enabled_ids = [wid for wid, agent in run_config.agents.items() if getattr(agent, "enabled", False)]
+        bindings: dict[str, str] = {}
+        for index, worker_id in enumerate(enabled_ids, start=1):
+            if index > int(role_plan.get("max_workers") or 0):
+                break
+            bindings[f"worker-{index}"] = worker_id
+        for node in role_plan.get("nodes") or []:
+            if node.get("role") != "worker":
+                bindings[str(node.get("node_id"))] = str(node.get("adapter"))
+        execution_plan["adapter_bindings"] = bindings
+        execution_plan["worker_count"] = len(enabled_ids)
     # Full plan (incl. nodes) is frozen: team/hybrid execution needs the DAG,
     # while plan_hash/policy_hash keep the canonical fingerprint intact.
     run.manifest["execution_plan"] = execution_plan
@@ -1014,6 +1030,11 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     retry_ledger = strategy_ledger(
         str(run.manifest.get("strategy") or "race"), config,
         ledger_path=run.run_dir / "budget-ledger.json",
+        run_stream=run.run_dir / "events.jsonl",
+        plan_metadata={
+            "run_id": run.manifest["run_id"],
+            "strategy": str(run.manifest.get("strategy") or "race"),
+        },
     )
     retry_tickets: dict[str, Any] = {}
     spec_argv = adapter.build_argv(workspace.cwd, config, run.manifest["workspace_type"])
@@ -1286,6 +1307,8 @@ def run_existing(root: str | Path, run_id: str) -> None:
 
     worker_ledger = strategy_ledger(
         strategy, config, ledger_path=run.run_dir / "budget-ledger.json",
+        run_stream=run.run_dir / "events.jsonl",
+        plan_metadata={"run_id": run.manifest["run_id"], "strategy": strategy},
     )
     spawn_tickets: dict[str, Any] = {}
     spawn_lock = threading.Lock()
@@ -1666,11 +1689,35 @@ def run_existing(root: str | Path, run_id: str) -> None:
             # reserves a durable EXTERNAL_INTENT before it is sent.
             from .strategy.budget import strategy_ledger
 
+            # RC09: the frozen role plan (not an ad-hoc len(workers)+8) sets the
+            # logical caps. Run config / deep config may only TIGHTEN them.
+            role_plan = _frozen_role_plan(run)
+            deep_review = run.manifest.get("review_depth") == "Deep"
+            deep_config: dict = {}
+            _frozen_config = None
+            if deep_review:
+                try:
+                    from .config import config_from_dict as _cf
+
+                    _frozen_config = _cf(run.manifest.get("config") or {})
+                    deep_config = _frozen_config.deep or {}
+                except Exception:
+                    _frozen_config = None
+                    deep_config = {}
+            planned_calls, hard_cap = _budget_caps_from_role_plan(run, role_plan, deep_config)
             review_ledger = strategy_ledger(
                 strategy, run_config_for_ledger(run),
-                planned_logical_calls=len(run.manifest.get("workers") or {}) + 8,
-                hard_cap=len(run.manifest.get("workers") or {}) + 9,
+                planned_logical_calls=planned_calls,
+                hard_cap=hard_cap,
                 ledger_path=run.run_dir / "budget-ledger.json",
+                run_stream=run.run_dir / "events.jsonl",
+                plan_metadata={
+                    "run_id": run.manifest["run_id"],
+                    "strategy": strategy,
+                    "role_plan_hash": (run.manifest.get("execution_plan") or {}).get("role_plan_hash"),
+                    "planned_logical_calls": planned_calls,
+                    "hard_cap": hard_cap,
+                },
             )
             from .review.evaluators import resolve_judge_evaluator
 
@@ -1685,6 +1732,9 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     else None
                 ),
                 ledger=review_ledger, run=run,
+                # RC09: Deep performs the ONE Evidence/Domain batch itself over
+                # the post-correction snapshot; never run Standard AI first.
+                evaluate=not deep_review,
             )
             run.manifest["review"] = {
                 "completed": report["completed"],
@@ -1712,34 +1762,36 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 key=f"review-completed:{run.manifest['run_id']}:run",
                 visibility="private",
             )
-            if run.manifest.get("review_depth") == "Deep":
-                # BB02: Deep orchestrator runs after the Standard review record;
-                # R11a stays satisfied through manifest["review"]["completed"].
+            if deep_review:
+                # BB02/RC09: the Deep orchestrator executes the single frozen
+                # role plan. Its ONE Evidence/Domain batch is merged back into
+                # review/report.json (the artifact freeze re-reads); four extra
+                # judge scorecards are gone, so 4 workers + 7 role calls stays
+                # inside the 11/12 plan.
                 from .review.deep import run_deep_review
-
-                try:
-                    from .config import config_from_dict as _config_from_dict
-
-                    _frozen_config = _config_from_dict(run.manifest["config"])
-                    deep_config = _frozen_config.deep or {}
-                except Exception:
-                    _frozen_config = None
-                    deep_config = {}
+                from .review.evidence import finalize_deep_review
                 from .strategy.budget import strategy_ledger
 
                 strategy_led = strategy_ledger(
                     strategy, run_config_for_ledger(run),
-                    planned_logical_calls=int(deep_config.get("planned_logical_calls", 11)),
-                    hard_cap=int(deep_config.get("hard_cap", 12)),
+                    planned_logical_calls=planned_calls,
+                    hard_cap=hard_cap,
                     ledger_path=run.run_dir / "budget-ledger.json",
+                    run_stream=run.run_dir / "events.jsonl",
+                    plan_metadata={
+                        "run_id": run.manifest["run_id"],
+                        "strategy": strategy,
+                        "role_plan_hash": (run.manifest.get("execution_plan") or {}).get("role_plan_hash"),
+                        "planned_logical_calls": planned_calls,
+                        "hard_cap": hard_cap,
+                    },
                 )
-                # R08 production chain: the Deep stages (judges, challengers,
-                # correction, chief) run on a REAL evaluator when the judge
-                # HTTP adapter is configured in the frozen run config; otherwise
-                # the evaluator is None and Deep stays honestly INCOMPLETE.
-                from .review.evaluators import resolve_judge_evaluator
+                # R08 production chain: Deep stages run on a REAL evaluator when
+                # the judge HTTP adapter is configured in the frozen run config;
+                # otherwise the evaluator is None and Deep stays INCOMPLETE.
+                from .review.evaluators import resolve_judge_evaluator as _resolve_judge
 
-                judge_evaluator, evaluator_reason = resolve_judge_evaluator(
+                judge_evaluator, evaluator_reason = _resolve_judge(
                     _frozen_config, run.run_dir,
                     run=run, ledger=strategy_led, charge_budget=False,
                 )
@@ -1747,29 +1799,56 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     run.run_dir,
                     ledger=strategy_led,
                     top_k=int(deep_config.get("top_k", 5)),
-                    planned_logical_calls=int(deep_config.get("planned_logical_calls", 11)),
-                    hard_cap=int(deep_config.get("hard_cap", 12)),
+                    planned_logical_calls=planned_calls,
+                    hard_cap=hard_cap,
                     wall_clock_seconds=int(deep_config.get("wall_clock_seconds", 1800)),
                     concurrency=int(deep_config.get("concurrency", 4)),
                     judge_evaluator=judge_evaluator,
                 )
+                final_report = finalize_deep_review(run.run_dir, deep_report)
                 arbitration_dir = run.run_dir / "review" / "arbitration"
-                run.manifest.setdefault("review", {})["deep"] = {
-                    "completed": deep_report.completed,
-                    "incomplete": deep_report.incomplete,
-                    "reason": deep_report.reason,
-                    "evaluator_source": (
-                        "http_api" if judge_evaluator is not None
-                        else f"none: {evaluator_reason}"
-                    ),
-                    "arbitration_recorded": arbitration_dir.exists()
-                    and bool(list(arbitration_dir.glob("*.json"))),
-                    # M10: "recorded arbitrations" alone claimed completion when every
-                    # verdict was an unresolved placeholder — resolved verdicts are
-                    # counted separately so operators can tell them apart.
-                    "arbitration_resolved": _count_resolved_arbitrations(arbitration_dir),
+                run.manifest["review"] = {
+                    "completed": final_report["completed"],
+                    "deterministic_failure": final_report.get("deterministic_failure"),
+                    "reason": final_report.get("reason"),
+                    "rank": None,
+                    "evidence_domain_source": final_report["evidence_domain"]["evaluator_source"],
+                    "claims_required": len(final_report["evidence_domain"]["claims_required"]),
+                    "claims_answered": len(final_report["evidence_domain"]["claims_answered"]),
+                    "deep": {
+                        "completed": deep_report.completed,
+                        "incomplete": deep_report.incomplete,
+                        "reason": deep_report.reason,
+                        "evaluator_source": (
+                            "http_api" if judge_evaluator is not None
+                            else f"none: {evaluator_reason}"
+                        ),
+                        "arbitration_recorded": arbitration_dir.exists()
+                        and bool(list(arbitration_dir.glob("*.json"))),
+                        # M10: "recorded arbitrations" alone claimed completion when every
+                        # verdict was an unresolved placeholder — resolved verdicts are
+                        # counted separately so operators can tell them apart.
+                        "arbitration_resolved": _count_resolved_arbitrations(arbitration_dir),
+                    },
                 }
                 run.save_manifest()
+                lifecycle.append_run_event(
+                    run,
+                    "REVIEW_COMPLETED",
+                    {
+                        "completed": final_report["completed"],
+                        "incomplete": final_report["incomplete"],
+                        "reason": final_report.get("reason"),
+                        "deterministic_failure": final_report.get("deterministic_failure"),
+                        "rubric_id": final_report.get("rubric_id"),
+                        "rubric_version": final_report.get("rubric_version"),
+                        "rubric_hash": final_report.get("rubric_hash"),
+                        "evidence_domain_source": final_report["evidence_domain"]["evaluator_source"],
+                        "single_evidence_domain_batch": True,
+                    },
+                    key=f"review-final:{run.manifest['run_id']}",
+                    visibility="private",
+                )
                 if deep_report.completed:
                     lifecycle.append_run_event(
                         run,
@@ -1790,6 +1869,52 @@ def run_existing(root: str | Path, run_id: str) -> None:
     except Exception as exc:
         run.manifest["integrity_events"].append({"type": "JUDGE_PACKET_FAILED", "detail": str(exc)})
         _set_run_state(run, "FAILED", reason="judge_packet_failed")
+
+
+def _frozen_role_plan(run) -> dict:
+    """The ONE role plan this run is allowed to execute (RC09).
+
+    Recomputes the canonical plan from the frozen strategy/depth and compares
+    the stored copy. A rewritten/expanded role list is refused instead of
+    silently granting extra logical calls.
+    """
+    import hashlib
+    import json as _json
+
+    from .review.panel import deep_role_plan, standard_role_plan
+
+    strategy = str(run.manifest.get("strategy") or "race")
+    depth = str(run.manifest.get("review_depth") or "Standard")
+    expected = deep_role_plan(strategy) if depth == "Deep" else standard_role_plan(strategy)
+    expected_hash = hashlib.sha256(
+        _json.dumps(expected, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    ).hexdigest()
+    plan = (run.manifest.get("execution_plan") or {}).get("role_plan")
+    stored_hash = (run.manifest.get("execution_plan") or {}).get("role_plan_hash")
+    if not isinstance(plan, dict):
+        raise RuntimeError("frozen execution plan carries no role plan")
+    if stored_hash != expected_hash:
+        raise RuntimeError("frozen role plan does not match the canonical plan for this strategy/depth")
+    if plan != expected:
+        raise RuntimeError("frozen role plan content was altered")
+    return plan
+
+
+def _budget_caps_from_role_plan(run, role_plan: dict, deep_config: dict | None = None) -> tuple[int, int]:
+    """Freeze the logical caps: canonical plan ∩ run config ∩ deep config."""
+    caps = (run_config_for_ledger(run).strategy_budget or {}).get(
+        str(run.manifest.get("strategy") or "race")
+    ) or {}
+    planned = int(role_plan.get("planned_logical_calls") or 1)
+    hard = int(role_plan.get("hard_cap") or planned)
+    if caps:
+        planned = min(planned, int(caps.get("logical_calls", planned)))
+        hard = min(hard, int(caps.get("hard_cap", hard)))
+    if deep_config:
+        planned = min(planned, int(deep_config.get("planned_logical_calls", planned)))
+        hard = min(hard, int(deep_config.get("hard_cap", hard)))
+    hard = max(hard, planned)
+    return planned, hard
 
 
 def _freeze_shared_baseline(run) -> None:
@@ -1937,6 +2062,8 @@ def _record_run_usage(run, root, strategy: str) -> None:
         ledger = strategy_ledger(
             strategy, run_config_for_ledger(run),
             ledger_path=run.run_dir / "budget-ledger.json",
+            run_stream=run.run_dir / "events.jsonl",
+            plan_metadata={"run_id": run.manifest["run_id"], "strategy": strategy},
         )
         observed_calls = _observed_cli_invocations(run)
         # Finalization does not charge; it still records that the OBSERVED

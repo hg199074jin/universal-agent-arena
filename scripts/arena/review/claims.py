@@ -79,6 +79,15 @@ def _atomic(path: Path, payload: Any) -> None:
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
+    # fsync the directory so the rename itself survives a crash (RC03).
+    try:
+        dir_fd = os.open(path.parent, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
 
 
 def snapshot_path(run_dir: Path | str, version: int) -> Path:
@@ -312,20 +321,7 @@ def snapshot_v1(run_dir: Path | str, *, rubric: dict | None = None) -> dict:
     }
     snapshot["snapshot_id"] = "S1" + _content_hash(snapshot)[:24]
     snapshot["snapshot_sha256"] = _content_hash(snapshot)
-    _atomic(snapshot_path(run_dir, 1), snapshot)
-    _append_event(
-        run_dir,
-        "CLAIM_SNAPSHOT_FROZEN",
-        {
-            "version": 1,
-            "snapshot_id": snapshot["snapshot_id"],
-            "snapshot_sha256": snapshot["snapshot_sha256"],
-            "claims": len(claims),
-            "candidate_source": source,
-        },
-        key=f"claim-snapshot:{run_dir.name}:v1:{snapshot['snapshot_sha256']}",
-    )
-    return snapshot
+    return _publish_snapshot(run_dir, snapshot)
 
 
 def snapshot_v2(
@@ -468,23 +464,81 @@ def snapshot_v2(
     }
     snapshot["snapshot_id"] = "S2" + _content_hash(snapshot)[:24]
     snapshot["snapshot_sha256"] = _content_hash(snapshot)
-    _atomic(snapshot_path(run_dir, 2), snapshot)
+    return _publish_snapshot(run_dir, snapshot)
+
+
+def _publish_snapshot(run_dir: Path, snapshot: dict) -> dict:
+    """Publish one immutable snapshot, then bind it in a completion event.
+
+    RC03/B2: same version + same content is idempotent (and repairs a missing
+    completion event after a crash); different content for a frozen version is
+    refused. Readers verify the event's frozen hash before trusting the file.
+    """
+    version = int(snapshot["version"])
+    path = snapshot_path(run_dir, version)
+    frozen_hash = snapshot["snapshot_sha256"]
+    if path.exists():
+        try:
+            existing = json.loads(path.read_text())
+        except (OSError, ValueError) as exc:
+            raise ClaimSnapshotError(f"snapshot v{version} exists but is unreadable: {exc}")
+        if not isinstance(existing, dict):
+            raise ClaimSnapshotError(f"snapshot v{version} is not an object")
+        if existing.get("snapshot_sha256") != _content_hash(existing):
+            raise ClaimSnapshotError(f"snapshot v{version} is tampered")
+        if existing.get("snapshot_sha256") != frozen_hash:
+            raise ClaimSnapshotError(
+                f"snapshot v{version} is already frozen with different content"
+            )
+        # Repair a completion event lost to a crash after the file rename.
+        _append_snapshot_event(run_dir, existing, path)
+        return existing
+    _atomic(path, snapshot)
+    _append_snapshot_event(run_dir, snapshot, path)
+    return snapshot
+
+
+def _append_snapshot_event(run_dir: Path, snapshot: dict, path: Path) -> None:
+    try:
+        relative = path.relative_to(Path(run_dir)).as_posix()
+    except ValueError:
+        relative = path.name
+    payload = {
+        "version": int(snapshot["version"]),
+        "snapshot_id": snapshot["snapshot_id"],
+        "snapshot_sha256": snapshot["snapshot_sha256"],
+        "previous_sha256": snapshot.get("previous_sha256"),
+        "artifact_path": relative,
+        "artifact_sha256": _sha256_bytes(path.read_bytes()),
+        "claims": len(snapshot.get("claims") or []),
+        "candidate_source": snapshot.get("candidate_source"),
+    }
     _append_event(
         run_dir,
         "CLAIM_SNAPSHOT_FROZEN",
-        {
-            "version": 2,
-            "snapshot_id": snapshot["snapshot_id"],
-            "snapshot_sha256": snapshot["snapshot_sha256"],
-            "previous_sha256": snapshot["previous_sha256"],
-            "claims": len(claims),
-            "withdrawn": snapshot["corrections"]["withdrawn"],
-            "new": snapshot["corrections"]["new"],
-            "refused": len(refused),
-        },
-        key=f"claim-snapshot:{run_dir.name}:v2:{snapshot['snapshot_sha256']}",
+        payload,
+        key=f"claim-snapshot:{Path(run_dir).name}:v{int(snapshot['version'])}:{snapshot['snapshot_sha256']}",
     )
-    return snapshot
+
+
+def _sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _frozen_snapshot_event(run_dir: Path, version: int) -> dict | None:
+    stream = Path(run_dir) / "events.jsonl"
+    if not stream.exists():
+        return None
+    from ..runtime.events import replay
+
+    found = None
+    for record in replay(stream):
+        if record.event.get("kind") != "CLAIM_SNAPSHOT_FROZEN":
+            continue
+        payload = record.event.get("payload") or {}
+        if int(payload.get("version") or 0) == int(version):
+            found = payload
+    return found
 
 
 def load_snapshot(run_dir: Path | str, *, version: int) -> dict | None:
@@ -520,6 +574,23 @@ def load_snapshot(run_dir: Path | str, *, version: int) -> dict | None:
     if actual != stored:
         raise ClaimSnapshotError(
             f"snapshot v{version} content does not match its recorded hash (tampered or stale)"
+        )
+    frozen = _frozen_snapshot_event(run_dir, version)
+    if frozen is not None:
+        if frozen.get("snapshot_sha256") != stored:
+            raise ClaimSnapshotError(
+                f"snapshot v{version} does not match the hash frozen in the event stream"
+            )
+        artifact_sha = frozen.get("artifact_sha256")
+        if artifact_sha:
+            actual_bytes = _sha256_bytes(path.read_bytes())
+            if actual_bytes != artifact_sha:
+                raise ClaimSnapshotError(
+                    f"snapshot v{version} file bytes do not match the frozen artifact hash"
+                )
+    elif (Path(run_dir) / "events.jsonl").exists():
+        raise ClaimSnapshotError(
+            f"snapshot v{version} has no frozen completion event (orphan is not consumable)"
         )
     return snapshot
 

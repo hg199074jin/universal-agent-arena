@@ -25,6 +25,7 @@ GREEN design (03 §1):
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -470,6 +471,69 @@ def _rubric_and_hash(run_dir: Path, rubric: dict[str, Any] | None) -> tuple[dict
     return rubric, _rubric_hash(rubric)
 
 
+def _record_review_support(
+    run_dir: Path,
+    claims: list[dict],
+    anchors_doc: dict,
+    deterministic_by_claim: dict[str, dict],
+    ai_claims: dict[str, dict],
+    rubric: dict | None,
+    rubric_hash: str,
+) -> dict[str, dict]:
+    """RC07: publish an L3/L4 record for every reviewed claim.
+
+    The deterministic L1/L2 status and the independent evaluator verdict are
+    combined by ``support.evaluate_support``: arithmetic/structure can falsify a
+    claim, the evaluator settles what it actually reviewed, and neither can
+    promote a claim to "supported" by citing a real-but-insufficient anchor.
+    """
+    from .claims import ClaimSnapshotError, load_snapshot, snapshot_v1
+    from .support import SupportError, evaluate_support, record_support
+
+    try:
+        snapshot = load_snapshot(run_dir, version=1) or snapshot_v1(run_dir, rubric=rubric)
+    except ClaimSnapshotError:
+        snapshot = None
+    snapshot_sha = str((snapshot or {}).get("snapshot_sha256") or "")
+    snapshot_claims = {
+        claim["claim_id"]: claim for claim in (snapshot or {}).get("claims") or []
+        if isinstance(claim, dict) and claim.get("claim_id")
+    }
+    summary = _load_json(run_dir / "evidence" / "manifest-summary.json")
+    files = [item for item in (summary.get("files") or []) if isinstance(item, dict)] if isinstance(summary, dict) else []
+    records: dict[str, dict] = {}
+    for claim in claims:
+        claim_id = str(claim.get("claim_id") or "")
+        if not claim_id:
+            continue
+        source = snapshot_claims.get(claim_id) or claim
+        verdict = ai_claims.get(claim_id) or {}
+        outcome = evaluate_support(
+            source, anchors_doc, files,
+            evaluator_verdict=verdict if verdict else None,
+        )
+        source_name = "evidence_domain_evaluator" if verdict else "deterministic"
+        try:
+            records[claim_id] = record_support(
+                run_dir,
+                claim=source,
+                snapshot_sha256=snapshot_sha,
+                support_status=outcome["support_status"],
+                sufficiency_status=outcome["sufficiency_status"],
+                reason=outcome["reason"],
+                supporting_refs=outcome["supporting_refs"],
+                counter_refs=outcome["counter_refs"],
+                checks=outcome["checks"],
+                rubric_hash=rubric_hash,
+                evaluator_source=source_name,
+            )
+        except SupportError:
+            # An existing different record for the SAME snapshot means the
+            # review is trying to rewrite an immutable professional verdict.
+            raise
+    return records
+
+
 def run_review(
     run_dir: Path,
     root: Path,
@@ -482,6 +546,7 @@ def run_review(
     evaluator_source: str | None = None,
     ledger: Any = None,
     run: Any = None,
+    evaluate: bool = True,
 ) -> dict[str, Any]:
     """Run the real Standard Review chain and record REVIEW_COMPLETED.
 
@@ -489,6 +554,12 @@ def run_review(
     evidence resolution complete, an actual evaluator answer covering every
     required claim, and no unresolved citation that the model claimed to
     support. Any missing piece is ``REVIEW_INCOMPLETE`` with the real reason.
+
+    ``evaluate=False`` is for a Deep run: the deterministic Rule + L1/L2
+    evidence stage runs here, while the ONE Evidence/Domain batch is executed
+    by the Deep chain against the post-correction ClaimSnapshot (RC09: never a
+    duplicate Standard AI pass followed by four more judges). The report is
+    marked incomplete until ``finalize_deep_review`` merges the Deep result.
 
     ``evaluator_source`` lets the production runner state that the evaluator it
     resolved actually came from ``http_api``; an injected test double stays
@@ -526,15 +597,22 @@ def run_review(
     ai_refused: list[dict] = []
     uncovered: list[str] = []
     evaluator_source = "none"
+    required = [claim["claim_id"] for claim in claims if claim.get("statement")]
+    if not evaluate:
+        # Deep owns the single Evidence/Domain batch (RC09). Do not resolve or
+        # call an evaluator here; the report is incomplete until the Deep
+        # result is merged by finalize_deep_review.
+        evaluator_source = "deferred_deep"
+        reasons.append("Evidence/Domain evaluation deferred to the single Deep batch")
     # P2-2: provenance must describe where the evaluator ACTUALLY came from. A
     # caller-supplied object is "injected" no matter what reason it did or did
     # not come with — labelling an injected double "http_api" would claim a real
     # endpoint was exercised when no HTTP request was ever made. Only the
     # resolver can produce "http_api", and only when it returned no reason.
     injected = evaluator is not None
-    if evaluator is None:
+    if evaluate and evaluator is None:
         evaluator, evaluator_reason = _resolve_evaluator(run_dir, run=run, ledger=ledger)
-    if evaluator is not None:
+    if evaluate and evaluator is not None:
         if source_override:
             evaluator_source = source_override
         elif injected:
@@ -545,7 +623,6 @@ def run_review(
             evaluator_source = "injected"
         # Only claims that carry a statement can be judged; ref-only records
         # are still resolved deterministically below.
-        required = [claim["claim_id"] for claim in claims if claim.get("statement")]
         if not required:
             reasons.append("no claim with a statement was found to review")
         try:
@@ -566,7 +643,7 @@ def run_review(
             uncovered = [claim_id for claim_id in required if claim_id not in ai_claims]
             if uncovered:
                 reasons.append(f"evidence_domain did not answer {len(uncovered)} required claim(s)")
-    else:
+    elif evaluate:
         reasons.append(
             evaluator_reason
             or "no Evidence/Domain evaluator is configured - Standard review incomplete"
@@ -610,6 +687,10 @@ def run_review(
             + ", ".join(sorted(unsupported_citations))
         )
 
+    support_records = _record_review_support(
+        run_dir, claims, anchors_doc, deterministic_by_claim, ai_claims, rubric, rubric_hash
+    )
+
     completed = not reasons
     report = {
         "strategy": strategy,
@@ -648,6 +729,98 @@ def run_review(
         json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     )
     (review_dir / "report.json").chmod(0o600)
+    return report
+
+
+def finalize_deep_review(run_dir: Path, deep_report: Any) -> dict[str, Any]:
+    """Merge the Deep chain's SINGLE Evidence/Domain result into report.json.
+
+    RC09: a Deep run performs the deterministic Standard stage with
+    ``evaluate=False`` and lets the Deep chain make the one professional batch
+    over the post-correction ClaimSnapshot. The review report becomes complete
+    only when that batch covered every required claim and no deterministic
+    rejection contradicts a "supported" verdict. The same report is what
+    ``freeze_verdict`` re-reads, so a manifest flag cannot substitute for it.
+    """
+    run_dir = Path(run_dir)
+    path = run_dir / "review" / "report.json"
+    try:
+        report = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"review report is not readable: {exc}") from exc
+    if not isinstance(report, dict):
+        raise RuntimeError("review report is not an object")
+    previous = report.get("evidence_domain") or {}
+    ed = getattr(deep_report, "evidence_domain", None)
+    if not isinstance(ed, dict):
+        ed = {}
+    answered = ed.get("claims") or {}
+    deterministic = previous.get("deterministic") or {}
+    by_claim = {
+        claim.get("claim_id"): claim
+        for claim in (deterministic.get("claims") or [])
+        if isinstance(claim, dict)
+    }
+    unsupported: list[str] = []
+    for claim_id, verdict in answered.items():
+        if not isinstance(verdict, dict) or verdict.get("support") != "supported":
+            continue
+        deterministic_claim = by_claim.get(claim_id)
+        if (
+            not verdict.get("supporting_refs")
+            # A V2 claim added by the correction was not in the V1
+            # deterministic set; its excerpt was re-checked when the V2
+            # snapshot was materialised. Only claims the deterministic pass
+            # actually saw can contradict it.
+            or (deterministic_claim is not None and deterministic_claim.get("status") != "verified")
+        ):
+            unsupported.append(claim_id)
+    report["evidence_domain"] = {
+        "judge": "evidence_domain",
+        "candidate_source": "ClaimSnapshot",
+        "candidates": previous.get("candidates") or [],
+        "claims_required": list(ed.get("claims_required") or previous.get("claims_required") or []),
+        "claims_answered": sorted(answered),
+        "claims": answered,
+        "refused_claims": ed.get("refused_claims") or [],
+        "uncovered_claims": list(ed.get("uncovered_claims") or []),
+        "unsupported_citations": sorted(unsupported),
+        "deterministic": deterministic,
+        "tool_rounds": previous.get("tool_rounds"),
+        "incomplete": bool(getattr(deep_report, "incomplete", True)),
+        "evaluator_source": ed.get("evaluator_source") or "none",
+    }
+    reasons: list[str] = []
+    if getattr(deep_report, "incomplete", True):
+        reasons.append(str(getattr(deep_report, "reason", None) or "Deep review incomplete"))
+    if report["evidence_domain"]["uncovered_claims"]:
+        reasons.append(
+            "Evidence/Domain did not answer required claim(s): "
+            + ", ".join(report["evidence_domain"]["uncovered_claims"][:10])
+        )
+    if unsupported:
+        reasons.append(
+            "claims marked supported contradict deterministic evidence: "
+            + ", ".join(sorted(unsupported))
+        )
+    if report.get("deterministic_failure"):
+        reasons.append("deterministic veto failure")
+    if report["evidence_domain"]["evaluator_source"] in {"none", "deferred_deep"}:
+        reasons.append("no real Evidence/Domain evaluator answered the claim set")
+    report["completed"] = not reasons
+    report["incomplete"] = bool(reasons)
+    report["reason"] = None if not reasons else "; ".join(reasons)
+    report["deep"] = {
+        "completed": bool(getattr(deep_report, "completed", False)),
+        "reason": getattr(deep_report, "reason", None),
+        "snapshot_sha256": ed.get("snapshot_sha256"),
+        "evaluator_source": report["evidence_domain"]["evaluator_source"],
+    }
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
     return report
 
 
