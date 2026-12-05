@@ -77,8 +77,19 @@ class DeepFlowTests(unittest.TestCase):
             review_dir = run.run_dir / "review"
             (review_dir / "baseline").mkdir(parents=True)
             (review_dir / "baseline" / "baseline.json").write_text(
-                json.dumps({"baseline_hash": "b" * 32, "candidate_hash": "c" * 32})
+                json.dumps({
+                    "baseline_hash": "b" * 32, "candidate_hash": "c" * 32,
+                    # F-R02: freeze now refuses a hashes-only baseline.
+                    "schema_version": 2, "content_status": "complete",
+                    "input_snapshot_hash": "i" * 64,
+                    "verified_facts": [{"fact_id": "F1", "statement": "cap exceeded by 165.00"}],
+                    "evidence_refs": ["A1"],
+                })
             )
+            (review_dir / "report.json").write_text(json.dumps({
+                "completed": True, "rank": None,
+                "evidence_domain": {"evaluator_source": "http_api", "uncovered_claims": []},
+            }))
             (review_dir / "arbitration").mkdir(parents=True)
             (review_dir / "arbitration" / "arbitration-1.json").write_text(
                 json.dumps({"dispute_id": "d1", "decision": "upheld"})

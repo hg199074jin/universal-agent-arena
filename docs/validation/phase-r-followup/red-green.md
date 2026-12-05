@@ -134,3 +134,86 @@ audit 在请求之后才写；provider 未识别时默认 openai。
 与结果回送、usage 累加 12、无 executor 拒绝、超限拒绝、429 known_failure 且只请求一次、
 非 JSON 拒绝、**server 收到请求前 intent 已落盘**、未知 provider 拒绝。
 命令 → 10 OK。**回归**：http_adapter + r08_real_review + r04 → 41 OK；全量 **772 OK / 2 skips**。
+
+## F-R01 / F-R02 / S01–S03：内容型基线与真实 Standard Review（V3 切片）
+
+**RED 事实（b78a032，读码 + 实跑确认）**：`baseline.py` 只写 `baseline_hash`/`candidate_hash`
+等哈希，**没有任何业务内容**——没有 verified_facts、没有金额、没有 evidence_refs，`freeze_baseline`
+根本不读输入快照；`judge_packet.freeze_verdict` 只检查 manifest 里的布尔值，所以"基线已冻结"可以
+是空壳。`evidence.py` 的 `run_review` 全程本地确定性打分，**没有任何一次真实 evaluator 调用**，
+却把 `completed=True` 写进报告——"Standard Review 已完成"从未经过模型。§12 要求的 5,000 重复支付、
+165 超额、C04 资料限制都无法从产物中复现。
+
+**GREEN 实现**：
+
+- `scripts/arena/review/baseline.py`（重写，schema v2）
+  - `_derive_contract_terms`：仅从合同类文件解析 C0x 合同额与"仅应付一次"标记（中英标记词）。
+  - `_derive_payments`：按列别名映射 CSV（id/date/contract/invoice/amount/payment_status）。
+  - `_derive_facts`：同合同+同发票被支付 ≥2 次且 `payable_once` → 重复支付事实（Decimal 差额）；
+    否则按 `check_decimal_total` 算合同上限超额。C02 同金额但不同合同/发票 → 不判重复（FP-X1 不成立）。
+  - `_derive_risks`：C04 无审批记录 → `risk_hypotheses`，措辞固定为"不足以认定实际未经审批"
+    （FP-X2 不成立）。
+  - `derive_baseline`：只读冻结输入，返回 `content_status`（`complete` 或 `incomplete:<原因>`）；
+    模型输出只能进 `proposed_facts`（`unverified`），永不成为 `verified_facts`。
+  - `freeze_baseline`：`_atomic`（唯一 tmp 名 + fsync + os.replace），篡改守卫，schema_version=2。
+- `scripts/arena/review/evidence.py`（重写）
+  - `_frozen_eligible_candidates`：只取 manifest 中 `eligible=True` 且流里 `RESULT_FROZEN` 的候选
+    （当前 attempt），不再 glob 全部输出。
+  - 稳定 claim id = `public_slot:finding_id`，绝不用陈述文本做 key。
+  - `run_evidence_judge`：确定性引用解析单独标注 `deterministic_evidence`，**不冒充** AI 角色。
+  - `run_review`：必须有一次真实 `evidence_domain` 调用，携带 rubric 实际内容与匿名 claim；
+    覆盖不全、答案不可用、无 evaluator、规则预算超限 → `REVIEW_INCOMPLETE`；
+    "引用存在≠支持"：模型说 `supported` 但其引用被拒（未知 anchor 或确定性 L2 不符）→
+    `unsupported_citations` 阻断完成。
+- `scripts/arena/runner.py`：`_freeze_shared_baseline` 在任何裁判看到候选前冻结共享基线；
+  Standard review 复用**同一个 run 级 ledger**，`resolve_judge_evaluator` 真实解析 evaluator，
+  报告写入 manifest 与 `REVIEW_COMPLETED` 事件（含 reason/rubric_hash/evaluator_source）。
+- `scripts/arena/judge_packet.py`：`freeze_verdict` 重读产物而非信任布尔值——`review/report.json`
+  必须存在、可解析、`completed`、`evaluator_source` 非空、无 `uncovered_claims`，且基线
+  `schema_version>=2` 且 `content_status` 不以 `incomplete:no_frozen_evidence` 开头。
+- `scripts/arena/review/deep.py`：Stage 3 复用 `load_baseline`（candidate_hash 一致时）或
+  以真实 rubric 重新冻结，修正原先 `rubric_hash=policy_hash` 的错误绑定。
+
+**业务结果（真实调用链，非断言构造）**：合成材料经真实 `ingest_snapshot` 生成 anchor，
+`derive_baseline` 得出重复支付 `5000.00`（P001+P002，C01/INV001）、合同超额 `165.00`
+（C05 5,835 vs P006 6,000），C04 仅风险且措辞为"不足以认定"，C02 不产生任何重复事实；
+所有 `evidence_refs` 均为真实 anchor，所有 check 均 L2 verified。
+
+**测试**：
+- `tests/unit/review/test_followup_v3_baseline_standard.py`（13 项，新增）：真实 5000/165 事实、
+  C04 是资料限制而非"确定未审批"、两候选共享同一基线且基线不来自候选、无快照 → incomplete
+  而非空通过、模型提议永不成为已验证事实；Standard Review 的 rubric 内容与权重送达 evaluator、
+  无 evaluator → incomplete 且 freeze 被拒（REVIEW_INCOMPLETE）、答案不可用、claim 未覆盖、
+  断链引用（`B:F-9`）被拒、不合格候选被排除、坏 claim 形状被拒；
+  `NoAdapterFreezeChainTests` 用**真实子进程 runner + fake CLI + 无 adapter** 跑完整链，
+  断言 AWAITING_JUDGE、review incomplete、`rank is None`、基线含 `5000.00`/`165.00`、
+  `evaluator_source == "none"`。
+- 既有契约测试按新契约更新（旧断言编码的是缺陷行为）：`test_evidence.py` 期望
+  `deterministic_evidence` 标签；`test_review_flow.py` 期望无 evaluator 时 incomplete 且
+  `rank is None`；`test_deep_review_flow.py` 的 artifacts 夹具补齐 schema v2 基线与 report。
+
+**回归**：全量 **789 tests / 0 fail / 2 skips**（`PYTHONPATH=scripts python3 -m unittest
+discover -s tests -t .`，224s）。
+
+## F-R05b / V3：读路径 liveness 探测杀死健康 run（真实竞态，全量 suite 暴露）
+
+**RED 事实**：V3 全量跑出 `tests/e2e/test_cli_compat` 由 `AWAITING_JUDGE` 变成 `INTERRUPTED`。
+12 次高压复现 1 次命中，事件链末尾为 `... REVIEW_COMPLETED → MANIFEST_STATE_MISMATCH →
+RUN_STATE_CHANGED`。根因不是测试抖动：`refresh_run_state` **先**由事件流派生状态、**后**探测
+runner 是否存活。读者若持有中途快照（view=RUNNING），而生产者在两步之间已跑完整个 run
+（流已到 JUDGING）并退出，则"runner 已死"这一真实观察被错误套用到"仍在 RUNNING"的陈旧结论上，
+提交 `JUDGING → INTERRUPTED`（状态机合法边），**永久摧毁一个已产出、正等待操作员的 run**。
+
+**GREEN 实现**（`scripts/arena/runner.py`）：探测存活**先于**判定；仅当 runner 已死时重读
+manifest 视图（此时无人再写，快照稳定），再以**派生状态**判定：只有
+`_ORPHANABLE_STATES = {QUEUED, RUNNING, CANDIDATES_FROZEN, VERIFYING}` 才是"生产者未完成的工作"；
+JUDGING/VERDICT_FROZEN 表示产物已交付、等待操作员，**不得**被 liveness 探测孤儿化。视图必须
+仍为 RUNNING/STARTING 才进入孤儿判定，从而排除 pid 尚未写入的 QUEUED 窗口（"没启动"≠"死了"）。
+
+**测试**：`tests/unit/runtime/test_reader_liveness_race.py`（4 项，新增）——陈旧读者不得中断
+已产出 run；生产者死在活跃工作中**仍**必须 fail-closed 为 INTERRUPTED；存活 runner 永不中断；
+终态 run 永不中断。RED 验证：把恢复块临时还原为旧顺序 → `test_stale_reader_never_interrupts_a_produced_run`
+失败（`'INTERRUPTED' == 'INTERRUPTED'`）；恢复修复 → 4 OK。
+
+**回归**：全量 **789 OK / 0 fail / 2 skips**；`tests/e2e/test_cli_compat` 连跑 3 次全绿；
+40/60 次高压复现 0 次误中断。

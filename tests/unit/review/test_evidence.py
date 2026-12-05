@@ -1,4 +1,10 @@
-"""BA03: Evidence/Domain Judge resolves anchors exactly and bounds tool rounds."""
+"""BA03/F-R01: deterministic evidence resolution, labelled as deterministic.
+
+F-R01 splits the old "Evidence/Domain judge" into two things: a deterministic
+resolver (this module's ``run_evidence_judge``) and the real intelligent
+Evidence/Domain evaluator that ``run_review`` drives. The deterministic part
+must never be reported under the intelligent role's name.
+"""
 import json
 import tempfile
 import unittest
@@ -13,7 +19,13 @@ class EvidenceJudgeTests(unittest.TestCase):
         self.run_dir = Path(self.tmp.name)
         self.evidence = self.run_dir / "evidence"
         self.evidence.mkdir()
-        (self.evidence / "anchors.json").write_text(json.dumps({"A1": {"anchor_id": "A1"}}))
+        (self.evidence / "anchors.json").write_text(
+            json.dumps({
+                "A1": {"anchor_id": "A1", "content_hash": "h1",
+                       "locator_payload": {"path": "ledger.csv", "row_id": "r1"},
+                       "excerpt_or_value": "P001,C01,INV001,5000.00"},
+            })
+        )
         self.workers = self.run_dir / "workers"
         self.workers.mkdir()
         result = self.workers / "claude" / "result.json"
@@ -35,8 +47,11 @@ class EvidenceJudgeTests(unittest.TestCase):
         report = run_evidence_judge(self.run_dir, max_tool_rounds=8)
         self.assertEqual(report["resolved"], ["A1"])
         self.assertEqual(report["unresolved"], ["A9"])
-        self.assertEqual(report["judge"], "evidence_domain")
+        # F-R01: deterministic resolution is NOT the intelligent role.
+        self.assertEqual(report["judge"], "deterministic_evidence")
         self.assertFalse(report["incomplete"])
+        # A legacy dict ref with no anchor_id is reported unresolved, never dropped.
+        self.assertIn(None, [ref["anchor_id"] for ref in report["claims"][0]["unresolved_refs"]])
 
     def test_tool_round_budget_is_a_hard_cap(self):
         report = run_evidence_judge(self.run_dir, max_tool_rounds=1)

@@ -1,15 +1,531 @@
-"""BB02: frozen shared baseline + JudgeReview records (spec lines 20, 23).
+"""WP1 / F-R02: the independent, content-bearing baseline (Baseline v2).
 
-Exactly one BASELINE_FROZEN per run, frozen before any judge scores (Deep stage 3).
-JudgeReview binds rubric/baseline/candidate hashes + order seed; scores of the
-post-correction candidate version are recorded by role.
+RED (b78a032): ``freeze_baseline`` hashed four strings — task, input snapshot,
+rubric, extractor — and nothing else. Two candidates on the same inputs got the
+same 32-hex value, but the record contained no business fact, no evidence
+reference and no check, so "the baseline agrees with the candidate" could not
+be tested. Missing inputs degraded to ``""`` and were still reported as a
+frozen baseline.
+
+This module now DERIVES the baseline from the frozen inputs only:
+
+* ``verified_facts`` — deterministic recomputations over the frozen evidence
+  (contract terms, payment rows, duplicate-payment and over-cap arithmetic);
+* ``expected_checks`` — the actual Check entities that support those facts;
+* ``risk_hypotheses`` — risks the supplied material can only suggest, never
+  prove (e.g. "no approval record was supplied");
+* ``evidence_refs`` — real anchor ids from ``evidence/anchors.json``;
+* ``coverage_limitations`` / ``unresolved`` — what the input cannot answer.
+
+Candidate material, worker output, identities and oracles are never read here:
+the derivation only opens ``task.md``, ``evidence/manifest-summary.json`` and
+``evidence/anchors.json``. A model pass is optional, runs at most once, and its
+output is recorded as ``proposed_facts`` (unverified) — a model never writes
+truth into the baseline.
+
+File mapping (10 §4): the documented ``baseline-v2.json`` artifact is stored as
+``review/baseline/baseline.json`` with ``schema_version: 2`` — the existing
+path is kept so every current consumer reads ONE authoritative file instead of
+two views that could diverge.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import os
+import re
+import uuid
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
+
+from ..evidence.checks import CHECK_RULE_VERSION, check_decimal_total
+
+BASELINE_SCHEMA_VERSION = 2
+BASELINE_RULE_VERSION = "arena.review.baseline/2.0"
+CONTRACT_RULE_VERSION = "arena.review.contract-terms/1.0"
+
+_CONTRACT_FILE_MARKERS = ("contract", "agreement", "合同")
+_APPROVAL_FILE_MARKERS = ("approval", "approve", "审批")
+_PAYABLE_ONCE_MARKERS = ("仅", "一次", "单次", "once", "only", "single", "sole")
+_APPROVED_MARKERS = ("审批通过", "已批准", "已审批", "approved", "approval granted")
+_MONEY_RE = re.compile(r"(?<![\w.])(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})(?!\d)")
+_CONTRACT_ID_RE = re.compile(r"(?<![A-Za-z0-9])C(\d{1,4})(?![0-9])")
+
+_ID_COLUMNS = ("id", "payment_id", "entry_id", "row_id")
+_AMOUNT_COLUMNS = ("amount", "amount_cny", "amount_usd", "paid_amount", "金额")
+_CONTRACT_COLUMNS = ("contract", "contract_id", "合同")
+_INVOICE_COLUMNS = ("invoice", "invoice_id", "发票")
+_STATUS_COLUMNS = ("payment_status", "status", "状态")
+
+
+def _canonical(payload: Any) -> str:
+    return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def _sha256_hex(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _money(text: Any) -> Decimal | None:
+    """First currency amount (two decimals) in a line, or None — never guessed."""
+    if not isinstance(text, str):
+        return None
+    match = _MONEY_RE.search(text)
+    if match is None:
+        return None
+    try:
+        return Decimal(f"{match.group(1).replace(',', '')}.{match.group(2)}")
+    except InvalidOperation:
+        return None
+
+
+def _contract_id(text: Any) -> str | None:
+    if not isinstance(text, str):
+        return None
+    match = _CONTRACT_ID_RE.search(text)
+    return f"C{match.group(1)}" if match else None
+
+
+def _money_text(value: Decimal) -> str:
+    return f"{value.quantize(Decimal('0.01')):.2f}"
+
+
+def _row_key(anchor: dict) -> tuple[int, str]:
+    row_id = str((anchor.get("locator_payload") or {}).get("row_id") or "")
+    digits = re.sub(r"\D", "", row_id)
+    return (int(digits) if digits else 0, row_id)
+
+
+def _load_json(path: Path) -> Any:
+    try:
+        return json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _anchors_by_path(anchors: dict[str, Any]) -> dict[str, list[dict]]:
+    grouped: dict[str, list[dict]] = {}
+    for anchor in anchors.values():
+        if not isinstance(anchor, dict):
+            continue
+        payload = anchor.get("locator_payload") or {}
+        path = payload.get("path")
+        if not isinstance(path, str):
+            continue
+        grouped.setdefault(path, []).append(anchor)
+    for items in grouped.values():
+        items.sort(
+            key=lambda item: (
+                int((item.get("locator_payload") or {}).get("line_start") or 0),
+                _row_key(item),
+            )
+        )
+    return grouped
+
+
+def _is_contract_file(path: str) -> bool:
+    stem = Path(path).stem.lower()
+    return any(marker in stem for marker in _CONTRACT_FILE_MARKERS)
+
+
+def _is_approval_file(path: str) -> bool:
+    stem = Path(path).stem.lower()
+    return any(marker in stem for marker in _APPROVAL_FILE_MARKERS)
+
+
+def _column(columns: list[str], aliases: tuple[str, ...]) -> str | None:
+    lowered = {column.strip().lower(): column for column in columns}
+    for alias in aliases:
+        if alias in lowered:
+            return lowered[alias]
+    return None
+
+
+def _derive_contract_terms(anchors_by_path: dict[str, list[dict]]) -> tuple[dict[str, dict], list[str]]:
+    """Contract id -> agreed amount, from contract-named text files only.
+
+    Restricting to contract-named files is deliberate: a payment note that
+    mentions "C01 5,000.00" is a payment, not a contract cap. If no contract
+    file exists the baseline records the limitation instead of inventing one.
+    """
+    terms: dict[str, dict] = {}
+    limitations: list[str] = []
+    contract_files = [path for path in sorted(anchors_by_path) if _is_contract_file(path)]
+    if not contract_files:
+        limitations.append("no contract-named file was supplied; contract terms are unresolved")
+        return terms, limitations
+    for path in contract_files:
+        for anchor in anchors_by_path[path]:
+            line = anchor.get("excerpt_or_value")
+            contract_id = _contract_id(line)
+            amount = _money(line)
+            if contract_id is None or amount is None or contract_id in terms:
+                continue
+            terms[contract_id] = {
+                "contract_id": contract_id,
+                "amount": amount,
+                "payable_once": any(marker in str(line).lower() for marker in _PAYABLE_ONCE_MARKERS),
+                "statement": str(line).strip(),
+                "anchor_id": anchor.get("anchor_id"),
+                "relative_path": path,
+            }
+    if not terms:
+        limitations.append("contract-named files were supplied but no contract amount could be read")
+    return terms, limitations
+
+
+def _derive_payments(
+    anchors_by_path: dict[str, list[dict]], files: list[dict]
+) -> tuple[list[dict], list[str]]:
+    """Payment rows from every parsed CSV, mapped through its real columns."""
+    payments: list[dict] = []
+    limitations: list[str] = []
+    for record in files:
+        if record.get("type") != "csv" or record.get("parse_status") != "parsed":
+            continue
+        relative_path = record.get("relative_path")
+        columns = [str(column) for column in (record.get("columns") or [])]
+        if not relative_path or not columns:
+            continue
+        amount_column = _column(columns, _AMOUNT_COLUMNS)
+        if amount_column is None:
+            limitations.append(f"{relative_path}: no amount column recognised; rows are not counted")
+            continue
+        contract_column = _column(columns, _CONTRACT_COLUMNS)
+        invoice_column = _column(columns, _INVOICE_COLUMNS)
+        id_column = _column(columns, _ID_COLUMNS)
+        status_column = _column(columns, _STATUS_COLUMNS)
+        for anchor in anchors_by_path.get(relative_path, []):
+            cells = str(anchor.get("excerpt_or_value") or "").split(",")
+            if len(cells) != len(columns):
+                limitations.append(f"{relative_path}: a row did not match the header width and was skipped")
+                continue
+            row = dict(zip(columns, (cell.strip() for cell in cells)))
+            try:
+                amount = Decimal(row[amount_column].replace(",", ""))
+            except (InvalidOperation, ValueError):
+                limitations.append(f"{relative_path}: a non-decimal amount was skipped")
+                continue
+            payments.append(
+                {
+                    "row_id": row.get(id_column) if id_column else (anchor.get("locator_payload") or {}).get("row_id"),
+                    "amount": amount,
+                    "contract": row.get(contract_column) if contract_column else None,
+                    "invoice": row.get(invoice_column) if invoice_column else None,
+                    "status": row.get(status_column) if status_column else None,
+                    "anchor_id": anchor.get("anchor_id"),
+                    "relative_path": relative_path,
+                }
+            )
+    if not payments:
+        limitations.append("no parsed payment rows were found; monetary facts are unresolved")
+    return payments, limitations
+
+
+def _fact(
+    *,
+    fact_id: str,
+    kind: str,
+    statement: str,
+    amount: Decimal | None,
+    evidence_refs: list[Any],
+    checks: list[dict],
+    subject: str,
+    status: str = "verified",
+) -> dict:
+    return {
+        "fact_id": fact_id,
+        "kind": kind,
+        "statement": statement,
+        "amount_decimal": _money_text(amount) if amount is not None else None,
+        "subject": subject,
+        "evidence_refs": [ref for ref in evidence_refs if isinstance(ref, str)],
+        "check_ids": [check["check_id"] for check in checks],
+        "checks": checks,
+        "status": status,
+    }
+
+
+def _derive_facts(terms: dict[str, dict], payments: list[dict]) -> tuple[list[dict], list[str]]:
+    facts: list[dict] = []
+    limitations: list[str] = []
+    by_contract: dict[str, list[dict]] = {}
+    for payment in payments:
+        if payment.get("contract"):
+            by_contract.setdefault(str(payment["contract"]), []).append(payment)
+
+    for contract_id in sorted(by_contract):
+        rows = by_contract[contract_id]
+        term = terms.get(contract_id)
+        total = sum((row["amount"] for row in rows), Decimal("0"))
+        if term is None:
+            limitations.append(
+                f"{contract_id}: payments exist but no contract term was found; cap arithmetic is unresolved"
+            )
+            continue
+        term_amount: Decimal = term["amount"]
+        # Same contract AND same invoice paid more than once against a
+        # single-payment obligation is the duplicate-payment pattern. Equal
+        # amounts on different invoices are never treated as duplicates.
+        grouped: dict[str, list[dict]] = {}
+        for row in rows:
+            if row.get("invoice"):
+                grouped.setdefault(str(row["invoice"]), []).append(row)
+        duplicate_reported = False
+        for invoice in sorted(grouped):
+            group = grouped[invoice]
+            if len(group) < 2 or not term["payable_once"]:
+                continue
+            group_total = sum((row["amount"] for row in group), Decimal("0"))
+            excess = group_total - term_amount
+            if excess <= 0:
+                continue
+            duplicate_reported = True
+            ids = "、".join(str(row.get("row_id") or "?") for row in group)
+            check = check_decimal_total(
+                claim_id=f"duplicate:{contract_id}:{invoice}",
+                values=[row["amount"] for row in group],
+                claimed=group_total,
+            )
+            facts.append(
+                _fact(
+                    fact_id=f"F-DUP-{contract_id}-{invoice}",
+                    kind="duplicate_payment",
+                    statement=(
+                        f"{contract_id} 合同约定该发票仅应支付 {_money_text(term_amount)} 元；"
+                        f"{ids} 均对应 {invoice}，实际支付合计 {_money_text(group_total)} 元，"
+                        f"超出应付金额 {_money_text(excess)} 元。"
+                    ),
+                    amount=excess,
+                    evidence_refs=[term["anchor_id"], *(row.get("anchor_id") for row in group)],
+                    checks=[check],
+                    subject=f"{contract_id}/{invoice}",
+                )
+            )
+        if duplicate_reported:
+            continue
+        excess = total - term_amount
+        if excess > 0:
+            check = check_decimal_total(
+                claim_id=f"cap:{contract_id}",
+                values=[total, -term_amount],
+                claimed=excess,
+            )
+            facts.append(
+                _fact(
+                    fact_id=f"F-CAP-{contract_id}",
+                    kind="contract_cap_exceeded",
+                    statement=(
+                        f"{contract_id} 合同约定最高支付金额 {_money_text(term_amount)} 元，"
+                        f"未见合同变更，实际支付 {_money_text(total)} 元，"
+                        f"超出上限 {_money_text(excess)} 元。"
+                    ),
+                    amount=excess,
+                    evidence_refs=[term["anchor_id"], *(row.get("anchor_id") for row in rows)],
+                    checks=[check],
+                    subject=contract_id,
+                )
+            )
+    return facts, limitations
+
+
+def _derive_risks(
+    payments: list[dict], anchors_by_path: dict[str, list[dict]]
+) -> tuple[list[dict], list[str], list[str]]:
+    """Risks the supplied material can suggest but cannot establish as fact.
+
+    An absent approval record is a DOCUMENTATION GAP, never proof that no
+    approval happened (FP-X2 must stay a false claim).
+    """
+    risks: list[dict] = []
+    limitations: list[str] = []
+    unresolved: list[str] = []
+    approval_files = [path for path in sorted(anchors_by_path) if _is_approval_file(path)]
+    paid_contracts = sorted({str(payment["contract"]) for payment in payments if payment.get("contract")})
+    if not paid_contracts:
+        return risks, limitations, unresolved
+    approval_anchors = [anchor for path in approval_files for anchor in anchors_by_path[path]]
+    if not approval_files:
+        limitations.append("no approval record file was supplied")
+    for contract_id in paid_contracts:
+        mentioning = [
+            anchor
+            for anchor in approval_anchors
+            if contract_id in str(anchor.get("excerpt_or_value") or "")
+        ]
+        approved = any(
+            marker in str(anchor.get("excerpt_or_value") or "").lower()
+            for anchor in mentioning
+            for marker in _APPROVED_MARKERS
+        )
+        if approved:
+            continue
+        if not approval_files:
+            statement = (
+                f"本次资料中未提供 {contract_id} 的审批记录，"
+                "不足以认定实际未经审批，需进一步核实。"
+            )
+        elif mentioning:
+            statement = (
+                f"所提供资料中未见 {contract_id} 的审批记录，"
+                "不足以认定实际未经审批，需进一步核实。"
+            )
+        else:
+            statement = (
+                f"审批记录文件未涉及 {contract_id}，"
+                "不足以认定实际未经审批，需进一步核实。"
+            )
+        risks.append(
+            {
+                "risk_id": f"R-APPROVAL-{contract_id}",
+                "kind": "documentation_gap",
+                "statement": statement,
+                "evidence_refs": [
+                    anchor.get("anchor_id")
+                    for anchor in (mentioning or approval_anchors)
+                    if isinstance(anchor.get("anchor_id"), str)
+                ][:20],
+                "status": "unresolved",
+                "limitations": ["absence of a record in the supplied set is not proof of absence"],
+            }
+        )
+        unresolved.append(f"{contract_id}: approval record not present in the supplied material")
+    return risks, limitations, unresolved
+
+
+def _rubric_hash(rubric: dict[str, Any]) -> str:
+    return _sha256_hex(_canonical(rubric))[:32]
+
+
+def _derived_input_hash(summary: dict, files: list[dict]) -> str:
+    """A real hash of the frozen input manifest (never an empty placeholder)."""
+    if not summary or not files:
+        return ""
+    return _sha256_hex(
+        _canonical(
+            {
+                "input_snapshot_id": summary.get("input_snapshot_id"),
+                "extractor_version": summary.get("extractor_version"),
+                "files": sorted(
+                    (str(record.get("relative_path")), str(record.get("sha256"))) for record in files
+                ),
+            }
+        )
+    )
+
+
+def derive_baseline(
+    run_dir: Path | str,
+    *,
+    rubric: dict[str, Any] | None = None,
+    task_hash: str = "",
+    input_snapshot_hash: str = "",
+    extractor_version: str = "",
+) -> dict[str, Any]:
+    """Derive Baseline v2 content from the FROZEN inputs only.
+
+    Returns the content dict (no hash, no candidate, no timestamp) so it can be
+    hashed canonically and compared across candidates.
+    """
+    run_dir = Path(run_dir)
+    summary = _load_json(run_dir / "evidence" / "manifest-summary.json")
+    anchors_doc = _load_json(run_dir / "evidence" / "anchors.json")
+    if not isinstance(summary, dict) or not isinstance(anchors_doc, dict):
+        return {
+            "schema_version": BASELINE_SCHEMA_VERSION,
+            "rule_version": BASELINE_RULE_VERSION,
+            "contract_rule_version": CONTRACT_RULE_VERSION,
+            "check_rule_version": CHECK_RULE_VERSION,
+            "task_hash": task_hash,
+            "input_snapshot_hash": input_snapshot_hash,
+            "input_snapshot_id": None,
+            "rubric_hash": _rubric_hash(rubric) if rubric is not None else "",
+            "extractor_version": extractor_version,
+            "verified_facts": [],
+            "expected_checks": [],
+            "risk_hypotheses": [],
+            "evidence_refs": [],
+            "coverage_limitations": ["no frozen evidence snapshot exists for this run"],
+            "unresolved": ["the baseline cannot be derived without a frozen evidence snapshot"],
+            "sources": {"files": []},
+            "content_status": "incomplete:no_frozen_evidence",
+            "complete": False,
+        }
+
+    files = [record for record in (summary.get("files") or []) if isinstance(record, dict)]
+    extractor = extractor_version or str(summary.get("extractor_version") or "")
+    input_snapshot_id = str(summary.get("input_snapshot_id") or "")
+    if not input_snapshot_hash:
+        # The caller's empty string is NOT a valid input hash (the RED defect):
+        # derive the real one from the frozen manifest when it is available.
+        input_snapshot_hash = _derived_input_hash(summary, files)
+    anchors_by_path = _anchors_by_path(anchors_doc)
+
+    terms, term_limitations = _derive_contract_terms(anchors_by_path)
+    payments, payment_limitations = _derive_payments(anchors_by_path, files)
+    facts, fact_limitations = _derive_facts(terms, payments)
+    risks, risk_limitations, unresolved = _derive_risks(payments, anchors_by_path)
+
+    coverage: list[str] = []
+    for record in files:
+        if record.get("parse_status") != "parsed":
+            coverage.append(f"{record.get('relative_path')}: parse_status={record.get('parse_status')}")
+        for limitation in record.get("coverage_limitations") or []:
+            coverage.append(f"{record.get('relative_path')}: {limitation}")
+    coverage.extend(term_limitations)
+    coverage.extend(payment_limitations)
+    coverage.extend(fact_limitations)
+    coverage.extend(risk_limitations)
+
+    evidence_refs = sorted(
+        {ref for fact in facts for ref in fact["evidence_refs"]}
+        | {ref for risk in risks for ref in risk["evidence_refs"]}
+    )
+    expected_checks = [check for fact in facts for check in fact["checks"]]
+    parsed_files = [record for record in files if record.get("parse_status") == "parsed"]
+
+    reasons: list[str] = []
+    if not input_snapshot_id:
+        reasons.append("input_snapshot_id_missing")
+    if not input_snapshot_hash:
+        reasons.append("input_snapshot_hash_missing")
+    if not parsed_files:
+        reasons.append("no_parsed_input")
+    if not facts:
+        reasons.append("no_verified_fact")
+    content_status = "complete" if not reasons else "incomplete:" + ",".join(reasons)
+
+    return {
+        "schema_version": BASELINE_SCHEMA_VERSION,
+        "rule_version": BASELINE_RULE_VERSION,
+        "contract_rule_version": CONTRACT_RULE_VERSION,
+        "check_rule_version": CHECK_RULE_VERSION,
+        "task_hash": task_hash,
+        "input_snapshot_hash": input_snapshot_hash,
+        "input_snapshot_id": input_snapshot_id or None,
+        "rubric_hash": _rubric_hash(rubric) if rubric is not None else "",
+        "extractor_version": extractor,
+        "verified_facts": facts,
+        "expected_checks": expected_checks,
+        "risk_hypotheses": risks,
+        "evidence_refs": evidence_refs,
+        "coverage_limitations": coverage,
+        "unresolved": unresolved,
+        "sources": {
+            "files": [
+                {
+                    "file_id": record.get("file_id"),
+                    "relative_path": record.get("relative_path"),
+                    "sha256": record.get("sha256"),
+                    "parse_status": record.get("parse_status"),
+                }
+                for record in files
+            ]
+        },
+        "content_status": content_status,
+        "complete": content_status == "complete",
+    }
 
 
 def _append_event(run_dir: Path, kind: str, payload: dict, key: str, visibility: str = "private") -> None:
@@ -29,12 +545,22 @@ def _append_event(run_dir: Path, kind: str, payload: dict, key: str, visibility:
 
 def _atomic(path: Path, payload: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
-    import os
-
+    # F-R05a: a unique temp name means two processes can never rename each
+    # other's in-flight file; the replace stays atomic.
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:12]}.tmp")
+    with open(tmp, "w", encoding="utf-8") as handle:
+        handle.write(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
     os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    try:
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def freeze_baseline(
@@ -45,29 +571,77 @@ def freeze_baseline(
     input_snapshot_hash: str = "",
     rubric_hash: str = "",
     extractor_version: str = "",
+    rubric: dict[str, Any] | None = None,
+    evaluator=None,
+    evaluator_context: dict[str, Any] | None = None,
 ) -> dict:
-    """Freeze ONE shared baseline per run (stage 3; before any judge scores).
+    """Freeze ONE shared Baseline v2 per run (stage 3; before any judge scores).
 
-    R05: baseline content is derived from the TASK/INPUT/RUBRIC/EXTRACTOR inputs
-    only — never from candidate content. Two different candidates on identical
-    inputs freeze the SAME baseline (the candidate hash is bound separately into
-    each JudgeReview). Missing inputs degrade to '' (honest, never inferred from
-    candidates); coverage limitations are visible in the record.
+    R05/F-R02: baseline content is derived from the TASK/INPUT/RUBRIC/EXTRACTOR
+    inputs only — never from candidate content. Two different candidates on
+    identical inputs freeze the SAME baseline content (the candidate hash is
+    bound separately into each JudgeReview). Missing inputs are reported as
+    ``content_status=incomplete:...`` and are never counted as complete.
+
+    ``evaluator`` is optional and used at most once ("原设计需要时最多一次独立
+    AI baseline pass"). Its answer can only add ``proposed_facts`` with
+    ``status=unverified``; deterministic facts are the only verified ones.
     """
     run_dir = Path(run_dir)
     baseline_dir = run_dir / "review" / "baseline"
     baseline_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     baseline_path = baseline_dir / "baseline.json"
-    baseline_content = {
-        "task_hash": task_hash,
-        "input_snapshot_hash": input_snapshot_hash,
-        "rubric_hash": rubric_hash,
-        "extractor_version": extractor_version,
-        # Candidate NEVER participates in the baseline hash.
-    }
-    baseline_hash = hashlib.sha256(
-        json.dumps(baseline_content, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()[:32]
+
+    content = derive_baseline(
+        run_dir,
+        rubric=rubric,
+        task_hash=task_hash,
+        input_snapshot_hash=input_snapshot_hash,
+        extractor_version=extractor_version,
+    )
+    if rubric_hash and rubric_hash != content["rubric_hash"]:
+        # An explicit rubric hash is an input too; when both are known they
+        # must agree, otherwise the frozen record would bind a hash that does
+        # not describe the rubric content it was derived with.
+        if content["rubric_hash"]:
+            raise ValueError("rubric_hash does not match the supplied rubric content")
+        content["rubric_hash"] = rubric_hash
+
+    ai_status: str | None = None
+    proposed: list[dict] = []
+    if evaluator is not None:
+        try:
+            answer = evaluator(
+                kind="baseline",
+                run_dir=run_dir,
+                context=evaluator_context,
+                rubric=rubric,
+            )
+        except Exception as exc:  # an unusable model answer never becomes a fact
+            ai_status = f"unusable:{type(exc).__name__}"
+        else:
+            ai_status = "accepted"
+            for item in (answer or {}).get("facts") or []:
+                if not isinstance(item, dict):
+                    continue
+                statement = item.get("statement")
+                if not isinstance(statement, str) or not statement.strip():
+                    continue
+                proposed.append(
+                    {
+                        "statement": statement.strip(),
+                        "evidence_refs": [
+                            ref for ref in (item.get("evidence_refs") or []) if isinstance(ref, str)
+                        ],
+                        "status": "unverified",
+                        "source": "model_proposal",
+                    }
+                )
+
+    content["proposed_facts"] = proposed
+    content["ai_baseline"] = ai_status
+    baseline_hash = _sha256_hex(_canonical(content))[:32]
+
     if baseline_path.exists():
         existing = json.loads(baseline_path.read_text())
         if existing.get("candidate_hash") != candidate_hash:
@@ -76,20 +650,39 @@ def freeze_baseline(
         if existing.get("baseline_hash") == baseline_hash:
             return existing
         raise RuntimeError("baseline inputs changed; a new baseline version is required (old baseline preserved)")
+
     baseline = {
         "baseline_hash": baseline_hash,
         "candidate_hash": candidate_hash,
         "frozen_at": _now(),
-        **baseline_content,
+        **content,
     }
     _atomic(baseline_path, baseline)
     _append_event(
         run_dir,
         "BASELINE_FROZEN",
-        {"baseline_hash": baseline["baseline_hash"], "candidate_hash": candidate_hash},
+        {
+            "baseline_hash": baseline["baseline_hash"],
+            "candidate_hash": candidate_hash,
+            "schema_version": BASELINE_SCHEMA_VERSION,
+            "content_status": baseline["content_status"],
+            "verified_fact_count": len(baseline["verified_facts"]),
+            "evidence_ref_count": len(baseline["evidence_refs"]),
+            "ai_baseline": ai_status,
+        },
         key=f"baseline-frozen:{run_dir.name}",
     )
     return baseline
+
+
+def load_baseline(run_dir: Path | str) -> dict | None:
+    """Read the frozen baseline, or None when this run has none."""
+    path = Path(run_dir) / "review" / "baseline" / "baseline.json"
+    try:
+        data = json.loads(path.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def judge_review(

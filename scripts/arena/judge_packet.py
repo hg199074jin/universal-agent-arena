@@ -188,6 +188,40 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
         # never produce would deadlock their freeze.
         if not (baseline_hash and arbitration_hash and judge_reviews_hash):
             raise JudgePacketError("HASH_BINDING_INCOMPLETE: Deep verdict must bind baseline/arbitration/judge_review hashes")
+    if strategy in {"review", "debate"}:
+        # F-R01/F-R02: a manifest boolean is a derived VIEW. Freeze re-reads the
+        # authoritative review artifacts and the frozen baseline; a hand-edited
+        # manifest flag, a missing report or a baseline derived from nothing
+        # cannot buy a verdict.
+        report_path = run.run_dir / "review" / "report.json"
+        if not report_path.exists():
+            raise JudgePacketError("REVIEW_INCOMPLETE: no review report artifact exists")
+        try:
+            report_artifact = json.loads(report_path.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            raise JudgePacketError(f"REVIEW_INCOMPLETE: review report is unreadable ({exc})")
+        if not isinstance(report_artifact, dict) or not report_artifact.get("completed"):
+            raise JudgePacketError("REVIEW_INCOMPLETE: review report did not complete")
+        evidence_domain = report_artifact.get("evidence_domain") or {}
+        if evidence_domain.get("evaluator_source") in {None, "none"}:
+            raise JudgePacketError(
+                "REVIEW_INCOMPLETE: no Evidence/Domain evaluator answered the claim set"
+            )
+        if evidence_domain.get("uncovered_claims"):
+            raise JudgePacketError("REVIEW_INCOMPLETE: required claims were never answered")
+        baseline_path = run.run_dir / "review" / "baseline" / "baseline.json"
+        if not baseline_path.exists():
+            raise JudgePacketError("REVIEW_INCOMPLETE: no frozen baseline exists")
+        try:
+            baseline_artifact = json.loads(baseline_path.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            raise JudgePacketError(f"REVIEW_INCOMPLETE: frozen baseline is unreadable ({exc})")
+        if int(baseline_artifact.get("schema_version") or 0) < 2:
+            raise JudgePacketError(
+                "REVIEW_INCOMPLETE: baseline carries hashes only (schema_version < 2)"
+            )
+        if str(baseline_artifact.get("content_status") or "").startswith("incomplete:no_frozen_evidence"):
+            raise JudgePacketError("REVIEW_INCOMPLETE: baseline was not derived from a frozen snapshot")
     state_machine.validate_run_transition(canonical, "VERDICT_FROZEN")
     _atomic_write(judge / "verdict.md", verdict_text)
     _atomic_write(judge / "scorecard.json", json.dumps(scorecard, indent=2, ensure_ascii=False, sort_keys=True) + "\n")

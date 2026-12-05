@@ -13,19 +13,28 @@
         "S01",
         "S02"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED_STANDARD_REVIEW",
+      "automated_status": "S01_S02_GREEN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
+      "attempt": 1,
+      "code_sha": "PENDING_COMMIT_V3",
       "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "green_evidence": [
+        "tests/unit/review/test_followup_v3_baseline_standard.py::StandardReviewTests",
+        "docs/validation/phase-r-followup/red-green.md#F-R01"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/review/evidence.py::run_review"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/review/evaluators.py::build_evidence_context"
+      ],
+      "business_output_refs": [
+        "review/report.json::evidence_domain.claims / unsupported_citations"
+      ],
+      "reviewer": "self (pending independent review at final SHA)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "V4 consumes this review record; re-verify at final SHA"
     },
     {
       "finding": "F-R02",
@@ -35,19 +44,29 @@
       "test_ids": [
         "S03"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
+      "code_status": "PASS_AUTOMATED_BASELINE_V2",
+      "automated_status": "S03_GREEN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
+      "attempt": 1,
+      "code_sha": "PENDING_COMMIT_V3",
       "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "green_evidence": [
+        "tests/unit/review/test_followup_v3_baseline_standard.py::BaselineDerivationTests",
+        "tests/unit/review/test_followup_v3_baseline_standard.py::NoAdapterFreezeChainTests"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/review/baseline.py::derive_baseline"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/judge_packet.py::freeze_verdict",
+        "scripts/arena/review/deep.py::run_deep_review"
+      ],
+      "business_output_refs": [
+        "review/baseline/baseline.json (schema_version=2, verified_facts 5000.00/165.00)"
+      ],
+      "reviewer": "self (pending independent review at final SHA)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "V4 Deep arbitration must consume the same baseline; re-verify at final SHA"
     },
     {
       "finding": "F-R03",
@@ -114,27 +133,30 @@
         "S10",
         "S11"
       ],
-      "code_status": "TODO",
-      "automated_status": "S10_S11_GREEN",
+      "code_status": "PARTIAL_FR05a_S10_S11_GREEN__FR05b_READER_RACE_FIXED",
+      "automated_status": "S10_S11_GREEN_S08_S09_NOT_RUN",
       "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
+      "attempt": 1,
+      "code_sha": "PENDING_COMMIT_V3",
       "red_evidence": [
         "red-green.md#F-R05a-S10"
       ],
       "green_evidence": [
-        "tests/unit/review/test_followup_s10_cross_process_budget.py",
-        "tests/unit/runtime/test_followup_s11_external_tickets.py"
+        "tests/unit/runtime/test_followup_s11_external_tickets.py",
+        "tests/unit/runtime/test_reader_liveness_race.py"
       ],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
+      "producer_artifact_refs": [
+        "scripts/arena/runner.py::refresh_run_state"
+      ],
+      "consumer_evidence_refs": [
+        "scripts/arena/runner.py::status_run / wait_run"
+      ],
       "business_output_refs": [
-        "red-green.md#F-R05a-S10",
-        "red-green.md#F-R05a-S11"
+        "run survives stale reader probe (AWAITING_JUDGE preserved)"
       ],
-      "reviewer": null,
+      "reviewer": "self (pending independent review at final SHA)",
       "blocker": null,
-      "next_action": "S10/S11 green; HTTP adapter must USE tickets (V2) and worker spawn must reserve before launch",
+      "next_action": "S08/S09 (Deep+delivery real calls) belong to V4",
       "subitems": [
         {
           "id": "F-R05",
@@ -429,6 +451,23 @@
       "node_check": "OK",
       "git_diff_check": "clean",
       "platform": "darwin 25.6.0 arm64, Python 3.12.14",
+      "recorded_at": "2026-12-05"
+    }
+  },
+  "slices": {
+    "V3": {
+      "commit": "PENDING_COMMIT_V3",
+      "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
+      "ran": 789,
+      "skipped": 2,
+      "failures": 0,
+      "errors": 0,
+      "extra": {
+        "cli_compat_repeat": "3/3 OK",
+        "race_repro_attempts": 60,
+        "race_repro_false_interruptions": 0,
+        "red_check": "old recovery ordering fails test_stale_reader_never_interrupts_a_produced_run"
+      },
       "recorded_at": "2026-12-05"
     }
   }

@@ -39,6 +39,12 @@ TERMINAL_STATES = {
     "COMPLETED", "FAILED", "PARTIAL", "CANCELLED", "INTERRUPTED", "AWAITING_JUDGE",
     "AWAITING_INTEGRATION", "INTEGRATION_REJECTED",
 }
+# States whose ONLY producer is the in-flight runner process. A dead runner in
+# one of these left real work unfinished, so conservative recovery may mark the
+# run INTERRUPTED. Later states (JUDGING/VERDICT_FROZEN) mean the producer
+# already delivered its output and the run is waiting on an operator; those are
+# never orphaned by a liveness probe (F-R05b).
+_ORPHANABLE_STATES = {"QUEUED", "RUNNING", "CANDIDATES_FROZEN", "VERIFYING"}
 
 # GA-003: production attempt outcomes MUST pass the canonical attempt machine.
 _ATTEMPT_STATE_BY_STATUS = {
@@ -387,6 +393,25 @@ def _runner_alive(run: Run) -> bool:
     return pid_start_token(pid) == token
 
 
+def _refresh_manifest_view(run: Run) -> None:
+    """Re-read the manifest VIEW after a liveness probe proved the producer gone.
+
+    Only called from the recovery path, only after `_runner_alive` returned
+    False, and only while the view still claims RUNNING/STARTING. With the
+    producer dead nothing else writes these files, so this re-read is stable —
+    it closes the window where a reader decided on a snapshot taken while the
+    runner was still alive and then observed its completed work as a crash.
+    The AUTHORITATIVE state is still the event stream; this never derives state
+    from the view.
+    """
+    try:
+        fresh = json.loads(run.manifest_path.read_text())
+    except (OSError, ValueError, RecursionError):
+        return
+    if isinstance(fresh, dict):
+        run.manifest = fresh
+
+
 def status_run(root: str | Path, run_id: str) -> dict[str, Any]:
     run = refresh_run_state(load_run(root, run_id))
     status = run.public_status()
@@ -628,10 +653,30 @@ def refresh_run_state(run: Run) -> Run:
         # only lags) must never be flipped to INTERRUPTED, which would also
         # rewrite load_catalog_facts business_complete.
         return run
-    if run.manifest.get("state") in {"RUNNING", "STARTING"} and not _runner_alive(run):
-        _set_run_state(run, "INTERRUPTED", reason="runner_process_is_no_longer_alive")
-    elif run.manifest.get("state") in {"RUNNING", "STARTING"}:
-        _recover_stale_attempts(run)
+    if _runner_alive(run):
+        if run.manifest.get("state") in {"RUNNING", "STARTING"}:
+            _recover_stale_attempts(run)
+        return run
+    # F-R05b (V3 e2e, real race): probe liveness BEFORE deciding, then decide on
+    # the post-probe snapshot. Reading the view first and probing second let a
+    # reader holding a stale manifest (state=RUNNING) observe a producer that had
+    # already finished the whole run (packet built, view=AWAITING_JUDGE) and
+    # exited — then commit JUDGING -> INTERRUPTED, a legal edge that permanently
+    # killed a healthy, fully-produced run. With the producer gone nothing else
+    # writes, so this re-derivation is stable.
+    _refresh_manifest_view(run)
+    settled = canonical_state(run)
+    if run.manifest.get("state") not in {"RUNNING", "STARTING"}:
+        # The view is only ever RUNNING/STARTING after start_run recorded the
+        # runner pid, so this also excludes the QUEUED window (pid not yet
+        # written) where "no runner" means "not started", not "died".
+        return run
+    if settled in TERMINAL_STATES or settled not in _ORPHANABLE_STATES:
+        # JUDGING means the judge packet was already built and the run is
+        # awaiting an OPERATOR action; flipping it to INTERRUPTED would destroy
+        # that capability. Only in-flight producer work can be orphaned.
+        return run
+    _set_run_state(run, "INTERRUPTED", reason="runner_process_is_no_longer_alive")
     return run
 
 
@@ -1428,6 +1473,12 @@ def run_existing(root: str | Path, run_id: str) -> None:
         _record_run_usage(run, root, str(run.manifest.get("strategy") or "race"))
         if _team_integration_gate(run, quorum):
             return
+        # F-R02: the shared baseline is frozen from the frozen INPUTS before any
+        # judge sees a candidate — and before the Standard review runs, so the
+        # review grounds on it. A review/race run freezes the same content for
+        # every candidate; the candidate hash is bound separately in each
+        # JudgeReview.
+        _freeze_shared_baseline(run)
         # Legacy state must not report COMPLETED before verdict freeze/reveal;
         # quorum.partial_quorum carries degradation instead (wait/poll race removed).
         build_judge_packet(run, root)
@@ -1450,10 +1501,35 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 review_budgets = _cf(run.manifest.get("config") or {}).review
             except Exception:
                 review_budgets = None
-            report = run_review(run.run_dir, root, strategy=strategy, budgets=review_budgets)
+            # F-R01/F-R05a: the Standard review charges the SAME run-scoped
+            # ledger as the Deep chain and passes the Run so every real request
+            # reserves a durable EXTERNAL_INTENT before it is sent.
+            from .strategy.budget import strategy_ledger
+
+            review_ledger = strategy_ledger(
+                strategy, run_config_for_ledger(run),
+                planned_logical_calls=len(run.manifest.get("workers") or {}) + 8,
+                hard_cap=len(run.manifest.get("workers") or {}) + 9,
+                ledger_path=run.run_dir / "budget-ledger.json",
+            )
+            from .review.evaluators import resolve_judge_evaluator
+
+            review_evaluator, review_evaluator_reason = resolve_judge_evaluator(
+                run_config_for_ledger(run), run.run_dir, run=run, ledger=review_ledger,
+            )
+            report = run_review(
+                run.run_dir, root, strategy=strategy, budgets=review_budgets,
+                evaluator=review_evaluator, evaluator_reason=review_evaluator_reason,
+                ledger=review_ledger, run=run,
+            )
             run.manifest["review"] = {
                 "completed": report["completed"],
                 "deterministic_failure": report["deterministic_failure"],
+                "reason": report.get("reason"),
+                "rank": report.get("rank"),
+                "evidence_domain_source": report["evidence_domain"]["evaluator_source"],
+                "claims_required": len(report["evidence_domain"]["claims_required"]),
+                "claims_answered": len(report["evidence_domain"]["claims_answered"]),
             }
             run.save_manifest()
             lifecycle.append_run_event(
@@ -1462,9 +1538,12 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 {
                     "completed": report["completed"],
                     "incomplete": report["incomplete"],
+                    "reason": report.get("reason"),
                     "deterministic_failure": report["deterministic_failure"],
                     "rubric_id": report["rubric_id"],
                     "rubric_version": report["rubric_version"],
+                    "rubric_hash": report["rubric_hash"],
+                    "evidence_domain_source": report["evidence_domain"]["evaluator_source"],
                 },
                 key=f"review-completed:{run.manifest['run_id']}:run",
                 visibility="private",
@@ -1544,6 +1623,49 @@ def run_existing(root: str | Path, run_id: str) -> None:
     except Exception as exc:
         run.manifest["integrity_events"].append({"type": "JUDGE_PACKET_FAILED", "detail": str(exc)})
         _set_run_state(run, "FAILED", reason="judge_packet_failed")
+
+
+def _freeze_shared_baseline(run) -> None:
+    """F-R02: freeze ONE content-bearing baseline before any judge scores.
+
+    Derived from the frozen inputs (task / evidence snapshot / rubric /
+    extractor) — never from candidate output. A failure here is recorded as an
+    integrity event and leaves the baseline absent, which the review reports as
+    ``REVIEW_INCOMPLETE``; it never fabricates a baseline.
+    """
+    strategy = run.manifest.get("strategy") or "race"
+    if strategy not in {"review", "debate"}:
+        return
+    try:
+        import hashlib
+
+        from .review.baseline import freeze_baseline
+        from .review.deep import _candidate_hash
+        from .review.rubric import build_rubric
+
+        task_path = run.run_dir / "task.md"
+        task_hash = hashlib.sha256(task_path.read_bytes()).hexdigest() if task_path.exists() else ""
+        rubric = build_rubric(run.manifest.get("workspace_type") or "Document")
+        summary = {}
+        try:
+            import json as _json
+
+            summary = _json.loads((run.run_dir / "evidence" / "manifest-summary.json").read_text())
+        except Exception:
+            summary = {}
+        freeze_baseline(
+            run.run_dir,
+            candidate_hash=_candidate_hash(run.run_dir),
+            task_hash=task_hash,
+            input_snapshot_hash=str(summary.get("input_snapshot_hash") or ""),
+            rubric=rubric,
+            extractor_version=str(summary.get("extractor_version") or ""),
+        )
+    except Exception as exc:
+        run.manifest.setdefault("integrity_events", []).append(
+            {"type": "BASELINE_FREEZE_FAILED", "detail": str(exc)}
+        )
+        run.save_manifest()
 
 
 def run_config_for_ledger(run):

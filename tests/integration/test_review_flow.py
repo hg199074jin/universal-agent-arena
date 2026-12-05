@@ -29,7 +29,10 @@ class ReviewFlowTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_review_strategy_runs_review_and_records_event(self):
+    def test_review_strategy_records_incomplete_without_an_evaluator(self):
+        # F-R01: a run with NO judge adapter must never report a completed
+        # review — the old contract (deterministic checks only => completed)
+        # is exactly the defect. The event is still recorded, honestly.
         run_id = start_run(self.root, self.task, self.source, self.config)
         final = wait_run(self.root, run_id, timeout=25)
         self.assertEqual(final["state"], "AWAITING_JUDGE")
@@ -38,8 +41,11 @@ class ReviewFlowTests(unittest.TestCase):
         self.assertIn("REVIEW_COMPLETED", kinds)
         review_event = next(event for event in events if event["kind"] == "REVIEW_COMPLETED")
         self.assertEqual(review_event["visibility"], "private")
+        self.assertFalse(review_event["payload"]["completed"])
+        self.assertIn("evaluator", str(review_event["payload"]["reason"]).lower())
         manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
-        self.assertTrue(manifest["review"]["completed"])
+        self.assertFalse(manifest["review"]["completed"])
+        self.assertIsNone(manifest["review"]["rank"], "review never ranks")
 
     def _fake_judging_run(self, review_record):
         run = create_run(self.root, task_sha256="x" * 64, workspace_type="Document", config=self.config, review_depth="Standard")

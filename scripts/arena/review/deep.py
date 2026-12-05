@@ -96,10 +96,15 @@ def run_deep_review(
     verification = _deterministic_verification(run_dir)
 
     # Stage 3: freeze the shared baseline ONCE (before any judge scores).
-    # R05: baseline content comes from task/input/rubric/extractor ONLY —
-    # derived from frozen run inputs, never from candidate material.
+    # R05/F-R02: baseline content comes from task/input/rubric/extractor ONLY —
+    # derived from frozen run inputs, never from candidate material. When the
+    # runner already froze it (Standard stage), the SAME record is reused so
+    # there is exactly one BASELINE_FROZEN per run and one shared truth.
     candidate_hash = _candidate_hash(run_dir)
     import hashlib as _hashlib
+
+    from .baseline import load_baseline
+    from .rubric import build_rubric
 
     _manifest = {}
     try:
@@ -116,14 +121,19 @@ def run_deep_review(
         _summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text())
     except (OSError, json.JSONDecodeError):
         _summary = {}
-    report.baseline = freeze_baseline(
-        run_dir,
-        candidate_hash=candidate_hash,
-        task_hash=_task_hash,
-        input_snapshot_hash=str((_manifest.get("input_manifest") or {}).get("input_sha256") or _summary.get("input_snapshot_hash") or ""),
-        rubric_hash=str((_manifest.get("execution_plan") or {}).get("policy_hash") or ""),
-        extractor_version=str(_summary.get("extractor_version") or ""),
-    )
+    _rubric = build_rubric(str(_manifest.get("workspace_type") or "Document"))
+    _frozen = load_baseline(run_dir)
+    if isinstance(_frozen, dict) and _frozen.get("candidate_hash") == candidate_hash:
+        report.baseline = _frozen
+    else:
+        report.baseline = freeze_baseline(
+            run_dir,
+            candidate_hash=candidate_hash,
+            task_hash=_task_hash,
+            input_snapshot_hash=str(_summary.get("input_snapshot_hash") or ""),
+            rubric=_rubric,
+            extractor_version=str(_summary.get("extractor_version") or ""),
+        )
 
     # Stage 1 is charged BEFORE any other real call (M9: one guarded charge in
     # true stage order — never an unguarded record that can raise mid-chain).

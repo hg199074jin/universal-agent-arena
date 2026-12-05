@@ -37,6 +37,13 @@ EXCERPT_CHARS = 400
 
 JUDGE_SCHEMA_HINT = (
     "Return ONLY a JSON object. "
+    "evidence_domain: {claims:[{claim_id, support:'supported'|'contradicted'|'insufficient'|"
+    "'unresolved', sufficiency:'sufficient'|'insufficient'|'unresolved', supporting_refs:[anchor_id], "
+    "counter_refs:[anchor_id], reason, limitations:[str], recommendation?}]} — answer EVERY listed "
+    "claim_id exactly once; citing an anchor is not proof, say what the anchor establishes; when the "
+    "supplied material cannot settle a claim use 'unresolved' and name the missing document. "
+    "baseline: {facts:[{statement, evidence_refs:[anchor_id]}]} — propose only facts the supplied "
+    "input/anchors can support; these stay PROPOSALS, never verified truth. "
     "judge: {scores:{<metric>:number}, evidence_refs:[anchor_id], rationale:str, veto?:bool} — "
     "score ONLY against the rubric and cite only anchor_ids from evidence_context. "
     "challenger: {challenges:[{dispute_position:str, claim, counter_evidence_refs:[anchor_id], "
@@ -182,11 +189,72 @@ def _validate_chief(data: dict) -> dict:
     return {"resolutions": resolutions}
 
 
+def _validate_evidence_domain(data: dict) -> dict:
+    """Standard Review: per-claim support/sufficiency verdicts.
+
+    Only SHAPE is validated here (the claim set itself is validated by the
+    caller against the frozen snapshot, because only the caller knows which
+    claim ids were required). Unknown enum values, a missing reason and a
+    non-list ref field are refused rather than silently coerced.
+    """
+    claims = []
+    raw = data.get("claims")
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            claim_id = item.get("claim_id")
+            support = item.get("support")
+            sufficiency = item.get("sufficiency")
+            reason = item.get("reason")
+            if not isinstance(claim_id, str) or not claim_id.strip():
+                continue
+            if support not in {"supported", "contradicted", "insufficient", "unresolved"}:
+                continue
+            if sufficiency not in {"sufficient", "insufficient", "unresolved"}:
+                continue
+            if not isinstance(reason, str) or not reason.strip():
+                continue
+            claims.append({
+                "claim_id": claim_id,
+                "support": support,
+                "sufficiency": sufficiency,
+                "supporting_refs": _str_list(item.get("supporting_refs")),
+                "counter_refs": _str_list(item.get("counter_refs")),
+                "reason": reason,
+                "limitations": _str_list(item.get("limitations")),
+                "recommendation": (
+                    item.get("recommendation") if isinstance(item.get("recommendation"), str) else None
+                ),
+            })
+    return {"claims": claims}
+
+
+def _validate_baseline(data: dict) -> dict:
+    """Optional single baseline AI pass: proposals only, never verified facts."""
+    facts = []
+    raw = data.get("facts")
+    if isinstance(raw, list):
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            statement = item.get("statement")
+            if not isinstance(statement, str) or not statement.strip():
+                continue
+            facts.append({
+                "statement": statement.strip(),
+                "evidence_refs": _str_list(item.get("evidence_refs")),
+            })
+    return {"facts": facts}
+
+
 VALIDATORS = {
     "judge": _validate_judge,
     "challenger": _validate_challenger,
     "correction": _validate_correction,
     "chief": _validate_chief,
+    "evidence_domain": _validate_evidence_domain,
+    "baseline": _validate_baseline,
 }
 
 # A usable answer must carry at least this much structure for the role — an
@@ -199,6 +267,8 @@ REQUIRED_TYPES = {
     "challenger": {"challenges": list},
     "correction": {"action": str},
     "chief": {"resolutions": list},
+    "evidence_domain": {"claims": list},
+    "baseline": {"facts": list},
 }
 CORRECTION_ACTIONS = {"withdraw", "revise", "lower_confidence", "none"}
 
@@ -245,39 +315,116 @@ def _locator(anchor: Any) -> Any:
     return anchor.get("locator")
 
 
+def build_input_only_context(run_dir: Path | None, *, rubric_hash: str | None = None) -> dict:
+    """Grounding for the OPTIONAL baseline pass — inputs only, never candidates.
+
+    F-R02: the baseline must not be able to read worker output. This function
+    deliberately does not glob ``workers/``; it exposes the frozen files and
+    anchors so a model can propose facts that the INPUT can support.
+    """
+    context: dict = {
+        "claims": [],
+        "anchors": [],
+        "checks": [],
+        "files": [],
+        "first_round_refs": [],
+        "rubric_hash": rubric_hash,
+        "scope": "input_only",
+    }
+    if run_dir is None:
+        return context
+    run_dir = Path(run_dir)
+    try:
+        anchors = json.loads((run_dir / "evidence" / "anchors.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        anchors = {}
+    if isinstance(anchors, dict):
+        for anchor_id in sorted(anchors):
+            anchor = anchors[anchor_id]
+            context["anchors"].append({
+                "anchor_id": anchor_id,
+                "locator": _locator(anchor),
+                "locator_type": anchor.get("locator_type") if isinstance(anchor, dict) else None,
+                "file_id": anchor.get("file_id") if isinstance(anchor, dict) else None,
+                "excerpt": _excerpt(anchor),
+            })
+    try:
+        summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        summary = {}
+    if isinstance(summary, dict):
+        context["files"] = [
+            {
+                "relative_path": record.get("relative_path"),
+                "type": record.get("type"),
+                "parse_status": record.get("parse_status"),
+                "columns": record.get("columns"),
+            }
+            for record in (summary.get("files") or [])
+            if isinstance(record, dict)
+        ]
+    return context
+
+
 def build_evidence_context(run_dir: Path | None, *, first_round_refs: set[str] | None = None,
-                           rubric_hash: str | None = None) -> dict:
+                           rubric_hash: str | None = None, claims: list[dict] | None = None,
+                           snapshot_id: str | None = None) -> dict:
     """Anonymized grounding for every real role (I5): claims (statements only),
     frozen anchors with bounded excerpts, deterministic checks, the anchors the
-    first round already cited, and the rubric hash. Never candidate identity."""
-    context: dict = {"claims": [], "anchors": [], "checks": [], "first_round_refs": [], "rubric_hash": rubric_hash}
+    first round already cited, and the rubric hash. Never candidate identity.
+
+    ``claims`` (10 §4): when a caller passes the claims of a SPECIFIC frozen
+    snapshot, those claims are used verbatim and ``workers/`` is never globbed —
+    a later stage must not silently fall back to the original worker output.
+    """
+    context: dict = {"claims": [], "anchors": [], "checks": [], "first_round_refs": [], "rubric_hash": rubric_hash,
+                     "snapshot_id": snapshot_id, "scope": "snapshot" if claims is not None else "candidate_output"}
     if run_dir is None:
         return context
     run_dir = Path(run_dir)
     cited: set[str] = set(first_round_refs or ())
-    claims = []
-    for result_path in sorted((run_dir / "workers").glob("*/result.json")):
-        try:
-            payload = json.loads(result_path.read_text())
-        except (OSError, json.JSONDecodeError):
-            continue
-        for finding in payload.get("findings") or []:
-            if not isinstance(finding, dict):
+    claims_out = []
+    if claims is not None:
+        for claim in claims:
+            if not isinstance(claim, dict):
                 continue
-            statement = finding.get("statement")
+            statement = claim.get("statement")
             if isinstance(statement, str) and statement.strip():
-                claims.append({
+                claims_out.append({
+                    "claim_id": claim.get("claim_id"),
                     "statement": statement,
-                    "subject": finding.get("subject"),
-                    "period": finding.get("period"),
-                    "unit": finding.get("unit"),
+                    "subject": claim.get("subject"),
+                    "period": claim.get("period"),
+                    "unit": claim.get("unit"),
                 })
-            for ref in finding.get("evidence_refs") or []:
+            for ref in claim.get("refs") or claim.get("evidence_refs") or []:
                 if isinstance(ref, dict) and isinstance(ref.get("anchor_id"), str):
                     cited.add(ref["anchor_id"])
                 elif isinstance(ref, str):
                     cited.add(ref)
-    context["claims"] = claims
+    else:
+        for result_path in sorted((run_dir / "workers").glob("*/result.json")):
+            try:
+                payload = json.loads(result_path.read_text())
+            except (OSError, json.JSONDecodeError):
+                continue
+            for finding in payload.get("findings") or []:
+                if not isinstance(finding, dict):
+                    continue
+                statement = finding.get("statement")
+                if isinstance(statement, str) and statement.strip():
+                    claims_out.append({
+                        "statement": statement,
+                        "subject": finding.get("subject"),
+                        "period": finding.get("period"),
+                        "unit": finding.get("unit"),
+                    })
+                for ref in finding.get("evidence_refs") or []:
+                    if isinstance(ref, dict) and isinstance(ref.get("anchor_id"), str):
+                        cited.add(ref["anchor_id"])
+                    elif isinstance(ref, str):
+                        cited.add(ref)
+    context["claims"] = claims_out
     context["first_round_refs"] = sorted(cited)
     try:
         anchors = json.loads((run_dir / "evidence" / "anchors.json").read_text())
@@ -309,38 +456,62 @@ def build_evidence_context(run_dir: Path | None, *, first_round_refs: set[str] |
 
 
 class HttpJudgeEvaluator:
-    """One real evaluator behind every Deep role (judge/challenger/correction/chief).
+    """One real evaluator behind every review role.
 
-    The adapter is the judge-only HTTP adapter (R07). Each call is ONE request;
-    the answer must be a JSON object carrying the role's structure — otherwise
-    ``EvaluatorOutputError`` is raised (fail-closed) and the Deep chain marks
-    the stage INCOMPLETE with the real reason.
+    Roles: judge / challenger / correction / chief (Deep) and evidence_domain /
+    baseline (Standard). Each call is ONE logical request (plus bounded tool
+    rounds); the answer must be a JSON object carrying the role's structure —
+    otherwise ``EvaluatorOutputError`` is raised (fail-closed) and the caller
+    records INCOMPLETE with the real reason.
+
+    F-R02: ``baseline`` receives an INPUT-ONLY context — it must never be able
+    to see candidate material. F-R04: ``evidence_domain`` (and any caller that
+    passes ``claims``) grounds on the SUPPLIED snapshot claims only; the raw
+    ``workers/`` directory is not globbed in that mode.
     """
 
     supports_challenges = True
     supports_correction = True
     supports_chief = True
 
-    def __init__(self, adapter) -> None:
+    def __init__(self, adapter, *, run=None, ledger=None) -> None:
         self.adapter = adapter
+        self.run = run
+        self.ledger = ledger
 
     def __call__(self, *, role: str | None = None, kind: str = "judge", run_dir: Path | None = None,
                  **payload: Any) -> dict:
         validate = VALIDATORS.get(kind)
         if validate is None:
             raise ValueError(f"unknown evaluator kind: {kind!r}")
-        context = build_evidence_context(
-            run_dir,
-            first_round_refs=payload.pop("_first_round_refs", None),
-            rubric_hash=(payload.get("baseline") or {}).get("rubric_hash")
-            if isinstance(payload.get("baseline"), dict) else None,
-        )
+        supplied_claims = payload.get("claims") if kind in {"evidence_domain", "baseline"} else None
+        if kind == "baseline":
+            context = build_input_only_context(
+                run_dir,
+                rubric_hash=(payload.get("rubric_hash") or None),
+            )
+        else:
+            context = build_evidence_context(
+                run_dir,
+                first_round_refs=payload.pop("_first_round_refs", None),
+                rubric_hash=(payload.get("baseline") or {}).get("rubric_hash")
+                if isinstance(payload.get("baseline"), dict) else payload.get("rubric_hash"),
+                claims=supplied_claims,
+                snapshot_id=payload.get("snapshot_id"),
+            )
         prompt = json.dumps(
             {"instruction": JUDGE_SCHEMA_HINT, "kind": kind, "role": role,
              "evidence_context": context, "input": payload},
             ensure_ascii=False, sort_keys=True,
         )
-        envelope = self.adapter.judge(messages=[{"role": "user", "content": prompt}], run_dir=run_dir)
+        # Only pass the transactional kwargs when a real run is bound — a
+        # protocol double with the minimal ``judge(messages, run_dir)`` shape
+        # stays valid, and production always has both.
+        call_kwargs: dict[str, Any] = {"messages": [{"role": "user", "content": prompt}], "run_dir": run_dir}
+        if self.run is not None and self.ledger is not None:
+            call_kwargs["ledger"] = self.ledger
+            call_kwargs["run"] = self.run
+        envelope = self.adapter.judge(**call_kwargs)
         status = getattr(envelope, "status", "SUCCESS")
         if status != "SUCCESS":
             raise EvaluatorOutputError(
@@ -356,20 +527,29 @@ class HttpJudgeEvaluator:
         return validate(data)
 
 
-def resolve_judge_evaluator(config: Any, run_dir: Path | None = None) -> tuple[Any, str | None]:
+def resolve_judge_evaluator(
+    config: Any,
+    run_dir: Path | None = None,
+    *,
+    run: Any = None,
+    ledger: Any = None,
+) -> tuple[Any, str | None]:
     """Build the production evaluator from ``config.http_api``, or explain why not.
 
     Returns ``(evaluator, None)`` when the judge HTTP adapter is configured,
-    else ``(None, reason)`` — the Deep chain then stays honestly INCOMPLETE
+    else ``(None, reason)`` — the review chain then stays honestly INCOMPLETE
     (scores are never fabricated). Nothing here contacts the network.
     """
     raw = getattr(config, "http_api", None) or {}
     if not raw.get("endpoint_env") or not raw.get("api_key_env"):
-        return None, "http_api judge adapter not configured - Deep review incomplete (scores are never fabricated)"
+        return None, (
+            "no Evidence/Domain evaluator is configured (http_api judge adapter missing) - "
+            "review incomplete, scores are never fabricated"
+        )
     from ..adapters.http_api import HttpApiAdapter, HttpApiError
 
     try:
         adapter = HttpApiAdapter(config)
     except HttpApiError as exc:
         return None, f"http_api judge adapter unavailable: {exc}"
-    return HttpJudgeEvaluator(adapter), None
+    return HttpJudgeEvaluator(adapter, run=run, ledger=ledger), None
