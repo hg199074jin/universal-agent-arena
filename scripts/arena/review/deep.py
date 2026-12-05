@@ -16,6 +16,7 @@ BudgetLedger; unknown requests are never auto-resent.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import time
@@ -24,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .arbitration import arbitrate, record_dispute
-from .baseline import freeze_baseline, judge_review
+from .baseline import ScoreError, freeze_baseline, judge_review
 from .challenge import select_top_k
 from .budget import BudgetError, BudgetLedger
 
@@ -57,6 +58,8 @@ class DeepReport:
     completed: bool = False
     incomplete: bool = False
     reason: str | None = None
+    snapshot_v1: dict | None = None
+    snapshot_v2: dict | None = None
 
 
 def run_deep_review(
@@ -86,11 +89,7 @@ def run_deep_review(
             ledger_path=run_dir / "budget-ledger.json",
         )
     report = DeepReport()
-
-    # Stage 1: independent analysis -> dispute positions (no JudgeReview yet).
-    claims = _load_claims(run_dir)
-    positions = _analysis_positions(claims)
-    candidates = [{"position": position} for position in positions]
+    _rubric = _rubric_for(run_dir)
 
     # Stage 2: deterministic verification (B-a L1/L2 facts stay authoritative).
     verification = _deterministic_verification(run_dir)
@@ -100,11 +99,7 @@ def run_deep_review(
     # derived from frozen run inputs, never from candidate material. When the
     # runner already froze it (Standard stage), the SAME record is reused so
     # there is exactly one BASELINE_FROZEN per run and one shared truth.
-    candidate_hash = _candidate_hash(run_dir)
-    import hashlib as _hashlib
-
     from .baseline import load_baseline
-    from .rubric import build_rubric
 
     _manifest = {}
     try:
@@ -113,7 +108,7 @@ def run_deep_review(
         _manifest = {}
     _task_hash = ""
     try:
-        _task_hash = _hashlib.sha256((run_dir / "task.md").read_bytes()).hexdigest()
+        _task_hash = hashlib.sha256((run_dir / "task.md").read_bytes()).hexdigest()
     except OSError:
         pass
     _summary = {}
@@ -121,26 +116,50 @@ def run_deep_review(
         _summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text())
     except (OSError, json.JSONDecodeError):
         _summary = {}
-    _rubric = build_rubric(str(_manifest.get("workspace_type") or "Document"))
     _frozen = load_baseline(run_dir)
-    if isinstance(_frozen, dict) and _frozen.get("candidate_hash") == candidate_hash:
+    if isinstance(_frozen, dict) and _frozen.get("schema_version") == 2:
+        # One baseline per run: the record already on disk is the shared truth
+        # the Standard stage froze (and, in a resume, the one the judges saw).
         report.baseline = _frozen
     else:
         report.baseline = freeze_baseline(
             run_dir,
-            candidate_hash=candidate_hash,
             task_hash=_task_hash,
-            input_snapshot_hash=str(_summary.get("input_snapshot_hash") or ""),
+            # The authoritative input hash is the frozen INGEST snapshot hash;
+            # the summary is only a fallback for a bare fixture directory.
+            input_snapshot_hash=str(
+                ((_manifest.get("evidence") or {}).get("snapshot_hash")
+                 or (_manifest.get("evidence") or {}).get("input_snapshot_id")
+                 or _summary.get("snapshot_hash")
+                 or _summary.get("input_snapshot_id")
+                 or "")
+            ),
             rubric=_rubric,
             extractor_version=str(_summary.get("extractor_version") or ""),
         )
+
+    # Stage 1: the FROZEN candidates materialise as ClaimSnapshot v1. From here
+    # on every stage reads the SNAPSHOT, never the raw workers/ glob (10-core-
+    # contracts §4: build_evidence_context must not fall back to the workers).
+    # The snapshot binds the baseline/input/rubric hashes it was reviewed under.
+    from .claims import ClaimSnapshotError, load_snapshot, snapshot_v1
+
+    try:
+        v1 = load_snapshot(run_dir, version=1) or snapshot_v1(run_dir, rubric=_rubric)
+    except ClaimSnapshotError as exc:
+        report.incomplete = True
+        report.reason = f"claim snapshot v1 is not readable: {exc}"
+        return report
+    report.snapshot_v1 = v1
+    positions = _analysis_positions(v1.get("claims") or [])
+    candidates = [{"position": position} for position in positions]
 
     # Stage 1 is charged BEFORE any other real call (M9: one guarded charge in
     # true stage order — never an unguarded record that can raise mid-chain).
     if not _charge_or_stop(run_dir, report, ledger, stage="the analysis stage"):
         return report
 
-    # Stages 4-6: Top-K disputes + two INDEPENDENT single-round challengers.
+    # Stage 4-6: Top-K disputes + two INDEPENDENT single-round challengers.
     # R08 (R-T27): each challenger makes ONE real batch request over Top-K
     # with claim / counter-evidence refs / reason / suggestion; neither sees
     # the other's opinion. Without a real challenger adapter NO challenge is
@@ -157,20 +176,27 @@ def run_deep_review(
     _run_challengers(
         run_dir, report, judge_evaluator, ledger,
         positions=[item["position"] for item in top],
-        candidate_hash=candidate_hash, baseline=report.baseline, anchors=anchors,
+        baseline=report.baseline, anchors=anchors,
+        snapshot=v1,
     )
 
     # Stage 7: at most ONE consolidated correction (R-T28). Withdrawing an
-    # error needs no new ref; a NEW substantive claim must cite a NEW valid
-    # evidence ref. Nothing is invented without a real correction adapter.
-    correction = _consolidated_correction(
-        run_dir, report, ledger, judge_evaluator, anchors=anchors, candidate_hash=candidate_hash,
+    # error needs no new ref; a NEW substantive claim must cite NEW valid
+    # evidence that actually SUPPORTS it. Nothing is invented without a real
+    # correction adapter. The outcome is materialised as ClaimSnapshot v2 — a
+    # FULL content document with its own hash, not a hash of the correction
+    # note (10 §4: "V2 是完整内容…实际内容 hash，不是 correction record hash").
+    correction, v2 = _consolidated_correction(
+        run_dir, report, ledger, judge_evaluator, anchors=anchors,
+        snapshot=v1, rubric=_rubric,
     )
     report.correction = correction
     report.correction_rejected_first = correction.get("rejected_reason")
-    corrected_hash = correction.get("new_candidate_hash") or candidate_hash
+    report.snapshot_v2 = v2
+    reviewed = v2 or v1
+    corrected_hash = reviewed["snapshot_sha256"]
 
-    # Stage 8: judges score the post-correction candidate (the ONLY
+    # Stage 8: judges score the post-correction snapshot (the ONLY
     # JudgeReview producer); then disputes are arbitrated. The budget is
     # checked BEFORE each judge call: exhaustion stops the stage and emits
     # REVIEW_BUDGET_REACHED — it never raises mid-stage.
@@ -183,6 +209,7 @@ def run_deep_review(
         report.incomplete = True
         report.reason = "no real judge adapter configured - Deep review incomplete (scores are never fabricated)"
         return report
+    judged_claims = reviewed.get("claims") or []
     for role in select_panel({"judges": 4}, roles=roles):
         if report.incomplete:
             break  # an earlier real role failed/exhausted: no further calls
@@ -204,6 +231,12 @@ def run_deep_review(
                 candidate_hash=corrected_hash,
                 run_dir=run_dir,
                 baseline=report.baseline,
+                # F-R04: the judge reads the SNAPSHOT it must review — never a
+                # fresh workers/ glob — and the hash it was told to review.
+                snapshot_id=reviewed.get("snapshot_id"),
+                snapshot_sha256=corrected_hash,
+                claims=judged_claims,
+                rubric_hash=report.baseline.get("rubric_hash"),
             ) or {}
         except Exception as exc:
             # A failed adapter call — or an unusable model answer (I1) — is a
@@ -216,25 +249,33 @@ def run_deep_review(
         # M7: the rubric the judge scored against is bound into the review.
         cited = [r for r in (outcome.get("evidence_refs") or []) if r in anchors]
         unverified = [r for r in (outcome.get("evidence_refs") or []) if r not in anchors]
-        review = judge_review(
-            run_dir,
-            role=role,
-            order_seed=len(report.judges) + 1,
-            candidate_hash=corrected_hash,
-            scores=outcome.get("scores") or None,
-            score_source=outcome.get("score_source"),
-            rubric_hash=report.baseline.get("rubric_hash"),
-            evidence_refs=cited,
-            rationale=outcome.get("rationale"),
-            veto=bool(outcome.get("veto", False)),
-            unverified_refs=unverified,
-        )
+        try:
+            review = judge_review(
+                run_dir,
+                role=role,
+                order_seed=len(report.judges) + 1,
+                candidate_hash=corrected_hash,
+                snapshot_sha256=corrected_hash,
+                scores=outcome.get("scores") or None,
+                score_source=outcome.get("score_source"),
+                rubric_hash=report.baseline.get("rubric_hash"),
+                rubric=_rubric,
+                evidence_refs=cited,
+                rationale=outcome.get("rationale"),
+                veto=bool(outcome.get("veto", False)),
+                unverified_refs=unverified,
+            )
+        except ScoreError as exc:
+            # S08: an illegal score set is a MISSING judge, not a low score.
+            report.incomplete = True
+            report.reason = f"judge produced an illegal score set: {exc}"
+            break
         report.judges.append(review)
     # Stage 8b: Chief arbitration (R-T26). The verdict is the chief's
     # EVIDENCE-BACKED call — never a tally of judge votes. An evidence-backed
     # minority opinion is preserved on the dispute; a "decided" verdict
     # without verifiable anchors is forced to unresolved (never fabricated).
-    _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors)
+    _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors, snapshot=reviewed)
 
     # Stage 9: blind synthesis (anonymous projection only).
     scored = [j for j in report.judges if j.get("scores") is not None]
@@ -273,12 +314,26 @@ def _emit_budget_reached(run_dir: Path, ledger: BudgetLedger) -> None:
 
 
 def _analysis_positions(claims: list[dict]) -> list[str]:
+    """Distinct claim statements, in snapshot order, for dispute clustering."""
     seen: list[str] = []
     for claim in claims:
-        statement = str(claim.get("statement", claim.get("claim_id", "")))
-        if statement not in seen:
+        if claim.get("status") in {"withdrawn"}:
+            continue
+        statement = str(claim.get("statement") or claim.get("claim_id") or "")
+        if statement and statement not in seen:
             seen.append(statement)
     return seen or ["no claims extracted"]
+
+
+def _rubric_for(run_dir: Path) -> dict:
+    """The frozen rubric for this run's workspace type."""
+    from .rubric import build_rubric
+
+    try:
+        manifest = json.loads((Path(run_dir) / "manifest.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        manifest = {}
+    return build_rubric(str((manifest or {}).get("workspace_type") or "Document"))
 
 
 def _deterministic_verification(run_dir: Path) -> dict:
@@ -297,40 +352,29 @@ def _deterministic_verification(run_dir: Path) -> dict:
 
 
 def _load_claims(run_dir: Path) -> list[dict]:
-    workers = run_dir / "workers"
-    if not workers.exists():
-        return []
-    claims: list[dict] = []
-    for result_path in sorted(workers.glob("*/result.json")):
-        try:
-            payload = json.loads(result_path.read_text())
-        except (OSError, json.JSONDecodeError):
-            continue
-        for finding in payload.get("findings") or []:
-            if isinstance(finding, dict):
-                claims.append(
-                    {
-                        "claim_id": finding.get("finding_id"),
-                        "statement": finding.get("statement"),
-                        "subject": finding.get("subject"),
-                        "period": finding.get("period"),
-                        "unit": finding.get("unit"),
-                    }
-                )
-    return claims
+    """Deprecated: the reviewed claims come from ClaimSnapshot, never a glob.
+
+    Kept as an explicit tombstone rather than silently removed so a stale
+    caller gets a clear error instead of quietly reviewing worker output
+    (10-core-contracts §4)."""
+    raise RuntimeError(
+        "review claims must come from the frozen ClaimSnapshot (arena.review.claims); "
+        "the workers/ glob is not a review source"
+    )
 
 
 def _candidate_hash(run_dir: Path) -> str:
-    import hashlib
+    """Deprecated: the reviewed identity is the ClaimSnapshot content hash.
 
-    parts = [str(run_dir)]
-    workers = run_dir / "workers"
-    if not workers.exists():
-        return hashlib.sha256(str(run_dir).encode()).hexdigest()[:32]
-    for path in sorted(workers.glob("*/snapshot/*")):
-        if path.is_file():
-            parts.append(f"{path.relative_to(run_dir)}:{hashlib.sha256(path.read_bytes()).hexdigest()}")
-    return hashlib.sha256("\n".join(parts).encode()).hexdigest()[:32]
+    The pre-V4 chain used this value as the "candidate" the judges scored —
+    a hash of ``workers/*/snapshot/*`` that no downstream reader could verify
+    against a claim set. ClaimSnapshot v1/v2 carry their own content hash, so
+    this is a tombstone rather than a second, unverifiable identity.
+    """
+    raise RuntimeError(
+        "the reviewed candidate identity is ClaimSnapshot.snapshot_sha256; "
+        "a workers/ snapshot hash is not a review identity"
+    )
 
 
 def _anchor_ids(run_dir: Path) -> set[str]:
@@ -344,23 +388,15 @@ def _anchor_ids(run_dir: Path) -> set[str]:
 
 
 def _first_round_refs(run_dir: Path) -> set[str]:
-    """Anchors the FIRST round (the analysed findings) already relied on —
-    a 'new' evidence ref must be absent from this set."""
-    refs: set[str] = set()
-    for result_path in sorted((run_dir / "workers").glob("*/result.json")):
-        try:
-            payload = json.loads(result_path.read_text())
-        except (OSError, json.JSONDecodeError):
-            continue
-        for finding in payload.get("findings") or []:
-            if not isinstance(finding, dict):
-                continue
-            for ref in finding.get("evidence_refs") or []:
-                if isinstance(ref, dict) and isinstance(ref.get("anchor_id"), str):
-                    refs.add(ref["anchor_id"])
-                elif isinstance(ref, str):
-                    refs.add(ref)
-    return refs
+    """Deprecated: first-round refs now come from the frozen V1 snapshot.
+
+    Kept as a tombstone so a stale caller fails loudly instead of re-globbing
+    ``workers/`` and silently changing what "new evidence" means.
+    """
+    raise RuntimeError(
+        "first-round evidence refs must come from ClaimSnapshot v1 (arena.review.claims), "
+        "not from the workers/ glob"
+    )
 
 
 def _charge_or_stop(run_dir: Path, report: DeepReport, ledger, *, stage: str) -> bool:
@@ -415,8 +451,8 @@ def _match_challenge(challenge: dict, positions: list[str]) -> str | None:
     return None
 
 
-def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, candidate_hash,
-                     baseline, anchors) -> None:
+def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, baseline, anchors,
+                     snapshot) -> None:
     """R08 (R-T27): two independent challengers, ONE real batch request each.
 
     Each challenger sees the anonymized positions, the shared baseline and the
@@ -426,6 +462,11 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
     adapter no challenge is written; an unusable challenger answer is a FAILED
     role (INCOMPLETE), never "no challenge". The real outputs are persisted
     under review/challenges/ (I3) — the frozen dispute record is untouched.
+
+    ``snapshot`` is the ClaimSnapshot v1 the challenges are raised against:
+    the request carries its id + content hash + claims, so the challenger
+    reasons over the FROZEN claim set instead of a re-globbed ``workers/``
+    directory (10-core-contracts §4).
     """
     for dispute in report.disputes:
         dispute["challenges"] = []
@@ -435,6 +476,9 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
     if evaluator is None or not report.disputes:
         _persist_challenge_records(run_dir, report)
         return
+    snapshot_id = snapshot.get("snapshot_id")
+    snapshot_sha256 = snapshot.get("snapshot_sha256")
+    snapshot_claims = snapshot.get("claims") or []
     batches: dict[str, list[dict]] = {}
     for challenger_id in ("challenger-1", "challenger-2"):
         if not _charge_or_stop(run_dir, report, ledger, stage=f"{challenger_id} ran"):
@@ -444,7 +488,10 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, can
                 kind="challenger",
                 challenger_id=challenger_id,
                 positions=list(positions),
-                candidate_hash=candidate_hash,
+                candidate_hash=snapshot_sha256,
+                snapshot_id=snapshot_id,
+                snapshot_sha256=snapshot_sha256,
+                claims=snapshot_claims,
                 run_dir=run_dir,
                 baseline=baseline,
             ) or {}
@@ -533,8 +580,9 @@ def _persist_challenge_records(run_dir, report) -> None:
 
 
 def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_evaluator=None, *,
-                             anchors: set[str] | None = None, candidate_hash: str = "") -> dict:
-    """At most ONE consolidated correction (R-T28).
+                             anchors: set[str] | None = None, snapshot: dict | None = None,
+                             rubric: dict | None = None) -> tuple[dict, dict | None]:
+    """At most ONE consolidated correction (R-T28), materialised as V2.
 
     Withdrawing an error / lowering certainty needs NO new ref. A NEW
     substantive claim must cite a NEW valid evidence ref (in the frozen
@@ -543,42 +591,70 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
     without one nothing is proposed and the refusal is explicit. The outcome
     is persisted under review/correction/ (I3); the original candidate and
     the frozen dispute records are never modified.
+
+    Returns ``(correction, v2_snapshot)``. The snapshot is the FULL corrected
+    claim set with its own content hash — what the judges score and what the
+    delivery is built from — so a downstream reader can prove which claims
+    were reviewed. It is ``None`` when nothing was corrected (V1 stands).
+
+    Two gates decide a new claim, and both are recorded:
+      1. R-T28 provenance — the ref must be a known anchor the first round did
+         not already cite (``REF_UNKNOWN`` / ``REF_NOT_NEW`` / ``NO_EVIDENCE``);
+      2. V4 support — ``snapshot_v2`` re-verifies the supplied excerpt against
+         the anchored content. A resolvable anchor whose content does not
+         support the statement lands ``unresolved`` and is listed with the
+         verification's own reason (gate-2 refusals are kept separately so the
+         frozen R-T28 vocabulary is not overwritten).
     """
     anchors = anchors if anchors is not None else _anchor_ids(run_dir)
-    first_refs = _first_round_refs(run_dir)
     correction = {
         "action": "none",
         "withdrawn_claims": [],
+        "withdrawn_claim_ids": [],
         "accepted_new_claims": [],
         "refused_new_claims": [],
+        "verification_refused": [],
         "rationale": None,
         "rejected_reason": None,
-        "old_candidate_hash": candidate_hash,
-        "new_candidate_hash": candidate_hash,
+        "old_candidate_hash": (snapshot or {}).get("snapshot_sha256"),
+        "new_candidate_hash": (snapshot or {}).get("snapshot_sha256"),
+        "snapshot_v1_sha256": (snapshot or {}).get("snapshot_sha256"),
+        "snapshot_v2_sha256": None,
     }
-    if not report.disputes:
-        return correction
+    if not report.disputes or snapshot is None:
+        # Nothing to correct against: with no disputes there is no challenge to
+        # consolidate, and with no frozen snapshot there is no reviewed claim
+        # set a correction could revise. Both are an explicit refusal.
+        correction["rejected_reason"] = "CORRECTION_NO_NEW_EVIDENCE"
+        return correction, None
+    # The refs the FIRST round already relied on come from the frozen V1
+    # snapshot, never from a re-globbed workers/ directory.
+    first_refs = _snapshot_refs(snapshot)
+    statements, ids_by_statement = _snapshot_index(snapshot)
     evaluator = judge_evaluator if getattr(judge_evaluator, "supports_correction", False) else None
     if evaluator is None:
         # No real correction adapter: no new evidence can be proposed — the
         # refusal is explicit (never a fabricated correction).
         correction["rejected_reason"] = "CORRECTION_NO_NEW_EVIDENCE"
         _persist_correction(run_dir, correction, report)
-        return correction
+        return correction, None
     if report.incomplete:
         correction["rejected_reason"] = "CORRECTION_SKIPPED_PANEL_INCOMPLETE"
         _persist_correction(run_dir, correction, report)
-        return correction
+        return correction, None
     if not _charge_or_stop(run_dir, report, ledger, stage="the consolidated correction"):
         correction["rejected_reason"] = "CORRECTION_BUDGET_REACHED"
         _persist_correction(run_dir, correction, report)
-        return correction
+        return correction, None
     positions = [p for dispute in report.disputes for p in dispute["positions"]]
     try:
         outcome = evaluator(
             kind="correction",
             positions=positions,
-            candidate_hash=candidate_hash,
+            candidate_hash=snapshot.get("snapshot_sha256"),
+            snapshot_id=snapshot.get("snapshot_id"),
+            snapshot_sha256=snapshot.get("snapshot_sha256"),
+            claims=snapshot.get("claims") or [],
             run_dir=run_dir,
             baseline=report.baseline,
             _first_round_refs=first_refs,
@@ -589,17 +665,37 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
         report.reason = f"correction produced no usable output: {str(exc)[:200]}"
         correction["rejected_reason"] = "CORRECTION_ADAPTER_FAILED"
         _persist_correction(run_dir, correction, report)
-        return correction
+        return correction, None
     action = outcome.get("action")
     if action not in {"withdraw", "revise", "lower_confidence", "none"}:
         action = "none"
     correction["rationale"] = outcome.get("rationale")
-    known = set(positions)
-    withdrawn = [c for c in (outcome.get("withdrawn_claims") or []) if c in known]
+    # The model names what it withdraws by POSITION (the statement it saw) or
+    # by claim_id. A position is shared: several candidates can assert the same
+    # error, and the dispute was raised over the POSITION — so withdrawing it
+    # withdraws every claim asserting it, not one candidate's copy (otherwise
+    # the same wrong claim survives in the report under another slot).
+    withdrawn_statements: list[str] = []
+    withdrawn_ids: list[str] = []
+    for named in outcome.get("withdrawn_claims") or []:
+        if not isinstance(named, str):
+            continue
+        matched = sorted(ids_by_statement.get(named) or [])
+        if not matched and named in _all_claim_ids(snapshot):
+            matched = [named]
+        if not matched:
+            continue
+        for claim_id in matched:
+            if claim_id not in withdrawn_ids:
+                withdrawn_ids.append(claim_id)
+        statement = named if named in statements else (_statement_of(snapshot, matched[0]) or matched[0])
+        if statement not in withdrawn_statements:
+            withdrawn_statements.append(statement)
+    candidates: list[dict] = []
     for claim in outcome.get("new_claims") or []:
         if not isinstance(claim, dict):
             continue
-        statement = str(claim.get("statement") or "")
+        statement = str(claim.get("statement") or "").strip()
         refs = [r for r in (claim.get("evidence_refs") or []) if isinstance(r, str)]
         unknown = [r for r in refs if r not in anchors]
         fresh = [r for r in refs if r in anchors and r not in first_refs]
@@ -615,43 +711,134 @@ def _consolidated_correction(run_dir: Path, report: DeepReport, ledger, judge_ev
             correction["refused_new_claims"].append(
                 {"statement": statement, "evidence_refs": refs, "reason": reason}
             )
-        else:
-            correction["accepted_new_claims"].append({"statement": statement, "evidence_refs": fresh})
-    if not withdrawn and not correction["accepted_new_claims"]:
+            continue
+        candidates.append({**claim, "statement": statement, "evidence_refs": fresh})
+    # Gate 2: the surviving claims are materialised into V2, where each one's
+    # supplied excerpt is re-checked against the anchored content. Only what V2
+    # accepts is reported as accepted here.
+    v2: dict | None = None
+    if withdrawn_ids or candidates:
+        from .claims import CORRECTION_SLOT, ClaimSnapshotError, snapshot_v2
+
+        prepared = []
+        for index, claim in enumerate(sorted(candidates, key=lambda item: item["statement"]), start=1):
+            prepared.append({
+                "claim_id": f"{CORRECTION_SLOT}:NEW-{index}",
+                "statement": claim["statement"],
+                "amount_decimal": claim.get("amount_decimal"),
+                "currency": claim.get("currency"),
+                "subject": claim.get("subject"),
+                "period": claim.get("period"),
+                "kind": claim.get("kind") or "fact",
+                "severity": claim.get("severity"),
+                "confidence": claim.get("confidence"),
+                "recommendation": claim.get("recommendation"),
+                "evidence_refs": claim["evidence_refs"],
+            })
+        try:
+            v2 = snapshot_v2(
+                run_dir,
+                withdrawn=withdrawn_ids,
+                new_claims=prepared,
+                rubric=rubric,
+            )
+        except ClaimSnapshotError as exc:
+            # A correction whose corrected claim set cannot be materialised is
+            # not a correction: nothing downstream may claim to have reviewed it.
+            report.incomplete = True
+            report.reason = f"corrected claim snapshot could not be materialised: {str(exc)[:200]}"
+            correction["rejected_reason"] = "CORRECTION_SNAPSHOT_FAILED"
+            _persist_correction(run_dir, correction, report)
+            return correction, None
+        by_id = {claim["claim_id"]: claim for claim in v2["claims"]}
+        for claim in prepared:
+            materialised = by_id.get(claim["claim_id"]) or {}
+            if materialised.get("status") == "accepted":
+                correction["accepted_new_claims"].append(
+                    {"statement": claim["statement"], "evidence_refs": [
+                        ref.get("anchor_id") for ref in materialised.get("evidence_refs") or []
+                    ], "claim_id": claim["claim_id"]}
+                )
+            else:
+                correction["verification_refused"].append(
+                    {"statement": claim["statement"], "claim_id": claim["claim_id"],
+                     "reason": "; ".join(materialised.get("limitations") or []) or "not verified"}
+                )
+    if not withdrawn_ids and not correction["accepted_new_claims"]:
         correction["action"] = "none"
         correction["rejected_reason"] = "CORRECTION_NO_NEW_EVIDENCE"
         _persist_correction(run_dir, correction, report)
-        return correction
-    correction["action"] = action if action != "none" else ("withdraw" if withdrawn else "revise")
-    correction["withdrawn_claims"] = withdrawn
-    # The revision binds old hash + new hash; the frozen original is untouched.
-    new_hash = _record_hash({
-        "old_candidate_hash": candidate_hash,
-        "action": correction["action"],
-        "withdrawn_claims": withdrawn,
-        "accepted_new_claims": correction["accepted_new_claims"],
-    })
-    correction["new_candidate_hash"] = new_hash
+        return correction, None
+    correction["action"] = action if action != "none" else ("withdraw" if withdrawn_ids else "revise")
+    correction["withdrawn_claims"] = withdrawn_statements
+    correction["withdrawn_claim_ids"] = sorted(set(withdrawn_ids))
+    correction["new_candidate_hash"] = v2["snapshot_sha256"]
+    correction["snapshot_v2_sha256"] = v2["snapshot_sha256"]
     from ..runtime.events import append as _append
 
     _append(
         run_dir / "events.jsonl",
         "CORRECTION_RECORDED",
         {
-            "old_candidate_hash": candidate_hash,
-            "new_candidate_hash": new_hash,
+            "old_candidate_hash": correction["old_candidate_hash"],
+            "new_candidate_hash": correction["new_candidate_hash"],
+            "snapshot_v1_sha256": correction["snapshot_v1_sha256"],
+            "snapshot_v2_sha256": correction["snapshot_v2_sha256"],
             "action": correction["action"],
-            "withdrawn_claims": withdrawn,
+            "withdrawn_claims": correction["withdrawn_claim_ids"],
             "accepted_new_claims": len(correction["accepted_new_claims"]),
             "refused_new_claims": len(correction["refused_new_claims"]),
+            "verification_refused": len(correction["verification_refused"]),
         },
-        idempotency_key=f"correction:{run_dir.name}:{candidate_hash}:{new_hash}",
+        idempotency_key=f"correction:{run_dir.name}:{correction['snapshot_v1_sha256']}:{correction['snapshot_v2_sha256']}",
         stream_id=run_dir.name,
         run_id=run_dir.name,
     )
     correction["rejected_reason"] = None
     _persist_correction(run_dir, correction, report)
-    return correction
+    return correction, v2
+
+
+def _snapshot_refs(snapshot: dict) -> set[str]:
+    """Anchor ids the frozen V1 claim set already relied on."""
+    refs: set[str] = set()
+    for claim in snapshot.get("claims") or []:
+        for ref in claim.get("evidence_refs") or []:
+            if isinstance(ref, dict) and isinstance(ref.get("anchor_id"), str):
+                refs.add(ref["anchor_id"])
+    return refs
+
+
+def _snapshot_index(snapshot: dict) -> tuple[set[str], dict[str, list[str]]]:
+    """(statements, statement -> claim_ids) for resolving withdrawal names.
+
+    One statement can be asserted by several candidates; the mapping keeps ALL
+    of them so a withdrawal retracts every copy.
+    """
+    statements: set[str] = set()
+    ids_by_statement: dict[str, list[str]] = {}
+    for claim in snapshot.get("claims") or []:
+        statement = claim.get("statement")
+        claim_id = claim.get("claim_id")
+        if isinstance(statement, str) and statement and isinstance(claim_id, str):
+            statements.add(statement)
+            ids_by_statement.setdefault(statement, []).append(claim_id)
+    return statements, ids_by_statement
+
+
+def _all_claim_ids(snapshot: dict) -> set[str]:
+    return {
+        claim["claim_id"] for claim in snapshot.get("claims") or []
+        if isinstance(claim.get("claim_id"), str)
+    }
+
+
+def _statement_of(snapshot: dict, claim_id: str) -> str | None:
+    for claim in snapshot.get("claims") or []:
+        if claim.get("claim_id") == claim_id:
+            statement = claim.get("statement")
+            return statement if isinstance(statement, str) else None
+    return None
 
 
 def _persist_correction(run_dir: Path, correction: dict, report: DeepReport | None = None) -> None:
@@ -670,7 +857,7 @@ def _persist_correction(run_dir: Path, correction: dict, report: DeepReport | No
             )
 
 
-def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors) -> None:
+def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors, *, snapshot) -> None:
     """R08 (R-T26): the Chief decides on EVIDENCE, never by counting votes.
 
     Judges are shown to the chief ANONYMOUSLY (no role/order). An evidence-
@@ -679,6 +866,9 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors) -> No
     it is forced to unresolved. Without a real chief adapter — or when the
     panel is incomplete — every dispute stays unresolved with an HONEST reason
     (never "no chief" when a chief exists but was not consulted, M5).
+
+    ``snapshot`` is the reviewed claim set: the chief's request carries its id,
+    content hash and claims so the verdict is bound to the claims it decided.
     """
     judges_anon = [
         {
@@ -724,6 +914,9 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors) -> No
                     judges=judges_anon,
                     run_dir=run_dir,
                     baseline=report.baseline,
+                    snapshot_id=(snapshot or {}).get("snapshot_id"),
+                    snapshot_sha256=(snapshot or {}).get("snapshot_sha256"),
+                    claims=(snapshot or {}).get("claims") or [],
                 ) or {}
             except Exception as exc:
                 # I2: an unusable chief answer is a FAILED role, never "no chief".
@@ -762,7 +955,9 @@ def _arbitrate_disputes(run_dir, report, ledger, judge_evaluator, anchors) -> No
         arbitrate(
             run_dir,
             dispute_id=dispute["dispute_id"],
-            version=1,
+            # Append the next version: a re-reviewed run records a new verdict
+            # instead of colliding with an earlier frozen one.
+            version=None,
             resolution=resolution,
             reason=reason,
             evidence_refs=refs or None,

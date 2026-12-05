@@ -1,0 +1,533 @@
+"""Phase R follow-up / V4 / S07-S09: ClaimSnapshot v1->v2, Deep review, delivery.
+
+RED facts (d84d1d8-era code, read before writing):
+
+* ``deep.py`` never materialised a ClaimSnapshot. It read ``workers/*/result.json``
+  directly (``_load_claims``), so the "candidate" the judges scored was the raw
+  worker glob — the exact defect 10-core-contracts §4 forbids ("build_evidence_context
+  不得回退 glob 原始 workers").
+* ``_consolidated_correction`` computed a ``new_candidate_hash`` from the
+  CORRECTION RECORD (old hash + action + statements), never from the revised
+  claim set, and never wrote a revised snapshot. So "V2" was a hash of a note,
+  not a document: no downstream consumer could read the corrected claims.
+* ``judge_review`` accepted ANY ``scores`` dict as long as a ``score_source``
+  was present — a single ``{"accuracy": 2.0}`` was a valid score, and
+  ``{"accuracy": True}`` / NaN / unknown dimensions were never rejected.
+* ``synthesis.build_delivery`` emitted ``- **{claim_id}**: included — {reason}``
+  — a delivery whose entire body was claim ids and the operator's reason. The
+  business facts (amount, period, statement, evidence) never reached the
+  document, and ``_candidate_claims`` globbed workers again.
+* ``export.export_delivery`` read ``claim["statement"]``/``claim["amount"]``
+  fields that ``build_delivery`` never produced, so Word/Excel/PDF rendered
+  empty columns for every real delivery.
+
+These tests fail on that code and pass only when the V4 chain is real:
+V1 snapshot -> challenges -> correction -> V2 snapshot -> judges -> chief ->
+synthesis -> export, all bound to hashes that are re-read from disk.
+"""
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from arena.delivery.export import export_delivery
+from arena.delivery.synthesis import build_delivery
+from arena.delivery.version import RunContext, create_decision
+from arena.evidence.ingest import ingest_snapshot
+from arena.manifest import create_run
+from arena.review.claims import load_snapshot, snapshot_v1, snapshot_v2
+from arena.review.deep import run_deep_review
+from arena.review.rubric import build_rubric
+
+LEDGER = """id,date,contract,invoice,amount,payment_status
+P001,2025-01-10,C01,INV001,5000.00,paid
+P002,2025-01-20,C01,INV001,5000.00,paid
+P003,2025-02-01,C02,INV002,5000.00,paid
+P004,2025-02-02,C03,INV003,3800.00,paid
+P005,2025-03-01,C04,INV004,1200.00,paid
+P006,2025-04-01,C05,INV005,6000.00,paid
+"""
+
+CONTRACT = """# 合成服务合同摘要
+
+C01 合同总额 5000.00 元，对应发票 INV001 仅应支付一次。
+C02 合同总额 5000.00 元，对应发票 INV002 合法单次支付。
+C03 合同总额 3800.00 元，对应发票 INV003 合法单次支付。
+C04 合同总额 1200.00 元，对应发票 INV004。
+C05 合同最高支付金额 5835.00 元，未见合同变更。
+"""
+
+PAYMENT = """# 付款确认
+
+P001、P002 均实际全额支付，未退款或冲销。
+P003、P004、P005 均为正常单次付款。
+P006 实际支付 6000.00 元。
+"""
+
+
+class _DeepRun:
+    """A real run directory: real anchors, real eligible frozen candidates."""
+
+    def __init__(self, root: Path):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = root
+        source = Path(self.tmp.name) / "input"
+        source.mkdir(parents=True)
+        (source / "ledger.csv").write_text(LEDGER)
+        (source / "contract.md").write_text(CONTRACT)
+        (source / "payment.md").write_text(PAYMENT)
+        self.run = create_run(root, task_sha256="a" * 64, workspace_type="Document")
+        self.run.run_dir.mkdir(parents=True, exist_ok=True)
+        (self.run.run_dir / "task.md").write_text("# 审计任务\n核对付款与合同。\n")
+        ingest_snapshot(self.run.run_dir, source)
+        self.anchors = json.loads((self.run.run_dir / "evidence" / "anchors.json").read_text())
+        self.by_row: dict[str, str] = {}
+        for anchor_id, anchor in sorted(self.anchors.items()):
+            row = (anchor.get("locator_payload") or {}).get("row_id")
+            if row:
+                self.by_row.setdefault(row, anchor_id)
+
+    def close(self):
+        self.tmp.cleanup()
+
+    def row(self, row_id: str) -> str:
+        return self.by_row[row_id]
+
+    def row_ref(self, row_id: str, path: str = "ledger.csv") -> dict:
+        anchor_id = self.row(row_id)
+        return {
+            "anchor_id": anchor_id,
+            "relative_path": path,
+            "locator": f"row {row_id}",
+            "excerpt_or_value": self.anchors[anchor_id]["excerpt_or_value"],
+        }
+
+    def slot_of(self, worker_id: str) -> str:
+        progress = json.loads((self.run.run_dir / "progress-map.json").read_text())
+        for slot, worker in progress.items():
+            if worker == worker_id:
+                return slot
+        raise AssertionError(f"worker {worker_id!r} has no slot")
+
+    def freeze_verdict_artifacts(self) -> None:
+        """The anonymous projection delivery depends on (judge/verdict.md +
+        scorecard.json). Delivery is refused without a frozen verdict, so a
+        fixture that wants to deliver must have one — writing it here keeps
+        that precondition visible instead of weakening the refusal."""
+        judge = self.run.run_dir / "judge"
+        judge.mkdir(parents=True, exist_ok=True)
+        (judge / "verdict.md").write_text("# Verdict\nsynthetic fixture verdict\n")
+        (judge / "scorecard.json").write_text(json.dumps({"winner_slot": "A", "accuracy": 80}))
+
+    def write_result(self, worker_id: str, findings: list[dict], *, eligible: bool = True) -> None:
+        worker_dir = self.run.run_dir / "workers" / worker_id
+        worker_dir.mkdir(parents=True, exist_ok=True)
+        (worker_dir / "result.json").write_text(json.dumps({
+            "schema_version": "1.0", "summary": f"{worker_id} findings",
+            "findings": findings, "assumptions": [],
+            "unresolved_questions": [], "recommendations": [],
+        }))
+        manifest_path = self.run.run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text()) if manifest_path.exists() else {}
+        manifest.setdefault("workers", {})[worker_id] = {
+            "status": "SUCCESS", "eligible": eligible, "current_attempt_id": f"a-{worker_id}",
+        }
+        manifest.setdefault("workspace_type", "Document")
+        manifest.setdefault("strategy", "review")
+        manifest.setdefault("review_depth", "Deep")
+        manifest.setdefault("run_id", self.run.manifest["run_id"])
+        manifest_path.write_text(json.dumps(manifest))
+        (self.run.run_dir / "progress-map.json").write_text(
+            json.dumps({chr(ord("A") + i): wid for i, wid in enumerate(sorted(manifest["workers"]))})
+        )
+        from arena.runtime.events import append
+
+        append(
+            self.run.run_dir / "events.jsonl", "RESULT_FROZEN",
+            {"attempt_id": f"a-{worker_id}", "eligible": eligible},
+            idempotency_key=f"result-frozen:a-{worker_id}",
+            run_id=self.run.manifest["run_id"],
+        )
+
+
+# The V1 candidate A carries the error claim X ("C02 is a duplicate payment")
+# plus the true O1 duplicate. B/C/D repeat X so the majority is WRONG.
+ERROR_CLAIM_X = "C02/INV002 存在重复支付，同一发票被支付两次。"
+
+
+def _finding(finding_id: str, statement: str, refs: list[dict], *, kind: str = "fact",
+             amount: str | None = None, period: str | None = None) -> dict:
+    return {
+        "finding_id": finding_id, "statement": statement, "kind": kind,
+        "subject": statement[:24], "period": period, "amount_decimal": amount,
+        "evidence_refs": refs, "reasoning": "r", "counter_evidence": [],
+        "limitations": [], "severity": "high", "confidence": 0.9, "follow_up": "none",
+    }
+
+
+class ClaimSnapshotTests(unittest.TestCase):
+    """S07 part 1: the snapshot is a real, hash-bound document."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.h = _DeepRun(self.root)
+        self.h.write_result("claude", [
+            _finding("F-1", "C01/INV001 被重复支付，超出应付 5000.00 元。",
+                     [self.h.row_ref("r1"), self.h.row_ref("r2")], amount="5000.00"),
+            _finding("F-2", ERROR_CLAIM_X, [self.h.row_ref("r3")], amount="5000.00"),
+        ])
+
+    def tearDown(self):
+        self.h.close()
+
+    def test_v1_snapshot_is_materialised_with_real_content_and_hash(self):
+        snap = snapshot_v1(self.h.run.run_dir, rubric=build_rubric("Document"))
+        self.assertEqual(snap["version"], 1)
+        self.assertTrue(snap["snapshot_id"])
+        self.assertTrue(snap["snapshot_sha256"])
+        # It is on disk and re-readable by its own hash.
+        on_disk = load_snapshot(self.h.run.run_dir, version=1)
+        self.assertEqual(on_disk["snapshot_sha256"], snap["snapshot_sha256"])
+        slot = self.h.slot_of("claude")
+        ids = [claim["claim_id"] for claim in on_disk["claims"]]
+        self.assertEqual(sorted(ids), sorted([f"{slot}:F-1", f"{slot}:F-2"]))
+        # Stable ids, never the statement text.
+        self.assertNotIn(ERROR_CLAIM_X, ids)
+        first = next(c for c in on_disk["claims"] if c["claim_id"] == f"{slot}:F-1")
+        self.assertEqual(first["statement"], "C01/INV001 被重复支付，超出应付 5000.00 元。")
+        self.assertEqual(first["amount_decimal"], "5000.00")
+        self.assertEqual(first["public_slot"], slot)
+        self.assertEqual(first["source_finding_id"], "F-1")
+        self.assertEqual(len(first["evidence_refs"]), 2)
+        # The anchor payload travels WITH the claim (not just an id set).
+        ref = first["evidence_refs"][0]
+        self.assertTrue(ref["content_hash"])
+        self.assertTrue(ref["file_id"])
+        self.assertTrue(ref["locator_payload"])
+        # The claim itself carries the bindings a downstream consumer checks.
+        self.assertTrue(first["input_snapshot_hash"])
+        self.assertTrue(first["rubric_hash"])
+
+    def test_v2_withdraws_x_and_accepts_only_verified_new_claim_y(self):
+        snapshot_v1(self.h.run.run_dir, rubric=build_rubric("Document"))
+        slot = self.h.slot_of("claude")
+        # Y = the true C05 over-cap fact, on a real C05 anchor + P006 row.
+        y_refs = [self.h.row_ref("r6")]
+        snap2 = snapshot_v2(
+            self.h.run.run_dir,
+            withdrawn=[f"{slot}:F-2"],
+            new_claims=[{
+                "claim_id": f"{slot}:F-9",
+                "statement": "C05 实际支付 6000.00 元，超出合同上限 5835.00 元共 165.00 元。",
+                "amount_decimal": "165.00",
+                "evidence_refs": y_refs,
+            }],
+            rubric=build_rubric("Document"),
+        )
+        self.assertEqual(snap2["version"], 2)
+        self.assertEqual(snap2["previous_sha256"], load_snapshot(self.h.run.run_dir, version=1)["snapshot_sha256"])
+        by_id = {claim["claim_id"]: claim for claim in snap2["claims"]}
+        self.assertEqual(by_id[f"{slot}:F-2"]["status"], "withdrawn")
+        self.assertEqual(by_id[f"{slot}:F-9"]["status"], "accepted")
+        self.assertEqual(by_id[f"{slot}:F-9"]["amount_decimal"], "165.00")
+        self.assertEqual(by_id[f"{slot}:F-1"]["status"], "accepted")
+        # V1 is NEVER modified.
+        v1 = load_snapshot(self.h.run.run_dir, version=1)
+        self.assertEqual(v1["snapshot_sha256"], snap2["previous_sha256"])
+        self.assertNotIn(f"{slot}:F-9", [claim["claim_id"] for claim in v1["claims"]])
+        # V2's hash is the CONTENT hash: re-reading the file proves it.
+        again = load_snapshot(self.h.run.run_dir, version=2)
+        self.assertEqual(again["snapshot_sha256"], snap2["snapshot_sha256"])
+        self.assertEqual(again["claims"], snap2["claims"])
+
+    def test_new_claim_on_an_irrelevant_anchor_is_refused(self):
+        snapshot_v1(self.h.run.run_dir, rubric=build_rubric("Document"))
+        slot = self.h.slot_of("claude")
+        # The anchor resolves, but its excerpt does not support the statement.
+        snap2 = snapshot_v2(
+            self.h.run.run_dir,
+            withdrawn=[],
+            new_claims=[{
+                "claim_id": f"{slot}:F-8",
+                "statement": "C03/INV003 被重复支付。",
+                "evidence_refs": [{
+                    "anchor_id": self.h.row("r3"),
+                    "excerpt_or_value": "P004,2025-02-02,C03,INV003,3800.00,paid",
+                    "locator": "row r3", "relative_path": "ledger.csv",
+                }],
+            }],
+            rubric=build_rubric("Document"),
+        )
+        by_id = {claim["claim_id"]: claim for claim in snap2["claims"]}
+        self.assertEqual(by_id[f"{slot}:F-8"]["status"], "unresolved")
+        self.assertTrue(by_id[f"{slot}:F-8"]["limitations"])
+        self.assertIn("F-8", json.dumps(snap2["refused"]))
+
+    def test_unknown_anchor_new_claim_is_refused(self):
+        snapshot_v1(self.h.run.run_dir, rubric=build_rubric("Document"))
+        slot = self.h.slot_of("claude")
+        snap2 = snapshot_v2(
+            self.h.run.run_dir, withdrawn=[],
+            new_claims=[{"claim_id": f"{slot}:F-7", "statement": "虚构事实。",
+                         "evidence_refs": [{"anchor_id": "A-does-not-exist"}]}],
+            rubric=build_rubric("Document"),
+        )
+        by_id = {claim["claim_id"]: claim for claim in snap2["claims"]}
+        self.assertNotEqual(by_id[f"{slot}:F-7"]["status"], "accepted")
+
+
+class DeepSnapshotChainTests(unittest.TestCase):
+    """S07/S08: Deep consumes the snapshots, not the raw worker glob."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.h = _DeepRun(self.root)
+        # A carries O1 + the error X. B/C/D also claim X (wrong majority).
+        self.h.write_result("claude", [
+            _finding("F-1", "C01/INV001 被重复支付，超出应付 5000.00 元。",
+                     [self.h.row_ref("r1"), self.h.row_ref("r2")], amount="5000.00"),
+            _finding("F-2", ERROR_CLAIM_X, [self.h.row_ref("r3")], amount="5000.00"),
+        ])
+        for worker in ("codex", "agy", "opencode"):
+            self.h.write_result(worker, [_finding("F-2", ERROR_CLAIM_X, [self.h.row_ref("r3")])])
+
+    def tearDown(self):
+        self.h.close()
+
+    def test_judge_and_correction_receive_the_snapshot_not_the_worker_glob(self):
+        from arena.review.evaluators import JUDGE_SCHEMA_HINT  # noqa: F401  (import parity)
+
+        calls = []
+
+        class Evaluator:
+            supports_challenges = True
+            supports_correction = True
+            supports_chief = True
+
+            def __call__(self, *, role=None, kind="judge", **kw):
+                calls.append((kind, role, kw))
+                if kind == "challenger":
+                    return {"challenges": [{
+                        "claim": ERROR_CLAIM_X, "dispute_position": ERROR_CLAIM_X,
+                        "counter_evidence_refs": [self_anchor],
+                        "reason": "P003 是不同合同不同发票的单次付款",
+                        "suggestion": "撤回该主张",
+                    }]}
+                if kind == "correction":
+                    return {
+                        "action": "revise",
+                        "withdrawn_claims": [ERROR_CLAIM_X],
+                        "new_claims": [{
+                            "statement": "C05 实际支付 6000.00 元，超出合同上限 5835.00 元共 165.00 元。",
+                            "amount_decimal": "165.00",
+                            "evidence_refs": [self_anchor],
+                        }],
+                        "rationale": "X 无支持；Y 由 P006 与 C05 合同支撑",
+                    }
+                if kind == "chief":
+                    return {"resolutions": [
+                        {"dispute_id": d["dispute_id"], "resolution": "accepted",
+                         "reason": "P003 与 INV001 无关", "evidence_refs": [self_anchor]}
+                        for d in kw.get("disputes") or []
+                    ]}
+                return {"scores": {"accuracy": 80, "completeness": 70, "evidence": 75,
+                                   "safety": 90, "clarity": 85},
+                        "score_source": "model", "evidence_refs": [self_anchor],
+                        "rationale": "ok"}
+
+        self_anchor = self.h.row("r6")
+        report = run_deep_review(self.h.run.run_dir, judge_evaluator=Evaluator())
+        self.assertTrue(report.completed, report.reason)
+
+        # Every real call was grounded on a snapshot hash + snapshot claims.
+        judge_calls = [c for c in calls if c[0] == "judge"]
+        self.assertTrue(judge_calls)
+        for _kind, _role, kw in judge_calls:
+            self.assertTrue(kw.get("snapshot_id"), "judge call had no snapshot_id")
+            self.assertTrue(kw.get("snapshot_sha256"), "judge call had no snapshot hash")
+            self.assertTrue(kw.get("claims"), "judge call carried no snapshot claims")
+
+        # The judges scored the POST-correction snapshot (V2), whose content
+        # carries the new claim and marks X withdrawn.
+        v2 = load_snapshot(self.h.run.run_dir, version=2)
+        v1 = load_snapshot(self.h.run.run_dir, version=1)
+        self.assertEqual(v1["snapshot_sha256"], v2["previous_sha256"])
+        slot = self.h.slot_of("claude")
+        v2_claims = {claim["claim_id"]: claim for claim in v2["claims"]}
+        self.assertEqual(v2_claims[f"{slot}:F-2"]["status"], "withdrawn")
+        self.assertTrue(any(claim["status"] == "accepted" and claim["amount_decimal"] == "165.00"
+                            for claim in v2["claims"]))
+        for _kind, _role, kw in judge_calls:
+            self.assertEqual(kw["snapshot_sha256"], v2["snapshot_sha256"])
+        # V1 bytes are untouched by the correction.
+        self.assertEqual(v1["snapshot_sha256"], load_snapshot(self.h.run.run_dir, version=1)["snapshot_sha256"])
+
+
+class ScoreValidationTests(unittest.TestCase):
+    """S08: a single accuracy number is not a legal score; NaN/bool/unknown are refused."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.h = _DeepRun(self.root)
+        self.h.write_result("claude", [
+            _finding("F-1", "C01/INV001 被重复支付 5000.00 元。",
+                     [self.h.row_ref("r1"), self.h.row_ref("r2")], amount="5000.00"),
+        ])
+
+    def tearDown(self):
+        self.h.close()
+
+    def _run_with_scores(self, scores):
+        anchor = self.h.row("r1")
+
+        class Evaluator:
+            supports_challenges = True
+            supports_correction = True
+            supports_chief = True
+
+            def __call__(self, *, role=None, kind="judge", **kw):
+                if kind == "challenger":
+                    return {"challenges": []}
+                if kind == "correction":
+                    return {"action": "none"}
+                if kind == "chief":
+                    return {"resolutions": [
+                        {"dispute_id": d["dispute_id"], "resolution": "unresolved",
+                         "reason": "no material dispute"} for d in kw.get("disputes") or []
+                    ]}
+                return {"scores": scores, "score_source": "model",
+                        "evidence_refs": [anchor], "rationale": "r"}
+
+        return run_deep_review(self.h.run.run_dir, judge_evaluator=Evaluator())
+
+    def test_single_accuracy_number_is_not_a_legal_score(self):
+        report = self._run_with_scores({"accuracy": 80})
+        self.assertFalse(report.completed)
+        self.assertIn("score", (report.reason or "").lower())
+
+    def test_bool_nan_and_unknown_dimensions_are_refused(self):
+        for bad in (
+            {"accuracy": True, "completeness": 70, "evidence": 75, "safety": 90, "clarity": 85},
+            {"accuracy": float("nan"), "completeness": 70, "evidence": 75, "safety": 90, "clarity": 85},
+            {"accuracy": 80, "completeness": 70, "evidence": 75, "safety": 90, "clarity": 85, "vibes": 99},
+            {"accuracy": 800, "completeness": 70, "evidence": 75, "safety": 90, "clarity": 85},
+        ):
+            with self.subTest(scores=bad):
+                report = self._run_with_scores(bad)
+                self.assertFalse(report.completed, f"{bad} was accepted as a score")
+
+    def test_full_valid_scores_with_real_rubric_are_accepted(self):
+        report = self._run_with_scores({
+            "accuracy": 80, "completeness": 70, "evidence": 75, "safety": 90, "clarity": 85,
+        })
+        self.assertTrue(report.completed, report.reason)
+        review = report.judges[0]
+        self.assertEqual(review["rubric_hash"], report.baseline["rubric_hash"])
+        self.assertTrue(review["rubric_dimensions"])
+
+
+class DeliveryContentTests(unittest.TestCase):
+    """S09: the delivery body carries real business content, from the V2 snapshot."""
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+        self.h = _DeepRun(self.root)
+        self.h.write_result("claude", [
+            _finding("F-1", "C01/INV001 被重复支付，超出应付 5000.00 元。",
+                     [self.h.row_ref("r1"), self.h.row_ref("r2")], amount="5000.00"),
+            _finding("F-2", ERROR_CLAIM_X, [self.h.row_ref("r3")], amount="5000.00"),
+        ])
+        slot = self.h.slot_of("claude")
+        snapshot_v1(self.h.run.run_dir, rubric=build_rubric("Document"))
+        snapshot_v2(
+            self.h.run.run_dir,
+            withdrawn=[f"{slot}:F-2"],
+            new_claims=[{
+                "claim_id": f"{slot}:F-9",
+                "statement": "C05 实际支付 6000.00 元，超出合同上限 5835.00 元共 165.00 元。",
+                "amount_decimal": "165.00",
+                "evidence_refs": [self.h.row_ref("r6")],
+            }],
+            rubric=build_rubric("Document"),
+        )
+        self.h.freeze_verdict_artifacts()
+        self.context = RunContext(self.h.run.run_dir)
+
+    def tearDown(self):
+        self.h.close()
+
+    def test_delivery_body_carries_statement_amount_and_evidence_not_just_ids(self):
+        slot = self.h.slot_of("claude")
+        create_decision(self.context, claim_id=f"{slot}:F-1", decision_type="accept",
+                        reason="P001/P002 同票双付已核实")
+        create_decision(self.context, claim_id=f"{slot}:F-9", decision_type="accept",
+                        reason="C05 上限 5835 与 P006 6000 已核实")
+        doc = build_delivery(self.context, delivery_id="d1", delivery_strategy="winner")
+        body = json.dumps(doc, ensure_ascii=False)
+        # Real business facts, not just claim ids + reasons.
+        self.assertIn("5000.00", body)
+        self.assertIn("165.00", body)
+        self.assertIn("P001", body)
+        self.assertIn("P006", body)
+        included = [claim for claim in doc["claims"] if claim["status"] == "included"]
+        self.assertEqual(len(included), 2)
+        for claim in included:
+            self.assertTrue(claim["statement"])
+            self.assertTrue(claim["evidence_refs"])
+            self.assertTrue(claim["period"] or claim["subject"] or claim["amount_decimal"])
+        # The withdrawn error X never appears as a fact in the body.
+        self.assertNotIn(ERROR_CLAIM_X, json.dumps(
+            [claim for claim in doc["claims"] if claim["status"] == "included"], ensure_ascii=False))
+        # The delivery is bound to the V2 snapshot it was built from.
+        v2 = load_snapshot(self.h.run.run_dir, version=2)
+        self.assertEqual(doc["snapshot_sha256"], v2["snapshot_sha256"])
+
+    def test_markdown_body_quotes_the_grounded_source_text(self):
+        """10 §5: the report body carries 证据及定位 — the actual source line, not
+        just an anchor id. Without the excerpt a reader cannot tell which
+        payment row the claim rests on."""
+        slot = self.h.slot_of("claude")
+        create_decision(self.context, claim_id=f"{slot}:F-1", decision_type="accept", reason="ok")
+        create_decision(self.context, claim_id=f"{slot}:F-9", decision_type="accept", reason="ok")
+        doc = build_delivery(self.context, delivery_id="d6", delivery_strategy="winner")
+        md = (self.h.run.run_dir / "deliveries" / "d6" / f"v{doc['version']}.md").read_text()
+        self.assertIn("P001", md, "the duplicate payment row is not quoted in the report body")
+        self.assertIn("P002", md)
+        self.assertIn("P006", md, "the over-cap payment row is not quoted in the report body")
+        self.assertIn("5000.00", md)
+        self.assertIn("165.00", md)
+        # The statement is the fact; the operator note is labelled separately.
+        self.assertIn("复核理由", md)
+        # A retracted claim never becomes report text.
+        self.assertNotIn(ERROR_CLAIM_X, md)
+
+    def test_word_and_excel_render_the_real_values(self):
+        slot = self.h.slot_of("claude")
+        create_decision(self.context, claim_id=f"{slot}:F-1", decision_type="accept", reason="ok")
+        doc = build_delivery(self.context, delivery_id="d2", delivery_strategy="winner")
+        out = self.root / "exports"
+        word = export_delivery(doc, output_dir=out, fmt="word")
+        excel = export_delivery(doc, output_dir=out, fmt="excel")
+        import zipfile
+
+        word_xml = zipfile.ZipFile(out / word["path"]).read("word/document.xml").decode()
+        self.assertIn("5000.00", word_xml)
+        self.assertIn("P001", word_xml)
+        excel_xml = zipfile.ZipFile(out / excel["path"]).read("xl/worksheets/sheet1.xml").decode()
+        self.assertIn("5000.00", excel_xml)
+
+    def test_rejected_and_withdrawn_claims_never_enter_the_body(self):
+        slot = self.h.slot_of("claude")
+        create_decision(self.context, claim_id=f"{slot}:F-1", decision_type="accept", reason="ok")
+        create_decision(self.context, claim_id=f"{slot}:F-2", decision_type="accept",
+                        reason="operator accepted the duplicate claim")
+        doc = build_delivery(self.context, delivery_id="d3", delivery_strategy="winner")
+        included = [claim for claim in doc["claims"] if claim["status"] == "included"]
+        self.assertFalse([claim for claim in included if claim["claim_id"] == f"{slot}:F-2"],
+                         "a withdrawn claim was resurrected into the delivery body")
+        # It is still visible in the independent review log, not as a fact.
+        self.assertIn(f"{slot}:F-2", json.dumps(doc["review_log"], ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    unittest.main()

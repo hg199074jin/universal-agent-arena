@@ -18,6 +18,8 @@ from typing import Any
 
 MAX_EXPORT_RATIO = 3
 FORMAT_EXTENSIONS = {"word": ".docx", "excel": ".xlsx", "pdf": ".pdf"}
+#: How much of an anchor's grounded excerpt a delivery cell may quote.
+EVIDENCE_EXCERPT_CHARS = 120
 
 
 class ExportError(RuntimeError):
@@ -85,12 +87,64 @@ def export_delivery(delivery_doc: dict, *, output_dir: Path, fmt: str, source_by
 
 
 def _claim_cells(claim: dict) -> tuple[str, str, str, str]:
-    """The single source of truth for claim columns (same across formats)."""
+    """The single source of truth for claim columns (same across formats).
+
+    Columns: claim_id | status | statement | amount+unit. The amount falls back
+    to ``amount_decimal`` (the reviewed snapshot's field) so a real delivery —
+    whose content comes from ClaimSnapshot — renders its actual money value
+    instead of an empty cell.
+    """
     claim_id = _sanitize(str(claim.get("claim_id", "")))
     status = _sanitize(str(claim.get("status", "")))
     statement = _sanitize(str(claim.get("statement", "")))
-    amount = _sanitize(str(claim.get("amount", ""))) + (_sanitize(str(claim.get("unit") or "")) if claim.get("unit") else "")
+    amount_value = claim.get("amount")
+    if amount_value in (None, ""):
+        amount_value = claim.get("amount_decimal")
+    amount = _sanitize(str(amount_value if amount_value is not None else ""))
+    if claim.get("unit"):
+        amount += _sanitize(str(claim.get("unit")))
     return claim_id, status, statement, amount
+
+
+def _claim_evidence_text(claim: dict) -> str:
+    """Evidence column: the anchors, their locators and the grounding excerpt.
+
+    10 §5 requires the report to carry "证据及定位" — an anchor id alone is not
+    traceable for a reader who does not hold the anchor dictionary, so the
+    locator and a bounded excerpt travel with it.
+    """
+    parts: list[str] = []
+    for ref in claim.get("evidence_refs") or []:
+        if not isinstance(ref, dict):
+            if isinstance(ref, str):
+                parts.append(ref)
+            continue
+        anchor_id = ref.get("anchor_id") or ""
+        locator = ref.get("locator")
+        where = ""
+        if isinstance(locator, dict) and locator:
+            where = json.dumps(locator, ensure_ascii=False, sort_keys=True)
+        elif ref.get("relative_path"):
+            where = str(ref["relative_path"])
+        excerpt = str(ref.get("excerpt") or "")[:EVIDENCE_EXCERPT_CHARS]
+        piece = f"{anchor_id} ({where})" if where else str(anchor_id)
+        if excerpt:
+            piece += f" 「{excerpt}」"
+        parts.append(piece)
+    return _sanitize("; ".join(parts))
+
+
+def _claim_note_text(claim: dict) -> str:
+    """Limitations / recommendation / review note — never the statement."""
+    parts: list[str] = []
+    for item in claim.get("limitations") or []:
+        parts.append(str(item))
+    if claim.get("recommendation"):
+        parts.append(str(claim["recommendation"]))
+    decision = claim.get("decision") or {}
+    if isinstance(decision, dict) and decision.get("reason"):
+        parts.append(f"复核理由: {decision['reason']}")
+    return _sanitize("; ".join(parts))
 
 
 def _render_docx(doc: dict) -> bytes:
@@ -109,6 +163,14 @@ def _render_docx(doc: dict) -> bytes:
         ET.SubElement(ET.SubElement(para, f"{{{W_NS}}}r"), f"{{{W_NS}}}t").text = _sanitize(
             f"{claim_id} | {status} | {statement} | {amount}"
         )
+        evidence = _claim_evidence_text(claim)
+        note = _claim_note_text(claim)
+        if evidence or note:
+            detail = ET.SubElement(body, f"{{{W_NS}}}p")
+            ET.SubElement(ET.SubElement(detail, f"{{{W_NS}}}r"), f"{{{W_NS}}}t").text = _sanitize(
+                " | ".join(part for part in (f"证据: {evidence}" if evidence else "",
+                                             f"限制/建议: {note}" if note else "") if part)
+            )
     data = ET.tostring(root, encoding="utf-8")
     content_types = (
         '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -143,12 +205,12 @@ def _render_xlsx(doc: dict) -> bytes:
     NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     worksheet = ET.Element(f"{{{NS}}}worksheet")
     sheet_data = ET.SubElement(worksheet, f"{{{NS}}}sheetData")
-    rows = [("claim_id", "status", "statement", "amount")]
+    rows = [("claim_id", "status", "statement", "amount", "evidence", "limitations_recommendation")]
     for claim in doc.get("claims", []):
-        rows.append(_claim_cells(claim))
+        rows.append(_claim_cells(claim) + (_claim_evidence_text(claim), _claim_note_text(claim)))
     for index, row_values in enumerate(rows, start=1):
         row = ET.SubElement(sheet_data, f"{{{NS}}}row", {"r": str(index)})
-        for column, value in zip(("A", "B", "C", "D"), row_values):
+        for column, value in zip(("A", "B", "C", "D", "E", "F"), row_values):
             cell = ET.SubElement(row, f"{{{NS}}}c", {"r": f"{column}{index}", "t": "inlineStr"})
             is_node = ET.SubElement(cell, f"{{{NS}}}is")
             ET.SubElement(is_node, f"{{{NS}}}t").text = _sanitize(value)
@@ -205,13 +267,15 @@ def _render_pdf(doc: dict) -> bytes:
             f"<td>{esc(status)}</td>"
             f"<td>{esc(statement)}</td>"
             f"<td>{esc(amount)}</td>"
+            f"<td>{esc(_claim_evidence_text(claim))}</td>"
+            f"<td>{esc(_claim_note_text(claim))}</td>"
             "</tr>"
         )
     html = (
         "<html><head><meta charset='utf-8'><title>Delivery</title></head><body>"
         f"<h1>{delivery_title}</h1>"
         "<table border='1'><tr><th>claim_id</th><th>status</th>"
-        "<th>statement</th><th>amount</th></tr>"
+        "<th>statement</th><th>amount</th><th>evidence</th><th>limitations/recommendation</th></tr>"
         + "".join(cells)
         + "</table></body></html>"
     )

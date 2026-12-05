@@ -57,7 +57,20 @@ def record_dispute(
     }
     path = disputes_dir / f"{dispute_id}.json"
     if path.exists():
-        raise RuntimeError(f"dispute {dispute_id} already recorded")
+        # Idempotent by CONTENT: the id is a hash of (groups, positions,
+        # materiality), so an existing file with that id IS this dispute. A
+        # resumed/repeated Deep pass must reuse the frozen record rather than
+        # crash — but a record whose stored content disagrees with the id is
+        # tampered and still refused.
+        try:
+            existing = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            raise RuntimeError(f"dispute {dispute_id} exists but is unreadable")
+        if not isinstance(existing, dict) or existing.get("dispute_id") != dispute_id:
+            raise RuntimeError(f"dispute {dispute_id} exists with mismatched content")
+        if sorted(existing.get("positions") or []) != sorted(positions):
+            raise RuntimeError(f"dispute {dispute_id} exists with different positions")
+        return existing
     path.write_text(json.dumps(dispute, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
     _append_event(
         run_dir,
@@ -72,7 +85,7 @@ def arbitrate(
     run_dir: Path,
     *,
     dispute_id: str,
-    version: int,
+    version: int | None = None,
     resolution: str = "unresolved",
     reason: str | None = None,
     evidence_refs: list[str] | None = None,
@@ -84,6 +97,11 @@ def arbitrate(
     absent real chief adjudication records unresolved with the missing-evidence
     reason. When the chief cites anchors they are bound INTO the verdict hash
     (a verdict is inseparable from the evidence that decided it).
+
+    ``version=None`` appends the NEXT version (a re-reviewed run records a new
+    verdict instead of colliding with the frozen one). An explicit version is
+    honoured and immutable: re-recording it is refused unless the verdict is
+    byte-identical, in which case the frozen record is returned.
     """
     if resolution not in {"accepted", "rejected", "amended", "unresolved"}:
         raise ValueError(
@@ -100,18 +118,45 @@ def arbitrate(
     }
     if evidence_refs is not None:
         bound["evidence_refs"] = sorted(evidence_refs)
+    arbitration_dir = run_dir / "review" / "arbitration"
+    arbitration_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if version is None:
+        known = [
+            int(path.stem.rsplit("-v", 1)[1])
+            for path in arbitration_dir.glob(f"{dispute_id}-v*.json")
+            if path.stem.rsplit("-v", 1)[-1].isdigit()
+        ]
+        version = (max(known) + 1) if known else 1
+        bound["version"] = version
+        latest = arbitration_dir / f"{dispute_id}-v{max(known)}.json" if known else None
+        if latest is not None and latest.exists():
+            # The identical verdict is already the newest record: reuse it
+            # rather than writing a duplicate version of the same decision.
+            try:
+                existing = json.loads(latest.read_text())
+            except (OSError, json.JSONDecodeError):
+                existing = None
+            candidate_hash = hashlib.sha256(json.dumps(bound, sort_keys=True).encode()).hexdigest()[:32]
+            if isinstance(existing, dict) and existing.get("arbitration_hash") == candidate_hash:
+                return existing
     record = {
         **bound,
         "arbitration_hash": hashlib.sha256(
             json.dumps(bound, sort_keys=True).encode()
         ).hexdigest()[:32],
     }
-    arbitration_dir = run_dir / "review" / "arbitration"
-    arbitration_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = arbitration_dir / f"{dispute_id}-v{version}.json"
     # R08: version artifacts are IMMUTABLE — a re-recorded version never
-    # overwrites the frozen previous record (fail-closed).
+    # overwrites the frozen previous record (fail-closed). A resumed pass that
+    # produces the IDENTICAL verdict reuses the frozen record instead of
+    # crashing; any difference is refused.
     if path.exists():
+        try:
+            existing = json.loads(path.read_text())
+        except (OSError, json.JSONDecodeError):
+            raise ValueError(f"arbitration version {version} exists but is unreadable")
+        if isinstance(existing, dict) and existing.get("arbitration_hash") == record["arbitration_hash"]:
+            return existing
         raise ValueError(f"arbitration version {version} already recorded (immutable)")
     _append_event(
         run_dir,

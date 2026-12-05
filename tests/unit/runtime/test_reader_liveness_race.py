@@ -89,6 +89,33 @@ class ReaderLivenessRaceTests(unittest.TestCase):
         ]
         self.assertFalse([event for event in events if event.get("to") == "INTERRUPTED"])
 
+    def test_operator_gate_state_in_the_view_is_never_interrupted(self):
+        """AWAITING_JUDGE / AWAITING_INTEGRATION are operator-facing COMPAT
+        states: they are not valid edges of the run machine, so the DERIVED
+        state legitimately stays VERIFYING while the run waits on a human.
+
+        Gating recovery on the derived state alone therefore flipped a team run
+        sitting at the integration gate to INTERRUPTED — destroying the operator
+        handover the run exists to produce. The dead producer had already
+        delivered; the gate state in the view is what protects it.
+        """
+        for gate in ("AWAITING_JUDGE", "AWAITING_INTEGRATION"):
+            with self.subTest(gate=gate):
+                run = self._run_at("PREFLIGHT", "INPUT_FROZEN", "QUEUED", "RUNNING",
+                                   "CANDIDATES_FROZEN", "VERIFYING")
+                self._dead_runner(run)
+                # The compat state lands in the view only (as _set_run_state
+                # records when the edge is not machine-valid).
+                manifest = json.loads(run.manifest_path.read_text())
+                manifest["state"] = gate
+                run.manifest_path.write_text(json.dumps(manifest))
+                self.assertEqual(canonical_state(load_run(self.root, run.manifest["run_id"])), "VERIFYING")
+
+                status = status_run(self.root, run.manifest["run_id"])
+
+                self.assertEqual(status["state"], gate)
+                self.assertNotEqual(status["authoritative_state"], "INTERRUPTED")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -664,20 +664,76 @@ def refresh_run_state(run: Run) -> Run:
     # exited — then commit JUDGING -> INTERRUPTED, a legal edge that permanently
     # killed a healthy, fully-produced run. With the producer gone nothing else
     # writes, so this re-derivation is stable.
+    #
+    # P2-5 (independent review): the gate must NOT be the manifest VIEW. The
+    # view can legitimately read RESULTS_FROZEN (written directly by
+    # finalize_results outside the state machine); gating on it left a run whose
+    # producer died in that window permanently stuck (unreadable by `_run`,
+    # which refuses anything but QUEUED/RUNNING). The runner RECORD is the right
+    # signal: its presence means a producer was started (so "no live pid" means
+    # "died", not "never started" — the QUEUED window has no record at all).
+    runner_record = run.manifest.get("runner") or {}
     _refresh_manifest_view(run)
     settled = canonical_state(run)
-    if run.manifest.get("state") not in {"RUNNING", "STARTING"}:
-        # The view is only ever RUNNING/STARTING after start_run recorded the
-        # runner pid, so this also excludes the QUEUED window (pid not yet
-        # written) where "no runner" means "not started", not "died".
+    if settled in TERMINAL_STATES:
         return run
-    if settled in TERMINAL_STATES or settled not in _ORPHANABLE_STATES:
-        # JUDGING means the judge packet was already built and the run is
-        # awaiting an OPERATOR action; flipping it to INTERRUPTED would destroy
-        # that capability. Only in-flight producer work can be orphaned.
+    if run.manifest.get("state") in TERMINAL_STATES:
+        # OPERATOR-FACING compat states live only in the view: AWAITING_JUDGE and
+        # AWAITING_INTEGRATION are not valid edges of the run machine, so the
+        # derived state legitimately stays VERIFYING while the run waits on a
+        # human. A dead producer there delivered its output — interrupting it
+        # would destroy the operator capability the run exists to hand over
+        # (this is exactly how a team run at the integration gate was being
+        # flipped to INTERRUPTED).
+        return run
+    if not _producer_orphaned(settled, run):
+        return run
+    if not (runner_record.get("pid") and runner_record.get("start_token")):
+        # No producer was ever recorded for this run: nothing to orphan.
         return run
     _set_run_state(run, "INTERRUPTED", reason="runner_process_is_no_longer_alive")
     return run
+
+
+def _producer_orphaned(settled: str, run: Run) -> bool:
+    """True when a dead runner left real work unfinished.
+
+    Only in-flight producer states can be orphaned. JUDGING is normally
+    operator-facing (the packet was built, the run awaits a human), but a
+    runner that died DURING the Standard review also sits in JUDGING with no
+    review record at all — that run cannot progress on its own, so it is
+    orphaned too (P2-6).
+
+    The JUDGING gate only applies to strategies that RUN a review stage
+    (``review_required``). For direct/race/hybrid there is no review record by
+    design, so "no report.json" says nothing about whether the producer
+    finished — treating it as a crash would convert every healthy produced
+    run into INTERRUPTED.
+    """
+    if settled in _ORPHANABLE_STATES:
+        return True
+    if settled == "JUDGING":
+        from .review.evidence import review_required
+
+        if not review_required(str(run.manifest.get("strategy") or "race")):
+            return False
+        return not _review_recorded(run)
+    return False
+
+
+def _review_recorded(run: Run) -> bool:
+    """True when the review stage wrote its report record (any verdict).
+
+    Existence of a parseable ``review/report.json`` proves the review stage ran
+    to its end. It does NOT mean the review passed — ``completed: false`` is a
+    legitimate delivered outcome (no evaluator configured, uncovered claims),
+    and treating it as a crash would mislabel a finished run as INTERRUPTED.
+    """
+    try:
+        report = json.loads((run.run_dir / "review" / "report.json").read_text())
+    except (OSError, ValueError, RecursionError):
+        return False
+    return isinstance(report, dict)
 
 
 
@@ -1146,6 +1202,14 @@ def run_existing(root: str | Path, run_id: str) -> None:
             raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
     elif canonical not in {None, "QUEUED", "RUNNING"} and run.manifest.get("state") not in {"RUNNING", "STARTING"}:
         raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
+    # P2-4 (independent review): a RECOVERED runner must register ITSELF. The
+    # only other writer of manifest["runner"] is start_run, so after an operator
+    # `_run` recovery the recorded pid is the DEAD original — every reader would
+    # see "runner gone" while this process works, and the liveness recovery
+    # would mark a healthy run INTERRUPTED. Registering here (before any state
+    # transition) makes liveness observable for recovered runs too.
+    run.manifest["runner"] = {"pid": os.getpid(), "start_token": pid_start_token(os.getpid())}
+    run.save_manifest()
     previous_handlers = {}
     for signum in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)):  # SIGHUP is POSIX-only
         if signum is None:
@@ -1629,9 +1693,11 @@ def _freeze_shared_baseline(run) -> None:
     """F-R02: freeze ONE content-bearing baseline before any judge scores.
 
     Derived from the frozen inputs (task / evidence snapshot / rubric /
-    extractor) — never from candidate output. A failure here is recorded as an
-    integrity event and leaves the baseline absent, which the review reports as
-    ``REVIEW_INCOMPLETE``; it never fabricates a baseline.
+    extractor) — never from candidate output, and never gated on a candidate
+    hash (09 §C: candidate integrity belongs to ClaimSnapshot/JudgeReview). A
+    failure here is recorded as an integrity event and leaves the baseline
+    absent, which the review reports as ``REVIEW_INCOMPLETE``; it never
+    fabricates a baseline.
     """
     strategy = run.manifest.get("strategy") or "race"
     if strategy not in {"review", "debate"}:
@@ -1640,12 +1706,20 @@ def _freeze_shared_baseline(run) -> None:
         import hashlib
 
         from .review.baseline import freeze_baseline
-        from .review.deep import _candidate_hash
         from .review.rubric import build_rubric
 
         task_path = run.run_dir / "task.md"
         task_hash = hashlib.sha256(task_path.read_bytes()).hexdigest() if task_path.exists() else ""
         rubric = build_rubric(run.manifest.get("workspace_type") or "Document")
+        # The AUTHORITATIVE input hash is the frozen INGEST_FROZEN snapshot hash
+        # (the manifest-summary carries no such key — reading it there always
+        # yielded "", silently downgrading to a re-derived value and giving one
+        # run two different "snapshot hashes").
+        input_snapshot_hash = str(
+            (run.manifest.get("evidence") or {}).get("snapshot_hash")
+            or (run.manifest.get("evidence") or {}).get("input_snapshot_id")
+            or ""
+        )
         summary = {}
         try:
             import json as _json
@@ -1655,9 +1729,8 @@ def _freeze_shared_baseline(run) -> None:
             summary = {}
         freeze_baseline(
             run.run_dir,
-            candidate_hash=_candidate_hash(run.run_dir),
             task_hash=task_hash,
-            input_snapshot_hash=str(summary.get("input_snapshot_hash") or ""),
+            input_snapshot_hash=input_snapshot_hash,
             rubric=rubric,
             extractor_version=str(summary.get("extractor_version") or ""),
         )

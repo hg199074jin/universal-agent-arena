@@ -318,9 +318,14 @@ class StandardReviewTests(unittest.TestCase):
 
     def test_evaluator_receives_claims_with_real_rubric_content(self):
         slot = self.harness.slot_of("claude")
+        # A "supported" verdict must NAME the refs that support it (F-R01): the
+        # claim's own citations plus the model's supporting refs are what make
+        # support checkable. An unbacked "supported" is refused below.
+        r1, r2 = self.harness.anchor_for_row("r1"), self.harness.anchor_for_row("r2")
         evaluator = _Evaluator(_claims_answer({
             f"{slot}:F-1": {"support": "supported", "sufficiency": "sufficient",
-                            "supporting_refs": [], "counter_refs": [], "reason": "P001/P002 同票双付"},
+                            "supporting_refs": [r1, r2], "counter_refs": [],
+                            "reason": "P001/P002 同票双付"},
             f"{slot}:F-2": {"support": "insufficient", "sufficiency": "insufficient",
                             "supporting_refs": [], "counter_refs": [], "reason": "资料限制，不能认定未审批"},
         }))
@@ -436,6 +441,153 @@ class StandardReviewTests(unittest.TestCase):
         refused = {entry.get("claim_id") for entry in report["evidence_domain"]["refused_claims"]}
         self.assertIn(f"{slot}:F-2", refused)
         self.assertIn("Z:unknown", refused)
+
+
+class ReviewFindingRegressionTests(unittest.TestCase):
+    """Independent-review findings against V3 — each was a real fail-open.
+
+    F1: ``_frozen_eligible_candidates`` trusted the manifest flag whenever the
+        event stream carried no RESULT_FROZEN (or could not be read at all).
+    F2: a ``supported`` verdict with NO supporting refs completed a review, and
+        so did one whose own evidence could not be verified (unresolved).
+    F3: with the spec's approval.md (only C04 mentioned) the baseline raised a
+        gap for EVERY paid contract and cited the C04 sentence as evidence for
+        the other four — a cross-contract citation.
+    """
+
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp())
+
+    def _bare(self) -> Path:
+        run_dir = self.root / "bare"
+        (run_dir / "workers" / "w").mkdir(parents=True)
+        (run_dir / "evidence").mkdir()
+        (run_dir / "manifest.json").write_text(json.dumps({
+            "workers": {"w": {"eligible": True, "current_attempt_id": "att-1", "status": "SUCCESS"}},
+            "workspace_type": "Document", "strategy": "review",
+        }))
+        (run_dir / "progress-map.json").write_text(json.dumps({"A": "w"}))
+        (run_dir / "workers" / "w" / "result.json").write_text(json.dumps({"findings": [
+            {"finding_id": "F-1", "statement": "C02 重复支付 5000", "evidence_refs": []},
+        ]}))
+        (run_dir / "evidence" / "anchors.json").write_text(json.dumps({
+            "A1": {"anchor_id": "A1", "content_hash": "h",
+                   "locator_payload": {"row_id": "r1"},
+                   "excerpt_or_value": "P001,C01,INV001,5000.00"},
+        }))
+        (run_dir / "evidence" / "manifest-summary.json").write_text(json.dumps({"files": [], "checks": []}))
+        return run_dir
+
+    def test_candidate_without_a_freeze_event_is_not_reviewed(self):
+        from arena.review.evidence import _frozen_eligible_candidates
+        from arena.runtime.events import append
+
+        run_dir = self._bare()
+        append(run_dir / "events.jsonl", "RUN_CREATED", {"x": 1}, idempotency_key="k", run_id="r")
+        candidates, source = _frozen_eligible_candidates(run_dir)
+        self.assertEqual(candidates, [], "a manifest flag alone must not make a candidate reviewable")
+        self.assertEqual(source, "manifest")
+
+    def test_unreadable_stream_refuses_all_candidates(self):
+        from arena.review.evidence import _frozen_eligible_candidates
+
+        run_dir = self._bare()
+        (run_dir / "events.jsonl").write_text("{not json\n")
+        candidates, source = _frozen_eligible_candidates(run_dir)
+        self.assertEqual(candidates, [])
+        self.assertEqual(source, "stream_unreadable")
+
+    def test_supported_without_supporting_refs_never_completes(self):
+        from arena.review.evidence import run_review
+        from arena.runtime.events import append
+
+        run_dir = self._bare()
+        append(run_dir / "events.jsonl", "RESULT_FROZEN", {"attempt_id": "att-1"},
+               idempotency_key="rf", run_id="r")
+
+        class Ev:
+            def __call__(self, **_kwargs):
+                return {"claims": [{"claim_id": "A:F-1", "support": "supported",
+                                    "sufficiency": "sufficient", "supporting_refs": [],
+                                    "counter_refs": [], "reason": "ok"}]}
+
+        report = run_review(run_dir, self.root, strategy="review", evaluator=Ev())
+        self.assertFalse(report["completed"])
+        self.assertIn("A:F-1", report["evidence_domain"]["unsupported_citations"])
+
+    def test_supported_on_unverifiable_evidence_never_completes(self):
+        from arena.review.evidence import run_review
+        from arena.runtime.events import append
+
+        run_dir = self._bare()
+        # The claim cites one real anchor and one that does not resolve.
+        (run_dir / "workers" / "w" / "result.json").write_text(json.dumps({"findings": [
+            {"finding_id": "F-2", "statement": "C04 确定未审批",
+             "evidence_refs": [{"anchor_id": "A1"}, {"anchor_id": "GHOST"}]},
+        ]}))
+        append(run_dir / "events.jsonl", "RESULT_FROZEN", {"attempt_id": "att-1"},
+               idempotency_key="rf", run_id="r")
+
+        class Ev:
+            def __call__(self, **_kwargs):
+                return {"claims": [{"claim_id": "A:F-2", "support": "supported",
+                                    "sufficiency": "sufficient", "supporting_refs": ["A1"],
+                                    "counter_refs": [], "reason": "ok"}]}
+
+        report = run_review(run_dir, self.root, strategy="review", evaluator=Ev())
+        self.assertFalse(report["completed"])
+        self.assertIn("A:F-2", report["evidence_domain"]["unsupported_citations"])
+
+    def _baseline_with_approval(self, approval: str):
+        from arena.evidence.ingest import ingest_snapshot
+        from arena.manifest import create_run
+        from arena.review.baseline import derive_baseline
+
+        source = self.root / f"src-{len(approval)}"
+        source.mkdir(parents=True, exist_ok=True)
+        (source / "ledger.csv").write_text(LEDGER)
+        (source / "contract.md").write_text(CONTRACT)
+        (source / "payment.md").write_text(PAYMENT)
+        (source / "approval.md").write_text(approval)
+        run = create_run(self.root / f"run-{len(approval)}", task_sha256="a" * 64,
+                         workspace_type="Document")
+        run.run_dir.mkdir(parents=True, exist_ok=True)
+        (run.run_dir / "task.md").write_text("# t\n")
+        ingest_snapshot(run.run_dir, source)
+        anchors = json.loads((run.run_dir / "evidence" / "anchors.json").read_text())
+        return derive_baseline(run.run_dir, rubric=build_rubric("Document")), anchors
+
+    def test_spec_approval_document_raises_only_the_c04_gap(self):
+        # The spec's approval.md mentions ONLY C04. C01/C02/C03/C05 are then
+        # unaddressed by the approval material — a coverage limitation, NOT a
+        # per-contract risk citing the C04 sentence.
+        content, anchors = self._baseline_with_approval(
+            "# 审批记录\n\n仅所提供资料中没有 C04 审批记录，不能认定从未审批。\n"
+        )
+        risk_ids = [risk["risk_id"] for risk in content["risk_hypotheses"]]
+        self.assertEqual(risk_ids, ["R-APPROVAL-C04"])
+        c04 = content["risk_hypotheses"][0]
+        self.assertIn("不足以认定", c04["statement"])
+        # Its evidence is the sentence about C04, and nothing else.
+        cited = [str(anchors[anchor]["excerpt_or_value"]) for anchor in c04["evidence_refs"]]
+        self.assertTrue(all("C04" in text for text in cited), cited)
+        # The unaddressed contracts are reported as coverage limits.
+        joined = " ".join(content["coverage_limitations"])
+        for contract_id in ("C01", "C02", "C03", "C05"):
+            self.assertIn(contract_id, joined)
+
+    def test_approval_enumeration_gap_cites_the_list_not_another_contract(self):
+        # An approval LIST that records C01/C02/C03/C05 and omits C04 makes the
+        # omission real evidence — and it must cite the list, never C04's own
+        # (nonexistent) sentence.
+        content, anchors = self._baseline_with_approval(
+            "# 审批记录\n\nC01 审批通过。\nC02 审批通过。\nC03 审批通过。\nC05 审批通过。\n"
+        )
+        risk_ids = [risk["risk_id"] for risk in content["risk_hypotheses"]]
+        self.assertEqual(risk_ids, ["R-APPROVAL-C04"])
+        cited = [str(anchors[anchor]["excerpt_or_value"]) for anchor in content["risk_hypotheses"][0]["evidence_refs"]]
+        self.assertTrue(cited)
+        self.assertTrue(all("审批通过" in text for text in cited), cited)
 
 
 class NoAdapterFreezeChainTests(unittest.TestCase):

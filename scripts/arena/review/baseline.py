@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import uuid
@@ -337,6 +338,19 @@ def _derive_risks(
 
     An absent approval record is a DOCUMENTATION GAP, never proof that no
     approval happened (FP-X2 must stay a false claim).
+
+    F-R02 (independent review finding): a gap may only be raised for a contract
+    the approval material actually speaks to. Two legitimate shapes:
+
+    * the contract is NAMED in the approval material and carries no approval
+      marker -> gap backed by the sentences that name it;
+    * the approval material is an ENUMERATION of approvals (>=2 distinct paid
+      contracts carry an approval marker) and omits this contract -> gap backed
+      by the enumeration itself (the list that leaves it out).
+
+    Anything else is a COVERAGE LIMITATION, not a per-contract risk: borrowing a
+    sentence about another contract as evidence for this one is exactly the
+    "citation exists != supports" failure, so it is never done.
     """
     risks: list[dict] = []
     limitations: list[str] = []
@@ -345,37 +359,76 @@ def _derive_risks(
     paid_contracts = sorted({str(payment["contract"]) for payment in payments if payment.get("contract")})
     if not paid_contracts:
         return risks, limitations, unresolved
-    approval_anchors = [anchor for path in approval_files for anchor in anchors_by_path[path]]
     if not approval_files:
+        # Nothing in the supplied set addresses approval at all: one honest
+        # document-level gap, never a per-contract claim about any of them.
         limitations.append("no approval record file was supplied")
+        risks.append(
+            {
+                "risk_id": "R-APPROVAL-MISSING",
+                "kind": "documentation_gap",
+                "statement": (
+                    "本次资料未提供任何审批记录，无法核对付款审批情况，"
+                    "不足以认定实际未经审批，需进一步核实。"
+                ),
+                "evidence_refs": [],
+                "status": "unresolved",
+                "limitations": ["absence of a record in the supplied set is not proof of absence"],
+            }
+        )
+        unresolved.append("no approval record file was supplied for any contract")
+        return risks, limitations, unresolved
+
+    approval_anchors = [anchor for path in approval_files for anchor in anchors_by_path[path]]
+    mentioning_by_contract: dict[str, list[dict]] = {}
+    approved_contracts: set[str] = set()
     for contract_id in paid_contracts:
         mentioning = [
             anchor
             for anchor in approval_anchors
             if contract_id in str(anchor.get("excerpt_or_value") or "")
         ]
-        approved = any(
+        mentioning_by_contract[contract_id] = mentioning
+        if mentioning and any(
             marker in str(anchor.get("excerpt_or_value") or "").lower()
             for anchor in mentioning
             for marker in _APPROVED_MARKERS
-        )
-        if approved:
-            continue
-        if not approval_files:
-            statement = (
-                f"本次资料中未提供 {contract_id} 的审批记录，"
-                "不足以认定实际未经审批，需进一步核实。"
-            )
-        elif mentioning:
+        ):
+            approved_contracts.add(contract_id)
+
+    # An approval LIST records approvals for several contracts; omitting one
+    # from such a list is a real, citable gap.
+    enumeration = len(approved_contracts) >= 2
+    enumeration_anchors = [
+        anchor
+        for contract_id in sorted(approved_contracts)
+        for anchor in mentioning_by_contract.get(contract_id, [])
+        if any(marker in str(anchor.get("excerpt_or_value") or "").lower() for marker in _APPROVED_MARKERS)
+    ]
+
+    for contract_id in paid_contracts:
+        mentioning = mentioning_by_contract[contract_id]
+        if mentioning:
+            if contract_id in approved_contracts:
+                continue
             statement = (
                 f"所提供资料中未见 {contract_id} 的审批记录，"
                 "不足以认定实际未经审批，需进一步核实。"
             )
-        else:
+            evidence = mentioning
+        elif enumeration:
             statement = (
-                f"审批记录文件未涉及 {contract_id}，"
+                f"所提供审批记录清单未包含 {contract_id}，"
                 "不足以认定实际未经审批，需进一步核实。"
             )
+            evidence = enumeration_anchors
+        else:
+            # The approval material neither names this contract nor forms an
+            # enumeration: a coverage limit, never a risk with borrowed evidence.
+            limitations.append(
+                f"审批资料未涉及 {contract_id}，无法据现有资料判断其审批情况"
+            )
+            continue
         risks.append(
             {
                 "risk_id": f"R-APPROVAL-{contract_id}",
@@ -383,7 +436,7 @@ def _derive_risks(
                 "statement": statement,
                 "evidence_refs": [
                     anchor.get("anchor_id")
-                    for anchor in (mentioning or approval_anchors)
+                    for anchor in evidence
                     if isinstance(anchor.get("anchor_id"), str)
                 ][:20],
                 "status": "unresolved",
@@ -396,6 +449,20 @@ def _derive_risks(
 
 def _rubric_hash(rubric: dict[str, Any]) -> str:
     return _sha256_hex(_canonical(rubric))[:32]
+
+
+def _rubric_for_run(run_dir: Path) -> dict[str, Any]:
+    """The rubric this run's baseline was derived with.
+
+    The workspace type is the only input ``build_rubric`` takes, so reading it
+    from the manifest reproduces exactly the rubric the frozen baseline bound
+    its ``rubric_hash`` to.
+    """
+    from .rubric import build_rubric
+
+    manifest = _load_json(Path(run_dir) / "manifest.json")
+    workspace_type = str((manifest or {}).get("workspace_type") or "Document")
+    return build_rubric(workspace_type)
 
 
 def _derived_input_hash(summary: dict, files: list[dict]) -> str:
@@ -566,7 +633,7 @@ def _atomic(path: Path, payload: Any) -> None:
 def freeze_baseline(
     run_dir: Path,
     *,
-    candidate_hash: str,
+    candidate_hash: str | None = None,
     task_hash: str = "",
     input_snapshot_hash: str = "",
     rubric_hash: str = "",
@@ -579,9 +646,15 @@ def freeze_baseline(
 
     R05/F-R02: baseline content is derived from the TASK/INPUT/RUBRIC/EXTRACTOR
     inputs only — never from candidate content. Two different candidates on
-    identical inputs freeze the SAME baseline content (the candidate hash is
-    bound separately into each JudgeReview). Missing inputs are reported as
-    ``content_status=incomplete:...`` and are never counted as complete.
+    identical inputs freeze the SAME baseline content.
+
+    09 §C (F-R02): the CANDIDATE GUARD is gone from the baseline. A baseline is
+    input-scoped, not candidate-scoped, so refusing to freeze because a second
+    candidate appeared was exactly the wrong coupling — candidate integrity
+    belongs to ClaimSnapshot/JudgeReview, which bind their own candidate hash.
+    ``candidate_hash`` is still accepted (and recorded when supplied) for
+    backward compatibility with existing callers/records, but it never gates
+    the freeze. Re-freezing with identical inputs returns the existing record.
 
     ``evaluator`` is optional and used at most once ("原设计需要时最多一次独立
     AI baseline pass"). Its answer can only add ``proposed_facts`` with
@@ -644,9 +717,10 @@ def freeze_baseline(
 
     if baseline_path.exists():
         existing = json.loads(baseline_path.read_text())
-        if existing.get("candidate_hash") != candidate_hash:
-            # Candidate tampering on the SAME run never silently re-freezes.
-            raise RuntimeError("baseline already frozen for a different candidate hash (tamper guard)")
+        # Input-scoped idempotency only: identical content returns the frozen
+        # record; different content means the INPUTS moved and a new version is
+        # required. A different CANDIDATE is never a reason to refuse — that
+        # guard belonged to candidate integrity, not to the baseline (09 §C).
         if existing.get("baseline_hash") == baseline_hash:
             return existing
         raise RuntimeError("baseline inputs changed; a new baseline version is required (old baseline preserved)")
@@ -685,6 +759,62 @@ def load_baseline(run_dir: Path | str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+class ScoreError(ValueError):
+    """A score set that cannot be a rubric score (never silently repaired)."""
+
+
+SCORE_MIN = 0.0
+SCORE_MAX = 100.0
+
+
+def validate_scores(scores: dict, rubric: dict) -> dict:
+    """Validate a judge's score set against the FROZEN rubric (10 §4).
+
+    Rules (10-core-contracts "评分和裁决"): every rubric dimension is present
+    exactly once, no unknown dimension, every value is a FINITE number that is
+    not a bool, and every value lies in 0–100. The weighted total is
+    ``sum(score * weight) / 100``.
+
+    A single number (``{"accuracy": 80}``) is not a score set: it silently
+    drops four fifths of the rubric. Returning a repaired dict would hide that,
+    so an illegal set raises — the caller records a MISSING judge, never a
+    partial one.
+    """
+    dimensions = [d for d in (rubric.get("dimensions") or []) if isinstance(d, dict)]
+    expected = {str(d.get("id")): d.get("weight") for d in dimensions if d.get("id")}
+    if not expected:
+        raise ScoreError("the rubric carries no dimensions — scores cannot be validated")
+    if not isinstance(scores, dict) or not scores:
+        raise ScoreError("scores must be a non-empty object keyed by rubric dimension")
+    missing = sorted(set(expected) - set(scores))
+    unknown = sorted(set(scores) - set(expected))
+    if missing:
+        raise ScoreError(f"missing rubric dimensions: {missing}")
+    if unknown:
+        raise ScoreError(f"unknown dimensions not in the rubric: {unknown}")
+    clean: dict[str, float] = {}
+    for dimension_id in expected:
+        value = scores[dimension_id]
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ScoreError(f"dimension {dimension_id!r} must be a number, got {type(value).__name__}")
+        number = float(value)
+        if not math.isfinite(number):
+            raise ScoreError(f"dimension {dimension_id!r} must be finite, got {value!r}")
+        if not (SCORE_MIN <= number <= SCORE_MAX):
+            raise ScoreError(f"dimension {dimension_id!r} must be within 0-100, got {number}")
+        clean[dimension_id] = number
+    total_weight = sum(float(weight) for weight in expected.values())
+    weighted = sum(clean[key] * float(expected[key]) for key in expected) / 100.0
+    return {
+        "scores": clean,
+        "rubric_dimensions": [
+            {"id": key, "weight": expected[key], "score": clean[key]} for key in expected
+        ],
+        "weighted_total": round(weighted, 2),
+        "total_weight": total_weight,
+    }
+
+
 def judge_review(
     run_dir: Path,
     *,
@@ -698,6 +828,8 @@ def judge_review(
     evidence_refs: list[str] | None = None,
     rationale: str | None = None,
     unverified_refs: list[str] | None = None,
+    rubric: dict | None = None,
+    snapshot_sha256: str | None = None,
 ) -> dict:
     """Record one judge's review of the (post-correction) candidate version.
 
@@ -707,18 +839,36 @@ def judge_review(
     from call order (Phase R R04). Cited refs must already be verified against
     the frozen anchors; refs that failed verification are recorded separately
     (never silently dropped, never counted as evidence).
+
+    A supplied score set is validated against the rubric (``validate_scores``)
+    and raises ``ScoreError`` when it is not a complete, finite, in-range set.
+    ``snapshot_sha256`` binds the review to the ClaimSnapshot content the judge
+    actually saw, so a later reader can prove which claims were scored.
     """
     run_dir = Path(run_dir)
     baseline = json.loads((run_dir / "review" / "baseline" / "baseline.json").read_text())
     if scores is not None and not score_source:
         raise ValueError("scores require an explicit score_source — order is never a score")
+    # A REAL run is always rubric-bound (the frozen baseline carries the rubric
+    # hash it was derived with), so its scores are validated against the frozen
+    # rubric dimensions. A bare fixture with neither a supplied rubric nor a
+    # rubric-bound baseline has no rubric to validate against; the record then
+    # says so explicitly instead of pretending the set was checked.
+    rubric_for_scores = rubric
+    if rubric_for_scores is None and baseline.get("rubric_hash"):
+        rubric_for_scores = _rubric_for_run(run_dir)
+    scored = validate_scores(scores, rubric_for_scores) if (scores is not None and rubric_for_scores) else None
     review = {
         "role": role,
-        "rubric_hash": rubric_hash,
+        "rubric_hash": rubric_hash or (_rubric_hash(rubric_for_scores) if rubric_for_scores else None),
+        "rubric_dimensions": scored["rubric_dimensions"] if scored else [],
+        "score_validation": "rubric" if scored else ("not_rubric_bound" if scores is not None else None),
         "baseline_hash": baseline["baseline_hash"],
         "candidate_hash": candidate_hash,
+        "snapshot_sha256": snapshot_sha256,
         "order_seed": order_seed,
-        "scores": scores,
+        "scores": scored["scores"] if scored else (dict(scores) if scores is not None else None),
+        "weighted_total": scored["weighted_total"] if scored else None,
         "score_source": score_source,
         "verdict": "scored" if scores is not None else "unverified",
         "veto": veto,

@@ -469,6 +469,54 @@
         "red_check": "old recovery ordering fails test_stale_reader_never_interrupts_a_produced_run"
       },
       "recorded_at": "2026-12-05"
+    },
+    "V4": {
+      "commit": "PENDING (this commit)",
+      "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
+      "ran": 809,
+      "skipped": 2,
+      "failures": 0,
+      "errors": 0,
+      "test_ids": [
+        "S07",
+        "S08",
+        "S09"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/review/claims.py::snapshot_v1/snapshot_v2/load_snapshot",
+        "scripts/arena/review/deep.py::run_deep_review/_consolidated_correction/_run_challengers/_arbitrate_disputes",
+        "scripts/arena/review/baseline.py::validate_scores/judge_review",
+        "scripts/arena/delivery/synthesis.py::build_delivery",
+        "scripts/arena/delivery/export.py::export_delivery",
+        "scripts/arena/web/app.py::_claim_snapshot_payload"
+      ],
+      "business_output_refs": [
+        "review/claims/v1.json (5 claims, X in 4 slots, status=proposed)",
+        "review/claims/v2.json (snapshot_sha256=e48eeeab..., previous_sha256==v1, X withdrawn x4, review:NEW-1 accepted 165.00)",
+        "review/judges/*.json (4 judges x 5 rubric dimensions, weighted_total=78.5)",
+        "deliveries/d1/v1.md (正文含 5000.00/165.00 与 P001/P002/P006 原始行)",
+        "deliveries/d1/v1.json (snapshot_sha256 == v2)",
+        "exports/*.docx / *.xlsx (解析含 5000.00/165.00/P001/P006)"
+      ],
+      "red_evidence": [
+        "deep.py never materialised a ClaimSnapshot (_load_claims globbed workers/*/result.json)",
+        "new_candidate_hash was the hash of the CORRECTION RECORD, not the revised claim set",
+        "judge_review accepted {'accuracy': True} / NaN / {'accuracy': 80} / unknown dimensions",
+        "build_delivery body was claim ids + operator reason only; export rendered empty amount columns"
+      ],
+      "green_evidence": [
+        "tests/unit/review/test_followup_v4_deep_delivery.py (12 tests)",
+        "tests/security/test_web_deep_review.py::test_review_payload_exposes_the_verified_claim_snapshot",
+        "docs/validation/phase-r-followup/red-green.md#V4"
+      ],
+      "defects_found_and_fixed": [
+        "legacy_glob fallback used the worker NAME as the public slot -> candidate identity ('claude:F-1') leaked into judge/challenger prompts",
+        "liveness recovery ignored operator-facing compat states (AWAITING_JUDGE/AWAITING_INTEGRATION), so a team run at the integration gate was flipped to INTERRUPTED",
+        "record_dispute/arbitrate raised on a repeated id, crashing a resumed Deep pass; now content-idempotent"
+      ],
+      "red_check": "removing the operator-gate guard makes test_operator_gate_state_in_the_view_is_never_interrupted fail ('INTERRUPTED' != 'AWAITING_INTEGRATION')",
+      "reviewer": "self (pending independent review at final SHA)",
+      "recorded_at": "2026-12-05"
     }
   }
 }

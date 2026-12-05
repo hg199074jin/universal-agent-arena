@@ -36,8 +36,10 @@ class R04NoFabricatedScoresTests(unittest.TestCase):
     def test_judge_scores_come_from_injected_source_with_provenance(self):
         # A test-only evaluator is explicit: its scores are candidate-content
         # derived, and every judge review carries score_source provenance.
-        def fake_judge(*, role, candidate_hash, run_dir, baseline):
-            return {"scores": {"accuracy": 87, "evidence": 91},
+        def fake_judge(*, role, candidate_hash, run_dir, baseline, **kw):
+            # V4/S08: a legal score set covers every frozen rubric dimension.
+            return {"scores": {"accuracy": 87, "completeness": 80, "evidence": 91,
+                               "safety": 90, "clarity": 85},
                     "score_source": "test_fixture",
                     "rationale": f"{role} reviewed {candidate_hash[:8]}"}
 
@@ -53,10 +55,12 @@ class R04NoFabricatedScoresTests(unittest.TestCase):
         # Two evaluators yielding different content scores must produce
         # different recorded scores (order must not decide the score).
         def low_judge(**kwargs):
-            return {"scores": {"accuracy": 42}, "score_source": "test_fixture"}
+            return {"scores": {"accuracy": 42, "completeness": 42, "evidence": 42,
+                               "safety": 42, "clarity": 42}, "score_source": "test_fixture"}
 
         def high_judge(**kwargs):
-            return {"scores": {"accuracy": 88}, "score_source": "test_fixture"}
+            return {"scores": {"accuracy": 88, "completeness": 88, "evidence": 88,
+                               "safety": 88, "clarity": 88}, "score_source": "test_fixture"}
 
         with tempfile.TemporaryDirectory() as other:
             other_dir = Path(other)

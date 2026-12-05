@@ -60,12 +60,25 @@ def _frozen_eligible_candidates(run_dir: Path) -> tuple[list[dict], str]:
     if not isinstance(manifest, dict) or not isinstance(manifest.get("workers"), dict):
         candidates = []
         if workers_dir.exists():
-            for path in sorted(workers_dir.glob("*/result.json")):
-                candidates.append({"worker_id": path.parent.name, "slot": path.parent.name, "result_path": path})
+            # The slot is the ANONYMIZED identity the review and every model
+            # payload may see. A bare fixture has no progress-map, but the
+            # worker's name must still never become the slot — using it leaked
+            # the candidate identity straight into the judge/challenger prompt
+            # (e.g. "claude:F-1"). Assign A, B, C... in name order instead, the
+            # same convention create_run uses for its slots.
+            for index, path in enumerate(sorted(workers_dir.glob("*/result.json"))):
+                candidates.append(
+                    {
+                        "worker_id": path.parent.name,
+                        "slot": chr(ord("A") + index) if index < 26 else f"S{index}",
+                        "result_path": path,
+                    }
+                )
         return candidates, "legacy_glob"
 
     frozen_attempts: set[str] = set()
     stream = run_dir / "events.jsonl"
+    stream_state = "absent"
     if stream.exists():
         from ..runtime.events import replay
 
@@ -73,20 +86,31 @@ def _frozen_eligible_candidates(run_dir: Path) -> tuple[list[dict], str]:
             for record in replay(stream):
                 if record.event.get("kind") == "RESULT_FROZEN":
                     frozen_attempts.add(str(record.payload.get("attempt_id")))
+            stream_state = "ok"
         except Exception:
+            # F-R01 (independent review finding): an UNREADABLE stream is not
+            # evidence that results were frozen. Treating it as "no freeze
+            # events, so trust the manifest flag" is fail-OPEN — a candidate
+            # whose freeze was never proven could be reviewed. Refuse instead.
             frozen_attempts = set()
+            stream_state = "unreadable"
+    if stream_state == "unreadable":
+        return [], "stream_unreadable"
     progress_map = _load_json(run_dir / "progress-map.json")
     slot_by_worker = {
         str(worker): str(slot) for slot, worker in (progress_map or {}).items()
     } if isinstance(progress_map, dict) else {}
     candidates = []
-    for worker_id, worker in sorted(manifest["workers"].items()):
+    for index, (worker_id, worker) in enumerate(sorted(manifest["workers"].items())):
         if not isinstance(worker, dict) or not worker.get("eligible"):
             continue
         attempt_id = worker.get("current_attempt_id")
-        # A manifest flag alone is not "frozen": the authoritative stream must
-        # carry RESULT_FROZEN for this attempt when the stream exists.
-        if frozen_attempts and attempt_id and attempt_id not in frozen_attempts:
+        # A manifest flag alone is not "frozen": when the stream exists it must
+        # carry RESULT_FROZEN for THIS attempt. A worker with no attempt id, or
+        # an attempt with no freeze event, is never reviewed (fail closed).
+        if not isinstance(attempt_id, str) or not attempt_id:
+            continue
+        if stream_state == "ok" and attempt_id not in frozen_attempts:
             continue
         result_path = workers_dir / worker_id / "result.json"
         if not result_path.exists():
@@ -94,7 +118,12 @@ def _frozen_eligible_candidates(run_dir: Path) -> tuple[list[dict], str]:
         candidates.append(
             {
                 "worker_id": worker_id,
-                "slot": slot_by_worker.get(worker_id, worker_id),
+                # Never fall back to the worker NAME: that is candidate
+                # identity, and the slot is what the review/anonymized payload
+                # is allowed to expose.
+                "slot": slot_by_worker.get(worker_id) or (
+                    chr(ord("A") + index) if index < 26 else f"S{index}"
+                ),
                 "result_path": result_path,
                 "attempt_id": attempt_id,
             }
@@ -456,17 +485,29 @@ def run_review(
         reasons.append("deterministic duplicate-payment check rejected the evidence")
 
     # A claim the model called "supported" while its own evidence does not hold
-    # is not a supported claim. Two distinct failures count (引用存在≠支持):
-    #   * the cited anchor does not resolve at all (rejected_refs), and
+    # is not a supported claim (引用存在≠支持). Four distinct failures count:
+    #   * the model cites an anchor that does not resolve (rejected_refs);
     #   * the anchor resolves but the claim's excerpt/locator does not match it
-    #     (deterministic L2 rejection).
+    #     (deterministic L2 rejection);
+    #   * the claim's own evidence could not be verified at all (deterministic
+    #     "unresolved") — unverifiable is not support;
+    #   * the model claims support while naming NO verifiable supporting ref.
+    # F-R01 (independent review finding): the last two were previously accepted,
+    # so "supported, sufficiency=sufficient, supporting_refs=[]" on a claim with
+    # no evidence completed a review.
     deterministic_by_claim = {claim["claim_id"]: claim for claim in deterministic["claims"]}
     unsupported_citations: list[str] = []
     for claim_id, verdict in ai_claims.items():
         if verdict["support"] != "supported":
             continue
         deterministic_claim = deterministic_by_claim.get(claim_id) or {}
-        if verdict["rejected_refs"] or deterministic_claim.get("status") == "rejected":
+        status = deterministic_claim.get("status")
+        if (
+            verdict["rejected_refs"]
+            or status == "rejected"
+            or status != "verified"
+            or not verdict["supporting_refs"]
+        ):
             unsupported_citations.append(claim_id)
     if unsupported_citations:
         reasons.append(

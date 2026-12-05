@@ -221,7 +221,11 @@ class DeepOrderingTests(unittest.TestCase):
         class _FakeReport:
             disputes = [{"dispute_id": "d1"}]
 
-        correction = _consolidated_correction(Path("/nonexistent"), _FakeReport(), None)
+        # V4: the correction is materialised as a ClaimSnapshot, so the helper
+        # returns (correction, v2). Without a real adapter (or a snapshot to
+        # correct) nothing is proposed and no V2 exists.
+        correction, v2 = _consolidated_correction(Path("/nonexistent"), _FakeReport(), None)
+        self.assertIsNone(v2)
         # Citing only refs already present in the round is refused (BB-T07);
         # only refs ABSENT from the first round may consolidate a correction.
         self.assertEqual(correction["rejected_reason"], "CORRECTION_NO_NEW_EVIDENCE")

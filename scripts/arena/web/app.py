@@ -850,8 +850,45 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             "judge_reviews": judge_reviews,
             "pending": pending,
             "correction": correction,
+            # 10-core-contracts §4: the reviewed claim set is the document every
+            # downstream consumer (decision UI, evidence view, delivery) reads.
+            # Exposed with its own content hash so the client can prove it saw
+            # exactly what was reviewed.
+            "claim_snapshot": self._claim_snapshot_payload(run_dir),
         }
         return payload
+
+    @staticmethod
+    def _claim_snapshot_payload(run_dir: Path) -> dict | None:
+        """The newest ClaimSnapshot (v2 over v1), verified against its hash.
+
+        A snapshot whose content no longer hashes to its recorded value is
+        refused rather than projected — a consumer must never review content it
+        cannot prove is the frozen content.
+        """
+        from ..review.claims import ClaimSnapshotError, latest_snapshot
+
+        try:
+            snapshot = latest_snapshot(run_dir)
+        except ClaimSnapshotError as exc:
+            return {"error": str(exc), "verified": False}
+        if snapshot is None:
+            return None
+        return {
+            "snapshot_id": snapshot.get("snapshot_id"),
+            "version": snapshot.get("version"),
+            "snapshot_sha256": snapshot.get("snapshot_sha256"),
+            "previous_sha256": snapshot.get("previous_sha256"),
+            "input_snapshot_hash": snapshot.get("input_snapshot_hash"),
+            "baseline_hash": snapshot.get("baseline_hash"),
+            "rubric_hash": snapshot.get("rubric_hash"),
+            "candidate_source": snapshot.get("candidate_source"),
+            "public_slots": snapshot.get("public_slots") or [],
+            "claims": snapshot.get("claims") or [],
+            "refused": snapshot.get("refused") or [],
+            "corrections": snapshot.get("corrections") or {},
+            "verified": True,
+        }
 
     def _pending_review_items(self, run_id: str) -> list[dict]:
         """Pending items come from REAL L3/L4 check records (never fabricated)."""

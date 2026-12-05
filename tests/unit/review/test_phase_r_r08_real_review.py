@@ -19,6 +19,20 @@ from arena.review.deep import run_deep_review
 
 POSITIONS = ["The ledger total is 165.00.", "Revenue recognition is premature."]
 
+#: V4/S08: a judge score set must cover EVERY frozen rubric dimension
+#: (accuracy 30 / completeness 25 / evidence 20 / safety 15 / clarity 10).
+#: A single {"accuracy": n} is no longer a legal score, so these role fakes
+#: carry a full set — the behaviour under test (provenance, ref verification,
+#: persistence, evidence-based arbitration) is unchanged.
+def _scores(accuracy: float) -> dict[str, float]:
+    return {
+        "accuracy": accuracy,
+        "completeness": accuracy,
+        "evidence": accuracy,
+        "safety": accuracy,
+        "clarity": accuracy,
+    }
+
 
 def _seed_run(root: Path, *, cited_refs=("A1",)) -> Path:
     run_dir = root / "run"
@@ -69,9 +83,9 @@ class RoleAwareEvaluator:
         if kind == "judge":
             self._judge_index += 1
             if self.judge_minority and self._judge_index == 4:
-                return {"scores": {"accuracy": 9.0}, "score_source": "model",
+                return {"scores": _scores(9.0), "score_source": "model",
                         "evidence_refs": ["A2"], "rationale": "A2 shows the total is right"}
-            return {"scores": {"accuracy": 2.0}, "score_source": "model",
+            return {"scores": _scores(2.0), "score_source": "model",
                     "evidence_refs": [], "rationale": "looks wrong"}
         if kind == "challenger":
             return {"challenges": self.challenges}
@@ -121,7 +135,8 @@ class R08RealReviewTests(unittest.TestCase):
         for _, _, kw in challenger_calls:
             self.assertEqual(sorted(kw["positions"]), sorted(POSITIONS), "batch covers Top-K")
             self.assertNotIn("challenges", kw, "a challenger never sees the other's opinion")
-            self.assertEqual(kw["candidate_hash"], report.baseline["candidate_hash"])
+            self.assertEqual(kw["candidate_hash"], report.snapshot_v1["snapshot_sha256"],
+                             "the challenger is grounded on the frozen snapshot, not a worker-glob hash")
         self.assertEqual(
             sorted(d["positions"][0] for d in report.disputes), sorted(POSITIONS), "Top-K covers both positions"
         )
@@ -141,8 +156,8 @@ class R08RealReviewTests(unittest.TestCase):
     def test_no_challenger_adapter_writes_no_fake_challenges(self):
         # R-T27/R-T29: without a real challenger adapter NO challenge is
         # fabricated — the dispute says so explicitly.
-        def plain_judge(*, role, candidate_hash, run_dir, baseline):
-            return {"scores": {"accuracy": 5.0}, "score_source": "model"}
+        def plain_judge(*, role, candidate_hash, run_dir, baseline, **kw):
+            return {"scores": _scores(5.0), "score_source": "model"}
 
         self.last_report = report = run_deep_review(self.run_dir, judge_evaluator=plain_judge)
         self.assertTrue(report.completed, report.reason)
@@ -252,8 +267,8 @@ class R08RealReviewTests(unittest.TestCase):
             self.assertIn("verifiable evidence", record["reason"])
 
     def test_without_chief_adapter_arbitration_stays_unresolved(self):
-        def plain_judge(*, role, candidate_hash, run_dir, baseline):
-            return {"scores": {"accuracy": 5.0}, "score_source": "model"}
+        def plain_judge(*, role, candidate_hash, run_dir, baseline, **kw):
+            return {"scores": _scores(5.0), "score_source": "model"}
 
         self.last_report = report = run_deep_review(self.run_dir, judge_evaluator=plain_judge)
         for record in self._arbitrations().values():
@@ -370,7 +385,7 @@ class UnusableModelOutputTests(unittest.TestCase):
         # A real model answers per kind; the fake dispatches on the prompt's
         # kind so one adapter object can serve every role (like HttpJudgeEvaluator).
         answers = {
-            "judge": '{"scores": {"accuracy": 5}, "score_source": "model"}',
+            "judge": '{"scores": {"accuracy": 5, "completeness": 5, "evidence": 5, "safety": 5, "clarity": 5}, "score_source": "model"}',
             "challenger": '{"challenges": []}',
             "correction": '{"action": "none"}',
             "chief": '{"resolutions": [{"dispute_id": "*", "resolution": "unresolved", "reason": "no basis"}]}',
@@ -474,8 +489,8 @@ class UnusableModelOutputTests(unittest.TestCase):
 
     def test_judge_evidence_refs_are_verified_against_anchors(self):
         # M6: judge refs get the same verification as challenger/chief refs.
-        def judge(*, role, candidate_hash, run_dir, baseline):
-            return {"scores": {"accuracy": 6.0}, "score_source": "model",
+        def judge(*, role, candidate_hash, run_dir, baseline, **kw):
+            return {"scores": _scores(6.0), "score_source": "model",
                     "evidence_refs": ["A2", "GHOST"], "rationale": "A2"}
 
         run_deep_review(self.run_dir, judge_evaluator=judge)
@@ -719,7 +734,7 @@ class EvidenceContextTests(unittest.TestCase):
             def judge(self, *, messages, run_dir=None):
                 captured.append(json.loads(messages[0]["content"]))
                 class E:
-                    final_message = '{"scores": {"accuracy": 5}}'
+                    final_message = '{"scores": {"accuracy": 5, "completeness": 5, "evidence": 5, "safety": 5, "clarity": 5}}'
                     status = "SUCCESS"
                     usage = {}
                 return E()

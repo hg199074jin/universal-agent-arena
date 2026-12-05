@@ -217,3 +217,82 @@ JUDGING/VERDICT_FROZEN 表示产物已交付、等待操作员，**不得**被 l
 
 **回归**：全量 **789 OK / 0 fail / 2 skips**；`tests/e2e/test_cli_compat` 连跑 3 次全绿；
 40/60 次高压复现 0 次误中断。
+
+## V4 / S07–S09：ClaimSnapshot 链、合法评分集、报告正文（真实业务内容）
+
+**RED 事实**（`d8431d8` 时代代码，读后写入）：`deep.py` 从不物化 ClaimSnapshot，而是用
+`_load_claims` 直接 glob `workers/*/result.json`——裁判评的"候选"就是原始 worker 输出，正是
+10-core-contracts §4 禁止的回退。`_consolidated_correction` 的 `new_candidate_hash` 由**修正
+记录**（旧 hash + action + 陈述）算出，从不写修订后的 claim 集：所谓 V2 是一张便条的哈希，
+下游读不到被修正的主张。`judge_review` 只要带 `score_source` 就接受**任意** `scores`——
+`{"accuracy": 2.0}` 是合法评分，`{"accuracy": True}` / NaN / 未知维度从不被拒。
+`synthesis.build_delivery` 输出 `- **{claim_id}**: included — {reason}`：整篇正文只有 claim id
+和操作员理由，金额、期间、陈述、证据从未进入文档，且 `_candidate_claims` 又 glob 了一次 workers。
+`export.export_delivery` 读 `claim["statement"]/claim["amount"]`——`build_delivery` 从不产出
+`amount`，于是 Word/Excel/PDF 每列渲染为空。
+
+**GREEN 实现**：
+
+- `scripts/arena/review/claims.py`（新增）：`snapshot_v1` / `snapshot_v2` / `load_snapshot` /
+  `latest_snapshot`。稳定 id `public_slot:finding_id`（旧 schema 的 `claim_id` 作兼容映射并记录
+  `legacy_claim_id`）；每条 claim 携带 `input_snapshot_hash`/`rubric_hash`/`baseline_hash`；
+  引用经 L1 解析 + L2 `check_accuracy` 复验，绑定 `file_id/locator_payload/content_hash/
+  excerpt_or_value/check_status/check_id`（不是 anchor id 集合）；`snapshot_sha256` 是**语义内容
+  哈希**（排除自哈希/时间戳），`load_snapshot` 复算并拒绝被篡改或半写的文件；V1 不可变，V2 以
+  `previous_sha256` 绑定 V1 且是**完整内容快照**。新主张必须"引用真的支持它"：anchor 可解析
+  但摘录不在原文中 → `unresolved` + `refused` 理由，绝不静默接受。review 自己引入的主张归
+  `CORRECTION_SLOT="review"` 所有——不得伪造给从未提出它的候选。
+- `scripts/arena/review/deep.py`：Stage 1 物化 V1，其后**所有**阶段读快照、不再 glob workers；
+  challenger / correction / judge / chief 的请求都携带 `snapshot_id` + `snapshot_sha256` +
+  该快照的 claims。`_consolidated_correction` 返回 `(correction, v2)`，撤回按**位置**解析到
+  全部断言该位置的 claim（同一错误被四个候选提出时四份一起撤回，否则同一错误会换个 slot 存活），
+  新增主张经 `snapshot_v2` 复验后才算 accepted，未被支持者记入 `verification_refused`；
+  `old/new_candidate_hash` 即 V1/V2 的内容哈希。`_load_claims` / `_first_round_refs` /
+  `_candidate_hash` 改为**显式墓碑**：陈旧调用者得到明确错误，而不是静默评原始 worker 输出。
+- `scripts/arena/review/baseline.py`：`validate_scores` + `ScoreError`——每维齐全、无未知维度、
+  有限非 bool、0–100，`weighted_total = Σ(score×weight)/100`；单维 `{"accuracy": 80}` 不是评分集，
+  抛错即"缺一位裁判"，绝不修补成部分评分。`judge_review` 记录 `rubric_dimensions` /
+  `weighted_total` / `snapshot_sha256`，并对真实 run（基线带 `rubric_hash`）强制按冻结 rubric 校验。
+- `scripts/arena/delivery/synthesis.py`：`build_delivery` 读**已复核快照**（V2 优先），正文逐条给出
+  陈述、金额/期间/对象、证据 anchor + 定位 + **原文摘录**、限制、建议，`decision.reason` 单独
+  标注为复核理由；撤回的主张即便操作员接受过也不进正文，只在 `review_log` 标注；`snapshot_sha256`
+  绑定交付所依据的快照；无复核阶段的 run（direct/race/hybrid）以同一确定性 normalizer 物化 V1，
+  `snapshot_source` 如实说明来源。`_candidate_claims` 的 workers glob 删除。
+- `scripts/arena/delivery/export.py`：金额回退 `amount_decimal`；新增 evidence 列（anchor + 定位 +
+  有界摘录）与 limitations/recommendation 列；Word/Excel/PDF 共用同一列定义。
+- `scripts/arena/web/app.py`：`GET /runs/{id}/review` 新增 `claim_snapshot`（含 hash 与 `verified`），
+  被篡改的快照只返回 `verified: false` + error，绝不当作已复核内容投影。
+
+**业务结果（真实调用链）**：合成 6 行 ledger + 合同 + 付款确认，经真实 `ingest_snapshot` 生成
+anchor；四候选（A 载 O1+错误主张 X，B/C/D 重复 X 制造错误多数）→ V1 五条 claim（X 出现 4 次，
+`status=proposed`）→ 质疑者以 P003/C02 反证 → 修正撤回 **全部 4 份 X** 并新增
+`review:NEW-1 = C05 实付 6000.00 超出上限 5835.00 共 165.00`（P006 真实 anchor，L2 verified）→
+V2 内容哈希 `e48eeeab…`，`previous_sha256 == V1`，X 不在任何 accepted 事实中 → 四位裁判各得
+5 维评分（`weighted_total 78.5`）→ chief 依 anchor 裁决 → 交付正文含 `5000.00`/`165.00` 与
+`P001`/`P002`/`P006` 原始行文本，Word/Excel 解析同样含这些值。
+
+**测试**：`tests/unit/review/test_followup_v4_deep_delivery.py`（12 项，新增）——V1 物化且可按哈希
+重读、V2 撤回 X 且只接受经复验的新主张、无关 anchor 与未知 anchor 的新主张被拒、裁判/修正收到的是
+快照而非 worker glob（含 V2 哈希绑定）、单维/NaN/bool/未知维度/越界评分被拒而完整评分被接受、
+交付正文含陈述/金额/证据、Markdown 正文引用真实来源行、撤回主张绝不复活。
+`tests/security/test_web_deep_review.py::test_review_payload_exposes_the_verified_claim_snapshot`
+（新增）——Web 投影带 hash 且篡改后 `verified=false`。
+
+**修复过程中发现并修掉的真实缺陷**：
+
+1. `_frozen_eligible_candidates` 的 `legacy_glob` 回退把 **worker 名字当 slot**，于是
+   `claude:F-1` 直接进了裁判/质疑者的 prompt——候选身份泄漏。改为按名字序分配 A/B/C…，
+   manifest 路径也删掉 `slot_by_worker.get(worker_id, worker_id)` 的回退。
+2. liveness 判定只看**派生状态**，而 `AWAITING_JUDGE`/`AWAITING_INTEGRATION` 是机器外的兼容态、
+   只存在于 manifest 视图：team run 停在集成闸门时派生状态仍是 `VERIFYING`，被误判为孤儿并
+   永久中断（`test_six_strategy_e2e` 暴露）。改为同时尊重视图中的操作员闸门态；
+   `tests/unit/runtime/test_reader_liveness_race.py::test_operator_gate_state_in_the_view_is_never_interrupted`
+   RED 验证：移除该守卫 → `'INTERRUPTED' != 'AWAITING_INTEGRATION'`，恢复 → 绿。
+3. `record_dispute` / `arbitrate` 对重复 id 直接抛错，导致同一 run 上重跑 Deep（或评分集被拒后
+   重跑）崩溃。改为**按内容幂等**：id 即内容哈希，同内容复用冻结记录，不同内容仍拒绝；
+   `arbitrate(version=None)` 追加下一版本，显式版本保持不可变。
+
+**回归**：全量 **809 tests / 0 fail / 2 skips**（`PYTHONPATH=scripts python3 -m unittest discover
+-s tests -t .`，226s）；`compileall` scripts+tests OK；`git diff --check` 无空白问题；
+`node --check app.js` OK。既有 R04/R08/bb_remediation/synthesis 夹具按新契约更新（旧夹具用单维
+评分、旧签名 fake、workers glob 哈希——编码的正是被修掉的行为）。

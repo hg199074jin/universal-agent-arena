@@ -204,6 +204,61 @@ class DeepReviewApiTests(unittest.TestCase):
         self.assertEqual(pending["c-l3"]["refs"], ["A1"])
         self.assertEqual(pending["c-l4"]["refs"], ["A1"])
 
+    def test_review_payload_exposes_the_verified_claim_snapshot(self):
+        """V4: the reviewed claim set is the document every consumer reads.
+
+        The Web review payload must project it WITH its content hash so the
+        client can prove it saw exactly what was reviewed — and must refuse a
+        snapshot whose content no longer matches that hash.
+        """
+        self._exchange()
+        run_id = self._create_run()
+        run_dir = self.root / "runs" / run_id
+        from arena.review.claims import snapshot_v1
+        from arena.review.rubric import build_rubric
+
+        # The candidate must be FROZEN before a snapshot can be built (only
+        # eligible, frozen candidates enter a snapshot).
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            _, status_body = self.request("GET", f"/api/v1/runs/{run_id}")
+            if status_body.get("state") in {"AWAITING_JUDGE", "FAILED", "COMPLETED"}:
+                break
+            time.sleep(0.5)
+
+        # A real claim so the content hash has something to bind (an empty
+        # claim set hashes identically before and after an edit, which would
+        # make the tamper half of this test vacuous).
+        worker = run_dir / "workers" / "claude"
+        worker.mkdir(parents=True, exist_ok=True)
+        (worker / "result.json").write_text(json.dumps({
+            "schema_version": "1.0", "summary": "s", "findings": [
+                {"finding_id": "F-1", "statement": "重复支付 5000.00 元", "evidence_refs": []},
+            ], "assumptions": [], "unresolved_questions": [], "recommendations": [],
+        }))
+        snapshot = snapshot_v1(run_dir, rubric=build_rubric("Document"))
+        self.assertEqual(len(snapshot["claims"]), 1)
+
+        status, review = self.request("GET", f"/api/v1/runs/{run_id}/review")
+        self.assertEqual(status, 200)
+        projected = review["claim_snapshot"]
+        self.assertTrue(projected["verified"])
+        self.assertEqual(projected["snapshot_id"], snapshot["snapshot_id"])
+        self.assertEqual(projected["snapshot_sha256"], snapshot["snapshot_sha256"])
+        self.assertEqual(projected["version"], 1)
+        self.assertEqual(projected["claims"][0]["statement"], "重复支付 5000.00 元")
+
+        # A tampered snapshot is refused, never projected as reviewed content.
+        path = run_dir / "review" / "claims" / "v1.json"
+        body = json.loads(path.read_text())
+        body["claims"][0]["statement"] = "被篡改的主张"
+        path.write_text(json.dumps(body))
+        status, review = self.request("GET", f"/api/v1/runs/{run_id}/review")
+        self.assertEqual(status, 200)
+        self.assertFalse(review["claim_snapshot"]["verified"])
+        self.assertIn("error", review["claim_snapshot"])
+        self.assertNotIn("claims", review["claim_snapshot"])
+
     def test_apply_refuses_document_run(self):
         self._exchange()
         run_id = self._create_run()

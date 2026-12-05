@@ -220,8 +220,16 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
             raise JudgePacketError(
                 "REVIEW_INCOMPLETE: baseline carries hashes only (schema_version < 2)"
             )
-        if str(baseline_artifact.get("content_status") or "").startswith("incomplete:no_frozen_evidence"):
-            raise JudgePacketError("REVIEW_INCOMPLETE: baseline was not derived from a frozen snapshot")
+        # ANY incomplete baseline blocks the verdict, not only the
+        # no-frozen-evidence case: "incomplete:no_verified_fact" and friends mean
+        # the baseline established nothing, so a verdict grounded on it would be
+        # grounded on nothing (10 §4: 无真实输入 hash/证据内容不能仅存空值标 PASS).
+        content_status = str(baseline_artifact.get("content_status") or "")
+        if content_status != "complete":
+            raise JudgePacketError(
+                "REVIEW_INCOMPLETE: baseline content is not complete "
+                f"(content_status={content_status or 'missing'})"
+            )
     state_machine.validate_run_transition(canonical, "VERDICT_FROZEN")
     _atomic_write(judge / "verdict.md", verdict_text)
     _atomic_write(judge / "scorecard.json", json.dumps(scorecard, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
