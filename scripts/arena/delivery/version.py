@@ -129,6 +129,44 @@ def create_decision(
     expected_snapshot_sha256: str | None = None,
     idempotency_key: str | None = None,
 ) -> dict:
+    """Serialize decision allocation across OS processes, then append once.
+
+    S12/F-R14: the Web mutation lock is in-process only and the CLI takes no
+    lock. Two independent processes could both read version N and append N+1 —
+    a duplicate decision version. The companion lock around ``decisions.jsonl``
+    makes read-idempotency-version-append one transaction; the event append
+    itself keeps its own lock, acquired after this one (no lock inversion).
+    """
+    if decision_type not in VALID_DECISION_TYPES:
+        raise DecisionError(f"invalid decision_type: {decision_type}")
+    from ..runtime.locks import StreamWriteLock
+
+    with StreamWriteLock(context.decisions_path):
+        return _create_decision_locked(
+            context,
+            claim_id=claim_id,
+            decision_type=decision_type,
+            reason=reason,
+            actor_type=actor_type,
+            base_version=base_version,
+            source_hashes=source_hashes,
+            expected_snapshot_sha256=expected_snapshot_sha256,
+            idempotency_key=idempotency_key,
+        )
+
+
+def _create_decision_locked(
+    context: RunContext,
+    *,
+    claim_id: str,
+    decision_type: str,
+    reason: str,
+    actor_type: str = "operator",
+    base_version: int | None = None,
+    source_hashes: list[str] | None = None,
+    expected_snapshot_sha256: str | None = None,
+    idempotency_key: str | None = None,
+) -> dict:
     """Record one operator decision; base_version guards against stale writes.
 
     F13: the decision binds the ClaimSnapshot it was made against. Without it a
@@ -244,15 +282,52 @@ def create_delivery_version(
     strategy: str = "winner",
     expected_version: int | None = None,
 ) -> dict:
+    """Allocate the next delivery version under a cross-process lock.
+
+    S23/F-R14: two independent Web/CLI processes could both read the same
+    ``.versions`` list and allocate the same version, overwriting one record.
+    The companion lock makes read-allocate-supersede-write one transaction.
+    ``expected_version`` is the latest version the caller observed (0 for the
+    first); a stale expectation is refused instead of silently jumping.
+    """
     if strategy not in {"winner", "fusion"}:
         raise DeliveryError(f"invalid delivery_strategy: {strategy}")
     validate_delivery_id(delivery_id)
+    from ..runtime.locks import StreamWriteLock
+
+    with StreamWriteLock(context.deliveries_dir / ".versions"):
+        return _create_delivery_version_locked(
+            context,
+            delivery_id=delivery_id,
+            strategy=strategy,
+            expected_version=expected_version,
+        )
+
+
+def _create_delivery_version_locked(
+    context: RunContext,
+    *,
+    delivery_id: str,
+    strategy: str = "winner",
+    expected_version: int | None = None,
+) -> dict:
     previous_versions_path = context.deliveries_dir / ".versions"
     known: list[dict] = []
     if previous_versions_path.exists():
         known = json.loads(previous_versions_path.read_text())
     known_for_delivery = [item for item in known if item.get("delivery_id") == delivery_id]
-    version = (max(int(item.get("version", 0)) for item in known_for_delivery) + 1) if known_for_delivery else 1
+    latest = max((int(item.get("version", 0)) for item in known_for_delivery), default=0)
+    if expected_version is not None:
+        try:
+            expected = int(expected_version)
+        except (TypeError, ValueError):
+            raise DeliveryError("expected_version must be an integer")
+        if expected != latest:
+            raise DeliveryError(
+                f"DELIVERY_VERSION_CONFLICT: delivery {delivery_id} is at version {latest}, "
+                f"not {expected}"
+            )
+    version = latest + 1
     # A new version invalidates prior approvals: supersede every earlier
     # version of this delivery (old artifacts are kept, never mutated).
     for item in known_for_delivery:

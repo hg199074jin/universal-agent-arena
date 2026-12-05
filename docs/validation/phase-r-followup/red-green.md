@@ -1114,3 +1114,56 @@ FAIL S26 manifest review.evidence_domain_source == "http_api"
 ```
 
 **最终全量**：见 `final-report.md`；本文件不预先写 PASS。
+
+### V11 终审 P1 整改（独立 reviewer 在 a9630e1 发现）
+
+**RED（代码/测试可复现）**
+
+- **S05 工具轮只在测试 lambda 里存在**：`HttpJudgeEvaluator.__call__` 从不传
+  `tools`/`tool_executor`；仓库没有生产白名单执行器，也没有 run_id/路径/Shell/
+  越界拒绝。真实模型一旦 tool_call，Deep 直接 INCOMPLETE。
+- **S06 3xx 自动跟随**：`_send` 用裸 `urllib.request.urlopen`，默认
+  `HTTPRedirectHandler` 会把 `Authorization` 重发到重定向目标 host；无测试。
+- **S11 worker 事后记账**：spawn 只写 `request_hash` 无 `reserved`，ledger 在
+  finalize 才按 `len(workers)` 扣费；超 cap 的 worker 仍会启动。
+- **S12 决策/交付版本竞态**：`create_decision` 读 `decisions.jsonl` 取 max+1 后
+  直接 append，CLI 无锁；`create_delivery_version` 的 `expected_version` 是死参数。
+  两个进程可同时产生同一版本并互相覆盖。
+- **S27 非确定性**：`ZipFile.writestr` 用当前时间戳，同内容 docx/xlsx 每次导出
+  sha256 不同；`render-status.pdf_pages` 硬编码 9（实际 10）。
+
+**GREEN（实现 + 反证测试）**
+
+- 新增 `scripts/arena/review/tools.py`：仅 `get_manifest/get_anchor/read_range/
+  get_check_result`；`run_id` 必须等于 evaluator 授权 run；`read_range` 只接受
+  `file_id` + 白名单 locator 字段，按 manifest sha256 校验冻结副本，拒绝路径/
+  Shell/跨 run/越界；结果按 16KiB 有界。`HttpJudgeEvaluator` 对真实 HTTP adapter
+  传入 provider 对应 schema 与执行器；OpenAI 回送 assistant `tool_calls`，Anthropic
+  回送 assistant `tool_use` + user `tool_result` 块。
+- `_RefuseRedirects` 拒绝全部 3xx 并把结果结算为 `known_failure/http_3xx`；loopback
+  测试证明重定向目标收到 0 个请求。
+- worker 在 `Popen` 前通过 `reserve_external_call(counters={cli_invocations:1,
+  logical_stage_calls:1})` 预留并写 durable intent；预算拒绝由 Scheduler 返回
+  `launch_refused`，不启动进程、不写 spawn result；finalize 只汇总事件，不再扣费。
+- `create_decision` / `create_delivery_version` 在 `StreamWriteLock` 内完成
+  读-校验-分配-写；`expected_version` 参与比较并拒绝陈旧分配。4 进程 spawn 测试
+  证明决策只有一个 v1、交付版本严格 1..4。
+- OOXML 固定 ZIP 时间戳（1980-01-01），同内容重复导出 sha256 稳定；S27 的 PDF
+  页数从实际 `pdfinfo` 读取，pdffonts 用结构化行断言 `emb=no, uni=yes`。
+
+**Falsifiability**
+
+```
+# Q 去掉工具执行器
+FAIL test_production_evaluator_passes_tools_and_executes_a_round: no second request
+FAIL test_production_evaluator_refuses_shell_and_cross_run_tools: ToolError
+# R 跟随 302
+FAIL test_redirect_is_refused_and_credentials_are_not_forwarded: target saw request
+# S worker 不预留
+FAIL test_only_the_funded_worker_launches...: 2 SUCCESS / ledger 2
+# T 去掉版本锁
+FAIL test_decisions_from_independent_processes_have_distinct_versions: duplicate v1
+FAIL test_delivery_versions_from_independent_processes_are_unique: duplicate version
+# U 恢复动态 ZIP 时间戳
+FAIL test_word_and_excel_bytes_are_reproducible
+```

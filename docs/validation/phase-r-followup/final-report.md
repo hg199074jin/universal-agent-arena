@@ -70,6 +70,8 @@ node --check tests/browser/s26_view.mjs                -> 0
 git diff --check                                       -> 0
 ```
 
+原始日志：`v11-full-suite.log`；S26 运行日志：`v11-s26.log`；浏览器：`browser-v11/run.log`。
+
 唯一 skip：`tests/unit/test_workspaces.py` 的 Windows ACL 用例（`os.name == "nt"`），
 本机 Darwin 不适用；不是内部功能跳过。
 

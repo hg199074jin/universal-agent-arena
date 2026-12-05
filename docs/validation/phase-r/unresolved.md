@@ -37,3 +37,18 @@
   （全量 3、integration 4、e2e 4、cli_compat 4）均无法复现，与本仓库已记载的
   e2e 负载型 flake 特征一致（参照 c98c682 治疗记录）。未定位到具体测试名，
   不冒充已修复。
+
+## Phase R follow-up 更新（2026-12-05，不改写上文历史）
+
+- **R07/F-R03 真实 HTTP/模型 probe**：仍未执行（`ARENA_CONFIG` 未设置、无本地授权
+  config/endpoint/model）；本地协议 server 与安全/预算链已完成。仍 BLOCKED_EXTERNAL。
+- **R12 V1 worktree 对照臂**：本机 clone 含冻结 commit `2a441d38…`；V7 与 S26 已用
+  detached clean worktree 实际执行真实 V1 CLI（S26 B 臂 TP3/FP0/FN0），不再是未提供。
+- **R18 浏览器实机 run**：已由仓库内 `tests/browser/` Playwright 工程实际执行 exit 0；
+  V11 复跑 `browser-v11/run.log` PASS。MCP 手工截图不再是唯一证据。
+- **O1 `_run` 恢复身份**：`run_existing` 现在只在通过所有拒绝检查后登记自身 pid/安装
+  signal handler；拒绝路径不再劫持调用者进程组，测试有回归断言。
+- **O2 cohort 标签非过滤**：V6/S16 已实现 production/track 真实过滤与互斥分母。
+- **O3 trend_buckets 无调用者**：V6/S17 已由 profiles/trends/leaderboard 生产消费，
+  CLI/Web/export 同口径。
+- 新未决与外部阻断以 `docs/validation/phase-r-followup/unresolved.md` 为准。

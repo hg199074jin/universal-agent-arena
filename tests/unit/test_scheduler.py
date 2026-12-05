@@ -70,6 +70,24 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual(len(results), 1)
         self.assertEqual(results[0].attempts, 1)
 
+    def test_launch_refusal_prevents_the_process_from_starting(self):
+        marker = self.root / "started.marker"
+        spec = self.spec("w1", "ok")
+        spec.argv = [
+            sys.executable, "-I", "-c",
+            f"open({str(marker)!r}, 'w').write('started')",
+        ]
+
+        def refuse():
+            raise RuntimeError("logical_stage_calls would exceed the cap 1")
+
+        spec.on_launch = refuse
+        result = Scheduler(max_concurrency=1).run([spec])[0]
+        self.assertTrue(result.launch_refused)
+        self.assertEqual(result.status, "FAILED")
+        self.assertIn("cap", result.reason)
+        self.assertFalse(marker.exists(), "a refused reservation must never spawn the worker")
+
 
 if __name__ == "__main__":
     unittest.main()

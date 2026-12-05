@@ -386,15 +386,39 @@ class FullChainAuditTests(unittest.TestCase):
         events = _run_events(run_dir)
         intents = [event for event in events if event.get("kind") == "EXTERNAL_INTENT"]
         self.assertEqual(len(intents), 10)  # worker + Standard + 8 Deep requests
+        # The worker spawn is now a real ticket (kind=cli) carrying its own
+        # pre-launch CLI + logical reservation; HTTP intents are kind=api.
+        worker_intents = [
+            event for event in intents if (event.get("payload") or {}).get("kind") == "cli"
+        ]
+        self.assertEqual(len(worker_intents), 1, worker_intents)
+        self.assertEqual(worker_intents[0]["payload"]["reserved"],
+                         {"cli_invocations": 1, "logical_stage_calls": 1})
         http_intents = [
-            event for event in intents if "request_sha256" in (event.get("payload") or {})
+            event for event in intents if (event.get("payload") or {}).get("kind") == "api"
         ]
         self.assertEqual(len(http_intents), 9)
         intent_hashes = {event["payload"]["request_sha256"] for event in http_intents}
         for request in self.capture.requests:
             self.assertIn(request_sha256(request["body"]), intent_hashes)
-        deep_intents = [event for event in http_intents if event["payload"]["reserved"] == {}]
+        for event in http_intents:
+            self.assertEqual(event["payload"]["reserved"].get("api_requests"), 1, event)
+        deep_intents = [
+            event for event in http_intents
+            if "logical_stage_calls" not in event["payload"]["reserved"]
+        ]
         self.assertEqual(len(deep_intents), 8)
+        standard_intents = [
+            event for event in http_intents
+            if event["payload"]["reserved"].get("logical_stage_calls") == 1
+        ]
+        self.assertEqual(len(standard_intents), 1)
+        budget = json.loads((run_dir / "budget-ledger.json").read_text())
+        self.assertEqual(budget["api_requests"], 9)
+        # Worker launch + Standard + 9 Deep logical stages = 11; finalization
+        # added none (the worker was reserved before launch).
+        self.assertEqual(budget["logical_stage_calls"], 11)
+        self.assertEqual(budget["cli_invocations"], 1)
         settled = [event for event in events if event.get("kind") == "EXTERNAL_RESULT"]
         self.assertEqual(len(settled), 10)
 

@@ -114,3 +114,32 @@ web 仅 loopback（--host 默认 127.0.0.1，非 loopback 拒绝；port=0 自动
 - Track/Trial 创建目前为 Python 模块入口（`arena.benchmark.track`；CLI `arena tracks` 仅只读列表）：冻结 case_refs/rubric/acceptance/trial_policy；split=dev|holdout|cross_project；holdout 禁入 dev Track；trial case 须在 Track 内；seed 偏离 → frozen_comparable=False；失败保留。Web 侧只读列表后续补充（保持最小面）。
 - `GET /api/v1/history/metrics`：cohort 分列快照（metric_definition_version、legacy V1 隔离、未知如实）。
 - 备份/恢复/报告导出：CLI-only（`arena backup` / `arena tracks` / `arena history`），不开放 Web 命令接口。
+
+## Phase R follow-up additions（V9/V10/V11，2026-12-05）
+
+以下端点沿用同一 `/api/v1`、会话/Origin/CSRF/run 授权语义；错误体与状态码不变。
+实际形状以 `scripts/arena/web/app.py` 与对应测试为准。
+
+- `GET /runs/{run_id}/claims`：只读 ClaimSnapshot 投影（claim/status/statement/amount/
+  evidence_refs/checks/counter_evidence/snapshot_id/hash）；无快照不投影 worker 原始主张。
+- `POST /runs/{run_id}/decisions`：`expected_version`、`claim_id`、`decision_type`、
+  `reason`、`idempotency_key`、`expected_snapshot_sha256`、`base_version`；同 key 重放
+  返回原记录，新 key 需当前版本；201。
+- `POST /runs/{run_id}/deliver`：`mode=preview|execute`、`delivery_strategy=winner|fusion`、
+  `expected_version`；preview 不分配版本，execute 生成 READY 版本（201），旧版本
+  SUPERSEDED；DRAFT/未验证不导出。
+- `GET /runs/{run_id}/deliveries`：版本/导出清单；逐版本重新校验 artifact hash，
+  标记 READY/SUPERSEDED/TAMPERED 及可导出性。
+- `POST /runs/{run_id}/exports`：`format=word|excel|pdf|markdown|json`、`expected_version`、
+  可选 `version`；只导出 READY 且哈希匹配的版本，201 + `download_url`；旧/篡改/冲突
+  409/422。
+- `GET /runs/{run_id}/exports/{export_id}`：授权后下载；发送前校验记录 sha256。
+- `GET /agents`：`requested/configured/observed`、配置来源/错误、验证状态、能力/限制；
+  不返回命令/凭据/私有路径。
+- `POST /plans`：计划预览（与 CLI 同 plan_hash/policy_hash）；`GET /packs`：pack 目录；
+  `POST /packs/preview|confirm`（若启用 Web 导入）：预览/确认/原子注册。
+- `GET /history/metrics`：production/track cohort 聚合、画像/趋势/排名/样本溯源；
+  scope 过滤仍生效。
+
+浏览器验收：`tests/browser/` 的 Playwright 1.65.1 流程覆盖上述页面操作、真实下载解析、
+SSE 关闭、权限/跨实例/375px/清理；S26 另用同一 run 从交付页导出 PDF。

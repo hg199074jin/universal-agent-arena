@@ -56,3 +56,17 @@
 | R-T50 | R20 | 最终冻结 SHA 全量回归/独立终审 | 所有内部 P0/P1 关闭，证据与文档一致，无自动 merge |
 
 门禁：R0=T01–02；R1=T03–14；R2=T15–30；R3=T31–40；R4=T41–47；R5=T48–49；R6=T50。R1–R4 合成/协议与安全必选测试不能因外部条件跳过；R5 工程必须实现，实测可分项 BLOCKED。每个阶段同时跑受影响原规范回归。R6 只有全部必选代码/工程通过、独立终审无 P0/P1 才可 Gate R CODE PASS；原 Gate F 必选真实项全部通过才 FULL PASS。
+
+## 2026-12-05 Phase R follow-up evidence overlay
+
+本矩阵的 50 项要求不变，也不把“测试数”当 PASS 记录。V0–V11 的实际证据、
+生产入口、业务产物、RED/GREEN、外部阻断和最终独立终审统一登记在
+`docs/validation/phase-r-followup/`：
+
+- `acceptance-evidence.md`：S01–S28 索引
+- `proof-ledger.json`：F-R01–16、S01–28、V3–V11 切片
+- `final-report.md` / `review.md`：最终 SHA、全量计数、独立 verdict
+- `unresolved.md`：真实模型/Windows/人工等 BLOCKED_EXTERNAL
+
+R-T01–50 的受影响回归由最终全量 suite 覆盖；本矩阵上表历史内容保留，不因
+follow-up 回溯改写。旧 `5b570b7` 的 CODE PASS 自报已被外部复审重新打开。

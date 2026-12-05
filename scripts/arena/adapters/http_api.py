@@ -32,6 +32,26 @@ class ExternalEgressUnauthorized(HttpApiError):
     pass
 
 
+class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
+    """Never follow a 3xx: urllib would re-send Authorization to the new host.
+
+    10 §3 requires the resolved scheme/host/path to stay fixed and redirects to
+    another host to be refused. Refusing every redirect (even same-host) is the
+    conservative reading: the configured endpoint is the only authorized one.
+    The raised HTTPError is settled as ``known_failure`` with ``http_3xx``.
+    """
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        raise urllib.error.HTTPError(
+            req.full_url, code, f"redirect refused ({code})", headers, fp
+        )
+
+    http_error_301 = http_error_302
+    http_error_303 = http_error_302
+    http_error_307 = http_error_302
+    http_error_308 = http_error_302
+
+
 @dataclass
 class HttpApiConfig:
     endpoint: str
@@ -104,6 +124,7 @@ class HttpApiAdapter(BaseAdapter):
     """Judge-only HTTP adapter (no worker argv; used by review judges)."""
 
     name = "http_api"
+    supports_tools = True
 
     def __init__(self, config) -> None:
         self.config = HttpApiConfig.from_config(config)
@@ -162,7 +183,8 @@ class HttpApiAdapter(BaseAdapter):
         request = urllib.request.Request(
             self.config.request_url(path), data=data, headers=self._headers(), method="POST"
         )
-        with urllib.request.urlopen(request, timeout=self.config.timeout_seconds) as response:
+        opener = urllib.request.build_opener(_RefuseRedirects)
+        with opener.open(request, timeout=self.config.timeout_seconds) as response:
             # Read max+1: an over-limit body is REFUSED, never silently truncated.
             raw = response.read(self.config.max_output_bytes + 1)
             if len(raw) > self.config.max_output_bytes:
@@ -192,8 +214,9 @@ class HttpApiAdapter(BaseAdapter):
         request — including each tool round — is charged to the shared ledger;
         the outcome is settled exactly once, unknown stays reserved, and no
         path ever re-sends after an unknown result. ``charge_budget=False`` is
-        only for an orchestrator that already charged this call (Deep) — the
-        intent is still recorded, the ledger is not double-charged.
+        only for an orchestrator that already charged the logical role (Deep):
+        the adapter still charges one ``api_requests`` per HTTP request and
+        records a durable intent, but omits the duplicate logical charge.
 
         ``tools``/``tool_executor`` implement the read-only evidence tools; each
         round is a fresh request whose usage is added to the reported total.
@@ -218,10 +241,20 @@ class HttpApiAdapter(BaseAdapter):
             body = build(messages, tools, responses)
             ticket = None
             if run is not None and ledger is not None:
+                counters = {"api_requests": 1}
+                if rounds:
+                    # 10 §2: a tool continuation is another API request and a
+                    # tool round, but never a second logical role call.
+                    counters["tool_rounds"] = 1
+                if rounds == 0 and charge_budget:
+                    # One logical role call; tool continuations never repeat it
+                    # (10 §2: every request reserves API, a role's continuation
+                    # does not repeat the logical task).
+                    counters["logical_stage_calls"] = 1
                 ticket = reserve_external_call(
                     run, ledger, stage="judge", kind="api", request=body,
                     operation_id=None if rounds == 0 else f"judge:{request_sha(body)}",
-                    charge_budget=charge_budget,
+                    counters=counters,
                 )
                 if ticket.is_replay and ticket.settled:
                     # Never resend a call we already have an outcome for.
@@ -284,6 +317,12 @@ class HttpApiAdapter(BaseAdapter):
                     f"model requested tools but no executor/rounds remain "
                     f"(round {rounds} > max_tool_rounds={max_tool_rounds})"
                 )
+            # The assistant tool_calls/tool_use turn must be echoed back before
+            # the tool results; a tool message without it is not a real
+            # protocol exchange.
+            assistant_turn = _assistant_tool_turn(data, self.config.profile)
+            if assistant_turn is not None:
+                responses = responses + [assistant_turn]
             responses = tool_executor(calls, responses)
 
         if run_dir is not None:
@@ -302,6 +341,34 @@ def request_sha(payload) -> str:
     from ..runtime.tickets import request_sha256
 
     return request_sha256(payload)
+
+
+def _assistant_tool_turn(data: dict[str, Any], profile: str) -> dict[str, Any] | None:
+    """The assistant turn that requested tools, ready to echo back verbatim.
+
+    OpenAI expects the assistant message carrying ``tool_calls`` followed by
+    one ``role=tool`` message per call. Anthropic expects an assistant content
+    block list carrying ``tool_use`` followed by a user turn of
+    ``tool_result`` blocks. Without this turn the follow-up request is not a
+    valid conversation and real providers reject it.
+    """
+    if profile == "anthropic-compatible":
+        content = data.get("content")
+        if isinstance(content, list) and content:
+            blocks = [block for block in content if isinstance(block, dict)]
+            if any(block.get("type") == "tool_use" for block in blocks):
+                return {"role": "assistant", "content": blocks}
+        return None
+    message = (data.get("choices") or [{}])[0].get("message") or {}
+    calls = message.get("tool_calls")
+    if not isinstance(calls, list) or not calls:
+        return None
+    turn: dict[str, Any] = {
+        "role": "assistant",
+        "content": message.get("content") if isinstance(message.get("content"), str) else "",
+        "tool_calls": calls,
+    }
+    return turn
 
 
 def _extract_text(data: dict[str, Any], profile: str, *, with_tool_calls: bool = False):

@@ -11,8 +11,8 @@
 | S26 独立基线 | `review/baseline/baseline.json` 从冻结输入派生：O1 5000、C05 165、C04 unresolved；每条有真实 anchor/check |
 | S26 三臂 | A（V3 direct）TP3/FP0/FN0；B 真实 V1 CLI（worktree `2a441d38…` clean）TP3/FP0/FN0；C（V3 hybrid 含 X）TP1/FP1/FN2；报告可复算，B 的 V1 身份由 full HEAD 证明 |
 | S26 浏览器 | 同一 run 在真实交付页加载：预览 5000/165/C04、无 C02 错误；清单 READY；通过 Web 导出 PDF 并在 Chromium 下载；PDF 文本层解析 5000/165，页面无 JS error |
-| S25/V11 七页复跑 | `browser-v11/run.log` 最终 `PASS`，run `20261205-092717-2746b753`；Word sha `6d1dd219…`、PDF sha `c47abcdf…`；截图在 `browser-v11/`；V10 历史截图/日志保留 |
-| S27 Office/长文 | 81 条中文长文档（含 60×长段落）由真实导出器生成 docx/xlsx/pdf；officecli 结构校验；pandoc/openpyxl/pdftotext 解析内容；pdfinfo 9 页；pdffonts STSong-Light/UniGB-UCS2-H 未嵌入；Quick Look 渲染 Word/Excel PNG；pdftoppm 渲染 PDF 前两页 |
+| S25/V11 七页复跑 | `browser-v11/run.log` 最终 `PASS`，run `20261205-100804-3b0fa3c8`；Word sha `bb933a4e…`、PDF sha `7b0c3753…`；截图在 `browser-v11/`；V10 历史截图/日志保留 |
+| S27 Office/长文 | 81 条中文长文档（含 60×长段落）由真实导出器生成 docx/xlsx/pdf；officecli 结构校验；pandoc/openpyxl/pdftotext 解析内容；pdfinfo 10 页；pdffonts STSong-Light/UniGB-UCS2-H 未嵌入；Quick Look 渲染 Word/Excel PNG；pdftoppm 渲染 PDF 前两页；OOXML 使用固定 ZIP 时间戳，同内容重复导出的 sha256 稳定 |
 | S28 最终验收 | 最终代码 SHA 全量 suite、compileall、node --check、git diff --check；F-R01–16、S01–28、原 R-T01–50 证据统一；独立 reviewer 结论见 review.md |
 
 ## 2. S26 生产链与可证伪性
@@ -74,8 +74,8 @@ PYTHONPATH=scripts python3 -m unittest tests.e2e.test_s27_office_bundle -v
 
 | 文件 | sha256 |
 | --- | --- |
-| `s27-long.docx` | `ad6a13e2b7b77aa372cb71771f835192abb991998241a30969fde20b1751edc2` |
-| `s27-long.xlsx` | `0e2e8c4ae111bf165518dbc8f1734d21bb4efc4a90b94aead84e08f2861d57ab` |
+| `s27-long.docx` | `c1d84c26ab8c264ee8b8cb5174d2ec3c64006bbbd4c1e31fddf227bb4a735de9` |
+| `s27-long.xlsx` | `832e5187204a1020ea2bab77b93440eec5f6b301227deabdd3f350ef5c2dfdd2` |
 | `s27-long.pdf` | `8f6afc6ed86f20fa9eeaf119593ae5d71d927932f5e58b3fc03ec7a2bff6d373` |
 | `word-preview.png` | `ee234dd136351c1de530e9f0f7427480eb8ba60ddf2bc965fcdaa30600f76336` |
 | `excel-preview.png` | `dfa9d472d2ba05b4fe1387824c6c9a040843aa2c4cb37d7096b8de04911d9b5d` |
@@ -83,7 +83,7 @@ PYTHONPATH=scripts python3 -m unittest tests.e2e.test_s27_office_bundle -v
 | `pdf-page-2.png` | `6345c4c057aeb07f299a37ea73fa8daeda115ccefa0cc10e120782f3102a8663` |
 
 `render-status.json`：`word=quicklook_rendered`、`excel=quicklook_rendered`、
-`pdf=pdftoppm_rendered`、`pdf_pages=9`、字体 `STSong-Light / UniGB-UCS2-H (not
+`pdf=pdftoppm_rendered`、`pdf_pages=10`、字体 `STSong-Light / UniGB-UCS2-H (not
 embedded; text layer authoritative)`、`synthetic=true`。
 
 边界：产物是真实 OOXML/PDF（不是伪扩展名），但 Word/Excel 为最小有效包；PDF 是

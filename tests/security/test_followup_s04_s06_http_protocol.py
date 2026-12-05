@@ -178,10 +178,76 @@ class HttpProtocolTests(unittest.TestCase):
             tool_executor=executor, max_tool_rounds=2, run_dir=self.run.run_dir,
         )
         self.assertEqual(len(capture.requests), 2, "the tool round must be a real second request")
-        self.assertEqual(capture.requests[1]["body"]["messages"][-1]["role"], "tool")
+        second_messages = capture.requests[1]["body"]["messages"]
+        self.assertEqual(second_messages[-2]["role"], "assistant",
+                         "the assistant tool_calls turn must be echoed back")
+        self.assertEqual(second_messages[-2]["tool_calls"][0]["id"], "call_1")
+        self.assertEqual(second_messages[-1]["role"], "tool")
         self.assertEqual(envelope.usage["rounds"], 2)
         self.assertEqual(envelope.usage["prompt_tokens"], 12, "usage accumulates over rounds")
         self.assertIn("accuracy", envelope.final_message)
+
+    def test_tool_round_charges_api_requests_but_not_logical_twice(self):
+        """10 §2: every request reserves API; a role's continuation does not
+        repeat the logical task. A tool round must therefore add api_requests
+        without adding a second logical_stage_calls."""
+        self._serve([
+            {"choices": [{"message": {"content": "", "tool_calls": [{
+                "id": "call_1", "type": "function",
+                "function": {"name": "get_anchor", "arguments": json.dumps({"anchor_id": "A1"})},
+            }]}}]},
+            {"choices": [{"message": {"content": '{"scores": {"accuracy": 8}}'}}]},
+        ])
+
+        def executor(calls, prior):
+            return prior + [{
+                "role": "tool", "tool_call_id": "call_1",
+                "content": json.dumps({"anchor_id": "A1"}),
+            }]
+
+        adapter = HttpApiAdapter(self._config("openai"))
+        adapter.judge(
+            messages=[{"role": "user", "content": "u"}], tools=[{"type": "function"}],
+            tool_executor=executor, max_tool_rounds=2, run_dir=self.run.run_dir,
+            ledger=self.ledger, run=self.run,
+        )
+        self.assertEqual(self.ledger.metrics["api_requests"], 2)
+        self.assertEqual(self.ledger.metrics["logical_stage_calls"], 1)
+        self.assertEqual(self.ledger.metrics["tool_rounds"], 1)
+
+    def test_anthropic_tool_round_uses_tool_use_and_tool_result_blocks(self):
+        capture = self._serve([{
+            "model": "claude-observed",
+            "content": [{
+                "type": "tool_use", "id": "toolu_1", "name": "get_anchor",
+                "input": {"run_id": self.run.manifest["run_id"], "anchor_id": "A1"},
+            }],
+        }, {
+            "model": "claude-observed",
+            "content": [{"type": "text", "text": '{"scores": {"accuracy": 7}}'}],
+        }])
+
+        def executor(calls, prior):
+            self.assertEqual(calls[0]["name"], "get_anchor")
+            return prior + [{
+                "role": "user",
+                "content": [{
+                    "type": "tool_result", "tool_use_id": "toolu_1",
+                    "content": json.dumps({"anchor_id": "A1"}),
+                }],
+            }]
+
+        adapter = HttpApiAdapter(self._config("anthropic"))
+        adapter.judge(
+            messages=[{"role": "user", "content": "u"}], tools=[{"name": "get_anchor"}],
+            tool_executor=executor, max_tool_rounds=2, run_dir=self.run.run_dir,
+        )
+        follow_up = capture.requests[1]["body"]
+        self.assertEqual(follow_up["messages"][-2]["role"], "assistant")
+        self.assertEqual(follow_up["messages"][-2]["content"][0]["type"], "tool_use")
+        self.assertEqual(follow_up["messages"][-1]["role"], "user")
+        self.assertEqual(follow_up["messages"][-1]["content"][0]["type"], "tool_result")
+        self.assertEqual(follow_up["messages"][-1]["content"][0]["tool_use_id"], "toolu_1")
 
     def test_tool_call_without_executor_is_refused(self):
         self._serve([{"choices": [{"message": {"content": "", "tool_calls": [{
@@ -218,6 +284,64 @@ class HttpProtocolTests(unittest.TestCase):
         self.assertTrue(results, "no EXTERNAL_RESULT was recorded")
         self.assertEqual(results[-1]["status"], "known_failure")
         self.assertEqual(results[-1]["error_class"], "http_429")
+
+    def test_redirect_is_refused_and_credentials_are_not_forwarded(self):
+        """10 §3: the resolved scheme/host/path is fixed; a 3xx must never
+        re-send Authorization to another host (urllib's default does)."""
+        target_seen: list[dict] = []
+
+        class Target(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                self.rfile.read(length)
+                target_seen.append(dict(self.headers))
+                payload = b'{"choices": [{"message": {"content": "should-not-arrive"}}]}'
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *args):
+                pass
+
+        target = ThreadingHTTPServer(("127.0.0.1", 0), Target)
+        target_thread = threading.Thread(target=target.serve_forever, daemon=True)
+        target_thread.start()
+        self.addCleanup(lambda: (target.shutdown(), target.server_close(), target_thread.join(timeout=5)))
+
+        class Redirect(BaseHTTPRequestHandler):
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length") or 0)
+                self.rfile.read(length)
+                self.send_response(302)
+                self.send_header(
+                    "Location",
+                    f"http://127.0.0.1:{target.server_port}/v1/chat/completions",
+                )
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        redirect = ThreadingHTTPServer(("127.0.0.1", 0), Redirect)
+        redirect_thread = threading.Thread(target=redirect.serve_forever, daemon=True)
+        redirect_thread.start()
+        self.addCleanup(
+            lambda: (redirect.shutdown(), redirect.server_close(), redirect_thread.join(timeout=5))
+        )
+        os.environ[ENDPOINT_ENV] = f"http://127.0.0.1:{redirect.server_port}/v1"
+        adapter = HttpApiAdapter(self._config("openai"))
+        with self.assertRaises(HttpApiError):
+            adapter.judge(messages=[{"role": "user", "content": "u"}],
+                          run=self.run, ledger=self.ledger)
+        self.assertEqual(target_seen, [], "the redirect target must never receive the request")
+        results = [r.event["payload"] for r in replay(lifecycle.run_stream(self.run))
+                   if r.event["kind"] == "EXTERNAL_RESULT"]
+        self.assertTrue(results)
+        self.assertEqual(results[-1]["status"], "known_failure")
+        self.assertEqual(results[-1]["error_class"], "http_302")
 
     def test_non_json_body_is_refused(self):
         capture = _Capture()

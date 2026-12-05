@@ -553,7 +553,8 @@ class HttpJudgeEvaluator:
     supports_correction = True
     supports_chief = True
 
-    def __init__(self, adapter, *, run=None, ledger=None, charge_budget: bool = True) -> None:
+    def __init__(self, adapter, *, run=None, ledger=None, charge_budget: bool = True,
+                 max_tool_rounds: int = 8) -> None:
         self.adapter = adapter
         self.run = run
         self.ledger = ledger
@@ -561,6 +562,7 @@ class HttpJudgeEvaluator:
         # evaluator; passing charge_budget=False still records the durable
         # EXTERNAL_INTENT but avoids charging the same call twice.
         self.charge_budget = charge_budget
+        self.max_tool_rounds = max(0, int(max_tool_rounds))
 
     def __call__(self, *, role: str | None = None, kind: str = "judge", run_dir: Path | None = None,
                  **payload: Any) -> dict:
@@ -602,6 +604,28 @@ class HttpJudgeEvaluator:
             call_kwargs["ledger"] = self.ledger
             call_kwargs["run"] = self.run
             call_kwargs["charge_budget"] = self.charge_budget
+        # S05/F-R03: expose the four read-only evidence tools only on a real
+        # HTTP adapter (a protocol double keeps its minimal signature). The
+        # baseline pass is input-only and gets no tools; every other role may
+        # fetch a bounded anchor/range/check within its OWN run.
+        if (run_dir is not None and kind != "baseline"
+                and getattr(self.adapter, "supports_tools", False)):
+            from .tools import EvidenceToolScope, execute_tool_calls, tools_for_provider
+
+            run_id = None
+            if self.run is not None:
+                run_id = self.run.manifest.get("run_id")
+            scope = EvidenceToolScope.for_run(Path(run_dir), run_id=run_id)
+            provider = getattr(getattr(self.adapter, "config", None), "profile", "openai-compatible")
+
+            def _tool_executor(calls, prior, _scope=scope, _provider=provider):
+                return execute_tool_calls(
+                    calls, prior=prior, provider=_provider, scope=_scope,
+                )
+
+            call_kwargs["tools"] = tools_for_provider(provider)
+            call_kwargs["tool_executor"] = _tool_executor
+            call_kwargs["max_tool_rounds"] = self.max_tool_rounds
         envelope = self.adapter.judge(**call_kwargs)
         status = getattr(envelope, "status", "SUCCESS")
         if status != "SUCCESS":
@@ -646,4 +670,5 @@ def resolve_judge_evaluator(
         return None, f"http_api judge adapter unavailable: {exc}"
     return HttpJudgeEvaluator(
         adapter, run=run, ledger=ledger, charge_budget=charge_budget,
+        max_tool_rounds=int((getattr(config, "review", None) or {}).get("max_tool_rounds", 8)),
     ), None

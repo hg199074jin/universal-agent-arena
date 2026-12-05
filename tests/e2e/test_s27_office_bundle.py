@@ -10,6 +10,7 @@ reviewer can inspect the exact files this run produced.
 """
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import tempfile
@@ -143,13 +144,29 @@ class LongOfficeBundleTests(unittest.TestCase):
         self.assertIn("UniGB-UCS2-H", fonts)
         # The standard CJK font is not embedded: the text layer is the
         # deliverable and the export record says so, not a visual-fidelity claim.
-        self.assertIn(" no ", fonts)
+        font_row = re.search(
+            r"^STSong-Light\s+.*?UniGB-UCS2-H\s+(?P<emb>yes|no)\s+"
+            r"(?P<sub>yes|no)\s+(?P<uni>yes|no)\b",
+            fonts,
+            re.MULTILINE,
+        )
+        self.assertIsNotNone(font_row, fonts)
+        self.assertEqual(font_row.group("emb"), "no", "font embedding claim changed")
+        self.assertEqual(font_row.group("uni"), "yes", "Unicode text layer must remain")
 
     def test_word_excel_and_pdf_actually_render_to_pixels(self):
         qlmanage = shutil.which("qlmanage")
         pdftoppm = shutil.which("pdftoppm")
+        pdfinfo = shutil.which("pdfinfo")
         self.assertIsNotNone(qlmanage, "macOS Quick Look is unavailable")
         self.assertIsNotNone(pdftoppm, "pdftoppm is unavailable")
+        self.assertIsNotNone(pdfinfo, "pdfinfo is unavailable")
+        pdf_info = subprocess.run(
+            [pdfinfo, str(self._path("pdf"))], capture_output=True, text=True, check=True,
+        ).stdout
+        pdf_pages = int(
+            next(line.split(":")[1] for line in pdf_info.splitlines() if line.startswith("Pages:"))
+        )
         render_dir = self.root / "render"
         render_dir.mkdir()
         rendered = {}
@@ -189,7 +206,7 @@ class LongOfficeBundleTests(unittest.TestCase):
             "word": "quicklook_rendered",
             "excel": "quicklook_rendered",
             "pdf": "pdftoppm_rendered",
-            "pdf_pages": 9,
+            "pdf_pages": pdf_pages,
             "pdf_font": "STSong-Light / UniGB-UCS2-H (not embedded; text layer authoritative)",
             "synthetic": True,
         }, indent=2) + "\n")

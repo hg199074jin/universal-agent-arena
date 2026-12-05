@@ -15,7 +15,9 @@ import time
 import uuid
 from pathlib import Path
 
-METRICS = ("logical_stage_calls", "api_requests", "cli_invocations", "turns", "tokens")
+METRICS = (
+    "logical_stage_calls", "api_requests", "tool_rounds", "cli_invocations", "turns", "tokens",
+)
 
 
 class BudgetError(RuntimeError):
@@ -46,6 +48,9 @@ class BudgetLedger:
         self.metric_caps = {
             "logical_stage_calls": hard_cap,
             "api_requests": hard_cap,
+            # Tool continuations are separately observed (10 §2); the request
+            # cap above already bounds the actual wire traffic.
+            "tool_rounds": None,
             "cli_invocations": hard_cap,
             "turns": None,
             "tokens": None,
@@ -255,6 +260,26 @@ class BudgetLedger:
                         )
                 for metric, amount in amounts.items():
                     self.metrics[metric] -= amount
+
+    def mark_reached(self, metric: str) -> None:
+        """Persist an OBSERVED over-cap fact without charging a unit.
+
+        Finalization no longer charges workers (they reserved before launch),
+        but a run whose observed CLI count exceeds the plan must still leave the
+        durable ``reached`` marker the event/usage record is derived from.
+        """
+        with self._lock:
+            if metric not in self.metrics:
+                raise BudgetError(f"unknown metric: {metric}")
+            if self._ledger_path is None:
+                self._reached.add(metric)
+                return
+            from ..runtime.locks import StreamWriteLock
+
+            with StreamWriteLock(self._ledger_path):
+                self._reload_locked()
+                self._reached.add(metric)
+                self._persist_locked()
 
     def budget_reached(self, metric: str) -> bool:
         # Only logical stage calls are planned-budgeted; other metrics are

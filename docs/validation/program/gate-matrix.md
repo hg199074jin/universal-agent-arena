@@ -19,3 +19,14 @@
 - 禁止为通过验收而修改真值、降级 P0/P1、伪造结果。
 - Gate A 前不得实施功能代码（PoC 除外）；G0 已关闭，G1 为 PoC 硬门。
 
+
+## Phase R follow-up Gate R（2026-12-05）
+
+旧 `5b570b7` 自报 CODE PASS 被外部复审 `b70b215` 重新打开。按
+`docs/implementation/phase-r-followup/` 09–12 完成 V0–V11 后，候选最终代码 SHA
+`a9630e14006179175857c7eee386307299ed680f` 的全量结果为 987 tests / 0 fail /
+1 skip（Windows ACL），compileall/node --check/git diff --check 通过；S26/S27/
+浏览器有实际业务产物。独立终审结论以
+`docs/validation/phase-r-followup/review.md` 为准：只有 reviewer 0 P0/P1 才记
+Gate R CODE PASS；真实模型/Windows/人工项未执行，Gate F 仍 PARTIAL，整体不得
+写 FULL PASS。

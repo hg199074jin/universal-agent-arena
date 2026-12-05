@@ -29,3 +29,10 @@
 - RED：tests/unit/runtime/test_phase_r_r01.py（5 项，含 flap 回归与伪造终态断言）。
 - 受影响生产调用链：runner.py 全部 run-state 写点收敛；status_run 增加 authoritative_state 字段。
 - 全量回归：进行中（结果见 task-ledger.json 与 red-evidence.md）。
+
+## Phase R follow-up（2026-12-05）
+
+旧 `5b570b7` 自报 CODE PASS 被外部复审重新打开后，按
+`docs/implementation/phase-r-followup/` 完成 V0–V11；最终套件 987 tests（1 个
+Windows skip）、S26/S27/浏览器证据和独立终审见
+`docs/validation/phase-r-followup/final-report.md`。历史阶段状态保留不改写。

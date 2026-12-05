@@ -1007,10 +1007,20 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
         raise SlotError("task/input baseline changed; replay refused")
     workspace = workspaces[worker_id]
     adapter = _adapter(worker_id)
+    # F-R05a: a replay is a NEW real CLI launch and must reserve its own
+    # CLI/logical quota before Popen, exactly like the initial launch.
+    from .strategy.budget import strategy_ledger
+
+    retry_ledger = strategy_ledger(
+        str(run.manifest.get("strategy") or "race"), config,
+        ledger_path=run.run_dir / "budget-ledger.json",
+    )
+    retry_tickets: dict[str, Any] = {}
+    spec_argv = adapter.build_argv(workspace.cwd, config, run.manifest["workspace_type"])
     spec = WorkerSpec(
         worker_id=worker_id,
         cwd=workspace.cwd,
-        argv=adapter.build_argv(workspace.cwd, config, run.manifest["workspace_type"]),
+        argv=spec_argv,
         env=adapter.build_env(workspace.cwd, config),
         timeout=config.timeouts.agent,
         adapter=adapter,
@@ -1018,6 +1028,20 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
         pid_file=run.run_dir / f"replay-{attempt_no}-pids.json",
         log_limit_bytes=config.log_limit_bytes,
         log_tail_bytes=config.log_tail_bytes,
+        on_launch=_worker_spawn_reservation(
+            run,
+            retry_ledger,
+            attempt_id=attempt_id,
+            worker_id=worker_id,
+            request={
+                "argv": spec_argv,
+                "task_sha256": run.manifest["task_sha256"],
+                "workspace_type": run.manifest["workspace_type"],
+                "replay_attempt": attempt_no,
+            },
+            tickets=retry_tickets,
+            lock=threading.Lock(),
+        ),
     )
     config_hash = hashlib.sha256(
         json.dumps(config.to_dict(), sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -1071,19 +1095,7 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
             slot=slot,
             attempt_id=attempt_id,
         )
-        lifecycle.append_run_event(
-            run,
-            "EXTERNAL_INTENT",
-            {
-                "operation_id": f"spawn:{attempt_id}",
-                "kind": "cli_spawn",
-                "target": worker_id,
-                "attempt": attempt_id,
-                "request_hash": run.manifest["task_sha256"],
-            },
-            key=f"spawn-intent:{attempt_id}",
-            attempt_id=attempt_id,
-        )
+        # EXTERNAL_INTENT is created by the pre-launch reservation below.
     heartbeat_stop, heartbeat_thread = _start_heartbeat(
         run, {worker_id: attempt_id}, spec.pid_file, config.heartbeat_interval_seconds
     )
@@ -1096,6 +1108,8 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     finally:
         heartbeat_stop.set()
         heartbeat_thread.join(timeout=2)
+    if result.launch_refused:
+        raise SlotError(f"replay launch refused: {result.reason}")
     if lifecycle.has_event_stream(run):
         lifecycle.append_run_event(
             run,
@@ -1110,16 +1124,19 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
             key=f"worker-finished:{attempt_id}",
             attempt_id=attempt_id,
         )
-        lifecycle.append_run_event(
+        ticket = retry_tickets.get(attempt_id)
+        if ticket is None:
+            raise RuntimeError(
+                f"replay {attempt_id} launched without a durable spawn reservation"
+            )
+        from .runtime.tickets import settle_external_call
+
+        settle_external_call(
             run,
-            "EXTERNAL_RESULT",
-            {
-                "operation_id": f"spawn:{attempt_id}",
-                "status": result.status,
-                "observed": {"returncode": result.returncode},
-            },
-            key=f"spawn-result:{attempt_id}",
-            attempt_id=attempt_id,
+            ticket,
+            status=_worker_settlement_status(result.status),
+            usage={"returncode": result.returncode},
+            error_class=(result.reason or result.status or None),
         )
     worker.update(
         {
@@ -1257,30 +1274,26 @@ def run_existing(root: str | Path, run_id: str) -> None:
             )
 
     # P2-4: only a recovery that has passed every refusal check may register
-    # itself and take over SIGTERM/SIGINT. Registering (or installing handlers)
-    # before the checks left a declined recovery pointing at the caller's pid
-    # and a later cancel killed the caller's process group instead of the dead
-    # runner. The actual spawn happens after this point, so nothing is missed.
-    run.manifest["runner"] = {"pid": os.getpid(), "start_token": pid_start_token(os.getpid())}
-    run.save_manifest()
-    previous_handlers = {}
-    for signum in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)):  # SIGHUP is POSIX-only
-        if signum is None:
-            continue
-        def handler(signum, frame, _run=run):
-            _cleanup_worker_groups(_run)
-            raise SystemExit(128 + signum)
-        try:
-            previous_handlers[signum] = signal.signal(signum, handler)
-        except (OSError, ValueError):
-            pass
-
+    # itself and take over SIGTERM/SIGINT. This happens immediately before the
+    # scheduling try/finally below, so a failure while BUILDING the specs can
+    # never leave the caller's pid/handlers hijacked.
     specs: list[WorkerSpec] = []
     workspaces: dict[str, PreparedWorkspace] = {}
+    # F-R05a/S11: ONE run-scoped ledger is the reservation authority. Worker
+    # launches reserve CLI + logical quota BEFORE Popen; finalization later only
+    # summarizes the durable events (it never charges workers again).
+    from .strategy.budget import strategy_ledger
+
+    worker_ledger = strategy_ledger(
+        strategy, config, ledger_path=run.run_dir / "budget-ledger.json",
+    )
+    spawn_tickets: dict[str, Any] = {}
+    spawn_lock = threading.Lock()
     for item in runtime["workers"]:
         if item["worker_id"] not in active_ids:
             continue
         worker_id = item["worker_id"]
+        attempt_id = f"{run.manifest['run_id']}:{worker_id}:1"
         workspace = PreparedWorkspace(
             worker_id=worker_id,
             cwd=Path(item["cwd"]),
@@ -1306,6 +1319,19 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 pid_file=run.run_dir / "worker-pids.json",
                 log_limit_bytes=config.log_limit_bytes,
                 log_tail_bytes=config.log_tail_bytes,
+                on_launch=_worker_spawn_reservation(
+                    run,
+                    worker_ledger,
+                    attempt_id=attempt_id,
+                    worker_id=worker_id,
+                    request={
+                        "argv": item["argv"],
+                        "task_sha256": item.get("task_sha256", ""),
+                        "workspace_type": item["workspace_type"],
+                    },
+                    tickets=spawn_tickets,
+                    lock=spawn_lock,
+                ),
             )
         )
 
@@ -1355,19 +1381,25 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 slot=slot_by_worker.get(worker_id),
                 attempt_id=attempt_id,
             )
-            lifecycle.append_run_event(
-                run,
-                "EXTERNAL_INTENT",
-                {
-                    "operation_id": f"spawn:{attempt_id}",
-                    "kind": "cli_spawn",
-                    "target": worker_id,
-                    "attempt": attempt_id,
-                    "request_hash": item.get("task_sha256", ""),
-                },
-                key=f"spawn-intent:{attempt_id}",
-                attempt_id=attempt_id,
-            )
+            # The EXTERNAL_INTENT is created by the pre-launch reservation
+            # (immediately before Popen), never for a worker that does not run.
+
+    # P2-4: register as the runner and take over SIGTERM/SIGINT only after
+    # every refusal check AND spec construction succeeded. The actual spawn is
+    # in the try/finally immediately below, so cancellation still finds us.
+    run.manifest["runner"] = {"pid": os.getpid(), "start_token": pid_start_token(os.getpid())}
+    run.save_manifest()
+    previous_handlers = {}
+    for signum in (signal.SIGTERM, signal.SIGINT, getattr(signal, "SIGHUP", None)):  # SIGHUP is POSIX-only
+        if signum is None:
+            continue
+        def handler(signum, frame, _run=run):
+            _cleanup_worker_groups(_run)
+            raise SystemExit(128 + signum)
+        try:
+            previous_handlers[signum] = signal.signal(signum, handler)
+        except (OSError, ValueError):
+            pass
 
     heartbeat_stop, heartbeat_thread = _start_heartbeat(
         run, attempt_ids, run.run_dir / "worker-pids.json", config.heartbeat_interval_seconds
@@ -1464,8 +1496,42 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 pass
     success_count = 0
     for result in results:
-        _validate_attempt_outcome("RUNNING", result.status)
         worker = run.manifest["workers"][result.worker_id]
+        if result.launch_refused:
+            # No process was started: this is a policy refusal, not a worker
+            # outcome. Do not settle a spawn result (there is no intent) and do
+            # not freeze a workspace that never changed.
+            refusal = "budget_refused" if "cap" in result.reason else "launch_refused"
+            worker.update({
+                "status": "FAILED",
+                "returncode": None,
+                "reason": refusal,
+                "launch_refusal_detail": result.reason[:500],
+                "elapsed_seconds": result.elapsed_seconds,
+                "cleanup_verified": True,
+                "eligible": False,
+                "logs": result.log_paths,
+            })
+            attempt_id = attempt_ids.get(
+                result.worker_id, f"{run.manifest['run_id']}:{result.worker_id}:1"
+            )
+            if lifecycle_ok:
+                lifecycle.append_run_event(
+                    run,
+                    "WORKER_LAUNCH_REFUSED",
+                    {
+                        "attempt_id": attempt_id,
+                        "worker_id": result.worker_id,
+                        "reason": refusal,
+                        "detail": result.reason[:500],
+                    },
+                    key=f"launch-refused:{attempt_id}",
+                    attempt_id=attempt_id,
+                )
+            run.save_manifest()
+            run.save_public_status()
+            continue
+        _validate_attempt_outcome("RUNNING", result.status)
         worker.update(
             {
                 "status": result.status,
@@ -1494,7 +1560,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
     if lifecycle_ok:
         for result in results:
             attempt_id = attempt_ids.get(result.worker_id)
-            if not attempt_id:
+            if not attempt_id or result.launch_refused:
                 continue
             lifecycle.append_run_event(
                 run,
@@ -1509,16 +1575,21 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 key=f"worker-finished:{attempt_id}",
                 attempt_id=attempt_id,
             )
-            lifecycle.append_run_event(
+            # F-R05a: settle the SAME reservation that was created before
+            # launch; an interrupted worker keeps its reservation as unknown.
+            ticket = spawn_tickets.get(attempt_id)
+            if ticket is None:
+                raise RuntimeError(
+                    f"worker {attempt_id} launched without a durable spawn reservation"
+                )
+            from .runtime.tickets import settle_external_call
+
+            settle_external_call(
                 run,
-                "EXTERNAL_RESULT",
-                {
-                    "operation_id": f"spawn:{attempt_id}",
-                    "status": result.status,
-                    "observed": {"returncode": result.returncode},
-                },
-                key=f"spawn-result:{attempt_id}",
-                attempt_id=attempt_id,
+                ticket,
+                status=_worker_settlement_status(result.status),
+                usage={"returncode": result.returncode},
+                error_class=(result.reason or result.status or None),
             )
     if telemetry is not None:
         telemetry.close()
@@ -1770,6 +1841,46 @@ def _freeze_shared_baseline(run) -> None:
         run.save_manifest()
 
 
+def _worker_spawn_reservation(run, ledger, *, attempt_id: str, worker_id: str,
+                              request: dict, tickets: dict, lock) -> Any:
+    """Build the pre-Popen reservation callback for one worker attempt.
+
+    F-R05a/S11: the durable intent and the CLI/logical reservation are created
+    together immediately BEFORE launch, so an over-cap worker never starts and
+    a crash after launch leaves a reserved, evidenced intent. A pre-existing
+    spawn intent means the launch may already have happened — refusal (never a
+    silent second launch).
+    """
+    def _reserve() -> None:
+        from .runtime.tickets import reserve_external_call
+
+        ticket = reserve_external_call(
+            run,
+            ledger,
+            stage="worker",
+            kind="cli",
+            request={"attempt_id": attempt_id, "worker_id": worker_id, **request},
+            operation_id=f"spawn:{attempt_id}",
+            counters={"cli_invocations": 1, "logical_stage_calls": 1},
+        )
+        if ticket.is_replay:
+            raise RuntimeError(
+                f"spawn intent for {attempt_id} already exists; refusing a duplicate launch"
+            )
+        with lock:
+            tickets[attempt_id] = ticket
+    return _reserve
+
+
+def _worker_settlement_status(worker_status: str) -> str:
+    """Map a process outcome to the ticket status vocabulary (10 §2)."""
+    if worker_status == "SUCCESS":
+        return "success"
+    if worker_status in {"INTERRUPTED", "UNKNOWN"}:
+        return "unknown"
+    return "known_failure"
+
+
 def run_config_for_ledger(run):
     """Resolve the run config for strategy-budget caps (single authority)."""
     from .config import config_from_dict as _config_from_dict
@@ -1782,28 +1893,53 @@ def run_config_for_ledger(run):
         return _default()
 
 
+def _observed_cli_invocations(run) -> int:
+    """Actual CLI launches: durable kind=cli intents when a stream exists.
+
+    A legacy/synthetic run without an event stream falls back to the configured
+    worker count so finalization can still report an observed over-cap; it is a
+    usage fact only, never a second budget charge.
+    """
+    stream = Path(run.run_dir) / "events.jsonl"
+    try:
+        if stream.exists():
+            from .runtime.events import replay
+
+            intents = [
+                record.event for record in replay(stream)
+                if record.event.get("kind") == "EXTERNAL_INTENT"
+                and (record.event.get("payload") or {}).get("kind") == "cli"
+            ]
+            if intents:
+                return len(intents)
+    except Exception:
+        pass
+    return len(run.manifest.get("workers") or {})
+
+
 def _record_run_usage(run, root, strategy: str) -> None:
-    """C-T07: one usage record per run finalization (observed facts only;
-    unknown tokens/cost stay null + warnings, never 0). Observed call counts
-    are settled on the run's ledger BEFORE the budget-reached check."""
+    """C-T07: one usage record per run finalization (observed facts only).
+
+    F-R05a: finalization NEVER charges workers again — each worker already
+    reserved its CLI/logical quota before launch, and the shared ledger is the
+    authority. This function only reads that ledger, reports whether a cap was
+    reached, and records the observed CLI count.
+    """
     try:
         from .runtime.usage import record_usage
-        from .strategy.budget import check_strategy_budget, strategy_ledger
+        from .strategy.budget import strategy_ledger
 
         # R09 I1: the SAME run-scoped shared ledger as the Deep chain — worker
-        # charges must land in the book the review stage reads.
+        # reservations must land in the book the review stage reads.
         ledger = strategy_ledger(
             strategy, run_config_for_ledger(run),
             ledger_path=run.run_dir / "budget-ledger.json",
         )
-        observed_calls = len(run.manifest.get("workers") or {})
-        # record() raises BudgetError once the cap is exceeded, but it has
-        # already flagged the metric as reached — the over-cap event and the
-        # usage record must still be emitted (C-T07 honest accounting).
-        try:
-            ledger.record(logical_stage_calls=observed_calls)
-        except Exception:
-            pass
+        observed_calls = _observed_cli_invocations(run)
+        # Finalization does not charge; it still records that the OBSERVED
+        # launch count reached/exceeded the plan (no silent overrun).
+        if observed_calls >= ledger.planned_logical_calls or observed_calls > ledger.hard_cap:
+            ledger.mark_reached("logical_stage_calls")
         if ledger.budget_reached("logical_stage_calls"):
             from .runtime.events import append as append_event
 

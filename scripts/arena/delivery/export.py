@@ -244,6 +244,25 @@ def _claim_note_text(claim: dict) -> str:
     return _sanitize("; ".join(parts))
 
 
+def _zip_bytes(entries: list[tuple[str, bytes | str]]) -> bytes:
+    """Deterministic OOXML container: fixed ZIP timestamps.
+
+    ``ZipFile.writestr`` stamps each member with the current wall clock, so two
+    exports of identical content produced different bytes (and hashes) on every
+    run. A delivery hash must be reproducible from its content; the DOS epoch
+    is the stable value every ZIP reader accepts.
+    """
+    import io
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in entries:
+            info = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            info.external_attr = 0o600 << 16
+            archive.writestr(info, data)
+    return buffer.getvalue()
+
+
 def _render_docx(doc: dict) -> bytes:
     """A minimal but VALID WordprocessingML package.
 
@@ -305,13 +324,12 @@ def _render_docx(doc: dict) -> bytes:
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
         '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
     )
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("[Content_Types].xml", content_types)
-        archive.writestr("_rels/.rels", rels)
-        archive.writestr("word/document.xml", document)
-        archive.writestr("word/_rels/document.xml.rels", document_rels)
-    return buffer.getvalue()
+    return _zip_bytes([
+        ("[Content_Types].xml", content_types),
+        ("_rels/.rels", rels),
+        ("word/document.xml", document),
+        ("word/_rels/document.xml.rels", document_rels),
+    ])
 
 
 def _render_xlsx(doc: dict) -> bytes:
@@ -354,14 +372,13 @@ def _render_xlsx(doc: dict) -> bytes:
         '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml" />'
         "</Relationships>"
     )
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        archive.writestr("[Content_Types].xml", content_types)
-        archive.writestr("_rels/.rels", rels)
-        archive.writestr("xl/workbook.xml", workbook)
-        archive.writestr("xl/_rels/workbook.xml.rels", wb_rels)
-        archive.writestr("xl/worksheets/sheet1.xml", b'<?xml version="1.0"?>' + data)
-    return buffer.getvalue()
+    return _zip_bytes([
+        ("[Content_Types].xml", content_types),
+        ("_rels/.rels", rels),
+        ("xl/workbook.xml", workbook),
+        ("xl/_rels/workbook.xml.rels", wb_rels),
+        ("xl/worksheets/sheet1.xml", b'<?xml version="1.0"?>' + data),
+    ])
 
 
 PDF_FONT = "STSong-Light"

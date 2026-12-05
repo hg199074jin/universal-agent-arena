@@ -28,6 +28,9 @@ class WorkerSpec:
     pid_file: Path | None = None
     log_limit_bytes: int = 10 * 1024 * 1024
     log_tail_bytes: int = 64 * 1024
+    # F-R05a: invoked immediately BEFORE Popen. A refusal (e.g. over-budget
+    # reservation) must prevent the process from starting at all.
+    on_launch: Callable[[], None] | None = None
 
 
 def _enforce_log_limit(path: Path, limit: int) -> bool:
@@ -65,6 +68,9 @@ class WorkerResult:
     envelope: object | None = None
     log_paths: dict[str, str] = field(default_factory=dict)
     log_truncated: bool = False
+    # A pre-launch reservation refusal is a policy outcome, not a process fact:
+    # callers must not settle it as an external result or freeze the workspace.
+    launch_refused: bool = False
     # NOTE: no `eligible` property here. The scheduler records raw process facts
     # (status/returncode/cleanup_verified); eligibility is computed once by
     # arena.eligibility.worker_eligible after schema/verification are known (B01).
@@ -152,6 +158,20 @@ class Scheduler:
         returncode = None
         cleanup_verified = True
         try:
+            if spec.on_launch is not None:
+                try:
+                    spec.on_launch()
+                except Exception as exc:  # noqa: BLE001 - refusal is the contract
+                    return WorkerResult(
+                        worker_id=spec.worker_id,
+                        returncode=None,
+                        status="FAILED",
+                        reason=f"launch_refused: {exc}",
+                        elapsed_seconds=round(time.monotonic() - started, 3),
+                        cleanup_verified=True,
+                        log_paths={"stdout": str(stdout_path), "stderr": str(stderr_path)},
+                        launch_refused=True,
+                    )
             with stdout_path.open("wb") as stdout_handle, stderr_path.open("wb") as stderr_handle:
                 popen_kwargs = dict(
                     cwd=spec.cwd,

@@ -101,6 +101,23 @@ class ExportTests(unittest.TestCase):
         self.assertIn("c1", text)
         self.assertIn("included", text)
 
+    def test_word_and_excel_bytes_are_reproducible(self):
+        """Same document -> same OOXML bytes/hash (fixed ZIP timestamps)."""
+        first = Path(self.tmp.name) / "first"
+        second = Path(self.tmp.name) / "second"
+        make_ready(first, DOC)
+        make_ready(second, DOC)
+        for fmt, member in (("word", "word/document.xml"), ("excel", "xl/worksheets/sheet1.xml")):
+            left = export_delivery(DOC, output_dir=first, fmt=fmt)
+            right = export_delivery(DOC, output_dir=second, fmt=fmt)
+            left_bytes = (first / left["path"]).read_bytes()
+            right_bytes = (second / right["path"]).read_bytes()
+            self.assertEqual(hashlib.sha256(left_bytes).hexdigest(),
+                             hashlib.sha256(right_bytes).hexdigest(), fmt)
+            with zipfile.ZipFile(first / left["path"]) as archive:
+                self.assertIn(member, archive.namelist())
+                self.assertEqual(archive.getinfo(member).date_time, (1980, 1, 1, 0, 0, 0))
+
     def test_overwrite_refused_without_confirmation(self):
         export_delivery(DOC, output_dir=self.out, fmt="pdf")
         with self.assertRaises(ExportError) as ctx:
