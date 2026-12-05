@@ -349,19 +349,47 @@
         "S20",
         "S21"
       ],
-      "code_status": "TODO",
-      "automated_status": "NOT_RUN",
-      "real_env_status": "NOT_RUN",
-      "attempt": 0,
-      "code_sha": null,
-      "red_evidence": [],
-      "green_evidence": [],
-      "producer_artifact_refs": [],
-      "consumer_evidence_refs": [],
-      "business_output_refs": [],
-      "reviewer": null,
+      "code_status": "PASS",
+      "automated_status": "S20_S21_GREEN",
+      "real_env_status": "WEB_BROWSER_PREVIEW_CONFIRM_RUN",
+      "attempt": 1,
+      "code_sha": "f996873",
+      "red_evidence": [
+        "old POST /packs imported in one shot with no preview, confirmation token or TTL",
+        "old test asserted that a non-empty authorization_ref allowed an external network permission",
+        "duplicate JSON keys silently last-wins; no case-fold/device-name/per-file caps; no schema whitelist",
+        "writes went straight into the final dir: a second-file failure left a half pack; no fsync/lock/event/registry check",
+        "the plan carried only pack_ref, so plan and worker inputs had no shared hash"
+      ],
+      "green_evidence": [
+        "tests/unit/taskpacks/test_loader.py (29 new: preview/confirm, paths, sizes, schema, atomicity, registry)",
+        "tests/security/test_web_c_contracts.py (hard gate, preview/confirm, tamper/replay, path escape)",
+        "tests/integration/test_v8_pack_flow.py (real run cites the previewed hash)",
+        "tests/unit/web/test_web_pages.py (Pack page wires the two-step flow)",
+        "docs/validation/phase-r-followup/v8-pack-import.md",
+        "docs/validation/phase-r-followup/v8-pack-page.png",
+        "docs/validation/phase-r-followup/red-green.md#V8"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/taskpacks/loader.py::preview_pack/confirm_pack/import_pack/registration_state",
+        "scripts/arena/strategy/planner.py::build_execution_plan(pack_hash)",
+        "scripts/arena/strategy/taskpacks.py::pack_hash_for_ref/resolve_pack registry check",
+        "scripts/arena/web/app.py::_packs_preview_impl/_packs_confirm_impl",
+        "scripts/arena/web/static/app.js::renderPacks"
+      ],
+      "consumer_evidence_refs": [
+        "GET /packs registration/verified fields render in the Pack page and gate 'create task'",
+        "resolve_pack refuses a registered pack whose hash changed on disk",
+        "repository-local browser: preview -> confirm -> list verified -> create task selects the pack"
+      ],
+      "business_output_refs": [
+        "preview reported 3 files/214 bytes/hash 7c1f25a5...; confirm published p-browser@1.0.0",
+        "the run manifest, execution_plan and preview share one pack_hash; workspace got pack/RUBRIC.md but not pack.yaml",
+        "tampered registered pack -> 404 PACK_NOT_FOUND instead of being used"
+      ],
+      "reviewer": "self (independent review at final SHA pending)",
       "blocker": null,
-      "next_action": "reproduce or verify current HEAD; freeze business RED before implementation"
+      "next_action": "independent review at the final SHA; Office/PDF pack templates stay out of scope"
     },
     {
       "finding": "F-R11",
@@ -730,6 +758,50 @@
         "synthetic worker answered the wrong adapter wire format"
       ],
       "red_check": "HEAD equality, agent_command refusal, scorecard hash and overwrite guards each removed -> their test failed",
+      "reviewer": "self (independent review at final SHA pending)",
+      "recorded_at": "2026-12-05"
+    },
+    "V8": {
+      "commit": "f996873",
+      "command": "PYTHONPATH=scripts python3 -m unittest discover -s tests -t .",
+      "ran": 959,
+      "skipped": 1,
+      "failures": 0,
+      "errors": 0,
+      "test_ids": [
+        "S20",
+        "S21"
+      ],
+      "producer_artifact_refs": [
+        "scripts/arena/taskpacks/loader.py::preview_pack/confirm_pack/import_pack/registration_state",
+        "scripts/arena/strategy/planner.py::build_execution_plan(pack_hash)",
+        "scripts/arena/web/static/app.js::renderPacks"
+      ],
+      "business_output_refs": [
+        "browser: local file -> preview manifest/permissions/warnings -> confirm -> verified runtime row -> task form selects p-browser@1.0.0",
+        "real run freezes the same pack_hash in plan, manifest and worker workspace",
+        "tampered registration is refused on read; unregistered packs are not labelled verified"
+      ],
+      "red_evidence": [
+        "one-shot import without preview/confirm; authorization_ref acted as a grant",
+        "mid-write failure left a half pack; no lock, event, registry or read-time hash check",
+        "plan lacked the pack hash"
+      ],
+      "green_evidence": [
+        "tests/unit/taskpacks/test_loader.py",
+        "tests/security/test_web_c_contracts.py",
+        "tests/integration/test_v8_pack_flow.py",
+        "docs/validation/phase-r-followup/v8-pack-import.md"
+      ],
+      "defects_found_and_fixed": [
+        "confirm payload-hash binding (tamper)",
+        "one-time token consumption (replay)",
+        "registration rollback (no half publish)",
+        "case-insensitive path collisions",
+        "read-time registry hash verification",
+        "preview/confirm hard gate on the API"
+      ],
+      "red_check": "six guards removed one by one; each removal failed its own test (see red-green.md#V8)",
       "reviewer": "self (independent review at final SHA pending)",
       "recorded_at": "2026-12-05"
     }
