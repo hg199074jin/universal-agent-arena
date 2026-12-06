@@ -288,4 +288,3 @@ Open after the real acceptance; none is a known P0/P1 in the final tree:
    present.
 10. **Independent final review** is pending; G11/G12 remain not final until
     that review reports 0 P0/P1.
-
