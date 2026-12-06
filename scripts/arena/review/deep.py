@@ -251,7 +251,16 @@ def _evidence_domain_stage(
     absent, unusable, or covers only some claims leaves Deep INCOMPLETE —
     missing professional judgement is never replaced by four shallow scores.
     """
-    claims = snapshot.get("claims") or []
+    claims = [
+        claim for claim in (snapshot.get("claims") or [])
+        # RC15: a withdrawn claim is no longer part of the reviewed set. Sending
+        # it to Evidence/Domain asks the model to support a statement the
+        # correction already retracted; the empty refs then make the
+        # deterministic layer unresolved, and finalize refuses the whole review
+        # as a false "supported contradicts evidence" conflict. Only surviving
+        # claims are required and answered.
+        if claim.get("status") != "withdrawn"
+    ]
     required = [claim["claim_id"] for claim in claims if claim.get("statement")]
     # The evaluator prompt uses the ``refs`` spelling (the Standard Review
     # shape). ClaimSnapshot stores ``evidence_refs``; translate so the model

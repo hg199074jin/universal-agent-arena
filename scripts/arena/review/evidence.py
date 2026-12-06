@@ -322,6 +322,11 @@ def _resolve_claim(claim: dict, anchors: dict[str, Any], *, max_rounds: int, rou
             text=str(anchor.get("excerpt_or_value") or ""),
             locator_payload=anchor.get("locator_payload") or {},
         )
+        # RC15b: bind the check to the anchor that produced it. Deep finalize
+        # needs to compare the REFS IN THE REVIEWED SNAPSHOT with the refs that
+        # actually verified; the raw candidate may carry extra refs that the
+        # snapshot dropped, and those must not block a snapshot-backed claim.
+        check["anchor_id"] = anchor_id
         checks.append(check)
         if check["status"] == "rejected":
             rejected.append({"anchor_id": anchor_id, "reason": check.get("reason")})
@@ -780,19 +785,65 @@ def finalize_deep_review(run_dir: Path, deep_report: Any) -> dict[str, Any]:
         for claim in (deterministic.get("claims") or [])
         if isinstance(claim, dict)
     }
+    # RC15b: the deterministic pass runs over the ORIGINAL candidate refs; the
+    # Deep Evidence/Domain batch reviews the post-correction ClaimSnapshot. A
+    # raw finding may cite an extra anchor (e.g. a CSV header row) that the
+    # snapshot does not carry; that extra unresolved ref must not block a claim
+    # whose SNAPSHOT refs all verified. Conversely, a ghost ref that survives
+    # INTO the snapshot still blocks: only the refs the reviewer actually saw
+    # are the authority here.
+    reviewed_snapshot = (
+        getattr(deep_report, "snapshot_v2", None)
+        or getattr(deep_report, "snapshot_v1", None)
+        or {}
+    )
+    snapshot_refs: dict[str, set[str]] = {}
+    for claim in reviewed_snapshot.get("claims") or []:
+        if not isinstance(claim, dict):
+            continue
+        refs = set()
+        for ref in claim.get("evidence_refs") or []:
+            anchor_id = ref.get("anchor_id") if isinstance(ref, dict) else ref
+            if isinstance(anchor_id, str) and anchor_id:
+                refs.add(anchor_id)
+        claim_id = claim.get("claim_id")
+        if isinstance(claim_id, str):
+            snapshot_refs[claim_id] = refs
+
+    def _snapshot_refs_verified(claim_id: str, deterministic_claim: dict) -> bool:
+        refs = snapshot_refs.get(claim_id)
+        if refs is None:
+            # A V2 claim added by the correction was not in the V1
+            # deterministic set; its excerpt was re-checked when the V2
+            # snapshot was materialised.
+            return True
+        if not refs:
+            return False
+        checks = deterministic_claim.get("checks") or []
+        checked = {
+            check.get("anchor_id") for check in checks
+            if isinstance(check, dict) and check.get("status") == "verified"
+        }
+        unresolved = {
+            ref.get("anchor_id") for ref in deterministic_claim.get("unresolved_refs") or []
+            if isinstance(ref, dict)
+        }
+        return refs <= checked and not (refs & unresolved)
+
     unsupported: list[str] = []
     for claim_id, verdict in answered.items():
         if not isinstance(verdict, dict) or verdict.get("support") != "supported":
             continue
         deterministic_claim = by_claim.get(claim_id)
-        if (
-            not verdict.get("supporting_refs")
-            # A V2 claim added by the correction was not in the V1
-            # deterministic set; its excerpt was re-checked when the V2
-            # snapshot was materialised. Only claims the deterministic pass
-            # actually saw can contradict it.
-            or (deterministic_claim is not None and deterministic_claim.get("status") != "verified")
-        ):
+        if not verdict.get("supporting_refs"):
+            unsupported.append(claim_id)
+            continue
+        if deterministic_claim is None:
+            continue
+        status = deterministic_claim.get("status")
+        if status == "verified":
+            continue
+        if status == "rejected" or not _snapshot_refs_verified(claim_id, deterministic_claim):
             unsupported.append(claim_id)
     report["evidence_domain"] = {
         "judge": "evidence_domain",

@@ -250,10 +250,29 @@ class R08RealReviewTests(unittest.TestCase):
         self.assertEqual(len(judge_calls), 1, "ONE Evidence/Domain batch over the corrected snapshot")
         for call in judge_calls:
             self.assertEqual(call[2].get("snapshot_sha256"), correction["new_candidate_hash"])
+            # RC15: the batch reviews the surviving post-correction claims.
+            # The withdrawn claim stays in v2 as a retraction record, but it is
+            # not sent for professional support: its empty refs would otherwise
+            # make the deterministic layer unresolved while the evaluator
+            # answers its true text as supported, and finalize would refuse the
+            # whole review as a false supported-vs-evidence conflict.
+            live = {
+                claim.get("claim_id") for claim in report.snapshot_v2["claims"]
+                if claim.get("status") != "withdrawn"
+            }
+            withdrawn = {
+                claim.get("claim_id") for claim in report.snapshot_v2["claims"]
+                if claim.get("status") == "withdrawn"
+            }
+            self.assertTrue(withdrawn, "the fixture must carry a real withdrawal")
             self.assertEqual(
                 {claim.get("claim_id") for claim in call[2].get("claims") or []},
-                {claim.get("claim_id") for claim in report.snapshot_v2["claims"]},
-                "the professional batch reviews the POST-correction claim set",
+                live,
+                "the professional batch reviews the surviving POST-correction claims",
+            )
+            self.assertFalse(
+                {claim.get("claim_id") for claim in call[2].get("claims") or []} & withdrawn,
+                "a withdrawn claim is never asked for professional support",
             )
 
     def test_new_claim_requires_a_new_valid_ref(self):
