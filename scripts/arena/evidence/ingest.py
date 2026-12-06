@@ -185,6 +185,18 @@ def _line_start_offset(lines: list[str], index: int) -> int:
 
 
 def _extract_text_anchors(path: Path, record: dict, sources: list[dict], limits: dict) -> None:
+    # G05: bound the file BEFORE reading it into memory. The frozen copy is
+    # read-only, and the post-read length check stays as a second guard.
+    try:
+        size = path.stat().st_size
+    except OSError as exc:
+        record["parse_status"] = "unsupported"
+        record["coverage_limitations"].append(f"file is unreadable: {exc}")
+        return
+    if size > limits["max_bytes_per_file"]:
+        record["parse_status"] = "unsupported"
+        record["coverage_limitations"].append("file exceeds the text extractor byte cap")
+        return
     data = path.read_bytes()
     if len(data) > limits["max_bytes_per_file"]:
         record["parse_status"] = "unsupported"
@@ -234,27 +246,45 @@ def _extract_text_anchors(path: Path, record: dict, sources: list[dict], limits:
 
 
 def _extract_csv_anchors(path: Path, record: dict, sources: list[dict], limits: dict) -> None:
+    # G05: bound the file BEFORE reading, then stream rows so a wide/long CSV
+    # is never materialised as one list. Parsing stops at max_csv_rows; the
+    # limitation states that further rows were not parsed (never a silent cut).
     try:
-        text = path.read_bytes().decode("utf-8-sig")
-        rows = list(csv.reader(io_string(text)))
+        size = path.stat().st_size
+    except OSError as exc:
+        record["parse_status"] = "unsupported"
+        record["coverage_limitations"].append(f"csv parse failed: {exc}")
+        return
+    if size > limits["max_bytes_per_file"]:
+        record["parse_status"] = "unsupported"
+        record["coverage_limitations"].append("file exceeds the csv extractor byte cap")
+        return
+    try:
+        with path.open("r", encoding="utf-8-sig", newline="") as handle:
+            reader = csv.reader(handle)
+            header = next(reader, [])
+            rows: list[list[str]] = []
+            truncated = False
+            for row in reader:
+                if len(rows) >= limits["max_csv_rows"]:
+                    truncated = True
+                    break
+                rows.append(row)
     except (OSError, UnicodeDecodeError, csv.Error) as exc:
         record["parse_status"] = "unsupported"
         record["coverage_limitations"].append(f"csv parse failed: {exc}")
         return
     record["parse_status"] = "parsed"
-    record["columns"] = rows[0] if rows else []
-    record["rows"] = max(len(rows) - 1, 0)
-    if len(rows) - 1 > limits["max_csv_rows"]:
+    record["columns"] = header
+    record["rows"] = len(rows)
+    if truncated:
         record["coverage_limitations"].append(
-            f"csv anchor coverage truncated at {limits['max_csv_rows']} rows of {len(rows) - 1}"
+            f"csv anchor coverage truncated at {limits['max_csv_rows']} rows; "
+            "further rows were not parsed"
         )
-    emitted_rows = 0
-    for index in range(1, len(rows)):
-        if emitted_rows >= limits["max_csv_rows"]:
-            break
-        row = rows[index]
+    text = "\n".join([",".join(header)] + [",".join(row) for row in rows])
+    for index, row in enumerate(rows, start=1):
         row_text = ",".join(row)
-        emitted_rows += 1
         sources.append(
             {
                 "file_id": record["file_id"],
@@ -272,12 +302,6 @@ def _extract_csv_anchors(path: Path, record: dict, sources: list[dict], limits: 
                 "source_hash": record["sha256"],
             }
         )
-
-
-def io_string(text: str):
-    import io
-
-    return io.StringIO(text)
 
 
 MAX_ANCHOR_EXCERPT_CHARS = 64 * 1024

@@ -71,6 +71,49 @@ class IngestTests(unittest.TestCase):
         self.assertIsNone(ref.get("anchor_id"))
         self.assertIsNone(ref.get("source_hash"))
 
+    def test_text_over_byte_cap_is_not_parsed(self):
+        # G05: the byte cap is applied before the extractor reads the file;
+        # an over-cap file is honestly unsupported, never silently truncated.
+        snapshot = ingest_snapshot(
+            self.run_dir, self.source,
+            limits={"max_files": 100, "max_bytes_per_file": 16},
+        )
+        by_path = {item["relative_path"]: item for item in snapshot["manifest"]["files"]}
+        plain = by_path["plain.txt"]
+        self.assertEqual(plain["parse_status"], "unsupported")
+        self.assertIn("byte cap", " ".join(plain["coverage_limitations"]))
+        self.assertFalse(
+            any(a["file_id"] == plain["file_id"] for a in snapshot["anchors"].values())
+        )
+
+    def test_csv_stops_at_row_cap_and_declares_truncation(self):
+        with (self.source / "big.csv").open("w") as handle:
+            handle.write("name,amount\n")
+            for index in range(10):
+                handle.write(f"row{index},{index}\n")
+        snapshot = ingest_snapshot(
+            self.run_dir, self.source,
+            limits={"max_files": 100, "max_csv_rows": 2},
+        )
+        by_path = {item["relative_path"]: item for item in snapshot["manifest"]["files"]}
+        record = by_path["big.csv"]
+        self.assertEqual(record["rows"], 2)
+        self.assertIn("further rows were not parsed", " ".join(record["coverage_limitations"]))
+        anchors = [a for a in snapshot["anchors"].values() if a["file_id"] == record["file_id"]]
+        self.assertEqual(len(anchors), 2)
+
+    def test_csv_over_byte_cap_is_not_parsed(self):
+        with (self.source / "wide.csv").open("w") as handle:
+            handle.write("name,amount\n" + "x" * 100 + ",1\n")
+        snapshot = ingest_snapshot(
+            self.run_dir, self.source,
+            limits={"max_files": 100, "max_bytes_per_file": 32},
+        )
+        by_path = {item["relative_path"]: item for item in snapshot["manifest"]["files"]}
+        record = by_path["wide.csv"]
+        self.assertEqual(record["parse_status"], "unsupported")
+        self.assertIn("csv extractor byte cap", " ".join(record["coverage_limitations"]))
+
 
 if __name__ == "__main__":
     unittest.main()

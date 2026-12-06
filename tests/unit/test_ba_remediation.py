@@ -44,7 +44,7 @@ class ReviewBudgetTests(unittest.TestCase):
         self.assertLessEqual(report["requests"], 16)
 
     def test_csv_evidence_alone_is_not_a_duplicate_finding(self):
-        report = run_evidence_judge(self.run_dir, max_tool_rounds=8)
+        report = run_evidence_judge(self.run_dir, max_ref_checks=8)
         self.assertFalse(report["duplicate_payment_evidence"])
 
     def test_rejected_duplicate_check_is_the_duplicate_finding(self):
@@ -52,7 +52,7 @@ class ReviewBudgetTests(unittest.TestCase):
             {"status": "rejected", "reason": "identical transaction identity repeated (duplicate payment)"}
         ]
         (self.run_dir / "evidence" / "manifest-summary.json").write_text(json.dumps(self.summary))
-        report = run_evidence_judge(self.run_dir, max_tool_rounds=8)
+        report = run_evidence_judge(self.run_dir, max_ref_checks=8)
         self.assertTrue(report["duplicate_payment_evidence"])
 
 

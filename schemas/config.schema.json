@@ -157,6 +157,10 @@
         "max_tool_rounds": {
           "type": "integer",
           "minimum": 1
+        },
+        "max_ref_checks": {
+          "type": "integer",
+          "minimum": 1
         }
       },
       "required": [

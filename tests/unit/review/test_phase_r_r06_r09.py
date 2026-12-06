@@ -39,17 +39,18 @@ class R06ReviewTests(unittest.TestCase):
                  "evidence_refs": [{"anchor_id": "A1"}]},
             ],
         }))
-        report = run_evidence_judge(self.run_dir, max_tool_rounds=8)
+        report = run_evidence_judge(self.run_dir, max_ref_checks=8)
         self.assertEqual(report["referenced_anchors"], 1)
         self.assertIn("A1", report["resolved"])
 
     def test_review_budgets_come_from_frozen_run_config(self):
         # R06 (reviewer I4): the frozen config review budget must DRIVE the
-        # judges. Two anchors + max_tool_rounds=1 => the evidence judge stops at
-        # 1 round and reports incomplete. With defaults (8) it would resolve 2.
+        # judges. Two anchors + max_ref_checks=1 => the evidence judge stops at
+        # 1 local check and reports incomplete. With the default budget it
+        # would resolve both.
         (self.run_dir / "manifest.json").write_text(json.dumps({
             "run_id": "r", "workspace_type": "Document",
-            "config": {"review": {"max_judge_requests": 32, "max_tool_rounds": 1}},
+            "config": {"review": {"max_judge_requests": 32, "max_ref_checks": 1}},
         }))
         (self.run_dir / "workers" / "claude" / "result.json").write_text(json.dumps({
             "summary": "ok",

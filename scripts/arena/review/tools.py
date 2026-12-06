@@ -30,7 +30,6 @@ from typing import Any
 MAX_RESULT_BYTES = 16 * 1024
 MAX_RANGE_CHARS = 4000
 MAX_READ_LINES = 500
-MAX_TOOL_CALLS_PER_ROUND = 8
 MAX_TRACKED_CALLS = 32
 
 TOOL_NAMES = ("get_manifest", "get_anchor", "read_range", "get_check_result")
@@ -99,6 +98,16 @@ _ALLOWED_LOCATOR_KEYS = {
 
 class ToolError(RuntimeError):
     """The requested tool call is unauthorized, out of range or unparseable."""
+
+
+class ToolInputError(ToolError):
+    """A well-scoped call with invalid arguments; the model may correct it.
+
+    RC13: a malformed anchor id / row id / range is a model mistake, not an
+    attempt to widen scope. Returning an error result lets the bounded tool
+    loop continue; authorization, path-escape and integrity failures still
+    raise plain ``ToolError`` and abort the role.
+    """
 
 
 def tools_for_provider(provider: str) -> list[dict[str, Any]]:
@@ -188,7 +197,7 @@ def _read_json(path: Path) -> Any:
 
 def _validated_id(value: Any, field_name: str) -> str:
     if not isinstance(value, str) or not _SAFE_ID.fullmatch(value):
-        raise ToolError(f"{field_name} must be a simple identifier")
+        raise ToolInputError(f"{field_name} must be a simple identifier")
     return value
 
 
@@ -243,7 +252,7 @@ class EvidenceToolScope:
         for record in self._summary().get("files") or []:
             if isinstance(record, dict) and record.get("file_id") == file_id:
                 return record
-        raise ToolError(f"unknown file_id: {file_id}")
+        raise ToolInputError(f"unknown file_id: {file_id}")
 
     def _relative_path(self, file_id: str) -> str:
         relative = self._file_record(file_id).get("relative_path")
@@ -343,7 +352,7 @@ class EvidenceToolScope:
     def _get_anchor(self, anchor_id: str) -> dict[str, Any]:
         anchor = self._anchor_doc().get(anchor_id)
         if not isinstance(anchor, dict):
-            raise ToolError(f"unknown anchor_id: {anchor_id}")
+            raise ToolInputError(f"unknown anchor_id: {anchor_id}")
         file_id = anchor.get("file_id")
         if not isinstance(file_id, str) or not file_id:
             raise ToolError(f"anchor {anchor_id} has no file binding")
@@ -379,6 +388,38 @@ class EvidenceToolScope:
             raise ToolError("frozen relative path is unsafe")
         return path
 
+    def _prepared_roots(self) -> list[Path]:
+        """Roots that may hold the frozen prepared copy of an input file.
+
+        RC13: production prepares Document workspaces under the configured
+        ``workspace_root`` (outside the run dir), recorded as each worker's
+        ``cwd`` in worker-runtime.json. The tool previously searched only
+        run_dir/workspaces and run_dir/attempts, so every real ``read_range``
+        failed with "the frozen copy is not available". A workspace root is
+        trusted ONLY when it comes from the run's own runtime record; the
+        candidate is still hash-verified against the frozen manifest.
+        """
+        roots: list[Path] = []
+        for base in (Path(self.run_dir) / "workspaces", Path(self.run_dir) / "attempts"):
+            for root in sorted(base.glob("*")):
+                if root.is_dir() and not root.is_symlink():
+                    roots.append(root)
+        try:
+            runtime = json.loads((Path(self.run_dir) / "worker-runtime.json").read_text())
+        except (OSError, json.JSONDecodeError):
+            runtime = {}
+        workers = runtime.get("workers") if isinstance(runtime, dict) else None
+        for worker in workers or []:
+            if not isinstance(worker, dict):
+                continue
+            cwd = worker.get("cwd")
+            if not isinstance(cwd, str) or not cwd:
+                continue
+            root = Path(cwd)
+            if root.is_absolute() and root.is_dir() and not root.is_symlink():
+                roots.append(root)
+        return list(dict.fromkeys(roots))
+
     def _resolve_prepared_file(self, record: dict[str, Any]) -> Path:
         relative = self._safe_relative(str(record.get("relative_path") or ""))
         expected_hash = record.get("sha256")
@@ -386,20 +427,15 @@ class EvidenceToolScope:
             # A frozen file without its content hash is not hash-bound: it is
             # not trustworthy evidence, so refuse rather than read it.
             raise ToolError("the frozen file record has no sha256 binding")
-        roots = sorted((Path(self.run_dir) / "workspaces").glob("*"))
-        candidates: list[Path] = []
-        for root in roots:
-            candidates.append(root / "input" / Path(*relative.parts))
-            candidates.append(root / Path(*relative.parts))
-        # A replayed slot prepares its workspace under attempts/<id>/... .
-        for root in sorted((Path(self.run_dir) / "attempts").glob("*")):
-            candidates.append(root / "input" / Path(*relative.parts))
-            candidates.append(root / Path(*relative.parts))
+        candidates: list[tuple[Path, Path]] = []
+        for root in self._prepared_roots():
+            candidates.append((root, root / "input" / Path(*relative.parts)))
+            candidates.append((root, root / Path(*relative.parts)))
         mismatched = False
-        for candidate in candidates:
+        for root, candidate in candidates:
             if not candidate.is_file() or candidate.is_symlink():
                 continue
-            if not _is_within(candidate, Path(self.run_dir)):
+            if not _is_within(candidate, root):
                 continue
             try:
                 digest = hashlib.sha256(candidate.read_bytes()).hexdigest()
@@ -414,9 +450,14 @@ class EvidenceToolScope:
 
     def _read_range(self, file_id: str, locator_type: Any, locator_payload: Any) -> dict[str, Any]:
         if locator_type not in _LOCATOR_TYPES:
-            raise ToolError(f"unsupported locator_type: {locator_type!r}")
+            raise ToolInputError(f"unsupported locator_type: {locator_type!r}")
         if not isinstance(locator_payload, dict):
-            raise ToolError("locator_payload must be an object")
+            raise ToolInputError("locator_payload must be an object")
+        # get_anchor exposes the frozen relative_path inside the locator (the
+        # model has no host paths). It is redundant with file_id, so accept it
+        # only when it equals the frozen record — never as a path input.
+        locator_payload = dict(locator_payload)
+        supplied_relative = locator_payload.pop("relative_path", None)
         allowed = _ALLOWED_LOCATOR_KEYS[locator_type]
         extra = set(locator_payload) - allowed
         if extra:
@@ -426,14 +467,19 @@ class EvidenceToolScope:
             if isinstance(value, str) and ("\x00" in value or "\n" in value or "\r" in value):
                 raise ToolError("locator_payload contains control characters")
         record = self._file_record(file_id)
+        if supplied_relative is not None:
+            if not isinstance(supplied_relative, str) or supplied_relative != record.get("relative_path"):
+                raise ToolInputError("relative_path does not match the frozen file")
+            if locator_type == "git":
+                locator_payload["relative_path"] = supplied_relative
         file_type = record.get("type")
         if locator_type == "git":
             pass  # a git locator addresses the frozen worktree, not the parser type
         elif locator_type in {"text", "markdown"}:
             if file_type not in {"text", "markdown"}:
-                raise ToolError("locator_type does not match the frozen file type")
+                raise ToolInputError("locator_type does not match the frozen file type")
         elif locator_type != file_type:
-            raise ToolError("locator_type does not match the frozen file type")
+            raise ToolInputError("locator_type does not match the frozen file type")
         path = self._resolve_prepared_file(record)
         if locator_type in {"text", "markdown"}:
             from ..evidence.formats import read_markdown, read_text
@@ -441,16 +487,16 @@ class EvidenceToolScope:
             section = locator_payload.get("section")
             if section is not None:
                 if not isinstance(section, str) or len(section) > 200:
-                    raise ToolError("section must be a bounded string")
+                    raise ToolInputError("section must be a bounded string")
                 parsed = read_markdown(path, section=section)
             else:
                 line_start = _bounded_int(locator_payload, "line_start", 1, 10_000_000)
                 line_end = _bounded_int(locator_payload, "line_end", 1, 10_000_000)
                 if line_start is not None and line_end is not None:
                     if line_end < line_start:
-                        raise ToolError("line_end must be >= line_start")
+                        raise ToolInputError("line_end must be >= line_start")
                     if line_end - line_start + 1 > MAX_READ_LINES:
-                        raise ToolError(f"line range exceeds {MAX_READ_LINES} lines")
+                        raise ToolInputError(f"line range exceeds {MAX_READ_LINES} lines")
                 parsed = read_text(path, line_start=line_start, line_end=line_end)
         elif locator_type == "csv":
             from ..evidence.formats import csv_reader
@@ -458,11 +504,11 @@ class EvidenceToolScope:
             row_id = locator_payload.get("row_id")
             column_name = locator_payload.get("column_name")
             if row_id is not None and (not isinstance(row_id, str) or not _ROW_ID.fullmatch(row_id)):
-                raise ToolError("row_id must look like r1")
+                raise ToolInputError("row_id must look like r1")
             if column_name is not None and (not isinstance(column_name, str) or len(column_name) > 128):
-                raise ToolError("column_name must be a bounded string")
+                raise ToolInputError("column_name must be a bounded string")
             if row_id is None and column_name is None:
-                raise ToolError("csv read_range requires row_id or column_name")
+                raise ToolInputError("csv read_range requires row_id or column_name")
             parsed = csv_reader(path, row_id=row_id, column_name=column_name)
         elif locator_type == "docx":
             from ..evidence.docx import _parse_blocks, read_docx
@@ -471,7 +517,7 @@ class EvidenceToolScope:
             if parsed.ok:
                 excerpt, parsed_locator = _docx_range(path, locator_payload)
                 if excerpt is None:
-                    raise ToolError("docx block/table range was not found")
+                    raise ToolInputError("docx block/table range was not found")
                 parsed.text = excerpt
                 parsed.excerpt_or_value = excerpt
                 parsed.locator_payload = parsed_locator
@@ -482,14 +528,14 @@ class EvidenceToolScope:
             cell_ref = locator_payload.get("cell")
             cell_kind = locator_payload.get("cell_kind") or "raw"
             if not isinstance(sheet, str) or not sheet or len(sheet) > 128:
-                raise ToolError("xlsx sheet must be a bounded string")
+                raise ToolInputError("xlsx sheet must be a bounded string")
             if not isinstance(cell_ref, str) or not re.fullmatch(r"[A-Z]{1,3}[1-9][0-9]{0,6}", cell_ref):
-                raise ToolError("xlsx cell must look like A1")
+                raise ToolInputError("xlsx cell must look like A1")
             if cell_kind not in {"raw", "formula", "cached"}:
-                raise ToolError("xlsx cell_kind must be raw/formula/cached")
+                raise ToolInputError("xlsx cell_kind must be raw/formula/cached")
             parsed = xlsx_cells(path, sheet=sheet)
             if not parsed.ok:
-                raise ToolError("; ".join(parsed.coverage_limitations) or "xlsx sheet unreadable")
+                raise ToolInputError("; ".join(parsed.coverage_limitations) or "xlsx sheet unreadable")
             cells = parsed.locator_payload.get("cells") or []
             chosen = None
             for cell in cells:
@@ -504,7 +550,7 @@ class EvidenceToolScope:
                 chosen = cell
                 break
             if chosen is None:
-                raise ToolError(f"xlsx cell {sheet}!{cell_ref} ({cell_kind}) was not found")
+                raise ToolInputError(f"xlsx cell {sheet}!{cell_ref} ({cell_kind}) was not found")
             value = str(chosen.get("value") or "")
             formula = chosen.get("formula")
             excerpt = value if value else (f"={formula}" if formula else "")
@@ -525,7 +571,7 @@ class EvidenceToolScope:
 
             page = _bounded_int(locator_payload, "page", 1, 200)
             if page is None:
-                raise ToolError("pdf read_range requires page")
+                raise ToolInputError("pdf read_range requires page")
             parsed = pdf_text(path, page=page)
         else:  # git
             from ..evidence.formats import git_blob
@@ -533,7 +579,7 @@ class EvidenceToolScope:
             commit = locator_payload.get("commit")
             relative = locator_payload.get("relative_path")
             if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
-                raise ToolError("git commit must be a hex revision")
+                raise ToolInputError("git commit must be a hex revision")
             if not isinstance(relative, str) or relative != record.get("relative_path"):
                 raise ToolError("git relative_path must equal the frozen file path")
             # 10 §3 says CONTROLLED snapshot: only the run's frozen source head
@@ -545,11 +591,11 @@ class EvidenceToolScope:
             line_end = _bounded_int(locator_payload, "line_end", 1, 10_000_000)
             if line_start is not None and line_end is not None:
                 if line_end < line_start or line_end - line_start + 1 > MAX_READ_LINES:
-                    raise ToolError("git line range is invalid or too large")
+                    raise ToolInputError("git line range is invalid or too large")
             parsed = git_blob(self._git_root(record), commit, relative,
                               line_start=line_start, line_end=line_end)
         if not parsed.ok:
-            raise ToolError("; ".join(parsed.coverage_limitations) or "range could not be parsed")
+            raise ToolInputError("; ".join(parsed.coverage_limitations) or "range could not be parsed")
         text = parsed.excerpt_or_value if parsed.excerpt_or_value is not None else parsed.text
         text, clipped = _clip(str(text), min(MAX_RANGE_CHARS, self.max_range_chars))
         payload = {
@@ -633,7 +679,7 @@ class EvidenceToolScope:
                 "refs": item.get("refs") or item.get("evidence_refs") or [],
             }
             return _bounded(payload, text_key="actual", max_bytes=self.max_result_bytes)
-        raise ToolError(f"unknown check_id: {check_id}")
+        raise ToolInputError(f"unknown check_id: {check_id}")
 
 
 def _bounded_int(payload: dict[str, Any], key: str, low: int, high: int) -> int | None:
@@ -641,9 +687,9 @@ def _bounded_int(payload: dict[str, Any], key: str, low: int, high: int) -> int 
     if value is None:
         return None
     if isinstance(value, bool) or not isinstance(value, int):
-        raise ToolError(f"{key} must be an integer")
+        raise ToolInputError(f"{key} must be an integer")
     if value < low or value > high:
-        raise ToolError(f"{key} is out of the allowed range")
+        raise ToolInputError(f"{key} is out of the allowed range")
     return value
 
 
@@ -665,7 +711,7 @@ def _docx_range(path: Path, locator: dict[str, Any]) -> tuple[str | None, dict[s
                 continue
             if section is not None:
                 if not isinstance(section, str) or len(section) > 200:
-                    raise ToolError("section must be a bounded string")
+                    raise ToolInputError("section must be a bounded string")
                 if section.lower() not in block["text"].lower():
                     continue
             selected_blocks.append(index)
@@ -712,11 +758,15 @@ def execute_tool_calls(calls: list[dict[str, Any]], *, prior: list[dict[str, Any
     ``tool_result`` blocks. Any unauthorized call raises ``ToolError`` — the
     role fails closed rather than letting the model probe its way around the
     allow-list.
+
+    RC13: a model may legally batch many calls in one assistant turn (e.g. one
+    anchor lookup per claim). Volume alone never aborts the role: calls beyond
+    the role's total budget get an explicit error result and the model must
+    answer with what it has. The TOTAL executed calls stay bounded by
+    ``MAX_TRACKED_CALLS``; authorization failures still fail closed.
     """
     if not isinstance(calls, list) or not calls:
         raise ToolError("tool call list must be non-empty")
-    if len(calls) > MAX_TOOL_CALLS_PER_ROUND:
-        raise ToolError(f"at most {MAX_TOOL_CALLS_PER_ROUND} tool calls are allowed per round")
     results: list[tuple[str, dict[str, Any]]] = []
     for call in calls:
         if not isinstance(call, dict):
@@ -724,7 +774,19 @@ def execute_tool_calls(calls: list[dict[str, Any]], *, prior: list[dict[str, Any
         call_id = call.get("id")
         if not isinstance(call_id, str) or not call_id:
             raise ToolError("tool call id is missing")
-        results.append((call_id, scope.call(call.get("name"), call.get("arguments"))))
+        if scope.calls >= MAX_TRACKED_CALLS:
+            results.append((call_id, {
+                "error": "tool-call limit reached for this role; answer with the evidence already returned",
+                "executed": False,
+            }))
+            continue
+        try:
+            payload = scope.call(call.get("name"), call.get("arguments"))
+        except ToolInputError as exc:
+            # Invalid arguments are a model mistake, not a scope violation:
+            # return the bounded error and let the model correct itself.
+            payload = {"error": str(exc), "executed": False}
+        results.append((call_id, payload))
     messages = list(prior)
     if provider == "anthropic-compatible":
         messages.append({

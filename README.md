@@ -38,7 +38,7 @@ An on-demand and repeatable agent arena: multiple independent CLI agents execute
 
 在 ZCode 中直接说：
 
-> 启动赛马，分析这个目录：`/path/to/input`
+> 启动赛马，分析这个目录：`/path/to/input`；深度评审，生成报告
 
 或等价命令行：
 
@@ -47,9 +47,38 @@ python3 scripts/arena.py start \
   --task /path/to/TASK.md \
   --input /path/to/input-or-repo \
   --workspace-type Document \
-  --review-depth Standard \
+  --strategy debate \
+  --review-depth Deep \
+  --config /path/to/agents.local.json \
   --root /path/to/universal-agent-arena
 ```
+
+## V3.0.0 安装、备份与回滚（Mac）
+
+```bash
+git clone https://github.com/hg199074jin/universal-agent-arena.git
+cd universal-agent-arena
+git checkout v3.0.0                      # 仅在发布 tag 实际存在后
+python3 --version                        # 3.12+；核心只依赖标准库
+cp config/agents.example.json config/agents.local.json
+# 编辑 agents.local.json：启用本机已授权的 CLI，并按需配置 http_api 的
+# endpoint_env / api_key_env（只写环境变量名，不写密钥）
+python3 scripts/arena.py doctor --root .
+python3 scripts/arena.py preflight --config config/agents.local.json
+python3 scripts/arena.py start --task TASK.md --input ./input \
+  --workspace-type Document --strategy debate --review-depth Deep \
+  --config config/agents.local.json --root .
+python3 scripts/arena.py wait <run_id> --timeout 1800 --root .
+python3 scripts/arena.py web --root .    # 仅 loopback，默认 127.0.0.1
+```
+
+- XLSX 结构化证据需要项目环境内可用的 `openpyxl`；PDF/Word 转换与浏览器验收另需 `pdftotext`/`pandoc` 与 Node 24（仅验收用）。核心运行不安装系统级依赖。
+- 备份/恢复（mappings、evaluations、golden/tracks/oracle 等权威流）：
+  `python3 scripts/arena.py backup --backup-dir /path/to/backup --root .`；
+  恢复用同一命令加 `--restore`。备份前先停写，恢复后运行 `doctor`。
+- 回滚是切换代码版本并恢复兼容数据副本：保留新事件日志、不删除新 run、不自动 reset 仓库；旧版本只读打开新 run 时按实际报错记录，不强行改写。
+- Windows 真机 V3 **未认证**；不得据 Mac 结果宣称全平台支持。真实模型质量、人工黄金集与 MS Office/WPS 专有渲染不在本安装说明的保证范围内。发布结论以
+  `docs/validation/v3-release-closure/release-checklist.md` 为准。
 
 完整流程、配置和安全边界见 [使用说明](docs/usage.md)。
 

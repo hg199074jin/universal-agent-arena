@@ -36,6 +36,8 @@ from typing import Any
 EXCERPT_CHARS = 400
 
 JUDGE_SCHEMA_HINT = (
+    "For any evidence tool call, pass evidence_context.run_id verbatim as run_id "
+    "(never invent, omit or substitute another run). "
     "Return ONLY a JSON object. "
     "evidence_domain: {claims:[{claim_id, support:'supported'|'contradicted'|'insufficient'|"
     "'unresolved', sufficiency:'sufficient'|'insufficient'|'unresolved', supporting_refs:[anchor_id], "
@@ -461,6 +463,16 @@ def build_evidence_context(run_dir: Path | None, *, first_round_refs: set[str] |
     if run_dir is None:
         return context
     run_dir = Path(run_dir)
+    # RC13: the read-only tools require the authorized run_id in every call.
+    # The model cannot infer it from the prompt, so expose it explicitly; the
+    # tool scope still independently verifies it server-side.
+    try:
+        manifest = json.loads((run_dir / "manifest.json").read_text())
+    except (OSError, json.JSONDecodeError):
+        manifest = {}
+    context["run_id"] = (
+        manifest.get("run_id") if isinstance(manifest, dict) else None
+    ) or run_dir.name
     cited: set[str] = set(first_round_refs or ())
     claims_out = []
     if claims is not None:

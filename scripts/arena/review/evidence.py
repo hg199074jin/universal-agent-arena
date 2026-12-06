@@ -35,6 +35,11 @@ from .rule import run_rule_judge
 SUPPORT_VALUES = {"supported", "contradicted", "insufficient", "unresolved"}
 SUFFICIENCY_VALUES = {"sufficient", "insufficient", "unresolved"}
 
+# Deterministic reference checks are local O(1) lookups, not model tool
+# rounds. A realistic four-worker snapshot carries dozens of claims and
+# hundreds of refs; the budget must cover it while still being finite.
+MAX_DETERMINISTIC_REF_CHECKS = 10000
+
 
 def _load_json(path: Path) -> Any:
     try:
@@ -404,11 +409,17 @@ def _validate_ai_claims(answer: Any, required: list[str], anchors: dict[str, Any
     return {"claims": accepted, "refused": refused}
 
 
-def run_evidence_judge(run_dir: Path, *, max_tool_rounds: int = 8) -> dict[str, Any]:
+def run_evidence_judge(
+    run_dir: Path, *, max_ref_checks: int = MAX_DETERMINISTIC_REF_CHECKS
+) -> dict[str, Any]:
     """Deterministic evidence resolution (no model). Kept for CLI/legacy callers.
 
     The production Standard review calls the full chain in ``run_review``; this
     entry point remains a deterministic pre-pass and never claims intelligence.
+
+    RC13: ``max_ref_checks`` bounds local reference checks. It is deliberately
+    decoupled from ``review.max_tool_rounds``, which bounds MODEL tool rounds;
+    conflating them truncated every realistic review after 8 refs.
     """
     run_dir = Path(run_dir)
     anchors_doc = _load_json(run_dir / "evidence" / "anchors.json")
@@ -417,12 +428,14 @@ def run_evidence_judge(run_dir: Path, *, max_tool_rounds: int = 8) -> dict[str, 
     candidates, source = _frozen_eligible_candidates(run_dir)
     claims = _claims_for(candidates, anchors_doc)
 
-    rounds = 0
+    checks_done = 0
     resolved: list[str] = []
     unresolved: list[str] = []
     per_claim: list[dict] = []
     for claim in claims:
-        outcome, rounds = _resolve_claim(claim, anchors_doc, max_rounds=max_tool_rounds, rounds=rounds)
+        outcome, checks_done = _resolve_claim(
+            claim, anchors_doc, max_rounds=max_ref_checks, rounds=checks_done
+        )
         per_claim.append(outcome)
         for ref in claim["refs"]:
             anchor_id = ref.get("anchor_id")
@@ -433,7 +446,7 @@ def run_evidence_judge(run_dir: Path, *, max_tool_rounds: int = 8) -> dict[str, 
             else:
                 unresolved.append(anchor_id)
 
-    incomplete = rounds >= max_tool_rounds and any(
+    incomplete = checks_done >= max_ref_checks and any(
         claim["unresolved_refs"] for claim in per_claim
     )
     summary_path = run_dir / "evidence" / "manifest-summary.json"
@@ -453,10 +466,13 @@ def run_evidence_judge(run_dir: Path, *, max_tool_rounds: int = 8) -> dict[str, 
         "resolved": sorted(set(resolved)),
         "unresolved": sorted(set(unresolved)),
         "duplicate_payment_evidence": duplicate_evidence,
-        "tool_rounds": rounds,
+        "ref_checks": checks_done,
+        # Compatibility alias for pre-RC13 readers: this is LOCAL reference
+        # checks, not model tool rounds (those live in the evaluator metrics).
+        "tool_rounds": checks_done,
         "claims": per_claim,
         "incomplete": incomplete,
-        "reason": "review budget exceeded (max_tool_rounds)" if incomplete else None,
+        "reason": "review budget exceeded (max_ref_checks)" if incomplete else None,
     }
 
 
@@ -590,7 +606,9 @@ def run_review(
     rule_report = run_rule_judge(
         run_dir, rubric, max_judge_requests=int(effective_budgets["max_judge_requests"])
     )
-    deterministic = run_evidence_judge(run_dir, max_tool_rounds=int(effective_budgets["max_tool_rounds"]))
+    deterministic = run_evidence_judge(
+        run_dir, max_ref_checks=int(effective_budgets["max_ref_checks"])
+    )
 
     reasons: list[str] = []
     ai_claims: dict[str, dict] = {}
@@ -652,7 +670,7 @@ def run_review(
     if rule_report["incomplete"]:
         reasons.append("deterministic rule judge exceeded its request budget")
     if deterministic["incomplete"]:
-        reasons.append("deterministic evidence resolution exceeded max_tool_rounds")
+        reasons.append("deterministic evidence resolution exceeded max_ref_checks")
     if deterministic["duplicate_payment_evidence"]:
         reasons.append("deterministic duplicate-payment check rejected the evidence")
 
@@ -713,6 +731,7 @@ def run_review(
             "uncovered_claims": uncovered,
             "unsupported_citations": sorted(unsupported_citations),
             "deterministic": deterministic,
+            "ref_checks": deterministic["ref_checks"],
             "tool_rounds": deterministic["tool_rounds"],
             "incomplete": deterministic["incomplete"],
             "evaluator_source": evaluator_source,
@@ -786,6 +805,7 @@ def finalize_deep_review(run_dir: Path, deep_report: Any) -> dict[str, Any]:
         "uncovered_claims": list(ed.get("uncovered_claims") or []),
         "unsupported_citations": sorted(unsupported),
         "deterministic": deterministic,
+        "ref_checks": previous.get("ref_checks"),
         "tool_rounds": previous.get("tool_rounds"),
         "incomplete": bool(getattr(deep_report, "incomplete", True)),
         "evaluator_source": ed.get("evaluator_source") or "none",

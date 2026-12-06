@@ -25,6 +25,7 @@ V1_SHA = comparison.V1_BASELINE_SHA
 P1 = "客户在 2025-11 重复支付 5000 元"
 P2 = "凭证号 P-001 对应的付款被记录两次"
 FALSE = "供应商当期余额为零"
+FALSE2 = "该合同已经由双方签署生效"
 
 
 def _v1_available() -> bool:
@@ -67,7 +68,10 @@ class ComparisonHarness(unittest.TestCase):
                 {"point_id": "P-1", "claim": P1},
                 {"point_id": "P-2", "claim": P2},
             ],
-            "false_claims": [{"claim_id": "FC-1", "statement": FALSE}],
+            "false_claims": [
+                {"claim_id": "FC-1", "statement": FALSE},
+                {"claim_id": "FC-2", "statement": FALSE2},
+            ],
             "arms": arms or [
                 {"name": "A", "kind": "v3-direct", "strategy": "direct", "workers": ["claude"],
                  "statements": {"claude": [P1, P2]}},
@@ -75,7 +79,7 @@ class ComparisonHarness(unittest.TestCase):
                  "statements": {"claude": [P1, P2]}},
                 {"name": "C", "kind": "v3-hybrid", "strategy": "hybrid",
                  "workers": ["claude", "codex"],
-                 "statements": {"claude": [P1], "codex": [FALSE]}},
+                 "statements": {"claude": [P1], "codex": [FALSE, FALSE2]}},
             ],
             "repeats": 1,
             "synthetic": True,
@@ -121,19 +125,20 @@ class RealThreeArmTests(ComparisonHarness):
         self.assertAlmostEqual(arm_a["evaluation"]["recall"], 1.0)
 
         # The deliberately degraded hybrid arm. Its WORKER RAW layer holds one
-        # point and one false claim; the frozen scorecard then selects the
-        # worker carrying the false claim, so the FINAL delivered layer is
-        # scored separately and honestly reports TP0/FP1 — the raw and final
+        # point and two false claims; the synthetic scorecard (finding count)
+        # then deterministically selects the worker carrying the false claims,
+        # regardless of slot tie-breaking, so the FINAL delivered layer is
+        # scored separately and honestly reports TP0/FP2 — the raw and final
         # layers are never mixed.
         arm_c = report["arms"]["C-r1"]
         self.assertEqual(arm_c["evaluation"]["tp"], 0)
-        self.assertEqual(arm_c["evaluation"]["fp"], 1)
+        self.assertEqual(arm_c["evaluation"]["fp"], 2)
         self.assertEqual(arm_c["evaluation"]["fn"], 2)  # one delivered unit
         self.assertAlmostEqual(arm_c["evaluation"]["precision"], 0.0)
         self.assertAlmostEqual(arm_c["evaluation"]["recall"], 0.0)
         raw = arm_c["worker_raw_provisional"]["candidates"]
         self.assertEqual((raw["claude"]["tp"], raw["claude"]["fp"]), (1, 0))
-        self.assertEqual((raw["codex"]["tp"], raw["codex"]["fp"]), (0, 1))
+        self.assertEqual((raw["codex"]["tp"], raw["codex"]["fp"]), (0, 2))
         self.assertEqual(
             arm_c["layers"]["final_delivery"]["source"],
             "frozen_verdict_result_compat",

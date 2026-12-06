@@ -58,7 +58,8 @@
   "strategy": "race",
   "review": {
     "max_judge_requests": 16,
-    "max_tool_rounds": 8
+    "max_tool_rounds": 8,
+    "max_ref_checks": 10000
   },
   "http_api": null,
   "acceptance_fixture_dir": null,

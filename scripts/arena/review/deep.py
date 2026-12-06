@@ -650,6 +650,7 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, bas
     snapshot_sha256 = snapshot.get("snapshot_sha256")
     snapshot_claims = snapshot.get("claims") or []
     batches: dict[str, list[dict]] = {}
+    failure_reason: str | None = None
     for challenger_id in ("challenger-1", "challenger-2"):
         if not _charge_or_stop(run_dir, report, ledger, stage=f"{challenger_id} ran"):
             break
@@ -668,7 +669,8 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, bas
             ) or {}
         except Exception as exc:  # adapter failure / unusable answer: honest, never a fake challenge
             report.incomplete = True
-            report.reason = f"challenger produced no usable output: {str(exc)[:200]}"
+            failure_reason = f"challenger produced no usable output: {str(exc)[:200]}"
+            report.reason = failure_reason
             break
         batches[challenger_id] = [c for c in (outcome.get("challenges") or []) if isinstance(c, dict)]
     for dispute in report.disputes:
@@ -718,7 +720,15 @@ def _run_challengers(run_dir, report, judge_evaluator, ledger, *, positions, bas
         elif batches:
             # M4: one challenger ran, the other did not — never "generated".
             dispute["challenge_status"] = "partial"
-            dispute["challenge_reason"] = report.reason or "only one challenger produced output"
+            dispute["challenge_reason"] = failure_reason or report.reason or "only one challenger produced output"
+        else:
+            # RC13: a required challenger that failed (or never ran) must carry
+            # its REAL reason. Leaving the default "no real challenger adapter"
+            # here hid a real adapter failure behind a false cause.
+            dispute["challenge_status"] = "failed"
+            dispute["challenge_reason"] = (
+                failure_reason or report.reason or "required challenger produced no output"
+            )
     if len(batches) != 2 and not report.incomplete:
         # RC09: both challengers are required by the frozen plan.
         report.incomplete = True

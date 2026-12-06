@@ -87,7 +87,14 @@ class ArenaConfig:
     # Rule + Evidence/Domainjudge precondition before verdict freeze, R11a).
     strategy: str = "race"
     review: dict[str, Any] = field(
-        default_factory=lambda: {"max_judge_requests": 16, "max_tool_rounds": 8}
+        default_factory=lambda: {
+            "max_judge_requests": 16,
+            "max_tool_rounds": 8,
+            # Deterministic reference checks are local work, not model tool
+            # rounds. Keep a separate generous budget so a realistic snapshot
+            # (dozens of claims, hundreds of refs) is fully verified.
+            "max_ref_checks": 10000,
+        }
     )
     # BB02: Deep budgets (spec-provisional values; PoC-calibrated, frozen before runs).
     deep: dict[str, Any] = field(
@@ -215,6 +222,12 @@ class ArenaConfig:
             value = self.review.get(name)
             if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
                 raise ConfigError(f"review.{name} must be a positive integer")
+        # Optional (older frozen configs omit it); generated runs carry the
+        # default. When present it must be a positive integer.
+        if "max_ref_checks" in self.review:
+            value = self.review["max_ref_checks"]
+            if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+                raise ConfigError("review.max_ref_checks must be a positive integer")
         if self.http_api is not None:
             if not isinstance(self.http_api, dict):
                 raise ConfigError("http_api must be an object")

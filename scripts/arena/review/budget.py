@@ -39,6 +39,7 @@ class BudgetLedger:
         *,
         planned_logical_calls: int = 11,
         hard_cap: int = 12,
+        api_request_cap: int | None = None,
         wall_clock_seconds: int = 1800,
         concurrency: int = 4,
         ledger_path: Path | str | None = None,
@@ -47,8 +48,17 @@ class BudgetLedger:
     ):
         if hard_cap < planned_logical_calls:
             raise BudgetError("hard cap must be >= planned logical calls")
+        if api_request_cap is None:
+            api_request_cap = hard_cap
+        if (
+            not isinstance(api_request_cap, int)
+            or isinstance(api_request_cap, bool)
+            or api_request_cap < hard_cap
+        ):
+            raise BudgetError("api request cap must be an integer >= hard cap")
         self.planned_logical_calls = planned_logical_calls
         self.hard_cap = hard_cap
+        self.api_request_cap = api_request_cap
         self.wall_clock_seconds = wall_clock_seconds
         self.concurrency = concurrency
         self.metrics = {metric: 0 for metric in METRICS}
@@ -58,9 +68,12 @@ class BudgetLedger:
         # tracked without a cap (spec line 20: never auto-controlled).
         self.metric_caps = {
             "logical_stage_calls": hard_cap,
-            "api_requests": hard_cap,
-            # Tool continuations are separately observed (10 §2); the request
-            # cap above already bounds the actual wire traffic.
+            # RC13: every HTTP request reserves api_requests, including each
+            # tool continuation (10 §2). A real judge role may therefore add
+            # up to review.max_tool_rounds requests on top of its logical
+            # call; a cap equal to hard_cap would block every tool-using role
+            # after one round. Callers that do not run tools keep hard_cap.
+            "api_requests": api_request_cap,
             "tool_rounds": None,
             "cli_invocations": hard_cap,
             "turns": None,
@@ -129,6 +142,9 @@ class BudgetLedger:
                          and not isinstance(caps.get(metric), bool) else None)
                 for metric in METRICS
             }
+            api_cap = caps.get("api_requests")
+            if isinstance(api_cap, int) and not isinstance(api_cap, bool) and api_cap >= hard:
+                self.api_request_cap = api_cap
 
     def adopt_plan(self, plan: dict) -> None:
         """Adopt frozen caps from the authoritative stream (thread-safe)."""

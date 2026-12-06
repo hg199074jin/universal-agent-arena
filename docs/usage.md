@@ -152,7 +152,7 @@ python3 scripts/arena.py doctor --recover-run <run_id> --root . # 明确恢复 t
 - Worker 输出和输入都是不可信数据；
 - OpenCode 使用显式 `PWD`、私有 Server 和项目权限规则；
 - Agy 使用会话级 `--mode accept-edits` + `--sandbox` + 命令白名单，且工作区必须位于其已信任目录内；不修改 agy 全局配置、不使用全权限绕过；
-- Deep 评审已实现：`review_depth=Deep` 必须配 `strategy=review|debate|team|hybrid`；未配置真实 judge adapter 时 Deep 保持 INCOMPLETE，不伪造分数；`http_api` endpoint/凭据只从命名 env 读取，loopback 默认，外部 egress 需显式授权。
+- Deep 评审已实现：`review_depth=Deep` 必须配 `strategy=review|debate`；`team|hybrid + Deep` 在 preflight 明确拒绝（无可执行评审计划），请使用 Standard。未配置真实 judge adapter、或任一必需角色失败时，Deep 保持 INCOMPLETE，不伪造分数；`http_api` endpoint/凭据只从命名 env 读取，loopback 默认，外部 egress 需显式授权。
 
 ### 七页说明（2026-12，V3/V9/V10）
 

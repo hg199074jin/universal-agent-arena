@@ -24,6 +24,7 @@ def strategy_ledger(
     *,
     planned_logical_calls: int | None = None,
     hard_cap: int | None = None,
+    api_request_cap: int | None = None,
     wall_clock_seconds: int = 1800,
     concurrency: int = 4,
     ledger_path: Path | str | None = None,
@@ -43,9 +44,21 @@ def strategy_ledger(
     cap = hard_cap if hard_cap is not None else int(caps.get("hard_cap", planned + 1))
     if cap < planned:
         raise StrategyBudgetError("hard cap must be >= planned logical calls")
+    if api_request_cap is None:
+        # RC13: each logical judge call may add up to max_tool_rounds HTTP
+        # continuations, and every continuation reserves api_requests. The
+        # ceiling is derived from the frozen config, not observed usage.
+        review_cfg = getattr(config, "review", None)
+        tool_rounds = 8
+        if isinstance(review_cfg, dict):
+            value = review_cfg.get("max_tool_rounds", 8)
+            if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+                tool_rounds = value
+        api_request_cap = cap * (1 + tool_rounds)
     return BudgetLedger(
         planned_logical_calls=planned,
         hard_cap=cap,
+        api_request_cap=api_request_cap,
         wall_clock_seconds=int(caps.get("duration_seconds", wall_clock_seconds)),
         concurrency=int(caps.get("concurrency", concurrency)),
         ledger_path=ledger_path,

@@ -146,7 +146,9 @@ def build_plan(
     reached = sorted(getattr(ledger, "_reached", set()) or [])
     caps = {
         "logical_stage_calls": int(getattr(ledger, "hard_cap", 12)),
-        "api_requests": int(getattr(ledger, "hard_cap", 12)),
+        "api_requests": int(
+            getattr(ledger, "api_request_cap", None) or getattr(ledger, "hard_cap", 12)
+        ),
         "cli_invocations": int(getattr(ledger, "hard_cap", 12)),
         "tool_rounds": None,
         "turns": None,

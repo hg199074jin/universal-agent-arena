@@ -1305,10 +1305,23 @@ def run_existing(root: str | Path, run_id: str) -> None:
     # summarizes the durable events (it never charges workers again).
     from .strategy.budget import strategy_ledger
 
+    # RC13: a Deep run's FIRST frozen plan is written when a worker reserves
+    # CLI quota. Freeze it with the canonical role plan's 11/12 caps (not the
+    # looser strategy-level 12/13), so the ONE plan every later ledger adopts
+    # actually enforces the 11+1 contract. Standard strategies keep their
+    # existing strategy budgets (team/hybrid legitimately reserve more).
+    worker_role_plan = (run.manifest.get("execution_plan") or {}).get("role_plan") or {}
+    worker_planned, worker_hard = _worker_budget_caps(run, config)
     worker_ledger = strategy_ledger(
         strategy, config, ledger_path=run.run_dir / "budget-ledger.json",
         run_stream=run.run_dir / "events.jsonl",
-        plan_metadata={"run_id": run.manifest["run_id"], "strategy": strategy},
+        planned_logical_calls=worker_planned,
+        hard_cap=worker_hard,
+        plan_metadata={
+            "run_id": run.manifest["run_id"],
+            "strategy": strategy,
+            "role_plan": worker_role_plan,
+        },
     )
     spawn_tickets: dict[str, Any] = {}
     spawn_lock = threading.Lock()
@@ -1915,6 +1928,23 @@ def _budget_caps_from_role_plan(run, role_plan: dict, deep_config: dict | None =
         hard = min(hard, int(deep_config.get("hard_cap", hard)))
     hard = max(hard, planned)
     return planned, hard
+
+
+def _worker_budget_caps(run, config) -> tuple[int | None, int | None]:
+    """Caps the FIRST frozen plan must carry, or (None, None) to keep strategy.
+
+    RC13: workers reserve CLI quota before review exists, and the first
+    reservation freezes the run's ONE plan. For a Deep run that plan must
+    already be the canonical 11/12 (role plan ∩ strategy ∩ deep), otherwise
+    every later ledger adopts the looser strategy-level 12/13 and the 11+1
+    contract is not actually enforced.
+    """
+    if str(run.manifest.get("review_depth") or "Standard") != "Deep":
+        return None, None
+    role_plan = (run.manifest.get("execution_plan") or {}).get("role_plan")
+    if not isinstance(role_plan, dict) or not role_plan:
+        return None, None
+    return _budget_caps_from_role_plan(run, role_plan, getattr(config, "deep", None) or {})
 
 
 def _freeze_shared_baseline(run) -> None:

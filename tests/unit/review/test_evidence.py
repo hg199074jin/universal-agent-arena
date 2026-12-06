@@ -44,7 +44,7 @@ class EvidenceJudgeTests(unittest.TestCase):
         self.assertFalse(review_required("race"))
 
     def test_resolved_and_unresolved_partition(self):
-        report = run_evidence_judge(self.run_dir, max_tool_rounds=8)
+        report = run_evidence_judge(self.run_dir, max_ref_checks=8)
         self.assertEqual(report["resolved"], ["A1"])
         self.assertEqual(report["unresolved"], ["A9"])
         # F-R01: deterministic resolution is NOT the intelligent role.
@@ -53,9 +53,12 @@ class EvidenceJudgeTests(unittest.TestCase):
         # A legacy dict ref with no anchor_id is reported unresolved, never dropped.
         self.assertIn(None, [ref["anchor_id"] for ref in report["claims"][0]["unresolved_refs"]])
 
-    def test_tool_round_budget_is_a_hard_cap(self):
-        report = run_evidence_judge(self.run_dir, max_tool_rounds=1)
-        self.assertEqual(report["tool_rounds"], 1)
+    def test_ref_check_budget_is_a_hard_cap(self):
+        # RC13: the local reference-check budget is its own knob, not the
+        # model tool-round budget.
+        report = run_evidence_judge(self.run_dir, max_ref_checks=1)
+        self.assertEqual(report["ref_checks"], 1)
+        self.assertEqual(report["tool_rounds"], 1)  # compatibility alias
         self.assertTrue(report["incomplete"])
 
 
