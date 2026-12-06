@@ -1,5 +1,17 @@
 # Round 2 — residual-only release closure
 
+> **Historical record — superseded for final release status.** This report
+> records the Round-2 state at RC2 product `99645ac1`. The authorized
+> Round-2 continuation fixed real-path blockers RC13/RC14/RC15 and re-ran the
+> real acceptance; its final status, gates and residuals are in
+> [`round2-rc13.md`](round2-rc13.md) and
+> [`release-checklist.md`](release-checklist.md). In particular, the
+> statements below that the version remains `1.5.0`, that G11 is not passed,
+> and that no real Deep/Skill/Build ran are **no longer current**: the final
+> tree is version `3.0.0`, and Standard/Build/Deep/Skill/browser have real
+> acceptance evidence at `2ebfdd7e`/`1f77ea4`. Windows, human oracle and
+> proprietary Office rendering remain uncertified.
+
 Status: **NO_GO** — the independent reviewer found 2 P1 defects at RC1; both are
 fixed in RC2 and independently re-verified closed (0 open P0/P1, no new
 P0/P1). G11 remains not passed (real-model Document Standard incomplete;
