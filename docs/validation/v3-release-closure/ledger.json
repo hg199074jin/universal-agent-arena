@@ -2,7 +2,7 @@
   "schema_version": 1,
   "baseline_sha": "2814b8ff1a81a373bf537570727d96fa62ac6fa3",
   "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
-  "release_status": "PENDING_FINAL_REAL_ACCEPTANCE_AND_REVIEW",
+  "release_status": "GO",
   "round": 2,
   "findings": [
     {
@@ -18,7 +18,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc01_02.log",
@@ -40,7 +40,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc01_02.log",
@@ -67,7 +67,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc03.log",
@@ -89,7 +89,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc04.log",
@@ -111,7 +111,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc05.log",
@@ -134,7 +134,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc06.log",
@@ -158,7 +158,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc07.log",
@@ -181,7 +181,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc08.log",
@@ -206,7 +206,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc09.log",
@@ -229,7 +229,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc10.log",
@@ -256,7 +256,7 @@
       "source_status": "STATIC_FINDING_REQUIRES_RED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": null,
       "evidence": [
         "logs/green-rc11.log",
@@ -278,7 +278,7 @@
       "source_status": "INDEPENDENT_REVIEW_P1",
       "implementation_status": "FIXED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
       "evidence": [
         "logs/red-rc12-duplicate-anchor.log",
@@ -299,7 +299,7 @@
       "source_status": "INDEPENDENT_REVIEW_P1",
       "implementation_status": "FIXED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
       "evidence": [
         "logs/red-rc12-scoped-oracle-leak.log",
@@ -320,7 +320,7 @@
       "source_status": "REAL_SKILL_RUN_BLOCKED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
         "logs/rc15-red-withdrawn-claim.log",
@@ -342,7 +342,7 @@
       "source_status": "REAL_SKILL_RUN_BLOCKED",
       "implementation_status": "IMPLEMENTED",
       "test_status": "PASS_TARGETED",
-      "review_status": "PENDING_INDEPENDENT",
+      "review_status": "PASS_INDEPENDENT_REVIEW",
       "commit": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
         "tests/unit/review/test_release_closure_rc15.py",
@@ -456,22 +456,24 @@
         "logs/round2-rc15d-skill3-summary.json",
         "logs/round2-rc14b-browser.log",
         "artifacts/round2-rc14b-deep",
-        "round2-rc13.md"
+        "round2-rc13.md",
+        "round2-independent-review-RC15.md"
       ],
-      "reviewer": null
+      "reviewer": "independent-final-review"
     },
     {
       "id": "G12",
-      "status": "PENDING_INDEPENDENT_REVIEW",
+      "status": "PASS",
       "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
         "logs/round2-rc15d-full-suite.log",
         "logs/round2-rc15d-compileall.log",
         "logs/round2-rc15d-gates-summary.log",
         "file-review.jsonl",
-        "round2-rc13.md"
+        "round2-rc13.md",
+        "round2-independent-review-RC15.md"
       ],
-      "reviewer": null
+      "reviewer": "independent-final-review"
     }
   ],
   "environments": {
@@ -502,10 +504,22 @@
     },
     {
       "round": "2-continuation-RC15",
-      "status": "REAL_ACCEPTANCE_PASS_INDEPENDENT_REVIEW_PENDING",
+      "status": "GO_INDEPENDENT_REVIEW_PASS",
       "sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
-      "note": "RC15/RC15b deep evidence fixes; final suite 1133 OK, compileall 0, G01-G10 PASS; Standard/Build/manual Deep/browser/natural-language Skill all PASS on the final SHA; independent final review pending."
+      "note": "RC15/RC15b deep evidence fixes; final suite 1133 OK, compileall 0, G01-G10 PASS; Standard/Build/manual Deep/browser/natural-language Skill all PASS; independent final review GO 0 P0/P1."
     }
   ],
-  "final_tree_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2"
+  "final_tree_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
+  "release_evidence_head": "36c32704e8d3a57895f50567bb6d2ee18745c311",
+  "independent_review": {
+    "report": "docs/validation/v3-release-closure/round2-independent-review-RC15.md",
+    "verdict": "GO",
+    "p0": 0,
+    "p1": 0,
+    "p2": 10,
+    "full_suite": "1133 tests OK (skipped=1)",
+    "focused_gate_tests": 418,
+    "browser": "independent rerun PASS",
+    "file_review": "771 rows / 772 tracked files, 0 SHA/size mismatch"
+  }
 }

@@ -1,6 +1,8 @@
 # Round-2 continuation (RC13) — real-path blockers and final re-verification
 
-Status: **IN PROGRESS** (Round-2 continuation; not a new round).
+Status: **GO** — independent final review returned **0 P0 / 0 P1** and
+`FINAL VERDICT: GO` (2026-12-06). See §6 and
+`round2-independent-review-RC15.md`. Round-2 continuation; not a new round.
 
 Baseline for this continuation: RC2 evidence tree `080d7e3` / product
 `99645ac1990a10a42b1c4e1686dc39b0be9360e2`. Final RC13/RC14/RC15 code+test SHA:
@@ -286,5 +288,73 @@ Open after the real acceptance; none is a known P0/P1 in the final tree:
    because their `plan_hash` covers the repo path; their only host value is a
    generic OS temporary clone path. No credential or enterprise data is
    present.
-10. **Independent final review** is pending; G11/G12 remain not final until
-    that review reports 0 P0/P1.
+10. **Independent final review**: **GO, 0 P0/P1** (see §6). The ten P2
+    findings in the review report are recorded as non-blocking release
+    limitations/backlog; they do not change a delivered fact or permit an
+    unsafe action.
+
+## 6. Independent final review — GO
+
+Reviewer: a separate final-review agent with no implementation role in this
+worktree. Review snapshot HEAD `36c3270` (all post-`1f77ea4` commits are
+docs/evidence only; zero non-`docs/` paths changed), final runtime code SHA
+`1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2`. Full report:
+[`round2-independent-review-RC15.md`](round2-independent-review-RC15.md).
+
+Independently executed on the final tree:
+
+- Full suite: **1133 tests, OK (skipped=1)**, 302.9 s, exit 0. The only skip
+  is the Windows-only ACL regression.
+- Compileall: exit 0.
+- G01–G10 focused gates via the repository runner: **all PASS**, **418**
+  focused tests, exit 0.
+- Seven-page browser: independent rerun exit 0, `{"step":"PASS"}`, fresh
+  Word/PDF downloads parsed (`3c0a49c2…`, `09b6706d…`), 375 px no overflow,
+  logout 204.
+- RC2 P1s, RC13 family (19 tests), RC15 family (3 tests) and the
+  non-snapshot ghost-ref protection independently reproduced.
+- File-review: **771 rows / 772 tracked files** (only the ledger itself
+  excluded); 0 duplicate/missing/stale rows, 0 SHA-1 or size mismatches.
+- Secrets/enterprise-data scan clean; version `3.0.0`; README/usage/install/
+  backup/restore/rollback present.
+- `origin/main` divergence audited: the handoff document that claims five
+  delivery defects in the old `8513b784` branch predates this worktree; all
+  five fixes are independently confirmed in the current tree
+  (`workspaces.py` Windows DACL helper, opencode `.cmd` resolution, agy
+  `error`/`denied` classification, run-scoped integrity veto + BOM parsing,
+  `judge_packet.py`/`runner.py` UTF-8). The branch already contains
+  `origin/main`'s commits as ancestors; the release merge will be a
+  fast-forward with no runtime diff.
+
+Verdict line in the report: `FINAL VERDICT: GO`.
+
+### P2 backlog (non-blocking, recorded)
+
+1. Raw-vs-final support counts are not labeled consistently in summaries
+   (36 raw supported vs 30 delivered; 17 raw vs 16 final). No false fact is
+   delivered.
+2. The dedicated `test_release_closure_rc13.py` runs in the full suite but is
+   not in a focused G01/G05/G08 gate log.
+3. File-review metadata gaps for 21 product-runtime rows (front-end/static
+   files use suite/browser evidence; some `risk_review` fields are null).
+4. G11 final-SHA scoping: Standard/Build/manual Deep/browser ran on parent
+   `2ebfdd7e`; only Skill Deep ran on `1f77ea4`. The RC15 diff is confined to
+   Deep evidence/finalize, which the final Skill run exercises. Recorded in
+   release notes.
+5. Skill final-report wording says it did not read `manifest.json`; it did
+   read the allowed `input-manifest.json` and listed the run root (metadata
+   only) once before reveal. No identity content/mapping was read.
+6. Release actions (main merge, tag, GitHub Release, release notes) were
+   pending at review time; they are post-GO actions.
+7. `budget_ledger.tokens: 0` is an internal counter; `usage.jsonl` correctly
+   records token/cost as unknown, never 0.
+8. Withdrawal authority is not separately adjudicated; the correction
+   rationale and review log remain the human control. No suppression was
+   found in this acceptance.
+9. Residual host-path/evidence hygiene: three hash-bound Build JSONs retain a
+   generic OS temp clone path by design; documented in `SANITIZATION.md`.
+10. Status text lag (now fixed by this section and the GO ledger update).
+
+Known environment limits remain: Windows V3 **not certified**, human
+golden-set/real-model quality **not evaluated**, proprietary MS Office/WPS
+rendering **not certified**.
