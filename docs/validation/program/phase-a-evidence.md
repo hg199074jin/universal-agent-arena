@@ -1,6 +1,6 @@
 # Phase A 验收证据（T00–T33）
 
-日期：2026-12-03 · 分支 `feat/arena-v3-program` · 工作区 `/Volumes/ORICO/Projects/universal-agent-arena-v3-program`
+日期：2026-12-03 · 分支 `feat/arena-v3-program` · 工作区 `<REPO>`
 平台：macOS 26.6.2 arm64 · Python 3.15.2 · Git 2.56.1 · Node/npm 缺失（A05 无构建前端，npm 质量门不适用/未声明通过）
 
 ## 自动化套件

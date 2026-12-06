@@ -5,12 +5,12 @@ ERROR: test_release_closure_rc09 (unittest.loader._FailedTest.test_release_closu
 ----------------------------------------------------------------------
 ImportError: Failed to import test module: test_release_closure_rc09
 Traceback (most recent call last):
-  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+  File "<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
     module = __import__(module_name)
              ^^^^^^^^^^^^^^^^^^^^^^^
-  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc09.py", line 26, in <module>
+  File "<BASELINE_CHECKOUT>/tests/unit/review/test_release_closure_rc09.py", line 26, in <module>
     from arena.review.evidence import finalize_deep_review, run_review
-ImportError: cannot import name 'finalize_deep_review' from 'arena.review.evidence' (/private/tmp/arena-rc-baseline/scripts/arena/review/evidence.py)
+ImportError: cannot import name 'finalize_deep_review' from 'arena.review.evidence' (<BASELINE_CHECKOUT>/scripts/arena/review/evidence.py)
 
 
 ----------------------------------------------------------------------

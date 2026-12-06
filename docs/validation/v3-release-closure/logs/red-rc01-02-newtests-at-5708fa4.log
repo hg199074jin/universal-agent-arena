@@ -11,7 +11,7 @@ test_unsettled_intent_is_not_resent_by_the_adapter (tests.unit.runtime.test_rele
 ERROR: test_corrupt_or_missing_ledger_is_rebuilt_not_zeroed (tests.unit.runtime.test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_corrupt_or_missing_ledger_is_rebuilt_not_zeroed)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
     self.ledger = BudgetLedger(
                   ^^^^^^^^^^^^^
 TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_stream'
@@ -20,7 +20,7 @@ TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_strea
 ERROR: test_cross_process_same_operation_sends_once (tests.unit.runtime.test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_cross_process_same_operation_sends_once)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
     self.ledger = BudgetLedger(
                   ^^^^^^^^^^^^^
 TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_stream'
@@ -29,7 +29,7 @@ TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_strea
 ERROR: test_frozen_deadline_blocks_new_calls (tests.unit.runtime.test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_frozen_deadline_blocks_new_calls)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
     self.ledger = BudgetLedger(
                   ^^^^^^^^^^^^^
 TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_stream'
@@ -38,7 +38,7 @@ TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_strea
 ERROR: test_http_timeout_is_bounded_by_remaining_wall (tests.unit.runtime.test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_http_timeout_is_bounded_by_remaining_wall)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
     self.ledger = BudgetLedger(
                   ^^^^^^^^^^^^^
 TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_stream'
@@ -47,7 +47,7 @@ TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_strea
 ERROR: test_missing_usage_is_null_not_zero (tests.unit.runtime.test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_missing_usage_is_null_not_zero)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
     self.ledger = BudgetLedger(
                   ^^^^^^^^^^^^^
 TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_stream'
@@ -56,7 +56,7 @@ TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_strea
 ERROR: test_rebuilt_ledger_cannot_expand_frozen_caps (tests.unit.runtime.test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_rebuilt_ledger_cannot_expand_frozen_caps)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
     self.ledger = BudgetLedger(
                   ^^^^^^^^^^^^^
 TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_stream'
@@ -65,7 +65,7 @@ TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_strea
 ERROR: test_settled_intent_is_not_resent_either (tests.unit.runtime.test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_settled_intent_is_not_resent_either)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
     self.ledger = BudgetLedger(
                   ^^^^^^^^^^^^^
 TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_stream'
@@ -74,7 +74,7 @@ TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_strea
 ERROR: test_unsettled_intent_is_not_resent_by_the_adapter (tests.unit.runtime.test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_unsettled_intent_is_not_resent_by_the_adapter)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 76, in setUp
     self.ledger = BudgetLedger(
                   ^^^^^^^^^^^^^
 TypeError: BudgetLedger.__init__() got an unexpected keyword argument 'run_stream'

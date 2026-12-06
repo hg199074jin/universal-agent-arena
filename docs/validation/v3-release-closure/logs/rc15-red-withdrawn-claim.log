@@ -4,7 +4,7 @@ test_withdrawn_claim_is_not_required_or_sent_to_the_evaluator (tests.unit.review
 FAIL: test_withdrawn_claim_is_not_required_or_sent_to_the_evaluator (tests.unit.review.test_release_closure_rc15.WithdrawnClaimBatchTests.test_withdrawn_claim_is_not_required_or_sent_to_the_evaluator)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/tests/unit/review/test_release_closure_rc15.py", line 95, in test_withdrawn_claim_is_not_required_or_sent_to_the_evaluator
+  File "<REPO>/tests/unit/review/test_release_closure_rc15.py", line 95, in test_withdrawn_claim_is_not_required_or_sent_to_the_evaluator
     self.assertEqual(seen, ["K1"])
 AssertionError: Lists differ: ['K1', 'K2'] != ['K1']
 

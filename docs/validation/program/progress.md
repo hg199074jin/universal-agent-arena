@@ -2,7 +2,7 @@
 
 - 起始日期：2026-12-03
 - 开发基线（origin/main）：`2a441d38d054b4cfac9c5445514cae7ab7e48e9b`
-- 工作区：`/Volumes/ORICO/Projects/universal-agent-arena-v3-program`（独立 worktree）
+- 工作区：`<REPO>`（独立 worktree）
 - 分支：`feat/arena-v3-program`（单集成分支；本地 HEAD `54a2839` = Gate A PASS（复审修复完成））
 - 主工作区 `universal-agent-arena`（main, `fa0005d`）与旧 worktree `phase0-preflight` 未改动
 

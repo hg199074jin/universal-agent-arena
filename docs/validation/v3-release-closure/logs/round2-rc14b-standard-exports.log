@@ -4,17 +4,17 @@
   "state": null,
   "exports": {
     "word": {
-      "path": "/Volumes/ORICO/Data/arena-g11-r2/root/runs/20261206-031651-15ecbaf2/deliveries/exports/20261206-031651-15ecbaf2-v1.docx",
+      "path": "<ARENA_DATA>/root/runs/20261206-031651-15ecbaf2/deliveries/exports/20261206-031651-15ecbaf2-v1.docx",
       "sha256": "5fcd8f195ec9c6abe6ef4563f7df90adf75e05a229aa1d4f728bc5fc7f4e0b14",
       "bytes": 32543
     },
     "excel": {
-      "path": "/Volumes/ORICO/Data/arena-g11-r2/root/runs/20261206-031651-15ecbaf2/deliveries/exports/20261206-031651-15ecbaf2-v1.xlsx",
+      "path": "<ARENA_DATA>/root/runs/20261206-031651-15ecbaf2/deliveries/exports/20261206-031651-15ecbaf2-v1.xlsx",
       "sha256": "f1fc8718a123af6af64d461be8bdb55f5f73b5ddf6e49b934a3f98ab588b9076",
       "bytes": 37951
     },
     "pdf": {
-      "path": "/Volumes/ORICO/Data/arena-g11-r2/root/runs/20261206-031651-15ecbaf2/deliveries/exports/20261206-031651-15ecbaf2-v1.pdf",
+      "path": "<ARENA_DATA>/root/runs/20261206-031651-15ecbaf2/deliveries/exports/20261206-031651-15ecbaf2-v1.pdf",
       "sha256": "657af1fa938ff93df79781c10914d68b82f39a9a3bae013a62ceb9d5b9899f27",
       "bytes": 124741
     }

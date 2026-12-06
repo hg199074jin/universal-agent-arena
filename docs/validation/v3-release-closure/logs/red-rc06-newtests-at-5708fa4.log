@@ -4,12 +4,12 @@ ERROR: test_release_closure_rc06 (unittest.loader._FailedTest.test_release_closu
 ----------------------------------------------------------------------
 ImportError: Failed to import test module: test_release_closure_rc06
 Traceback (most recent call last):
-  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+  File "<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
     module = __import__(module_name)
              ^^^^^^^^^^^^^^^^^^^^^^^
-  File "/private/tmp/arena-rc-baseline/tests/unit/evidence/test_release_closure_rc06.py", line 18, in <module>
+  File "<BASELINE_CHECKOUT>/tests/unit/evidence/test_release_closure_rc06.py", line 18, in <module>
     from arena.evidence.formats import (
-ImportError: cannot import name '_load_xlsx_members' from 'arena.evidence.formats' (/private/tmp/arena-rc-baseline/scripts/arena/evidence/formats.py)
+ImportError: cannot import name '_load_xlsx_members' from 'arena.evidence.formats' (<BASELINE_CHECKOUT>/scripts/arena/evidence/formats.py)
 
 
 ----------------------------------------------------------------------

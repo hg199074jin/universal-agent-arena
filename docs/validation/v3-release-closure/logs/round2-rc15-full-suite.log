@@ -16,7 +16,7 @@ PERF replay 500: 0.007s
 PERF index rebuild 30 runs: 0.080s
 PERF metrics profiles/trends 2000 units: 0.027s
 S26 browser server http://127.0.0.1:58422 pid 12061
-S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261206-042931-abed8b10 v1 · READY","pdf_path":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/tmp9q594_my/browser-download/s26-browser-20261206-042931-abed8b10.pdf","pdf_sha256":"790190d70a3abffc356fbf264fbc274aa75ed672c40bac88a1b52b2a1b3cf4e8","page_errors":[]}
+S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261206-042931-abed8b10 v1 · READY","pdf_path":"<TMP>","pdf_sha256":"790190d70a3abffc356fbf264fbc274aa75ed672c40bac88a1b52b2a1b3cf4e8","page_errors":[]}
  
 ok
 test_office_packages_are_structurally_valid_and_parse_with_real_content (e2e.test_s27_office_bundle.LongOfficeBundleTests.test_office_packages_are_structurally_valid_and_parse_with_real_content) ... ok
@@ -181,27 +181,27 @@ test_tool_round_is_a_second_real_request_with_results (security.test_followup_s0
 test_truncated_body_is_refused_not_accepted (security.test_followup_s04_s06_http_protocol.HttpProtocolTests.test_truncated_body_is_refused_not_accepted) ... ok
 test_unknown_provider_is_refused (security.test_followup_s04_s06_http_protocol.HttpProtocolTests.test_unknown_provider_is_refused) ... ok
 test_external_endpoint_without_egress_authorization_is_unauthorized (security.test_http_adapter.CanaryAdapterTests.test_external_endpoint_without_egress_authorization_is_unauthorized) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 58996)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 58996)>
   for index, test in enumerate(self):
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_judge_request_reaches_endpoint_and_never_logs_secret (security.test_http_adapter.CanaryAdapterTests.test_judge_request_reaches_endpoint_and_never_logs_secret) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 58999)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 58999)>
   for index, test in enumerate(self):
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_missing_credential_env_fails_closed (security.test_http_adapter.CanaryAdapterTests.test_missing_credential_env_fails_closed) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 59002)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 59002)>
   for index, test in enumerate(self):
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_userinfo_endpoint_rejected (security.test_http_adapter.CanaryAdapterTests.test_userinfo_endpoint_rejected) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 59004)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 59004)>
   for index, test in enumerate(self):
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_worker_argv_is_refused (security.test_http_adapter.CanaryAdapterTests.test_worker_argv_is_refused) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 59006)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 59006)>
   for index, test in enumerate(self):
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_workspace_env_never_carries_canary_key (security.test_http_adapter.CanaryAdapterTests.test_workspace_env_never_carries_canary_key) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:84: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 59008)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:84: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 59008)>
   return self.run(*args, **kwds)
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_empty_scoped_metrics_does_not_leak_global_oracle_count (security.test_release_closure_rc05.ScopedWebTests.test_empty_scoped_metrics_does_not_leak_global_oracle_count) ... ok

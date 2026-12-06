@@ -7,7 +7,7 @@ test_valid_scoped_session_is_read_only_and_cannot_read_oracle (test_release_clos
 FAIL: test_empty_scoped_metrics_does_not_leak_global_oracle_count (test_release_closure_rc05.ScopedWebTests.test_empty_scoped_metrics_does_not_leak_global_oracle_count)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/tests/security/test_release_closure_rc05.py", line 129, in test_empty_scoped_metrics_does_not_leak_global_oracle_count
+  File "<REPO>/tests/security/test_release_closure_rc05.py", line 129, in test_empty_scoped_metrics_does_not_leak_global_oracle_count
     self.assertEqual(cohort["oracle_points"], 0)
 AssertionError: 3 != 0
 

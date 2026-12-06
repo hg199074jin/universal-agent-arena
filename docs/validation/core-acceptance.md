@@ -54,7 +54,7 @@
 
 ## 四、本轮修复与验收期缺陷
 
-- Agy 写权限：`accept-edits` 只允许写入其用户设置已信任目录；`/var/folders` 工作区被拒。新增 `workspace_root` 配置（`e0c3e8e`），E2E 指向 `/Volumes/ORICO/AI/arena-e2e-workspaces`，未修改 Agy 全局配置。
+- Agy 写权限：`accept-edits` 只允许写入其用户设置已信任目录；`/var/folders` 工作区被拒。新增 `workspace_root` 配置（`e0c3e8e`），E2E 指向 `<WORKSPACES>`，未修改 Agy 全局配置。
 - Build 结果路径/输出目录：解析 `snapshot/output/result.json`，Build 工作区创建 `output/`（`8c92ddc`）。
 - 独立评审两轮（`11ced92`、`1fa3391`）：输入副本哈希、包/盲映射哈希复算、包内任务与清单脱敏、接受输出裁剪、清单成员与行/节/行号定位核验、严格环境白名单、构建基线与快照/diff 一致性、约定进程组清理等。
 - Agy 白名单补充 `which/pwd/echo/true`；OpenCode 工具拒绝但完成时按恢复处理。
@@ -70,7 +70,7 @@
 5. 日志无字节上限；Schema 未限制结果体积与 `changed_files` 路径。
 6. 设计取舍：`restricted-unattended` 不提供外部 OS 隔离；这是设计允许的降级路径，强制 YOLO 仍被禁止；高风险任务应使用外部隔离环境。
 
-日常使用前提：Agy 参与时须把 `workspace_root` 指向 Agy 已信任目录（本机为 `/Users/<user>` 或 `/Volumes/ORICO/AI`）；否则 Agy 会因 `write_file` 拒绝而 BLOCKED（其余三个 CLI 不受影响）。
+日常使用前提：Agy 参与时须把 `workspace_root` 指向 Agy 已信任目录（本机为 `/Users/<user>` 或 `<EXTERNAL_DISK>/AI`）；否则 Agy 会因 `write_file` 拒绝而 BLOCKED（其余三个 CLI 不受影响）。
 
 ## 六、复现
 

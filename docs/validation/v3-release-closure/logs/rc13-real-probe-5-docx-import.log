@@ -1,5 +1,5 @@
 run: 20261206-023126-c01eb248 (Standard, f8da7ac)
 review.completed: False
-review.reason: evidence_domain evaluator unusable: ImportError: cannot import name '_document_bytes' from 'arena.evidence.docx' (/Volumes/ORICO/Projects/universal-agent-arena-v3-program/scripts/arena/evidence/docx.py)
+review.reason: evidence_domain evaluator unusable: ImportError: cannot import name '_document_bytes' from 'arena.evidence.docx' (<REPO>/scripts/arena/evidence/docx.py)
 claims_required: 6
 claims_answered: 0

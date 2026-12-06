@@ -5,7 +5,7 @@ browser acceptance and Mac real-model preflight executed; RC1 freeze recorded
 after the final Round-1 commit.
 Baseline/handoff: `8513b7844b87739e0df4bb4df9dc0e5293ff5d71`.
 Audit baseline: `5708fa4395b9923dda2a41269a2a5ed1f57a3022` (RED probes were run from
-the detached worktree `/private/tmp/arena-rc-baseline`; the product worktree is
+the detached worktree `<BASELINE_CHECKOUT>`; the product worktree is
 `feat/arena-v3-program`).
 RC1 code SHA: **`27bf2822e41c878d722a1613532741672eb003b3`** (all product, test and
 evidence changes). The file-review ledger and this record are frozen in the

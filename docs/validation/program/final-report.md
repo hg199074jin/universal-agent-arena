@@ -1,6 +1,6 @@
 # Universal Agent Arena — V1.5→V3.0 最终报告（Gate F 终局 PARTIAL）
 
-分支：`feat/arena-v3-program`（worktree /Volumes/ORICO/Projects/universal-agent-arena-v3-program）
+分支：`feat/arena-v3-program`（worktree <REPO>）
 基线链：a6ba142（Phase 0/1–5 核心）→ 2a441d3（G0/G1）→ 54a2839（Gate A）→ d3ff96c（Gate B-b）→ a5f929b（Gate C）→ c8786ca（Gate D 终局 PARTIAL）→ 78c113b（Gate F 代码面）→ a58b181（round-2 整改）→ 302c736/084fa83（round-3 整改）→ 018d9d8（M07+P2）→ **3a5e045（同步 origin/main：Windows 真机工作流五缺陷修复合入）**
 
 ## 1. 各阶段门禁结果

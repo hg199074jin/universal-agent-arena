@@ -1,6 +1,6 @@
 # A01.2 程序环境预检（Program Preflight）
 
-日期：2026-12-03 · worktree：`/Volumes/ORICO/Projects/universal-agent-arena-v3-program` · 分支 `feat/arena-v3-program` @ `a393ec9`
+日期：2026-12-03 · worktree：`<REPO>` · 分支 `feat/arena-v3-program` @ `a393ec9`
 
 ## 本机环境（实测）
 

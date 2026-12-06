@@ -3,7 +3,7 @@
 - 日期：2026-12-05
 - 仓库：`hg199074jin/universal-agent-arena`
 - 分支：`feat/arena-v3-program`（未合并 main）
-- 工作区：`/Volumes/ORICO/Projects/universal-agent-arena-v3-program`
+- 工作区：`<REPO>`
 - 外部复审基准：`b70b215eab66e50140424a7c3b83b774cfface12`（运行代码 `5b570b7`）
 - 交接包：`b78a032`（09–12 技术负责人自审与竖切片契约）
 - 旧自报 CODE PASS 已被外部复审重新打开；本台账只记录本次实际执行结果，不改写旧报告。

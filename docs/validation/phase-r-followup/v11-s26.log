@@ -1,5 +1,5 @@
 test_full_chain_recomputes_5000_and_165 (tests.e2e.test_s26_full_chain.FullChainAuditTests.test_full_chain_recomputes_5000_and_165) ... S26 browser server http://127.0.0.1:56014 pid 65589
-S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261205-102705-d9fb5de2 v1 · READY","pdf_path":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/tmphqz700ww/browser-download/s26-browser-20261205-102705-d9fb5de2.pdf","pdf_sha256":"98b64de8e8cc9292eb6539b4df0b934fc14728f0bd4363898ad61997dd6e62ab","page_errors":[]}
+S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261205-102705-d9fb5de2 v1 · READY","pdf_path":"<TMP>","pdf_sha256":"98b64de8e8cc9292eb6539b4df0b934fc14728f0bd4363898ad61997dd6e62ab","page_errors":[]}
  
 ok
 

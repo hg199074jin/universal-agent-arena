@@ -75,7 +75,7 @@ OK
 ### exit:0
 ### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/e2e -p test_s26_full_chain.py -v
 test_full_chain_recomputes_5000_and_165 (test_s26_full_chain.FullChainAuditTests.test_full_chain_recomputes_5000_and_165) ... S26 browser server http://127.0.0.1:52018 pid 79810
-S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261206-025357-dffa55a2 v1 · READY","pdf_path":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/tmpk5kbldns/browser-download/s26-browser-20261206-025357-dffa55a2.pdf","pdf_sha256":"00ba86ef416cad9a839208c0beaf5661d908f4cb595196fa97fcbb9231317517","page_errors":[]}
+S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261206-025357-dffa55a2 v1 · READY","pdf_path":"<TMP>","pdf_sha256":"00ba86ef416cad9a839208c0beaf5661d908f4cb595196fa97fcbb9231317517","page_errors":[]}
  
 ok
 

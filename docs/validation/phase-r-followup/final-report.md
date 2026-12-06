@@ -3,7 +3,7 @@
 - 日期：2026-12-05
 - 仓库：`hg199074jin/universal-agent-arena`
 - 分支：`feat/arena-v3-program`（未合并 main）
-- 工作区：`/Volumes/ORICO/Projects/universal-agent-arena-v3-program`
+- 工作区：`<REPO>`
 - 外部复审基准：`b70b215eab66e50140424a7c3b83b774cfface12`（代码 `5b570b7`）
 - 交接包：`b78a032`（09–12 自审/契约/竖切片）
 - 最终代码 SHA：`5708fa4395b9923dda2a41269a2a5ed1f57a3022`（P2 hardening 提交；报告提交只改文档）

@@ -7,8 +7,8 @@
 **RED 命令**（两个独立 Python 进程，同一 file-backed ledger，planned=1/hard_cap=1，barrier 同步后各 reserve 1）：
 
 ```
-PYTHONPATH=scripts python3 /tmp/reserve_probe.py /tmp/rt/ledger.json /tmp/rt/bar p1 &
-PYTHONPATH=scripts python3 /tmp/reserve_probe.py /tmp/rt/ledger.json /tmp/rt/bar p2 & wait
+PYTHONPATH=scripts python3 <TMP>/reserve_probe.py <TMP>/rt/ledger.json <TMP>/rt/bar p1 &
+PYTHONPATH=scripts python3 <TMP>/reserve_probe.py <TMP>/rt/ledger.json <TMP>/rt/bar p2 & wait
 ```
 
 **实际输出（RED）**：
@@ -22,7 +22,7 @@ p1: Traceback ... File "/.../arena/review/budget.py", line 130, in _record_locke
     self._persist_locked()
   File ".../arena/review/budget.py", line 96, in _persist_locked
     os.replace(tmp, self._ledger_path)
-FileNotFoundError: [Errno 2] No such file or directory: '/tmp/rt/ledger.tmp' -> '/tmp/rt/ledger.json'
+FileNotFoundError: [Errno 2] No such file or directory: '<TMP>/rt/ledger.tmp' -> '<TMP>/rt/ledger.json'
 ```
 
 **判定**：
@@ -749,7 +749,7 @@ FAIL  test_a_scoped_caller_sees_its_own_completion                AssertionError
 **真实数据探针**（v3 worktree 的 3 个真实 E2E run，无任何人工 fixture）：
 
 ```
-$ arena report export --cohort production --root . --out /tmp/...
+$ arena report export --cohort production --root . --out <TMP>/...
 {"metric_definition_version": "1.2", "tp": 0, "fp": 0, "fn": null,
  "evaluable_samples": 0, "profiles": 9, "trends": 0,
  "limitations": ["no trend bucket can be formed: …",
@@ -836,13 +836,13 @@ per-agent 成本没有任何记录，profile 只报 run 级成本状态与未知
 ```
 $ python3 scripts/arena.py compare run \
     --spec docs/validation/phase-r-followup/v7-comparison-spec.json \
-    --root /tmp/v7-comparison --v1-worktree /tmp/v7-v1
+    --root <TMP>/v7-comparison --v1-worktree <TMP>/v7-v1
 summary: {"frozen": 3, "blocked": 0, "failed": 0,
           "degradation": "C-r1 recall 0.250 is below A-r1 recall 1.000"}
 A-r1 v3-direct  tp=2 fp=0 fn=0 recall=1.0
 B-r1 v1         tp=2 fp=0 fn=0 recall=1.0     # 真实 V1 CLI, HEAD=2a441d38…
 C-r1 v3-hybrid  tp=1 fp=1 fn=3 recall=0.25    # 人为退化，如实报告
-recompute = "python3 scripts/arena.py history --cohort track --root /tmp/v7-comparison/scoring --oracle-points P-1,P-2"
+recompute = "python3 scripts/arena.py history --cohort track --root <TMP>/v7-comparison/scoring --oracle-points P-1,P-2"
 ```
 
 **过程中被真实执行打回的三处**（都不是设计假设能替代的）：

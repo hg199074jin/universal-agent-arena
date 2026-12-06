@@ -3,9 +3,9 @@ EFEEEEEEEEEEEEEFFFF
 ERROR: test_binary_and_symlink_targets_block_at_plan_time (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_binary_and_symlink_targets_block_at_plan_time)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 143, in test_binary_and_symlink_targets_block_at_plan_time
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 143, in test_binary_and_symlink_targets_block_at_plan_time
     self._plan(files=["blob.bin"], patches={"blob.bin": "text\n"})
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -14,9 +14,9 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_malicious_paths_are_blocked_before_any_write (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_malicious_paths_are_blocked_before_any_write) (path='.git/config')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
     self._plan(files=[bad], patches={bad: "X = 1\n"})
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -25,20 +25,20 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_malicious_paths_are_blocked_before_any_write (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_malicious_paths_are_blocked_before_any_write) (path='../outside.py')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
     self._plan(files=[bad], patches={bad: "X = 1\n"})
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 
 ======================================================================
-ERROR: test_malicious_paths_are_blocked_before_any_write (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_malicious_paths_are_blocked_before_any_write) (path='/tmp/absolute.py')
+ERROR: test_malicious_paths_are_blocked_before_any_write (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_malicious_paths_are_blocked_before_any_write) (path='<TMP>/absolute.py')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
     self._plan(files=[bad], patches={bad: "X = 1\n"})
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -47,9 +47,9 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_malicious_paths_are_blocked_before_any_write (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_malicious_paths_are_blocked_before_any_write) (path='C:\\windows\\evil.py')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
     self._plan(files=[bad], patches={bad: "X = 1\n"})
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -58,9 +58,9 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_malicious_paths_are_blocked_before_any_write (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_malicious_paths_are_blocked_before_any_write) (path='a\\b.py')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
     self._plan(files=[bad], patches={bad: "X = 1\n"})
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -69,9 +69,9 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_malicious_paths_are_blocked_before_any_write (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_malicious_paths_are_blocked_before_any_write) (path='.GIT/config')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
     self._plan(files=[bad], patches={bad: "X = 1\n"})
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -80,9 +80,9 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_malicious_paths_are_blocked_before_any_write (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_malicious_paths_are_blocked_before_any_write) (path='nested/../../escape.py')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
     self._plan(files=[bad], patches={bad: "X = 1\n"})
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -91,9 +91,9 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_malicious_paths_are_blocked_before_any_write (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_malicious_paths_are_blocked_before_any_write) (path='nul.txt')
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 122, in test_malicious_paths_are_blocked_before_any_write
     self._plan(files=[bad], patches={bad: "X = 1\n"})
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -102,10 +102,10 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_plan_changed_after_approval_changes_nothing (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_plan_changed_after_approval_changes_nothing)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 103, in test_plan_changed_after_approval_changes_nothing
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 103, in test_plan_changed_after_approval_changes_nothing
     plan = self._plan(files=["module.py"], patches={"module.py": "VALUE = 2\n"})
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -114,10 +114,10 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_preimage_records_old_bytes_hash_and_mode_not_new (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_preimage_records_old_bytes_hash_and_mode_not_new)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 148, in test_preimage_records_old_bytes_hash_and_mode_not_new
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 148, in test_preimage_records_old_bytes_hash_and_mode_not_new
     plan = self._plan(files=["module.py"], patches={"module.py": "VALUE = 2\n"})
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -126,10 +126,10 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_real_add_modify_delete_and_verify (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_real_add_modify_delete_and_verify)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 70, in test_real_add_modify_delete_and_verify
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 70, in test_real_add_modify_delete_and_verify
     plan = self._plan(
            ^^^^^^^^^^^
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -138,9 +138,9 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_symlinked_parent_and_target_are_blocked (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_symlinked_parent_and_target_are_blocked)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 131, in test_symlinked_parent_and_target_are_blocked
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 131, in test_symlinked_parent_and_target_are_blocked
     self._plan(files=["linkdir/secret.py"], patches={"linkdir/secret.py": "PWN = 1\n"})
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -149,10 +149,10 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 ERROR: test_tampered_patch_keeping_plan_hash_changes_nothing (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_tampered_patch_keeping_plan_hash_changes_nothing)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 91, in test_tampered_patch_keeping_plan_hash_changes_nothing
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 91, in test_tampered_patch_keeping_plan_hash_changes_nothing
     plan = self._plan(files=["module.py"], patches={"module.py": "VALUE = 2\n"})
            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 60, in _plan
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 60, in _plan
     return plan_apply(
            ^^^^^^^^^^^
 TypeError: plan_apply() got an unexpected keyword argument 'deletions'
@@ -161,7 +161,7 @@ TypeError: plan_apply() got an unexpected keyword argument 'deletions'
 FAIL: test_empty_plan_is_refused_unless_explicitly_no_changes (tests.integration.test_release_closure_rc04.Rc04BuildApplyTests.test_empty_plan_is_refused_unless_explicitly_no_changes)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 161, in test_empty_plan_is_refused_unless_explicitly_no_changes
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 161, in test_empty_plan_is_refused_unless_explicitly_no_changes
     with self.assertRaises(ApplyError) as caught:
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: ApplyError not raised
@@ -170,7 +170,7 @@ AssertionError: ApplyError not raised
 FAIL: test_non_build_run_is_refused (tests.integration.test_release_closure_rc04.Rc04CliGateTests.test_non_build_run_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 217, in test_non_build_run_is_refused
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 217, in test_non_build_run_is_refused
     self.assertEqual(result.returncode, 2)
 AssertionError: 0 != 2
 
@@ -178,7 +178,7 @@ AssertionError: 0 != 2
 FAIL: test_operator_plan_requires_content (tests.integration.test_release_closure_rc04.Rc04CliGateTests.test_operator_plan_requires_content)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 230, in test_operator_plan_requires_content
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 230, in test_operator_plan_requires_content
     self.assertIn("empty operator plan", result.stdout)
 AssertionError: 'empty operator plan' not found in ''
 
@@ -186,7 +186,7 @@ AssertionError: 'empty operator plan' not found in ''
 FAIL: test_unknown_binding_is_not_a_plan_source (tests.integration.test_release_closure_rc04.Rc04CliGateTests.test_unknown_binding_is_not_a_plan_source)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 223, in test_unknown_binding_is_not_a_plan_source
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 223, in test_unknown_binding_is_not_a_plan_source
     self.assertEqual(result.returncode, 2)
 AssertionError: 0 != 2
 
@@ -194,7 +194,7 @@ AssertionError: 0 != 2
 FAIL: test_unrevealed_build_run_is_refused (tests.integration.test_release_closure_rc04.Rc04CliGateTests.test_unrevealed_build_run_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/integration/test_release_closure_rc04.py", line 210, in test_unrevealed_build_run_is_refused
+  File "<BASELINE_CHECKOUT>/tests/integration/test_release_closure_rc04.py", line 210, in test_unrevealed_build_run_is_refused
     self.assertEqual(result.returncode, 2)
 AssertionError: 0 != 2
 

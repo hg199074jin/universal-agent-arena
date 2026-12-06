@@ -16,7 +16,7 @@ PERF replay 500: 0.006s
 PERF index rebuild 30 runs: 0.080s
 PERF metrics profiles/trends 2000 units: 0.028s
 S26 browser server http://127.0.0.1:55672 pid 10901
-S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261206-031006-cd6fd496 v1 · READY","pdf_path":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/tmpt6b09xw2/browser-download/s26-browser-20261206-031006-cd6fd496.pdf","pdf_sha256":"48cab87ec9fdf40d6b0013e9f8216969ef1529e4609a242020ed4fb6f87930cd","page_errors":[]}
+S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261206-031006-cd6fd496 v1 · READY","pdf_path":"<TMP>","pdf_sha256":"48cab87ec9fdf40d6b0013e9f8216969ef1529e4609a242020ed4fb6f87930cd","page_errors":[]}
  
 ok
 test_office_packages_are_structurally_valid_and_parse_with_real_content (tests.e2e.test_s27_office_bundle.LongOfficeBundleTests.test_office_packages_are_structurally_valid_and_parse_with_real_content) ... ok
@@ -181,27 +181,27 @@ test_tool_round_is_a_second_real_request_with_results (tests.security.test_follo
 test_truncated_body_is_refused_not_accepted (tests.security.test_followup_s04_s06_http_protocol.HttpProtocolTests.test_truncated_body_is_refused_not_accepted) ... ok
 test_unknown_provider_is_refused (tests.security.test_followup_s04_s06_http_protocol.HttpProtocolTests.test_unknown_provider_is_refused) ... ok
 test_external_endpoint_without_egress_authorization_is_unauthorized (tests.security.test_http_adapter.CanaryAdapterTests.test_external_endpoint_without_egress_authorization_is_unauthorized) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56208)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56208)>
   for index, test in enumerate(self):
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_judge_request_reaches_endpoint_and_never_logs_secret (tests.security.test_http_adapter.CanaryAdapterTests.test_judge_request_reaches_endpoint_and_never_logs_secret) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56209)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56209)>
   for index, test in enumerate(self):
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_missing_credential_env_fails_closed (tests.security.test_http_adapter.CanaryAdapterTests.test_missing_credential_env_fails_closed) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56213)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56213)>
   for index, test in enumerate(self):
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_userinfo_endpoint_rejected (tests.security.test_http_adapter.CanaryAdapterTests.test_userinfo_endpoint_rejected) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56215)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56215)>
   for index, test in enumerate(self):
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_worker_argv_is_refused (tests.security.test_http_adapter.CanaryAdapterTests.test_worker_argv_is_refused) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56217)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:107: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56217)>
   for index, test in enumerate(self):
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_workspace_env_never_carries_canary_key (tests.security.test_http_adapter.CanaryAdapterTests.test_workspace_env_never_carries_canary_key) ... ok
-/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:84: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56219)>
+<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/suite.py:84: ResourceWarning: unclosed <socket.socket fd=3, family=2, type=1, proto=0, laddr=('127.0.0.1', 56219)>
   return self.run(*args, **kwds)
 ResourceWarning: Enable tracemalloc to get the object allocation traceback
 test_empty_scoped_metrics_does_not_leak_global_oracle_count (tests.security.test_release_closure_rc05.ScopedWebTests.test_empty_scoped_metrics_does_not_leak_global_oracle_count) ... ok
@@ -902,19 +902,19 @@ test_tombstone_unknown_run_rejected (tests.unit.storage.test_poc_catalog.Catalog
 test_tombstoned_run_cannot_be_re_registered (tests.unit.storage.test_poc_catalog.CatalogTests.test_tombstoned_run_cannot_be_re_registered) ... ----------------------------------------
 Exception occurred during processing of request from ('127.0.0.1', 56993)
 Traceback (most recent call last):
-  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
+  File "<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 697, in process_request_thread
     self.finish_request(request, client_address)
-  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
+  File "<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 362, in finish_request
     self.RequestHandlerClass(request, client_address, self)
-  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
+  File "<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 766, in __init__
     self.handle()
-  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/http/server.py", line 440, in handle
+  File "<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/http/server.py", line 440, in handle
     self.handle_one_request()
-  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/http/server.py", line 428, in handle_one_request
+  File "<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/http/server.py", line 428, in handle_one_request
     method()
-  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 59, in do_POST
+  File "<REPO>/tests/unit/runtime/test_release_closure_rc01_rc02.py", line 59, in do_POST
     self.wfile.write(payload)
-  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 845, in write
+  File "<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/socketserver.py", line 845, in write
     self._sock.sendall(b)
 BrokenPipeError: [Errno 32] Broken pipe
 ----------------------------------------

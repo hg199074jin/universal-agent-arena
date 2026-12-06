@@ -3,7 +3,7 @@ PERF replay 500: 0.008s
 PERF index rebuild 30 runs: 0.106s
 PERF metrics profiles/trends 2000 units: 0.033s
 S26 browser server http://127.0.0.1:62638 pid 13151
-S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261205-135802-d2804809 v1 · READY","pdf_path":"/var/folders/cj/byj4hb2j0c1d9jydpcvtd9t40000gn/T/tmp1rr2l2zk/browser-download/s26-browser-20261205-135802-d2804809.pdf","pdf_sha256":"93549915e57e3bdc91cd7008922cfada4f99ada57ec9d05657be34bf75c90dea","page_errors":[]}
+S26 browser node exit 0  165.00 元。 · 165.00","versions":"20261205-135802-d2804809 v1 · READY","pdf_path":"<TMP>","pdf_sha256":"93549915e57e3bdc91cd7008922cfada4f99ada57ec9d05657be34bf75c90dea","page_errors":[]}
  
 ....
 ----------------------------------------------------------------------

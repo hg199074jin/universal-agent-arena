@@ -5,7 +5,7 @@
 | 证据 | 内容与出处 | 证据等级 |
 |---|---|---|
 | T00 基线复跑 | 2026-12-03，`PYTHONPATH=scripts python3 -m unittest discover -s tests -t .` → `Ran 126 tests in 36.159s / OK`（本机执行，darwin arm64） | 本轮实测 |
-| V3 worktree/分支 | `/Volumes/ORICO/Projects/universal-agent-arena-v3-program`，branch `feat/arena-v3-program` 自 `2a441d3`；`a393ec9` cherry-pick 三项 Windows 修复；主工作区 main `fa0005d` 未改动 | git 事实 |
+| V3 worktree/分支 | `<REPO>`，branch `feat/arena-v3-program` 自 `2a441d3`；`a393ec9` cherry-pick 三项 Windows 修复；主工作区 main `fa0005d` 未改动 | git 事实 |
 | 前置完整阅读 | 全周期 8 份文档、Phase A 11 份文档、V2–V3 架构规范 477 行、R01–R16 评审裁定、scripts/arena.py + scripts/arena/ 全部源码、tests/ 全部单元/集成测试、fixtures、Schema、配置样例、Skill 4 份 references、README/usage/历史验收报告 | 完成记录 |
 | B01–B09 RED 核查 | probe 8/8 RED（脚本 SHA-256 `a70f8f82988d4c0ca1cc99aafa950efc5cea2bae76f35b249271ebd2e4418c98`，HEAD `a393ec9`，exit 0，仅写隔离 temp CODEX_HOME）；G0（`magpie/group/reviewer`）静态核对+复跑请求核对：APPROVE_WITH_FIXES，8 项 RED 均真实，B04 probe 已修（读 `runtime["workers"]`）仍 8/8 RED | 本轮实测+独立审核 |
 | G0 关闭 | 10×P1+1×P2 逐条关闭：g0-closure.md、plan-task-details.md、state-machines.md、api-contract.md；gate-matrix A01.3=CLOSED | 关闭记录 |

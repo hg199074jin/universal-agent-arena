@@ -22,8 +22,8 @@ git cat-file -t 2a441d38d054b4cfac9c5445514cae7ab7e48e9b   # 期望输出 commit
 ```sh
 python3 scripts/arena.py compare run \
   --spec docs/validation/phase-r-followup/v7-comparison-spec.json \
-  --root /tmp/v7-comparison \
-  --v1-worktree /tmp/v7-v1
+  --root <TMP>/v7-comparison \
+  --v1-worktree <TMP>/v7-v1
 ```
 
 - `--root`：本次比较的工作目录（每臂 `arm-<trial>/`、评分 root `scoring/`、报告
@@ -54,7 +54,7 @@ C 臂被**人为退化**（只报 1 个 oracle 点 + 1 条已知错误主张）�
 
 ```sh
 python3 scripts/arena.py history --cohort track \
-  --root /tmp/v7-comparison/scoring \
+  --root <TMP>/v7-comparison/scoring \
   --oracle-points P-1,P-2
 ```
 
@@ -87,8 +87,8 @@ A/C 仍真实执行并评分，报告 `summary.blocked = 1`、退出码 3，`v1.
 ## 6. 清理
 
 ```sh
-git worktree remove --force /tmp/v7-v1
-rm -rf /tmp/v7-comparison
+git worktree remove --force <TMP>/v7-v1
+rm -rf <TMP>/v7-comparison
 ```
 
 测试用例在 `tearDown` 中自行移除 worktree 并 `git worktree prune`。

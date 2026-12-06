@@ -3,13 +3,13 @@ FFFFFEFFFFF
 ERROR: test_ready_is_idempotent_only_for_the_same_content (tests.unit.runtime.test_release_closure_rc03.Rc03DeliveryTests.test_ready_is_idempotent_only_for_the_same_content)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 251, in test_ready_is_idempotent_only_for_the_same_content
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 251, in test_ready_is_idempotent_only_for_the_same_content
     second = self._ready("d", 1, '{"delivery_id":"d","version":1}\n')
              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 205, in _ready
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 205, in _ready
     return mark_delivery_ready(
            ^^^^^^^^^^^^^^^^^^^^
-  File "/private/tmp/arena-rc-baseline/scripts/arena/delivery/version.py", line 389, in mark_delivery_ready
+  File "<BASELINE_CHECKOUT>/scripts/arena/delivery/version.py", line 389, in mark_delivery_ready
     raise DeliveryError(
 arena.delivery.version.DeliveryError: delivery v1 is READY, not DRAFT
 
@@ -17,7 +17,7 @@ arena.delivery.version.DeliveryError: delivery v1 is READY, not DRAFT
 FAIL: test_baseline_file_must_match_its_frozen_event (tests.unit.runtime.test_release_closure_rc03.Rc03ArtifactTests.test_baseline_file_must_match_its_frozen_event)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 171, in test_baseline_file_must_match_its_frozen_event
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 171, in test_baseline_file_must_match_its_frozen_event
     with self.assertRaises(RuntimeError):
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: RuntimeError not raised
@@ -26,7 +26,7 @@ AssertionError: RuntimeError not raised
 FAIL: test_decision_survives_a_lost_projection (tests.unit.runtime.test_release_closure_rc03.Rc03ArtifactTests.test_decision_survives_a_lost_projection)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 181, in test_decision_survives_a_lost_projection
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 181, in test_decision_survives_a_lost_projection
     self.assertEqual(len(decisions), 1)
 AssertionError: 0 != 1
 
@@ -34,7 +34,7 @@ AssertionError: 0 != 1
 FAIL: test_orphan_snapshot_without_completion_event_is_refused (tests.unit.runtime.test_release_closure_rc03.Rc03ArtifactTests.test_orphan_snapshot_without_completion_event_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 162, in test_orphan_snapshot_without_completion_event_is_refused
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 162, in test_orphan_snapshot_without_completion_event_is_refused
     with self.assertRaises(ClaimSnapshotError):
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: ClaimSnapshotError not raised
@@ -43,7 +43,7 @@ AssertionError: ClaimSnapshotError not raised
 FAIL: test_snapshot_rewritten_with_a_recomputed_hash_is_still_refused (tests.unit.runtime.test_release_closure_rc03.Rc03ArtifactTests.test_snapshot_rewritten_with_a_recomputed_hash_is_still_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 149, in test_snapshot_rewritten_with_a_recomputed_hash_is_still_refused
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 149, in test_snapshot_rewritten_with_a_recomputed_hash_is_still_refused
     with self.assertRaises(ClaimSnapshotError):
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: ClaimSnapshotError not raised
@@ -52,7 +52,7 @@ AssertionError: ClaimSnapshotError not raised
 FAIL: test_a_new_draft_does_not_supersede_the_last_ready_version (tests.unit.runtime.test_release_closure_rc03.Rc03DeliveryTests.test_a_new_draft_does_not_supersede_the_last_ready_version)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 222, in test_a_new_draft_does_not_supersede_the_last_ready_version
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 222, in test_a_new_draft_does_not_supersede_the_last_ready_version
     self.assertFalse((self.deliveries / "d-v1-superseded.json").exists())
 AssertionError: True is not false
 
@@ -60,7 +60,7 @@ AssertionError: True is not false
 FAIL: test_ready_v2_supersedes_v1_and_v1_export_is_refused (tests.unit.runtime.test_release_closure_rc03.Rc03DeliveryTests.test_ready_v2_supersedes_v1_and_v1_export_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 236, in test_ready_v2_supersedes_v1_and_v1_export_is_refused
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 236, in test_ready_v2_supersedes_v1_and_v1_export_is_refused
     self.assertEqual(
 AssertionError: 'READY' != 'SUPERSEDED'
 - READY
@@ -71,7 +71,7 @@ AssertionError: 'READY' != 'SUPERSEDED'
 FAIL: test_rewritten_record_is_refused (tests.unit.runtime.test_release_closure_rc03.Rc03DeliveryTests.test_rewritten_record_is_refused)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 267, in test_rewritten_record_is_refused
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 267, in test_rewritten_record_is_refused
     with self.assertRaises(DeliveryError):
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: DeliveryError not raised
@@ -80,7 +80,7 @@ AssertionError: DeliveryError not raised
 FAIL: test_corrupt_complete_line_is_not_truncated_as_a_torn_tail (tests.unit.runtime.test_release_closure_rc03.Rc03EventTests.test_corrupt_complete_line_is_not_truncated_as_a_torn_tail)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 76, in test_corrupt_complete_line_is_not_truncated_as_a_torn_tail
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 76, in test_corrupt_complete_line_is_not_truncated_as_a_torn_tail
     self.assertEqual(self.stream.read_bytes(), damaged,
 AssertionError: b'{"a[1131 chars]":"20261205-124358-9207a4d9","visibility":"private"}\n' != b'{"a[1131 chars]":"20261205-124358-9207a4d9","visibility":"private"}\n{"torn":' : a corrupt complete line must fail closed without truncating anything
 
@@ -88,7 +88,7 @@ AssertionError: b'{"a[1131 chars]":"20261205-124358-9207a4d9","visibility":"priv
 FAIL: test_torn_tail_recovery_is_durable_even_on_idempotent_replay (tests.unit.runtime.test_release_closure_rc03.Rc03EventTests.test_torn_tail_recovery_is_durable_even_on_idempotent_replay)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 60, in test_torn_tail_recovery_is_durable_even_on_idempotent_replay
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 60, in test_torn_tail_recovery_is_durable_even_on_idempotent_replay
     self.assertEqual(len(recovery), 1, "recovery must be durable even when the mutation replays")
 AssertionError: 0 != 1 : recovery must be durable even when the mutation replays
 
@@ -96,7 +96,7 @@ AssertionError: 0 != 1 : recovery must be durable even when the mutation replays
 FAIL: test_transition_reads_state_and_seq_in_one_transaction (tests.unit.runtime.test_release_closure_rc03.Rc03EventTests.test_transition_reads_state_and_seq_in_one_transaction)
 ----------------------------------------------------------------------
 Traceback (most recent call last):
-  File "/private/tmp/arena-rc-baseline/tests/unit/runtime/test_release_closure_rc03.py", line 99, in test_transition_reads_state_and_seq_in_one_transaction
+  File "<BASELINE_CHECKOUT>/tests/unit/runtime/test_release_closure_rc03.py", line 99, in test_transition_reads_state_and_seq_in_one_transaction
     with self.assertRaises(Exception):
          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 AssertionError: Exception not raised

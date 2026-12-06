@@ -5,10 +5,10 @@ ERROR: test_release_closure_rc07 (unittest.loader._FailedTest.test_release_closu
 ----------------------------------------------------------------------
 ImportError: Failed to import test module: test_release_closure_rc07
 Traceback (most recent call last):
-  File "/Users/sandro/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
+  File "<HOME>/.local/share/uv/python/cpython-3.12.14-macos-aarch64-none/lib/python3.12/unittest/loader.py", line 137, in loadTestsFromName
     module = __import__(module_name)
              ^^^^^^^^^^^^^^^^^^^^^^^
-  File "/private/tmp/arena-rc-baseline/tests/unit/review/test_release_closure_rc07.py", line 40, in <module>
+  File "<BASELINE_CHECKOUT>/tests/unit/review/test_release_closure_rc07.py", line 40, in <module>
     from arena.review.support import SupportError, evaluate_support, load_support, record_support
 ModuleNotFoundError: No module named 'arena.review.support'
 
