@@ -2,7 +2,7 @@
   "schema_version": 1,
   "baseline_sha": "2814b8ff1a81a373bf537570727d96fa62ac6fa3",
   "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
-  "release_status": "GO",
+  "release_status": "GO_RELEASED",
   "round": 2,
   "findings": [
     {
@@ -504,9 +504,9 @@
     },
     {
       "round": "2-continuation-RC15",
-      "status": "GO_INDEPENDENT_REVIEW_PASS",
+      "status": "GO_RELEASED",
       "sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
-      "note": "RC15/RC15b deep evidence fixes; final suite 1133 OK, compileall 0, G01-G10 PASS; Standard/Build/manual Deep/browser/natural-language Skill all PASS; independent final review GO 0 P0/P1."
+      "note": "RC15/RC15b deep evidence fixes; final suite 1133 OK, compileall 0, G01-G10 PASS; Standard/Build/manual Deep/browser/natural-language Skill all PASS; independent final review GO 0 P0/P1; tag v3.0.0 and GitHub Release published from dcbb65d."
     }
   ],
   "final_tree_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
@@ -521,5 +521,18 @@
     "focused_gate_tests": 418,
     "browser": "independent rerun PASS",
     "file_review": "771 rows / 772 tracked files, 0 SHA/size mismatch"
+  },
+  "release_commit": "dcbb65d179381519d6663cd1aab504da48bc4dd0",
+  "release": {
+    "tag": "v3.0.0",
+    "tag_object": "4e724ada9d4411e3c16e6efec9e28fa7702737f5",
+    "target_commit": "dcbb65d179381519d6663cd1aab504da48bc4dd0",
+    "main_head": "dcbb65d179381519d6663cd1aab504da48bc4dd0",
+    "runtime_code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
+    "github_release": "https://github.com/hg199074jin/universal-agent-arena/releases/tag/v3.0.0",
+    "published_at": "2026-12-06T05:57:01Z",
+    "source_archive_sha256": "c977f17ec6fa59f7b14563ba56efc34cfa2d401be33715c7bc2758fc3fb15796",
+    "local_duplicate_main_commit": "fa0005d77a8ba4d3427694c8d4f9b370743c1d0c",
+    "local_duplicate_backup_branch": "backup/local-main-fa0005d"
   }
 }

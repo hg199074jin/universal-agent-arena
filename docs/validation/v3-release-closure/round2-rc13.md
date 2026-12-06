@@ -328,6 +328,20 @@ Independently executed on the final tree:
 
 Verdict line in the report: `FINAL VERDICT: GO`.
 
+### Release identity
+
+- Stable tag: `v3.0.0` (annotated tag object `4e724ad…`, commit
+  `dcbb65d…`); `main` fast-forwarded from `origin/main` `c745f70` to
+  `dcbb65d` with no runtime diff from `1f77ea4`.
+- GitHub Release:
+  https://github.com/hg199074jin/universal-agent-arena/releases/tag/v3.0.0
+- Source tarball SHA-256:
+  `c977f17ec6fa59f7b14563ba56efc34cfa2d401be33715c7bc2758fc3fb15796`.
+- The local pre-release `main` commit `fa0005d` (same patch-id as the branch's
+  `a393ec9`) is preserved on local branch `backup/local-main-fa0005d`; it is
+  not part of the released history because its content was already applied.
+- Release notes: `RELEASE_NOTES.md`.
+
 ### P2 backlog (non-blocking, recorded)
 
 1. Raw-vs-final support counts are not labeled consistently in summaries

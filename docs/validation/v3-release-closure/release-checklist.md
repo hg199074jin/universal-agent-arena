@@ -35,10 +35,26 @@ Per-gate commands and exit codes are in `logs/round2-rc15d-*.log`,
 | Human oracle / real model quality | NOT EVALUATED | No real human golden set; synthetic oracle only; no real-model accuracy claim |
 | Proprietary MS Office rendering | NOT CERTIFIED | DOCX/XLSX/PDF are real files and parsed; vendor app rendering unverified |
 
-## Release actions (GO recorded 2026-12-06; execute in order)
+## Release actions (GO recorded 2026-12-06; executed)
 
-- [ ] final SHA frozen and re-tested after every runtime change
-- [ ] tag `v3.0.0` unique, no force push
-- [ ] merge to `main` only with 0 open P0/P1 and no conflict
-- [ ] GitHub Release with install/usage/limits/rollback and source archive SHA256
-- [ ] no run/private config/credential/enterprise data in the release package
+- [x] final SHA frozen and re-tested after every runtime change
+- [x] tag `v3.0.0` unique, no force push
+- [x] merge to `main` only with 0 open P0/P1 and no conflict
+- [x] GitHub Release with install/usage/limits/rollback and source archive SHA256
+- [x] no run/private config/credential/enterprise data in the release package
+
+Release identity:
+
+| Item | Value |
+|---|---|
+| Stable tag | `v3.0.0` (annotated tag object `4e724ad…`, commit `dcbb65d…`) |
+| `main` at release | `dcbb65d179381519d6663cd1aab504da48bc4dd0` |
+| Runtime code SHA | `1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2` |
+| GitHub Release | https://github.com/hg199074jin/universal-agent-arena/releases/tag/v3.0.0 |
+| Source tarball SHA-256 | `c977f17ec6fa59f7b14563ba56efc34cfa2d401be33715c7bc2758fc3fb15796` |
+
+The release merge was a fast-forward from `origin/main` (`c745f70`) to
+`dcbb65d`; a later duplicate local `main` commit (`fa0005d`, same patch-id as
+the branch's `a393ec9`) is preserved on local branch
+`backup/local-main-fa0005d` and is not part of the released history. No
+runtime file differs between `1f77ea4` and the release commit.
