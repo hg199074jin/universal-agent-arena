@@ -29,5 +29,13 @@ Scope and guarantees:
   suffix before this pass.
 - `file-review.jsonl` records the post-sanitization blob SHA-1 and size of
   every committed file.
+- **Hash-bound exemption:** the three Build evidence files
+  `round2-rc14b-build-{plan,approve,verify}.json` contain the frozen
+  `plan_hash` / `result_hash` over their own `repo`, `repo_realpath` and
+  `git_common_dir` fields. Redacting those fields would make the recorded
+  approval unverifiable. They are deliberately left byte-identical to the
+  run. Their only host-specific value is the OS temporary clone path
+  `/private/tmp/arena-build-apply-2ebfdd7e`, not a user home, data disk or
+  credential path. `compute_plan_hash` recomputes the stored hash exactly.
 - The independent reviewer was told that redaction happened and that the
   product code SHA is unchanged (`1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2`).
