@@ -6,8 +6,8 @@ product `99645ac1`); verdict: **PENDING FINAL REVIEW**.
 Mac-first claim only; Windows is **not certified**.
 Every row requires the exact command, exit code, authoritative artifact/event
 reference and an independent-consumer check. Test counts alone are not evidence.
-Per-gate commands and exit codes are in `logs/round2-rc14b-*.log` and
-`round2-rc13.md`.
+Per-gate commands and exit codes are in `logs/round2-rc15d-*.log`,
+`logs/round2-rc14b-*.log` and `round2-rc13.md`.
 
 | Gate | Required proof | Command / evidence | Result |
 |---|---|---|---|
