@@ -44,7 +44,10 @@ SUFFICIENT = "sufficient"
 SUPPORT_VALUES = {SUPPORTED, CONTRADICTED, INSUFFICIENT, UNRESOLVED}
 SUFFICIENCY_VALUES = {SUFFICIENT, INSUFFICIENT, UNRESOLVED}
 
-_DUPLICATE_MARKERS = ("重复支付", "重复付款", "重复付", "duplicate payment", "paid twice", "涉及重复")
+_DUPLICATE_MARKERS = (
+    "重复支付", "重复付款", "重复付", "duplicate payment", "paid twice",
+    "涉及重复", "appears twice", "recorded twice",
+)
 _EXCESS_MARKERS = ("超出", "超额", "超过", "over cap", "exceeds", "overpayment")
 _APPROVAL_MARKERS = ("未审批", "未经审批", "从未审批", "无审批", "no approval", "never approved", "not approved")
 _APPROVAL_HEDGE_MARKERS = ("不足以认定", "无法认定", "不能据此", "未见", "没有提供", "资料未见", "cannot conclude")
@@ -54,7 +57,7 @@ _CONTRACT_ID_RE = re.compile(r"(?<![A-Za-z0-9])C(\d{1,4})(?![0-9])")
 _INVOICE_RE = re.compile(r"(?<![A-Za-z0-9])INV[-_]?(\d{1,6})(?![0-9])", re.IGNORECASE)
 _DATE_RE = re.compile(r"(?<!\d)(20\d{2}-\d{2}-\d{2})(?!\d)")
 _AMOUNT_RE = re.compile(
-    r"(?<![\w.\-/])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![\w.\-/])"
+    r"(?<![\w.\-/])(\d{1,3}(?:,\d{3})+|\d+)(?:\.(\d{1,2}))?(?![\w\-/]|\.\d)"
 )
 _CAP_MARKERS = ("最高", "上限", "总额", "cap", "maximum", "合同总额", "总价")
 
@@ -176,6 +179,7 @@ def _rows(claim: dict, anchors: dict[str, Any], files: list[dict]) -> list[dict]
         # source row. Rows without a usable identity fall back to the anchor id
         # so an opaque anchor is never silently merged.
         row_id = str(row.get("__row_id") or "")
+        row["__path"] = path
         identity = (path, row_id) if path and row_id else (path, str(anchor_id or ""))
         if identity in seen:
             continue
@@ -214,6 +218,11 @@ def _check(claim_id: str, layer: str, rule: str, status: str, *, reason: str,
     return record
 
 
+def _identity(value: Any) -> str:
+    """Normalize contract/invoice identifiers: INV-002 == INV002 == inv_002."""
+    return re.sub(r"[^0-9A-Za-z]", "", str(value or "")).upper()
+
+
 def _duplicate_rule(claim: dict, anchors: dict[str, Any], files: list[dict]) -> dict | None:
     statement = str(claim.get("statement") or "")
     if not any(marker in statement.lower() for marker in _DUPLICATE_MARKERS):
@@ -227,30 +236,35 @@ def _duplicate_rule(claim: dict, anchors: dict[str, Any], files: list[dict]) -> 
     wanted_contract = f"C{contract_match.group(1)}" if contract_match else None
     wanted_invoice = f"INV{invoice_match.group(1)}" if invoice_match else None
     paid = [row for row in rows if str(row.get("status") or "").lower() not in {"refund", "refunded", "void", "cancel", "cancelled"}]
-    if wanted_contract and any(str(row.get("contract") or "") != wanted_contract for row in paid):
+    # A claim may cite context rows (other invoices/payments) alongside the
+    # duplicate pair it is about. Only cited rows that CARRY the claimed
+    # identity may decide the claim; an unrelated context row must not turn a
+    # real duplicate into a contradiction (RC14: the real Standard review's
+    # "INV-002 appears twice" cited P-001/P-004 context rows and was dropped).
+    scoped = paid
+    if wanted_contract and any(_identity(row.get("contract")) for row in paid):
+        scoped = [row for row in scoped if _identity(row.get("contract")) == _identity(wanted_contract)]
+    if wanted_invoice and any(_identity(row.get("invoice")) for row in scoped):
+        scoped = [row for row in scoped if _identity(row.get("invoice")) == _identity(wanted_invoice)]
+    if (wanted_contract or wanted_invoice) and len(scoped) < 2:
         return {
             "support_status": CONTRADICTED,
             "sufficiency_status": INSUFFICIENT,
-            "reason": f"cited rows belong to another contract than the claimed {wanted_contract}",
+            "reason": (
+                f"only {len(scoped)} paid row(s) match the claimed "
+                f"{wanted_contract or 'contract'}/{wanted_invoice or 'invoice'}; "
+                "a duplicate requires at least two"
+            ),
             "rule": "duplicate_payment",
             "refs": [],
             "decisive": True,
         }
-    if wanted_invoice and any(str(row.get("invoice") or "") != wanted_invoice for row in paid):
-        return {
-            "support_status": CONTRADICTED,
-            "sufficiency_status": INSUFFICIENT,
-            "reason": f"cited rows belong to another invoice than the claimed {wanted_invoice}",
-            "rule": "duplicate_payment",
-            "refs": [],
-            "decisive": True,
-        }
-    pairs = {(str(row.get("contract") or ""), str(row.get("invoice") or "")) for row in paid}
-    if len(paid) >= 2 and len(pairs) == 1:
+    pairs = {(_identity(row.get("contract")), _identity(row.get("invoice"))) for row in scoped}
+    if len(scoped) >= 2 and len(pairs) == 1:
         return {
             "support_status": SUPPORTED,
             "sufficiency_status": SUFFICIENT,
-            "reason": f"{len(paid)} paid rows share contract/invoice {sorted(pairs)[0]}",
+            "reason": f"{len(scoped)} paid rows share contract/invoice {sorted(pairs)[0]}",
             "rule": "duplicate_payment",
             "refs": [],
             "decisive": True,
@@ -259,7 +273,7 @@ def _duplicate_rule(claim: dict, anchors: dict[str, Any], files: list[dict]) -> 
         "support_status": CONTRADICTED,
         "sufficiency_status": INSUFFICIENT,
         "reason": (
-            f"{len(paid)} paid row(s) across {len(pairs)} contract/invoice pair(s): "
+            f"{len(scoped)} paid row(s) across {len(pairs)} contract/invoice pair(s): "
             "the cited material does not establish a duplicate payment"
         ),
         "rule": "duplicate_payment",
@@ -419,6 +433,15 @@ def _total_rule(claim: dict, anchors: dict[str, Any], files: list[dict]) -> dict
     if not any(marker in statement.lower() for marker in _TOTAL_MARKERS):
         return None
     rows = _rows(claim, anchors, files)
+    # A sum is only meaningful over ONE source. The real Standard review's
+    # ledger-vs-register claim cited both payments.csv and ledger.csv; summing
+    # the payment rows and comparing that to the ledger subtotal produced a
+    # false contradiction (RC14). Mixed-source totals are left to the
+    # independent evaluator instead of being decided by arithmetic that does
+    # not model the claim's subject.
+    row_paths = {str(row.get("__path") or "") for row in rows if row.get("__path")}
+    if len(row_paths) > 1:
+        return None
     values = [_money(row.get("amount")) for row in rows]
     values = [value for value in values if value is not None]
     amounts = _amounts(statement)
