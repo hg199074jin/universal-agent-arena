@@ -220,8 +220,26 @@ def _verify_prepared(workspace: PreparedWorkspace) -> None:
     if not workspace.prepared_hashes:
         return
     actual = _hash_prepared(workspace.cwd)
-    if actual != workspace.prepared_hashes:
-        raise IntegrityError("worker-prepared inputs changed during run")
+    # RC13-12: every PREPARED file must still exist unchanged. A worker's
+    # scratch file outside output/ (for example build/make_result.py) does not
+    # alter the frozen inputs and must not invalidate an otherwise valid
+    # result. The input tree itself stays closed: added/removed files there are
+    # still refused, so a worker cannot inject or remove source evidence.
+    for relative, expected in workspace.prepared_hashes.items():
+        if actual.get(relative) != expected:
+            raise IntegrityError(
+                f"worker prepared input changed or disappeared during run: {relative}"
+            )
+    prepared_inputs = {
+        relative for relative in workspace.prepared_hashes
+        if relative == "input" or relative.startswith("input/")
+    }
+    actual_inputs = {
+        relative for relative in actual
+        if relative == "input" or relative.startswith("input/")
+    }
+    if actual_inputs != prepared_inputs:
+        raise IntegrityError("worker added or removed an input file during run")
 
 
 def _grant_current_user(path: Path) -> None:

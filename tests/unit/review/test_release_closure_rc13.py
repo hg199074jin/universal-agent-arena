@@ -287,12 +287,19 @@ class PreparedWorkspaceTests(unittest.TestCase):
         self.content = "alpha\nbeta\n"
         self.source.write_text(self.content)
         digest = hashlib.sha256(self.source.read_bytes()).hexdigest()
+        from tests.unit.evidence.test_docx import _docx
+
+        self.docx = _docx(workspace / "input" / "doc.docx", tables=False)
+        docx_digest = hashlib.sha256(self.docx.read_bytes()).hexdigest()
         evidence = self.run.run_dir / "evidence"
         evidence.mkdir(parents=True, exist_ok=True)
         (evidence / "manifest-summary.json").write_text(json.dumps({
             "input_snapshot_id": "snap", "checks": [], "files": [{
                 "file_id": "F1", "relative_path": "input.txt", "type": "text",
                 "sha256": digest, "parse_status": "parsed",
+            }, {
+                "file_id": "F2", "relative_path": "doc.docx", "type": "docx",
+                "sha256": docx_digest, "parse_status": "parsed",
             }],
         }))
         (self.run.run_dir / "worker-runtime.json").write_text(json.dumps({
@@ -315,6 +322,18 @@ class PreparedWorkspaceTests(unittest.TestCase):
     def test_external_prepared_copy_is_resolved_by_hash(self):
         payload = self._call()
         self.assertIn("alpha", json.dumps(payload))
+
+    def test_docx_range_reads_a_real_docx_block(self):
+        # RC13-11: the docx read path imported a helper from the wrong module,
+        # so every real DOCX read_range failed with ImportError.
+        from arena.review.tools import EvidenceToolScope
+
+        scope = EvidenceToolScope.for_run(self.run.run_dir, run_id=self.run_id)
+        payload = scope.call("read_range", {
+            "run_id": self.run_id, "file_id": "F2", "locator_type": "docx",
+            "locator_payload": {"block_index": 0},
+        })
+        self.assertIn("Payment due within 30 days.", json.dumps(payload))
 
     def test_anchor_locator_round_trips_without_becoming_a_path_input(self):
         payload = self._call_with_locator({
@@ -340,6 +359,54 @@ class PreparedWorkspaceTests(unittest.TestCase):
         self.assertIn("no longer matches", str(raised.exception))
 
 
+class PreparedIntegrityTests(unittest.TestCase):
+    """Scratch outside input/ is allowed; the input tree stays closed."""
+
+    def setUp(self):
+        import hashlib
+        from arena.workspaces import PreparedWorkspace
+
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "input").mkdir()
+        (self.root / "input" / "a.txt").write_text("alpha\n")
+        (self.root / "TASK.md").write_text("# task\n")
+        prepared = {
+            relative: hashlib.sha256((self.root / relative).read_bytes()).hexdigest()
+            for relative in ("input/a.txt", "TASK.md")
+        }
+        self.workspace = PreparedWorkspace(
+            worker_id="claude", cwd=self.root, archive_dir=self.root / "archive",
+            workspace_type="Document", task_sha256="0" * 64,
+            source_root=self.root / "source", source_snapshot={},
+            prepared_hashes=prepared,
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_worker_scratch_outside_input_is_not_an_input_change(self):
+        from arena.workspaces import _verify_prepared
+
+        (self.root / "build").mkdir()
+        (self.root / "build" / "make_result.py").write_text("print('helper')\n")
+        _verify_prepared(self.workspace)  # must not raise
+
+    def test_modified_prepared_file_is_refused(self):
+        from arena.workspaces import IntegrityError, _verify_prepared
+
+        (self.root / "TASK.md").write_text("tampered\n")
+        with self.assertRaises(IntegrityError):
+            _verify_prepared(self.workspace)
+
+    def test_added_input_file_is_refused(self):
+        from arena.workspaces import IntegrityError, _verify_prepared
+
+        (self.root / "input" / "b.txt").write_text("injected\n")
+        with self.assertRaises(IntegrityError):
+            _verify_prepared(self.workspace)
+
+
 class WorkerPlanCapsTests(unittest.TestCase):
     def test_deep_workers_freeze_the_11_plus_1_plan(self):
         # RC13: workers reserve CLI quota first, freezing the run's ONE budget
@@ -362,15 +429,33 @@ class WorkerPlanCapsTests(unittest.TestCase):
 
         self.assertEqual(_worker_budget_caps(FakeRun(), cfg), (11, 12))
 
-        class StandardRun:
-            manifest = {
-                "strategy": "race",
+        from arena.review.panel import standard_role_plan
+
+        expected = {"review": (3, 4), "race": (5, 6), "direct": (1, 2)}
+        for strategy, caps in expected.items():
+            class StandardRun:
+                manifest = {}
+
+            StandardRun.manifest = {
+                "strategy": strategy,
                 "review_depth": "Standard",
                 "config": cfg.to_dict(),
-                "execution_plan": {"role_plan": {}},
+                "execution_plan": {"role_plan": standard_role_plan(strategy)},
+            }
+            self.assertEqual(
+                _worker_budget_caps(StandardRun(), cfg), caps,
+                f"{strategy} must freeze its canonical Standard plan",
+            )
+
+        class TeamRun:
+            manifest = {
+                "strategy": "team",
+                "review_depth": "Standard",
+                "config": cfg.to_dict(),
+                "execution_plan": {"role_plan": standard_role_plan("team")},
             }
 
-        self.assertEqual(_worker_budget_caps(StandardRun(), cfg), (None, None))
+        self.assertEqual(_worker_budget_caps(TeamRun(), cfg), (None, None))
 
 
 if __name__ == "__main__":

@@ -694,7 +694,8 @@ def _bounded_int(payload: dict[str, Any], key: str, low: int, high: int) -> int 
 
 
 def _docx_range(path: Path, locator: dict[str, Any]) -> tuple[str | None, dict[str, Any]]:
-    from ..evidence.docx import _document_bytes, _parse_blocks
+    from ..evidence.docx import _parse_blocks
+    from ..evidence.ingest import _document_bytes
 
     blocks = _parse_blocks(_document_bytes(path))
     section = locator.get("section")
