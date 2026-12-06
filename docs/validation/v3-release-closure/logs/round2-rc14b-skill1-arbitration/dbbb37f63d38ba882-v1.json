@@ -1,0 +1,14 @@
+{
+  "arbitration_hash": "99c9a8c32523e5daef8aab2443c31752",
+  "claim_ids": [
+    "C:F-11"
+  ],
+  "dispute_id": "dbbb37f63d38ba882",
+  "evidence_refs": [
+    "A485078d57ebb84d0"
+  ],
+  "reason": "Verified by direct probe: a read of payments.csv data row r2 returned 'out of range (data rows: 1)', and the frozen manifest confirms payments.csv has exactly 1 data row whose sole entry is P-001/2026-11-01/12000/INV-001/BT-9001 (anchor A485078d57ebb84d0). No credit note, adjustment record, or additional payment entry exists anywhere in the three-file set. The claim's second clause — that whether other payments, credits, or adjustments exist beyond this set cannot be determined — is the correct completeness limitation: absence of rows in a one-row extract is not evidence that no other payments occurred, and no control total or completeness statement is supplied by contract.md or the acceptance note. The statement is supported as written.",
+  "resolution": "accepted",
+  "snapshot_sha256": "a3e608caff16e5d9da067f31c1483087fb9008aeb4b17814956c2e4776515341",
+  "version": 1
+}

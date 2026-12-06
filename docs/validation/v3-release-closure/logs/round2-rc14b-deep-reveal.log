@@ -1,0 +1,1 @@
+{"run_id": "20261206-032606-484aa482", "mapping": {"A": "codex", "B": "agy", "C": "claude", "D": "opencode"}, "quorum": {"integration_ok": null, "partial_quorum": false, "ranking_allowed": true, "requested_count": 4, "status": "READY_FOR_JUDGE", "strategy": "debate", "valid_count": 4}, "blind_compromised": false}

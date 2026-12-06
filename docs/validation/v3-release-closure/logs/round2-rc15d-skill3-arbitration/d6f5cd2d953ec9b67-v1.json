@@ -1,0 +1,16 @@
+{
+  "arbitration_hash": "bb235f42ce279325109da81eabdd21dc",
+  "claim_ids": [
+    "B:F-05"
+  ],
+  "dispute_id": "d6f5cd2d953ec9b67",
+  "evidence_refs": [
+    "A27aacf86221ca019",
+    "A485078d57ebb84d0",
+    "Ac7333c0a22770775"
+  ],
+  "reason": "Anchor-verified on the frozen set, independently of the judges' votes: the only due-date rule in the supplied material is contract.md line 6 (A27aacf86221ca019), which verbatim states 'Payment is due within 30 days of acceptance. The acceptance date is not recorded.' — i.e., the due date is keyed exclusively to an acceptance date that the contract itself says is missing. acceptance-note.txt line 1 (Ac7333c0a22770775) confirms no signature and no acceptance date exist in the set. payments.csv data row r1 (A485078d57ebb84d0) supplies only the payment date 2026-11-01 (plus P-001 / 12000 / INV-001 / BT-9001) and no acceptance date or alternative timing rule. The frozen manifest confirms exactly 3 files were supplied, so no acceptance date exists anywhere in the material and no due date can be computed; early/on-time/overdue classification is therefore indeterminate. Both challengers raised no challenge and offered no counter-evidence.",
+  "resolution": "accepted",
+  "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+  "version": 1
+}

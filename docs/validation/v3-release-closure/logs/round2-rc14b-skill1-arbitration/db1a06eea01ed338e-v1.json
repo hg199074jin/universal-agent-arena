@@ -1,0 +1,15 @@
+{
+  "arbitration_hash": "718b4e8dd99ada3b453449f819d86459",
+  "claim_ids": [
+    "C:F-12"
+  ],
+  "dispute_id": "db1a06eea01ed338e",
+  "evidence_refs": [
+    "A485078d57ebb84d0",
+    "Ab7e89e8f67cb4ac8"
+  ],
+  "reason": "The conditional is correctly framed and its factual core is anchored. The two cited values are verified: fee USD 10,000 (Ab7e89e8f67cb4ac8, contract.md line 5) and sole recorded payment 12,000 under amount_usd (A485078d57ebb84d0, payments.csv data row r1). Arithmetic: 12,000 − 10,000 = 2,000. The frozen manifest confirms the set contains only contract.md, payments.csv, and acceptance-note.txt — no invoice INV-001, amendment, tax schedule, expense record, credit note, or second payment that would explain the 2,000. The claim asserts only a reconciliation gap and explicitly draws no inference of wrongdoing, satisfying the task's prohibition on inferring improper overpayment. The caveat that the payment may be unrelated to this contract (linkage unevidenced) is retained as a limitation, which is consistent with, not contradictory to, the conditional phrasing.",
+  "resolution": "accepted",
+  "snapshot_sha256": "a3e608caff16e5d9da067f31c1483087fb9008aeb4b17814956c2e4776515341",
+  "version": 1
+}

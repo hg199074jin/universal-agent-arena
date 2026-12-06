@@ -1,0 +1,25 @@
+evaluator: HttpJudgeEvaluator | reason: None
+claims: 26 | candidates: manifest
+Traceback (most recent call last):
+  File "/tmp/rc13_http_probe.py", line 23, in <module>
+    answer = evaluator(
+             ^^^^^^^^^^
+  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/scripts/arena/review/evaluators.py", line 644, in __call__
+    envelope = self.adapter.judge(**call_kwargs)
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/scripts/arena/adapters/http_api.py", line 374, in judge
+    responses = tool_executor(calls, responses)
+                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/scripts/arena/review/evaluators.py", line 637, in _tool_executor
+    return execute_tool_calls(
+           ^^^^^^^^^^^^^^^^^^^
+  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/scripts/arena/review/tools.py", line 763, in execute_tool_calls
+    results.append((call_id, scope.call(call.get("name"), call.get("arguments"))))
+                             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/scripts/arena/review/tools.py", line 277, in call
+    return self._read_range(
+           ^^^^^^^^^^^^^^^^^
+  File "/Volumes/ORICO/Projects/universal-agent-arena-v3-program/scripts/arena/review/tools.py", line 487, in _read_range
+    raise ToolError("row_id must look like r1")
+arena.review.tools.ToolError: row_id must look like r1
+EXIT:1

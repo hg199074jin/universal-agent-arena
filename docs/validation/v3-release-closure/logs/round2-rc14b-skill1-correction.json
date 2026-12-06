@@ -1,0 +1,26 @@
+{
+  "accepted_new_claims": [],
+  "action": "withdraw",
+  "new_candidate_hash": "a3e608caff16e5d9da067f31c1483087fb9008aeb4b17814956c2e4776515341",
+  "old_candidate_hash": "67f0a65dd2d23e14edc99337492325b08f5d7c9f8642bb210265bb0c23e9ebeb",
+  "rationale": "I re-read the frozen inputs for run 20261206-040237-79b448e4: contract.md (6 lines: title; Contract ID SYN-SKILL-001 line 3; parties line 4; 'Fee: USD 10,000.' line 5; 'Payment is due within 30 days of acceptance. The acceptance date is not recorded.' line 6), payments.csv (exactly 2 lines: header + sole data row r1 'P-001,2026-11-01,12000,INV-001,BT-9001', hash 84bd0f4a...), and acceptance-note.txt (single line recording no signature and no acceptance date). The arithmetic and the substantive statements across slots A-C are correct and verified against these anchors (12,000 - 10,000 = 2,000; 2,000/10,000 = 20%; 2,000/12,000 = 16.67%; payment = 120% of fee), so no factual correction is needed there. However, four claims carry defective evidentiary binding and must be withdrawn. (1) D:F1, D:F2, D:F3 have zero resolvable evidence_refs: every citation they list is an unbound locator ('line 5', 'row 1', 'row 2' with anchor_id null, reason 'anchor id does not resolve against the frozen dictionary'), and their limitations arrays contain raw citation-failure error text that must not reach the report. A claim whose evidence does not resolve cannot stand as a proposed fact at confidence 1.0. Their substance is fully duplicated by anchored, verified claims elsewhere (fee: A:F-001/Ab7e89e8f67cb4ac8; payment row: A:F-002/A485078d57ebb84d0; USD 2,000 / 20% difference: A:F-003, B:F-03, C:F-04; due-date indeterminacy: A:F-006, B:F-04, C:F-08; missing acceptance date/signature: A:F-005/Ac7333c0a22770775), so withdrawal loses no supported content. (2) C:F-03 (header names column amount_usd, therefore USD) has an empty evidence_refs list and its only ref is unresolvable; the header row of payments.csv has no anchor in the frozen dictionary, and no anchor outside first_round_refs exists that could re-ground it, so it cannot be repaired by revision. Its substance (USD denomination of the 12000 value) remains visible through A:F-002 and B:F-02 ('amount_usd 12000'). No new claims are proposed: the only anchor not already in first_round_refs is A187eee1b933b926f ('# Synthetic Skill Contract'), which supports no material fact beyond the document title. Note for downstream use: slot-C claims C:F-02/C:F-04/C:F-05/C:F-10/C:F-11/C:F-12 retain valid frozen row binding (row_id r1 with row_hash) and verified values, so they stand; the spreadsheet-style gloss 'cell C2' in their locator text is redundant (the CSV has no cell grid; the frozen locator is row_id r1, line 2, third column amount_usd) and should be dropped in favor of the row_id/row_hash locator when locators are quoted, per REQ-006. All withdrawn items are citation-integrity defects, not contradictions of substance.",
+  "record_hash": "3e7df2d1e9c3c742dc5a591d4e83b4ab",
+  "refused_new_claims": [],
+  "rejected_reason": null,
+  "snapshot_v1_sha256": "67f0a65dd2d23e14edc99337492325b08f5d7c9f8642bb210265bb0c23e9ebeb",
+  "snapshot_v2_sha256": "a3e608caff16e5d9da067f31c1483087fb9008aeb4b17814956c2e4776515341",
+  "unmatched_withdrawals": [],
+  "verification_refused": [],
+  "withdrawn_claim_ids": [
+    "C:F-03",
+    "D:F1",
+    "D:F2",
+    "D:F3"
+  ],
+  "withdrawn_claims": [
+    "The payment register's header names the amount column amount_usd, so the recorded amount is expressed in USD.",
+    "The contract states a fee of USD 10,000; the payment register records a payment of USD 12,000 on 2026-11-01.",
+    "The recorded payment amount exceeds the stated contract fee by USD 2,000, or 20% of the contract fee.",
+    "The contract provides for payment within 30 days of acceptance, but neither the due date nor payment timeliness can be determined."
+  ]
+}

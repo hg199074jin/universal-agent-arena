@@ -1,0 +1,17 @@
+{
+  "candidate-A/result.json": "0c2bf9494aa8063bf08d0f7155421ceb9899f2242f5adc0feaf9061d08061e6c",
+  "candidate-A/result.md": "eb40d24a289f39f5bd3ba8a167664a52aea9dea5a5a5bfd66c201adf4950f1d6",
+  "candidate-A/verification.json": "3d540635aa6ed200fd42a789dabbf464b7918a4585205a435532fdb244a73807",
+  "candidate-B/result.json": "ba75f9efe99daaed95af504192297eafb5227510e5bfcafaa0b1408e9f03e992",
+  "candidate-B/result.md": "9a1a546856b3a645bc640a288aecce38a5d0a2d81f6a79f94527ac3efd62ee62",
+  "candidate-B/verification.json": "3d540635aa6ed200fd42a789dabbf464b7918a4585205a435532fdb244a73807",
+  "candidate-C/result.json": "328583c9a8b8fcea8201a886d83853f980fbb860f494ee11ab70d42714186f37",
+  "candidate-C/result.md": "1b5de55b27aa58d8e46094a27a4a8cb8796897064762c441ca3857c261a2da33",
+  "candidate-C/verification.json": "3d540635aa6ed200fd42a789dabbf464b7918a4585205a435532fdb244a73807",
+  "candidate-D/result.json": "c5841868cb31bd3d14caa2920a9f57d820e12be1b9a3257030ac23a4e247d751",
+  "candidate-D/result.md": "8ea7ebc88b699da8ade8eeac8e2d6c26448b5901c9e6f8d225f934eb03d53746",
+  "candidate-D/verification.json": "3d540635aa6ed200fd42a789dabbf464b7918a4585205a435532fdb244a73807",
+  "index.md": "1febd4b965d7083e3dba0fe78df642188e57becf9517c84bc7d7e1261daefe7f",
+  "input-manifest.json": "2e41f5a75b03d0b86f56432808f63c9444951784c22afa06c1df9bdde20e9102",
+  "task.md": "519be6cb4e46ea63aedd5b7b2c6e899f1181a39b3b7378ff9b6fb112af4fdfe6"
+}

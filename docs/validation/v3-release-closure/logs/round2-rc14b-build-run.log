@@ -1,0 +1,2 @@
+{"run_id": "20261206-031822-0d60086b", "status": {"schema_version": "1.0", "run_id": "20261206-031822-0d60086b", "race_type": "Mission", "workspace_type": "Build", "review_depth": "Standard", "state": "RUNNING", "run_state": "RUNNING", "blind_state": "SEALED", "heartbeat": 0, "workers": {"A": {"status": "PENDING", "eligible": null, "updated_at": "2026-12-06T03:18:22.510101+00:00"}}, "judge_packet_ready": false, "quorum": null, "blind_compromised": false, "updated_at": "2026-12-06T03:18:22.674072+00:00", "authoritative_state": "RUNNING", "version": 8}}
+EXIT:0

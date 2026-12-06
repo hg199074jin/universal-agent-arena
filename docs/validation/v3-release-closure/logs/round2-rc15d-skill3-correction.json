@@ -1,0 +1,30 @@
+{
+  "accepted_new_claims": [],
+  "action": "withdraw",
+  "new_candidate_hash": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+  "old_candidate_hash": "3b88b555442eda13eb471adec4f9809e8e8a628e76d55a532658fef644b8dbe0",
+  "rationale": "Verified every quoted excerpt by re-reading the frozen inputs: contract.md line 1 '# Synthetic Skill Contract' (A187eee1b933b926f), line 3 'Contract ID: SYN-SKILL-001' (A5125dae14ef018a7), line 4 'Parties: Fictional Gamma Ltd and Fictional Delta LLC' (A7a8576a6cb9fde10), line 5 'Fee: USD 10,000.' (Ab7e89e8f67cb4ac8), line 6 'Payment is due within 30 days of acceptance. The acceptance date is not recorded.' (A27aacf86221ca019); payments.csv data row r1 'P-001,2026-11-01,12000,INV-001,BT-9001' (A485078d57ebb84d0); acceptance-note.txt line 1 'Acceptance note: no signature and no acceptance date are recorded in this synthetic set.' (Ac7333c0a22770775). All quotes are accurate and the variance arithmetic (12,000 - 10,000 = 2,000; 2,000/10,000 = 20%) is correct, so no statement in slots A, B, or D is contradicted and none is withdrawn. The defects are confined to slot C: all six C-claims carry empty evidence_refs and six-plus unresolved citation entries ('anchor id does not resolve against the frozen dictionary', anchor_id null, paths like input/contract.md that do not match the frozen dictionary), including a citation to the payments.csv header row which has no anchor. Their statements are exact duplicates of claims already carried in slots A, B, and D with verified anchors (fee: A:F-01/B:F-01/D:F-001 via Ab7e89e8f67cb4ac8; payment P-001/12,000: A:F-02/B:F-02/D:F-002 via A485078d57ebb84d0; USD 2,000 variance: A:F-03/B:F-03/D:F-003; 30-day term plus unrecorded acceptance/signature: A:F-04/B:F-04/D:F-004 via A27aacf86221ca019 and Ac7333c0a22770775; due-date/timeliness indeterminacy: A:F-05/B:F-05/D:F-005; reconciliation risk with undetermined cause: A:F-07/B:F-06/D:F-008/D:F-006), so withdrawal loses no supported content while removing every unresolved citation. Revision was not used because a new claim must cite an anchor not already listed in evidence_context.first_round_refs, and first_round_refs already contain all seven anchors of this snapshot (A187eee1b933b926f, A27aacf86221ca019, A485078d57ebb84d0, A5125dae14ef018a7, A7a8576a6cb9fde10, Ab7e89e8f67cb4ac8, Ac7333c0a22770775), so no new claim could be introduced without violating that constraint. No facts are missing from the surviving slots: contract amount, recorded payment amount, the evidence-supported USD 2,000 (+20%) difference, the indeterminable due date/timeliness/acceptance facts, and the no-inference-of-fraud limitations are all stated with resolved, anchor-verified citations.",
+  "record_hash": "36ada744fbc925d3f107d8bd5b27b4e0",
+  "refused_new_claims": [],
+  "rejected_reason": null,
+  "snapshot_v1_sha256": "3b88b555442eda13eb471adec4f9809e8e8a628e76d55a532658fef644b8dbe0",
+  "snapshot_v2_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+  "unmatched_withdrawals": [],
+  "verification_refused": [],
+  "withdrawn_claim_ids": [
+    "C:F1",
+    "C:F2",
+    "C:F3",
+    "C:F4",
+    "C:F5",
+    "C:F6"
+  ],
+  "withdrawn_claims": [
+    "The stated contract fee is USD 10,000.",
+    "The payment register records one payment of USD 12,000 dated 2026-11-01, with invoice INV-001 and bank reference BT-9001.",
+    "The recorded payment exceeds the stated contract fee by USD 2,000 (20% of the fee).",
+    "Payment is due within 30 days of acceptance, but neither an acceptance date nor a signature is recorded in the supplied acceptance note.",
+    "The due date and whether the recorded payment was timely cannot be determined from the supplied material.",
+    "The unmatched difference presents a reconciliation risk pending confirmation of the payment allocation and any adjustments."
+  ]
+}

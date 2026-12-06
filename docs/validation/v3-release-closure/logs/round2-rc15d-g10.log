@@ -1,0 +1,43 @@
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/benchmark -p test_release_closure_rc11.py -v
+test_a_failed_copy_publishes_nothing (test_release_closure_rc11.BackupAuthorityTests.test_a_failed_copy_publishes_nothing) ... ok
+test_active_writer_refuses_the_snapshot (test_release_closure_rc11.BackupAuthorityTests.test_active_writer_refuses_the_snapshot) ... ok
+test_an_existing_backup_is_never_overwritten (test_release_closure_rc11.BackupAuthorityTests.test_an_existing_backup_is_never_overwritten) ... ok
+test_backup_contains_every_authority_stream_and_comparison (test_release_closure_rc11.BackupAuthorityTests.test_backup_contains_every_authority_stream_and_comparison) ... ok
+test_fresh_root_restores_mappings_evaluations_and_identical_metrics (test_release_closure_rc11.RestoreSafetyTests.test_fresh_root_restores_mappings_evaluations_and_identical_metrics) ... ok
+test_repeated_restore_is_stable (test_release_closure_rc11.RestoreSafetyTests.test_repeated_restore_is_stable) ... ok
+test_restore_refuses_a_missing_authority_stream (test_release_closure_rc11.RestoreSafetyTests.test_restore_refuses_a_missing_authority_stream) ... ok
+test_restore_refuses_a_tampered_size_even_with_the_same_hash (test_release_closure_rc11.RestoreSafetyTests.test_restore_refuses_a_tampered_size_even_with_the_same_hash) ... ok
+test_restore_refuses_an_unlisted_backup_file (test_release_closure_rc11.RestoreSafetyTests.test_restore_refuses_an_unlisted_backup_file) ... ok
+test_restore_refuses_to_discard_a_new_artifact (test_release_closure_rc11.RestoreSafetyTests.test_restore_refuses_to_discard_a_new_artifact) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.694s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/benchmark -p test_backup.py -v
+test_backup_dir_overlap_refused (test_backup.BackupTests.test_backup_dir_overlap_refused) ... ok
+test_backup_restore_roundtrip (test_backup.BackupTests.test_backup_restore_roundtrip) ... ok
+test_export_excludes_tombstoned_case (test_backup.BackupTests.test_export_excludes_tombstoned_case) ... ok
+test_export_masks_human_reviewer (test_backup.BackupTests.test_export_masks_human_reviewer) ... ok
+test_export_report_is_sanitized (test_backup.BackupTests.test_export_report_is_sanitized) ... ok
+test_restore_refuses_any_post_backup_divergence (test_backup.BackupTests.test_restore_refuses_any_post_backup_divergence) ... ok
+test_tampered_backup_refuses_restore (test_backup.BackupTests.test_tampered_backup_refuses_restore) ... ok
+test_restore_does_not_resurrect_later_tombstone (test_backup.Round3RedTests.test_restore_does_not_resurrect_later_tombstone) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.343s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/e2e -p test_install_rollback.py -v
+test_fresh_install_doctor_is_read_only_and_home_untouched (test_install_rollback.InstallRollbackTests.test_fresh_install_doctor_is_read_only_and_home_untouched) ... ok
+test_legacy_v1_run_is_read_only_and_not_scheduled (test_install_rollback.InstallRollbackTests.test_legacy_v1_run_is_read_only_and_not_scheduled) ... ok
+test_versioned_install_upgrade_rollback_preserves_logs (test_install_rollback.InstallRollbackTests.test_versioned_install_upgrade_rollback_preserves_logs)
+GA-002/T32: two identifiable code versions, real upgrade + rollback. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.331s
+
+OK
+### exit:0

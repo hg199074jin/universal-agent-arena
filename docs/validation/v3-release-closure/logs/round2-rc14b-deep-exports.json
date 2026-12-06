@@ -1,0 +1,25 @@
+{
+  "delivery_id": "20261206-032606-484aa482",
+  "version": 1,
+  "state": null,
+  "exports": {
+    "word": {
+      "path": "<ARENA_ROOT>/runs/20261206-032606-484aa482/deliveries/exports/20261206-032606-484aa482-v1.docx",
+      "sha256": "f8412e14717b693dabef04b63ea007f2ad803bf6083a5e3b298f68b8d905dea2",
+      "bytes": 63105
+    },
+    "excel": {
+      "path": "<ARENA_ROOT>/runs/20261206-032606-484aa482/deliveries/exports/20261206-032606-484aa482-v1.xlsx",
+      "sha256": "646ea98c6b06f9270a147c910cccb78ad34c34ace6625e7e2ac2d8c9c8fee084",
+      "bytes": 72587
+    },
+    "pdf": {
+      "path": "<ARENA_ROOT>/runs/20261206-032606-484aa482/deliveries/exports/20261206-032606-484aa482-v1.pdf",
+      "sha256": "4785aacfac3e0e6c7e39f73f78cb97dd5739078b7cfce6e62dc4bfe0bbbc577f",
+      "bytes": 247151
+    }
+  }
+}
+word: 60430 chars, hits=['130,000', 'INV-002', '120,000', '30,000', 'P-003', 'BT-003']
+excel: 56685 chars, hits=['130,000', 'INV-002', '120,000', '30,000', 'P-003', 'BT-003']
+pdf: 57044 chars, hits=['130,000', 'INV-002', '120,000', '30,000', 'P-003', 'BT-003']

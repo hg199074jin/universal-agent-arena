@@ -1,0 +1,200 @@
+{
+  "schema_note": "Host judge scorecard for run 20261206-042522-6c83a509. NOT FROZEN: arena.py freeze is refused for this run (review/report.json completed=false, incomplete=true). This file is an unfrozen assessment kept outside the run's frozen artifacts.",
+  "frozen": false,
+  "status": "unfrozen_host_assessment",
+  "run_id": "20261206-042522-6c83a509",
+  "race_type": "Mission",
+  "workspace_type": "Document",
+  "review_depth": "Deep",
+  "strategy": "debate",
+  "blind_state": "SEALED",
+  "revealed": false,
+  "quorum": {
+    "status": "READY_FOR_JUDGE",
+    "requested_count": 4,
+    "valid_count": 4,
+    "partial_quorum": false,
+    "ranking_allowed": true
+  },
+  "rubric": {
+    "id": "arena.default",
+    "version": "1.0",
+    "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+    "dimensions": {
+      "evidence_sufficiency_and_traceability": 30,
+      "factual_and_professional_accuracy": 25,
+      "issue_coverage": 20,
+      "applicable_rules_and_boundary_awareness": 15,
+      "clarity_and_actionable_recommendations": 10
+    }
+  },
+  "winner_slot": "B",
+  "ranking": [
+    {
+      "slot": "B",
+      "rank": 1,
+      "weighted_total": 97,
+      "scores": {
+        "evidence_sufficiency_and_traceability": 28,
+        "factual_and_professional_accuracy": 25,
+        "issue_coverage": 19,
+        "applicable_rules_and_boundary_awareness": 15,
+        "clarity_and_actionable_recommendations": 10
+      },
+      "findings_total": 8,
+      "findings_verified": 8,
+      "findings_rejected": 0,
+      "findings_unresolved": 0,
+      "deductions": [
+        "one of 19 evidence refs (payments.csv header row) carries no anchor_id, which made claim B:F-002 unresolvable in the Deep deterministic layer and blocked this run's freeze"
+      ],
+      "unique_findings": [
+        "register contains exactly one data row, stated as a positive fact",
+        "'Fee' is not defined as the total amount payable",
+        "no currency-code column; USD inferred from the amount_usd column name",
+        "date field semantics (payment/value/entry date) undefined",
+        "contract itself is undated",
+        "payer/payee roles unstated",
+        "recommends adding a contract_id field to the payment register"
+      ]
+    },
+    {
+      "slot": "A",
+      "rank": 2,
+      "weighted_total": 94,
+      "scores": {
+        "evidence_sufficiency_and_traceability": 29,
+        "factual_and_professional_accuracy": 24,
+        "issue_coverage": 18,
+        "applicable_rules_and_boundary_awareness": 14,
+        "clarity_and_actionable_recommendations": 9
+      },
+      "findings_total": 5,
+      "findings_verified": 5,
+      "findings_rejected": 0,
+      "findings_unresolved": 0,
+      "deductions": [
+        "column mapping amount_usd -> cell C2 asserted without citing the CSV header row",
+        "'Fee vs total payable' and currency-column nuances absent",
+        "F-04 uses the phrase 'excess payment' inside a conditional inference (intent disclaimed)",
+        "fewer unresolved questions and recommendations than slot B"
+      ],
+      "unique_findings": [
+        "cell-level locators (cell C2, cell B2)",
+        "all 14 evidence refs carry both anchor_id and input_snapshot_id",
+        "explicitly conditional inference finding with unverified premises listed"
+      ]
+    },
+    {
+      "slot": "C",
+      "rank": 3,
+      "weighted_total": 90,
+      "scores": {
+        "evidence_sufficiency_and_traceability": 28,
+        "factual_and_professional_accuracy": 23,
+        "issue_coverage": 17,
+        "applicable_rules_and_boundary_awareness": 14,
+        "clarity_and_actionable_recommendations": 8
+      },
+      "findings_total": 5,
+      "findings_verified": 5,
+      "findings_rejected": 0,
+      "findings_unresolved": 0,
+      "deductions": [
+        "omits 'Fee vs total payable', currency-column, undated-contract and payer/payee nuances",
+        "files 'due date cannot be computed' as kind=inference rather than fact",
+        "self-reported tests block uses placeholder pseudo-commands (not reproducible evidence)"
+      ],
+      "unique_findings": [
+        "discloses that anchors carry verification='unverified' and that it cross-checked them (both claims verified true by the host)",
+        "cites the frozen ingest manifest's clean parse status as counter-evidence (verified true)"
+      ]
+    },
+    {
+      "slot": "D",
+      "rank": 4,
+      "weighted_total": 79,
+      "scores": {
+        "evidence_sufficiency_and_traceability": 22,
+        "factual_and_professional_accuracy": 22,
+        "issue_coverage": 15,
+        "applicable_rules_and_boundary_awareness": 12,
+        "clarity_and_actionable_recommendations": 8
+      },
+      "findings_total": 4,
+      "findings_verified": 4,
+      "findings_rejected": 0,
+      "findings_unresolved": 0,
+      "deductions": [
+        "no evidence ref carries anchor_id or input_snapshot_id; all four claims were unresolved in the Deep deterministic layer and were withdrawn by the correction stage, so slot D contributes no claim to the reviewed snapshot",
+        "arithmetic difference filed as kind=inference rather than fact",
+        "no separate risk finding and no explicit fraud/embezzlement/revenue-misstatement disclaimer",
+        "no 'Fee vs total payable', currency-column, undated-contract or payer/payee nuances"
+      ],
+      "unique_findings": []
+    }
+  ],
+  "verification": {
+    "deterministic_findings_checked": 22,
+    "deterministic_evidence_refs_checked": 48,
+    "verified": 22,
+    "rejected": 0,
+    "unresolved": 0,
+    "schema_validation": "all four result.json validate against schemas/worker-result.schema.json (Draft 2020-12), 0 errors each",
+    "post_run_acceptance": "NOT_VERIFIED for all four slots (acceptance_argv_not_configured in the frozen config)"
+  },
+  "proven_findings": [
+    "contract fee USD 10,000 — contract.md line 5, 'Fee: USD 10,000.'",
+    "recorded payment 12000 — payments.csv line 2 (single data row), amount_usd = cell C2, 'P-001,2026-11-01,12000,INV-001,BT-9001'",
+    "evidence-supported difference USD 2,000 above the contract fee (12,000 - 10,000 = 2,000; 20% of the fee, derived)",
+    "payment-term trigger unrecorded — contract.md line 6 and acceptance-note.txt line 1"
+  ],
+  "undeterminable": [
+    "due date (30-day term runs from an acceptance date that no supplied file records)",
+    "timeliness / overdue status",
+    "payment-to-contract linkage (no contract-id field in the register; no invoice id in the contract)",
+    "register completeness beyond the single supplied row",
+    "invoice INV-001 amount and bank reference BT-9001 settlement"
+  ],
+  "rejected_claims": [],
+  "boundary": "no candidate asserted fraud, embezzlement, intentional overpayment, overdue status, delivery completion, or revenue misstatement; no invented locator, row, cell, or excerpt was found",
+  "deep_chain": {
+    "deep_completed": true,
+    "report_completed": false,
+    "report_incomplete": true,
+    "report_reason": "claims marked supported contradict deterministic evidence: B:F-002",
+    "unsupported_citations": ["B:F-002"],
+    "claims_required": 19,
+    "claims_answered": 19,
+    "uncovered_claims": [],
+    "ref_checks": 48,
+    "tool_rounds": 48,
+    "disputes_arbitrated": 5,
+    "disputes_accepted": 5,
+    "challenger_challenges_raised": 0,
+    "withdrawn_claim_ids": ["D:F1", "D:F2", "D:F3", "D:F4"],
+    "new_claim_ids": ["review:NEW-1"],
+    "baseline_content_status": "complete",
+    "baseline_verified_fact_count": 0,
+    "baseline_coverage_limitations": ["contract-named files were supplied but no contract amount could be read"],
+    "logical_stage_calls": 9,
+    "planned_logical_calls": 11,
+    "hard_cap": 12
+  },
+  "freeze": {
+    "attempted": true,
+    "result": "refused",
+    "observed_error": "REVIEW_INCOMPLETE: review strategy requires completed Rule+Evidence review before freeze",
+    "note": "the manifest-level review.completed gate fires before the report.json re-read; no judge/verdict.md, judge/scorecard.json or judge/freeze.json was written, and run state stayed JUDGING with blind_state SEALED",
+    "consequence": "no verdict freeze, no reveal, identities remain sealed"
+  },
+  "degradation": [
+    "verdict not frozen; ranking is a host assessment without run authority",
+    "no independent post-run acceptance verification (acceptance_argv_not_configured)",
+    "Deep adversarial stage produced zero challenges",
+    "Deep input-only baseline failed to read the contract amount while declaring content_status=complete",
+    "slot D excluded from the reviewed claim set",
+    "candidate-authored output/report.md unverifiable from the packet",
+    "token/cost usage unknown by the run's own record (not recorded as 0)"
+  ]
+}

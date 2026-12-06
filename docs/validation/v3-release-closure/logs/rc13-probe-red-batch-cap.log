@@ -1,0 +1,4 @@
+PROBE1 deterministic.tool_rounds = 8 of 26 claims
+PROBE1 deterministic.incomplete = True | claimed refs = 26
+PROBE1 review.reason = no Evidence/Domain evaluator is configured (http_api judge adapter missing) - review incomplete, scores are never fabricated; deterministic evidence resolution exceeded max_tool_rounds
+PROBE2 nine-call batch -> ToolError: at most 8 tool calls are allowed per round

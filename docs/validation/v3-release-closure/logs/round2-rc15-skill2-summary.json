@@ -1,0 +1,45 @@
+{
+  "run_id": "20261206-042522-6c83a509",
+  "root": "skill-root2",
+  "strategy": "debate",
+  "review_depth": "Deep",
+  "plan": {
+    "pack_hash": null,
+    "pack_ref": null,
+    "plan_hash": "b43cdf4713bbec2b2666f0c51fa51b15f2397b9e85f49263993c015c38f769ef",
+    "policy_hash": "f346740cb69586249cedb7c9f97e5a92042c4550be86a83e2ecff46c2e8cddec",
+    "role_plan_hash": "c8766a6d8cc42ab81f980bd3e3af404ad8e5ce9fd843b055321934d98b2f1c01"
+  },
+  "workers": {
+    "agy": "SUCCESS",
+    "claude": "SUCCESS",
+    "codex": "SUCCESS",
+    "opencode": "SUCCESS"
+  },
+  "review_completed": false,
+  "review_reason": "claims marked supported contradict deterministic evidence: B:F-002",
+  "claims_required": 19,
+  "claims_answered": 19,
+  "support": {
+    "supported": 19
+  },
+  "ref_checks": 48,
+  "uncovered": [],
+  "unsupported_citations": [
+    "B:F-002"
+  ],
+  "correction": {
+    "action": "revise",
+    "withdrawn": [
+      "D:F1",
+      "D:F2",
+      "D:F3",
+      "D:F4"
+    ],
+    "accepted_new": 1
+  },
+  "freeze": "REFUSED_REVIEW_INCOMPLETE",
+  "reveal": "not_performed",
+  "delivery": "not_created",
+  "pre_reveal_process_deviation": "The Skill agent printed telemetry.jsonl while screening identity tokens; it reports that the slot-to-CLI mapping was seen but not used, recorded, or written to any artifact. The run stayed SEALED. This run is therefore NOT used as the clean blind Skill acceptance; the third run is."
+}

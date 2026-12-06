@@ -1,0 +1,15 @@
+{
+  "arbitration_hash": "449cce9839b91683c425a0217567693c",
+  "claim_ids": [
+    "B:F-007"
+  ],
+  "dispute_id": "ddc514cfaf5bae7c8",
+  "evidence_refs": [
+    "A27aacf86221ca019",
+    "Ac7333c0a22770775"
+  ],
+  "reason": "Independently verified, not by vote. Anchor Ac7333c0a22770775 is the entire acceptance-note.txt (manifest: 1 row) and quotes 'no signature and no acceptance date are recorded'; anchor A27aacf86221ca019 (contract.md line 6) confirms the contract references acceptance but expressly does not record the acceptance date. The manifest lists exactly three files (contract.md, payments.csv, acceptance-note.txt), so no delivery receipt, sign-off, or completion record exists in the supplied set. The claim that acceptance and delivery completion are not evidenced is therefore established on the anchors alone; the absence is correctly framed as a missing-record limitation, not evidence of non-delivery.",
+  "resolution": "accepted",
+  "snapshot_sha256": "8d5881bf707b65ad71a51fdd73c07a719d4fac1696bc9f0c1ac2c0b8776efcc3",
+  "version": 1
+}

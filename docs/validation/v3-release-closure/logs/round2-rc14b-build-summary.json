@@ -1,0 +1,42 @@
+{
+  "authoritative_state": null,
+  "baseline_sha256": null,
+  "blind_compromised": false,
+  "budget_ledger": {
+    "api_requests": 0,
+    "cli_invocations": 1,
+    "logical_stage_calls": 1,
+    "reached": [
+      "logical_stage_calls"
+    ],
+    "tokens": 0,
+    "tool_rounds": 0,
+    "turns": 0,
+    "wall_started_at": 1796527102.719528
+  },
+  "deep": null,
+  "deliveries": [],
+  "freeze_sha256": "b747bcf81d05fa48ba8dbb993b05191231abec1df9191828a43092ce5c2f1624",
+  "plan": {
+    "hard_cap": 2,
+    "plan_hash": "490ff135a64e002cdd185d2caa7ba18ee52a61e90fe9dd6d7f12f7b3740314a8",
+    "planned_logical_calls": 1,
+    "role_plan_hash": "fa20161c73cc495a733311a9652dc573cfa91684307f7958bb2f1e1ba99ffd6f"
+  },
+  "review": null,
+  "review_depth": "Standard",
+  "review_report_sha256": null,
+  "run_id": "20261206-031822-0d60086b",
+  "scorecard_sha256": "287414077bb79a7c691dbae9ab9728958774b4ddf5babbca43264c57fd8f4647",
+  "state": "COMPLETED",
+  "strategy": "direct",
+  "verdict_sha256": "a5ad6066ca4dc66b145c205d60ef03423c0f38f53fb85a06739a779a0dec825b",
+  "workers": {
+    "claude": {
+      "eligible": true,
+      "reason": "success",
+      "status": "SUCCESS"
+    }
+  },
+  "workspace_type": "Build"
+}

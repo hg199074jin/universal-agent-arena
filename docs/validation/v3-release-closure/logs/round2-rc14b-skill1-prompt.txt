@@ -1,0 +1,1 @@
+启动赛马，分析 <SKILL_WORK>/input 这个合成文件夹，深度评审，生成报告。使用本机已授权的 CLI 和 <ARENA_DATA>/deep-config.json 配置；run root 用 <SKILL_ROOT>。任务文件写到 <SKILL_WORK>/TASK.md。任务是核对合同金额与付款记录、指出有证据支持的差异，引用精确行或单元格，不要推断欺诈。四 Agent 独立分析，按 universal-agent-arena Skill 的完整流程执行；评审后给出 verdict/scorecard，冻结并揭盲，再生成交付报告。不要修改仓库，不要 push/merge。

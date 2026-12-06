@@ -1,0 +1,50 @@
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/runtime -p test_release_closure_rc01_rc02.py -v
+test_corrupt_or_missing_ledger_is_rebuilt_not_zeroed (test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_corrupt_or_missing_ledger_is_rebuilt_not_zeroed) ... ok
+test_cross_process_same_operation_sends_once (test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_cross_process_same_operation_sends_once) ... ok
+test_frozen_deadline_blocks_new_calls (test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_frozen_deadline_blocks_new_calls) ... ok
+test_http_timeout_is_bounded_by_remaining_wall (test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_http_timeout_is_bounded_by_remaining_wall) ... ok
+test_missing_usage_is_null_not_zero (test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_missing_usage_is_null_not_zero) ... ok
+test_rebuilt_ledger_cannot_expand_frozen_caps (test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_rebuilt_ledger_cannot_expand_frozen_caps) ... ok
+test_settled_intent_is_not_resent_either (test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_settled_intent_is_not_resent_either) ... ok
+test_unsettled_intent_is_not_resent_by_the_adapter (test_release_closure_rc01_rc02.ReleaseClosureRc01Rc02Tests.test_unsettled_intent_is_not_resent_by_the_adapter) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 5.311s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/review -p test_followup_s10_cross_process_budget.py -v
+test_bool_in_persisted_metric_is_rejected (test_followup_s10_cross_process_budget.CrossProcessBudgetTests.test_bool_in_persisted_metric_is_rejected) ... ok
+test_corrupt_ledger_fails_closed_not_silently_zero (test_followup_s10_cross_process_budget.CrossProcessBudgetTests.test_corrupt_ledger_fails_closed_not_silently_zero) ... ok
+test_five_processes_still_win_exactly_once (test_followup_s10_cross_process_budget.CrossProcessBudgetTests.test_five_processes_still_win_exactly_once) ... ok
+test_no_temp_files_left_behind (test_followup_s10_cross_process_budget.CrossProcessBudgetTests.test_no_temp_files_left_behind) ... ok
+test_two_processes_racing_for_the_last_unit_have_exactly_one_winner (test_followup_s10_cross_process_budget.CrossProcessBudgetTests.test_two_processes_racing_for_the_last_unit_have_exactly_one_winner) ... ok
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.262s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/runtime -p test_followup_s11_external_tickets.py -v
+test_budget_exhaustion_prevents_any_intent (test_followup_s11_external_tickets.ExternalTicketTests.test_budget_exhaustion_prevents_any_intent) ... ok
+test_intent_append_failure_leaves_no_charge (test_followup_s11_external_tickets.ExternalTicketTests.test_intent_append_failure_leaves_no_charge) ... ok
+test_intent_is_durable_before_the_call_and_reserves_budget (test_followup_s11_external_tickets.ExternalTicketTests.test_intent_is_durable_before_the_call_and_reserves_budget) ... ok
+test_replay_never_reserves_again_and_reports_settled_state (test_followup_s11_external_tickets.ExternalTicketTests.test_replay_never_reserves_again_and_reports_settled_state) ... ok
+test_same_operation_different_request_is_refused (test_followup_s11_external_tickets.ExternalTicketTests.test_same_operation_different_request_is_refused) ... ok
+test_settlement_is_single_and_records_outcome (test_followup_s11_external_tickets.ExternalTicketTests.test_settlement_is_single_and_records_outcome) ... ok
+test_settlement_rejects_unknown_statuses (test_followup_s11_external_tickets.ExternalTicketTests.test_settlement_rejects_unknown_statuses) ... ok
+test_unknown_outcome_keeps_the_reservation (test_followup_s11_external_tickets.ExternalTicketTests.test_unknown_outcome_keeps_the_reservation) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.122s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/integration -p test_followup_s11_worker_budget.py -v
+test_only_the_funded_worker_launches_and_finalize_does_not_recharge (test_followup_s11_worker_budget.WorkerPreReservationTests.test_only_the_funded_worker_launches_and_finalize_does_not_recharge) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.684s
+
+OK
+### exit:0

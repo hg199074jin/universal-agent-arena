@@ -1,0 +1,11 @@
+{
+  "authorization_ref": null,
+  "budget_delta": {},
+  "model_combination_diff": {},
+  "reason": "Deep review chain completed (deep.completed=true, 31/31 claims answered by the http_api Evidence/Domain evaluator, arbitration recorded) but review/report.json stays completed=false: 4 claims marked 'supported' contradict the deterministic layer (C:F-03, D:F1, D:F2, D:F3). All four cite evidence refs with no frozen anchor binding (anchor_id null -> 'anchor id does not resolve against the frozen dictionary'), so the anchor layer returned status=unresolved (27 verified / 4 unresolved of 31). Independent judge re-check with arena.py verify (file SHA-256 + literal excerpt + line/row locator) verified all 62 refs including those four, so the block is a citation-binding defect, not a factual error. freeze is therefore refused (REVIEW_INCOMPLETE) and reveal/delivery cannot proceed. No oracle, verdict or review artifact was modified to clear the gate.",
+  "recorded_at": "2026-12-06T04:21:27Z",
+  "run_id": "20261206-040237-79b448e4",
+  "substitute_not_equivalent": false,
+  "trigger": "deterministic_failure",
+  "version": 1
+}

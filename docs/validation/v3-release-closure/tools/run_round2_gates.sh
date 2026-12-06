@@ -74,6 +74,8 @@ run_gate g05 \
 
 run_gate g06 \
   tests/unit/review test_release_closure_rc07.py \
+  tests/unit/review test_release_closure_rc14.py \
+  tests/unit/review test_release_closure_rc15.py \
   tests/unit/delivery test_synthesis.py \
   tests/e2e test_s27_office_bundle.py
 

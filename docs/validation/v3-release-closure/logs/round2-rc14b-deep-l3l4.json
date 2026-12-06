@@ -1,0 +1,758 @@
+{
+  "claims": [
+    {
+      "claim_id": "A:F01",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The supplied set contains no invoices, amendments, change orders, tax records, refunds or bank statements, so whether the USD 10,000 excess is an error, an approved extra charge, or an unrecorded refund cannot be determined."
+      ],
+      "reason": "The four register rows re-read from payments.csv total 50,000 + 30,000 + 30,000 + 20,000 = 130,000; contract.md '2. Fee' states the fee is USD 120,000 (130,000 - 120,000 = 10,000), the workbook Summary agrees (130000 vs 120000), and the memo independently reports four payments totalling USD 130,000. All components of the arithmetic are directly quoted in the supplied material.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Af7ed794ee90d97cd",
+        "Af8cece4a7629912b",
+        "A2dddf3eaaf76d649",
+        "A9be2b227210214c8",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "A:F02",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "ledger.csv may be a partial extract; absence of BT-003 here does not prove no ledger entry exists in the complete books.",
+        "No invoice copy or bank statement is supplied, so duplicate payment versus split payment versus invoice-ID mislabeling cannot be distinguished."
+      ],
+      "reason": "payments.csv row r2 records P-002/INV-002/BT-002 on 2026-11-15 and row r3 records P-003/INV-002/BT-003 on 2026-11-20 (distinct dates and bank references). Re-reading all four ledger rows confirms BT-003 and 2026-11-20 appear nowhere in ledger.csv, while L-002 carries INV-002/BT-002; the memo states the ledger records only one INV-002 receipt. Within the supplied set the BT-003 register entry is genuinely unmatched.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "Aa1533d918f43d971",
+        "A330e616cff8acc8a",
+        "A2e374ead5deead5c",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "A:F03",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "This is a statement about absence from the supplied set; it does not establish that acceptance never occurred or that any payment was late."
+      ],
+      "reason": "The acceptance note states 'Acceptance date: not recorded in the supplied set. Signatory: not recorded in the supplied set' and expressly says it intentionally contains no approval signature; contract.md requires payment within 30 days of acceptance and says acceptance criteria and an acceptance date are to be confirmed separately; the memo confirms no written acceptance approval is attached. Within the supplied set the payment trigger therefore cannot be dated - exactly as the claim states.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A2175c1f3684ba0ec",
+        "Ae60fd57fc89c9744",
+        "A98501d219dea2e51",
+        "Adf036a216bda806d",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "A:F04",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "No journal counterparts, accounting framework, delivery logs or acceptance records are supplied; this finding does not establish that the revenue is misstated."
+      ],
+      "reason": "Re-read of ledger.csv row r4 confirms a 120,000 credit to Revenue on 2026-11-30 described as 'Full contract revenue recognized'. contract.md fixes the fee at USD 120,000 and the end date at 2026-12-31, the scope line shows only a one-sentence deliverable description, and the acceptance note records no acceptance date or signature. The supplied set therefore contains no performance, acceptance or accounting-policy support for recognizing the full amount at 2026-11-30 - the claim asserts a missing basis, not a proven misstatement, and the set is sufficient to establish that the basis is not documented.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A8a6259d463fa4532",
+        "Af8cece4a7629912b",
+        "Ae6dc0136e8abf9bd",
+        "A2175c1f3684ba0ec",
+        "Ae60fd57fc89c9744",
+        "A2c869de9451894ab"
+      ]
+    },
+    {
+      "claim_id": "B:F-01",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "No source invoice for INV-002, remittance advices or bank statements are supplied, so duplicate payment vs split payment vs invoice-ID error cannot be resolved; this fact does not establish fraud or intent."
+      ],
+      "reason": "Re-read payments.csv rows r2 and r3 verbatim: P-002,2026-11-15,30000,INV-002,BT-002 and P-003,2026-11-20,30000,INV-002,BT-003. The xlsx Payments sheet shows INV-002 in both D3 and D4 with amounts 30000 in C3 and C4 and distinct bank refs BT-002/BT-003; the memo's Observation 2 corroborates. Every element of the claim is directly quoted in the supplied files.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A6c4dc6b2e600aec3",
+        "A44a40962eb9046e8",
+        "Acc1a4f551861c866",
+        "Af43385b0de8ead4a",
+        "A51bc6f449836c51f",
+        "Aaf2513eef774bdd5",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "B:F-02",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "No amendments, change orders, tax invoices, credit memos or refund records are supplied; a recorded excess does not by itself prove overpayment loss, fraud or embezzlement."
+      ],
+      "reason": "All four register rows re-read from payments.csv sum to 130,000; contract.md states a total fee of USD 120,000; the workbook Summary stores 130000 (cash_paid_usd) and 120000 (contract_fee_usd); the memo corroborates the 130,000 total. 130,000 - 120,000 = 10,000 as claimed.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Af8cece4a7629912b",
+        "A1db37ec7e6e3fc6c",
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A0860005c7d115bbf",
+        "A2dddf3eaaf76d649",
+        "A9be2b227210214c8",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "B:F-03",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "ledger.csv may be a partial extract or a different entity's ledger; whether BT-003 settled and how it was posted in the complete books cannot be determined.",
+        "No bank statements or subsequent-period postings are supplied."
+      ],
+      "reason": "Re-reading all four ledger rows confirms the only payment-referenced entries are L-001/BT-001 (50,000), L-002/BT-002 (30,000) and L-003/BT-004 (20,000), totalling 100,000; no row contains BT-003 or 2026-11-20. The register records P-003/30,000/BT-003 in both formats, so the 130,000 vs 100,000 variance and the absence of P-003 from the supplied ledger are directly established by the documents.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Af7ed794ee90d97cd",
+        "A207b85a8668307cd",
+        "A79d9ced7eb4b43f5",
+        "Aaf2513eef774bdd5",
+        "A330e616cff8acc8a",
+        "Aa1533d918f43d971",
+        "A2e374ead5deead5c",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "B:F-04",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Absence from the supplied set does not prove that acceptance never occurred or that delivery was incomplete; the contract itself contemplates acceptance confirmation outside these documents."
+      ],
+      "reason": "contract.md lines 17-18 tie payment to acceptance and require acceptance criteria and an acceptance date to be confirmed separately; the acceptance note states no acceptance date or signatory is recorded in the supplied set and intentionally contains no approval signature; the memo confirms no written acceptance approval is attached. Within the supplied set none of the three elements (approval, date, confirmed criteria) exists - the claim is fully documentable.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A98501d219dea2e51",
+        "Adf036a216bda806d",
+        "A2175c1f3684ba0ec",
+        "Ae60fd57fc89c9744",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "B:F-05",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Without bank statements, invoices and vendor confirmations, duplicate payment is an unverified risk, not a proven fact; fraud, embezzlement or intent cannot be inferred.",
+        "If P-003 were reversed outside the register, net payments would be 100,000, i.e. 20,000 below the fee, leaving benign explanations open."
+      ],
+      "reason": "The claim is framed as an elevated audit risk, not a proven duplicate: its factual components are all verified (second 30,000 INV-002 payment P-003/BT-003 in the register; no BT-003 ledger entry; 130,000 register total vs 120,000 fee; memo limitation disclaiming fraud/intent findings). A correctly framed risk statement requires only that the documentary pattern exists, which it demonstrably does.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "Af8cece4a7629912b",
+        "A2dddf3eaaf76d649",
+        "Aa1533d918f43d971",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "B:F-06",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Deliverables could have been completed before 2026-11-30 with documents outside the set, or acceptance may be documented elsewhere; no misstatement is concluded.",
+        "No delivery logs, accounting policy memos or external acceptance documents are supplied."
+      ],
+      "reason": "Ledger row L-004 re-read verbatim credits 120,000 Revenue on 2026-11-30 ('Full contract revenue recognized'); contract.md sets the contract end at 2026-12-31 (so recognition is 31 days earlier) and the fee at 120,000; the acceptance note and memo confirm no acceptance approval is documented. The claim identifies a cutoff and supporting-evidence risk - the absence of evidence is established by the supplied set itself.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A8a6259d463fa4532",
+        "Ae6dc0136e8abf9bd",
+        "Af8cece4a7629912b",
+        "A98501d219dea2e51",
+        "A2175c1f3684ba0ec",
+        "Ae60fd57fc89c9744"
+      ]
+    },
+    {
+      "claim_id": "B:F-07",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The file may be a filtered subledger extract rather than a complete balanced journal; the entity and chart of accounts are unidentified, so actual financial-statement misstatement cannot be concluded."
+      ],
+      "reason": "Re-reading ledger.csv: L-001 debit 50000/credit 0, L-002 debit 30000/credit 0, L-003 debit 20000/credit 0 (all Accounts Receivable, with bank references and 'payment' descriptions), L-004 debit 0/credit 120000 (Revenue). Totals: debits 100,000 vs credits 120,000, an extract-level imbalance of 20,000, with no Cash/Bank rows and no offsetting AR credits - each element directly quoted.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A330e616cff8acc8a",
+        "Aa1533d918f43d971",
+        "A2e374ead5deead5c",
+        "A8a6259d463fa4532"
+      ]
+    },
+    {
+      "claim_id": "B:F-08",
+      "counter_refs": [
+        "Aed6064dbefb8dd21",
+        "Ae6dc0136e8abf9bd"
+      ],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Cannot establish contract breach, unauthorized disbursement, or overdue status from the supplied files.",
+        "A side letter, payment schedule, or out-of-set acceptance confirmation could fully explain the pattern."
+      ],
+      "reason": "The factual premise is verified: contract.md ties payment to acceptance with the date to be confirmed separately, the four payment dates (re-read from payments.csv) span 2026-10-15 to 2026-11-28, and no acceptance date or approval exists in the set. However, the claim's conclusion - a 'likely deviation' from the payment trigger or 'undocumented interim/milestone payment terms' - is an inference the set cannot settle: without an acceptance date the 30-day window cannot be computed, and the contract explicitly contemplates acceptance confirmation outside these documents. P-001 predates even the earliest possible acceptance-related milestone, but no document says when acceptance occurred.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "insufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A98501d219dea2e51",
+        "Adf036a216bda806d",
+        "A1db37ec7e6e3fc6c",
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A0860005c7d115bbf",
+        "A2175c1f3684ba0ec",
+        "Ae60fd57fc89c9744"
+      ]
+    },
+    {
+      "claim_id": "B:F-09",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Hardcoded summary values are an informational spreadsheet-control observation only; agreement between two registers sharing a source does not verify the underlying bank transactions."
+      ],
+      "reason": "Re-reading payments.csv and the corresponding xlsx cells shows identical values for all four records (IDs, dates, amounts, invoice IDs, bank refs). The xlsx Summary stores 130000 and 120000 as raw numeric constants - the targeted formula-cell reads for Summary!B2 and Summary!B3 returned 'not found', confirming no formulas - and 50000+30000+30000+20000 = 130000 and 120000 match contract.md. The claim's reconciliation and the hardcoded-cell observation are both verified.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A1db37ec7e6e3fc6c",
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A0860005c7d115bbf",
+        "A47fb2023d0a8ef9a",
+        "A4c1f1a62d2f533d3",
+        "A2dddf3eaaf76d649",
+        "A9be2b227210214c8"
+      ]
+    },
+    {
+      "claim_id": "C:F-01",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "No invoices, amendments, approvals or bank statements are included; the excess cannot be attributed to a specific payment, person or cause; no fraud inference is made."
+      ],
+      "reason": "The workbook Summary stores cash_paid_usd = 130000 and contract_fee_usd = 120000 (raw values re-read); contract.md states the fee is USD 120,000; the memo reports the 130,000 total. The USD 10,000 excess exists on the face of the supplied documents, and the claim correctly says the documents do not explain it.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A2dddf3eaaf76d649",
+        "Aa8b86ac9be6629b4",
+        "A9be2b227210214c8",
+        "A5a70c0e6721a970c",
+        "Af8cece4a7629912b",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "C:F-02",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Distinct bank references and dates are consistent with two legitimate transfers; no INV-002 invoice copy is supplied so its face amount and permitted instalments are unknown; the cash effect of BT-003 is unverified."
+      ],
+      "reason": "Both registers record two distinct payments referencing INV-002: P-002 (2026-11-15, 30,000, BT-002) and P-003 (2026-11-20, 30,000, BT-003), confirmed by direct row reads and the memo's Observation 2. The claim characterizes this as an unresolved duplicate-payment risk of 30,000 - a correctly hedged risk statement whose factual basis is fully documented.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A6c4dc6b2e600aec3",
+        "A44a40962eb9046e8",
+        "A51bc6f449836c51f",
+        "Aaf2513eef774bdd5",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "C:F-03",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Cannot determine from the supplied files whether the ledger or the register is wrong, or whether the ledger is an incomplete extract; no bank statement confirms whether BT-003 settled."
+      ],
+      "reason": "Re-reading all four ledger rows confirms no entry contains BT-003 or 2026-11-20 (L-001/L-002/L-003 are the payment rows; L-004 is the revenue entry with an empty bank_ref). P-003/BT-003 appears in both payment registers (row r3 re-read; xlsx E4 = BT-003). The claim's assertion of absence within the supplied four-row ledger is fully verifiable and verified; the memo's Observation 3 corroborates.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Af7ed794ee90d97cd",
+        "Aaf2513eef774bdd5",
+        "A330e616cff8acc8a",
+        "Aa1533d918f43d971",
+        "A2e374ead5deead5c",
+        "A8a6259d463fa4532",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "C:F-04",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Recognition on 2026-11-30 falls within the contract term; acceptance may be documented outside the set; three payments totalling 100,000 are reflected in the ledger; no misstatement conclusion is drawn."
+      ],
+      "reason": "L-004 (re-read) credits the full 120,000 fee as revenue on 2026-11-30; contract.md conditions payment on acceptance with criteria/date to be confirmed separately; the acceptance note records no acceptance date or signatory and no approval signature; the memo confirms no written acceptance approval is attached. The claim states the supplied set does not evidence an acceptance trigger before recognition - an absence claim the set itself establishes.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A8a6259d463fa4532",
+        "A98501d219dea2e51",
+        "Adf036a216bda806d",
+        "Af8cece4a7629912b",
+        "A2175c1f3684ba0ec",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "C:F-05",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The note attributes the gaps to the supplied set, which is a scope statement, not proof that no acceptance occurred."
+      ],
+      "reason": "The acceptance note re-read verbatim: block 2 states 'Acceptance date: not recorded in the supplied set. Signatory: not recorded in the supplied set' and block 3 states it intentionally contains no approval signature so any approval claim must be treated as unsupported; the memo's Observation 4 corroborates. Every element of the claim is a direct quotation or restatement of supplied text.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A9f608d5026c33c00",
+        "Abac626898be9bae5",
+        "A2175c1f3684ba0ec",
+        "Ae60fd57fc89c9744",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "C:F-06",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Derived totals apply only to the four ledger rows supplied; the extract has no opening balances or cash account, so the totals need not represent the full books."
+      ],
+      "reason": "Re-read ledger rows give AR debits of 50,000 + 30,000 + 20,000 = 100,000 and a 120,000 revenue credit, so the credit exceeds AR debits by 20,000; the register total is 130,000, leaving 30,000 (exactly the P-003 amount) unmatched. All figures are quoted directly from the supplied rows; the arithmetic is internal to the claim and correct.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A330e616cff8acc8a",
+        "Aa1533d918f43d971",
+        "A2e374ead5deead5c",
+        "A8a6259d463fa4532",
+        "A2dddf3eaaf76d649",
+        "Af7ed794ee90d97cd"
+      ]
+    },
+    {
+      "claim_id": "C:F-07",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Agreement between two registers does not independently verify the underlying bank transactions; both could share the same source error.",
+        "The xlsx Summary sheet adds aggregates not present in the CSV."
+      ],
+      "reason": "Direct reads of all four payments.csv rows and the corresponding xlsx Payments cells (A2:E2 through A5:E5) show identical payment IDs, dates, amounts, invoice IDs and bank references across both formats. No cross-format inconsistency exists in the frozen snapshot - the negative finding is verifiable from the paired row reads.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A1db37ec7e6e3fc6c",
+        "A47fb2023d0a8ef9a",
+        "A054a817eedaa5c79",
+        "A4c1f1a62d2f533d3",
+        "A897f118b8e23b567",
+        "A4ddae0f830ff20aa",
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A0860005c7d115bbf",
+        "A2dddf3eaaf76d649"
+      ]
+    },
+    {
+      "claim_id": "C:F-08",
+      "counter_refs": [
+        "Aed6064dbefb8dd21",
+        "Ae6dc0136e8abf9bd"
+      ],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Without an acceptance date and criteria, no due date can be computed; no overdue inference is made."
+      ],
+      "reason": "The claim is a negative-capacity statement: timeliness cannot be assessed because payment is due within 30 days of acceptance and no acceptance date is recorded in the set. Both premises are directly quoted in the supplied material, so the impossibility of assessment is itself established by the documents. The counter anchors only show that the payment dates fall within the contract term, which does not enable a due-date computation and therefore does not contradict the claim.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A98501d219dea2e51",
+        "Adf036a216bda806d",
+        "A2175c1f3684ba0ec",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "C:F-09",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "A contract-level revenue entry with an empty bank_ref may be a normal convention; no chart of accounts or posting policy was supplied; no misstatement conclusion is drawn."
+      ],
+      "reason": "Ledger row L-004 re-read verbatim: invoice_id field contains 'SYN-2026-001' (the contract identifier per contract.md line 3) and bank_ref is empty. No register row ties to L-004's combination, and the amount 120,000 equals the fee rather than any single invoice. The claim's traceability observation is directly established.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A8a6259d463fa4532",
+        "A2c118acde88b6f94",
+        "Af8cece4a7629912b",
+        "Aa1533d918f43d971"
+      ]
+    },
+    {
+      "claim_id": "C:F-10",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Dates within the term do not establish delivery or acceptance; the memo is a secondary document without preparer or signature."
+      ],
+      "reason": "contract.md sets the term 2026-10-01 to 2026-12-31; all four payment dates (re-read from payments.csv) fall within it. The memo's limitation paragraph explicitly makes no finding about delivery completion, fraud or intent. Both halves of the claim are direct restatements of supplied text.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Aed6064dbefb8dd21",
+        "Ae6dc0136e8abf9bd",
+        "A1db37ec7e6e3fc6c",
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A0860005c7d115bbf",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "C:F-11",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Identifier agreement does not verify that the transfers cleared; the AR debit direction in the ledger is unexplained; only the four supplied ledger rows were compared."
+      ],
+      "reason": "Paired row reads confirm exact one-for-one matches on date, amount, invoice_id and bank_ref: P-001/50,000/INV-001/BT-001 to L-001, P-002/30,000/INV-002/BT-002 to L-002, and P-004/20,000/INV-003/BT-004 to L-003. The three matches are fully verifiable from the re-read rows.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A1db37ec7e6e3fc6c",
+        "A330e616cff8acc8a",
+        "A51237537734c94c0",
+        "Aa1533d918f43d971",
+        "A0860005c7d115bbf",
+        "A2e374ead5deead5c"
+      ]
+    },
+    {
+      "claim_id": "D:F-001",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The register's completeness is asserted only for the four rows supplied; no bank statements or invoices confirm actual payment or what the amounts relate to; the register does not identify payer, payee, taxes or currency conversion."
+      ],
+      "reason": "Register total 130,000 (row reads and Summary cash_paid_usd) vs stated fee 120,000 (contract.md and Summary contract_fee_usd): excess 10,000, which is 10,000/120,000 = 8.33% of the fee, matching the claim. All inputs re-read verbatim.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A1db37ec7e6e3fc6c",
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A0860005c7d115bbf",
+        "Aa8b86ac9be6629b4",
+        "A2dddf3eaaf76d649",
+        "A5a70c0e6721a970c",
+        "A9be2b227210214c8",
+        "Af8cece4a7629912b"
+      ]
+    },
+    {
+      "claim_id": "D:F-002",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "No invoice document states INV-002's total, issue date or payment terms; no bank advice for BT-002/BT-003; partial payments against a single invoice by design cannot be excluded."
+      ],
+      "reason": "Re-read register rows: P-002 on 2026-11-15 for 30,000 (BT-002) and P-003 on 2026-11-20 for 30,000 (BT-003) - five days apart, same invoice_id INV-002, so the register attributes 60,000 to one invoice number. All elements quoted directly; the memo corroborates the two dates.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A6c4dc6b2e600aec3",
+        "A44a40962eb9046e8",
+        "A51bc6f449836c51f",
+        "Aaf2513eef774bdd5",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "D:F-003",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "No full general ledger, trial balance or completeness representation was supplied; the ledger does not identify its entity or period; no bank statement confirms BT-003."
+      ],
+      "reason": "Re-reading ledger.csv confirms three payment-labelled entries totalling 100,000 and no entry for P-003/BT-003/2026-11-20; the register (row r3 re-read) records P-003 at 30,000. 130,000 - 100,000 = 30,000 unmatched, exactly as claimed. The memo's Observation 3 corroborates that the ledger records only one INV-002 receipt.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A330e616cff8acc8a",
+        "Aa1533d918f43d971",
+        "A2e374ead5deead5c",
+        "A8a6259d463fa4532",
+        "Af7ed794ee90d97cd",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "D:F-004",
+      "counter_refs": [
+        "A8a6259d463fa4532",
+        "Aa8b86ac9be6629b4"
+      ],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "No bank statements, deposit advices or complete ledger were supplied; the nature of the ledger entries (receipt vs billing) is ambiguous on the face of the file; the ledger does not identify the entity whose cash would be measured."
+      ],
+      "reason": "The verified components are: register total 130,000 and ledger payment-labelled entries totalling 100,000, both re-read. But the claim's conclusion - that these are 'two different recorded payment totals' for cash, with recorded cash either 10,000 above or 20,000 below the fee - presumes both records measure cash receipts. The counter anchor shows the ledger's payment entries are posted as debits to Accounts Receivable (not cash), so the 100,000 may be billings rather than receipts; no document in the set states that ledger.csv is a cash/receipt record or which record is complete. The supplied material therefore cannot establish the claim's either/or framing; it needs bank statements or the complete books to resolve.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "insufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A330e616cff8acc8a",
+        "Aa1533d918f43d971",
+        "A2e374ead5deead5c",
+        "Af7ed794ee90d97cd",
+        "A2dddf3eaaf76d649",
+        "Af8cece4a7629912b"
+      ]
+    },
+    {
+      "claim_id": "D:F-005",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Whether the underlying books balance cannot be determined from a one-sided extract; no entity, period or chart of accounts is stated; omitted legs could exist in accounts outside the extract."
+      ],
+      "reason": "Re-read rows give debit_usd totals of 100,000 (50,000 + 30,000 + 20,000) and credit_usd totals of 120,000 (L-004), a 20,000 difference; within the extract, the revenue entry has no debit leg and the three AR entries have no credit leg. The claim is explicitly about the supplied extract and is arithmetically verified from the four rows.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A330e616cff8acc8a",
+        "Aa1533d918f43d971",
+        "A2e374ead5deead5c",
+        "A8a6259d463fa4532"
+      ]
+    },
+    {
+      "claim_id": "D:F-006",
+      "counter_refs": [
+        "Aa8b86ac9be6629b4"
+      ],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The file may be an AR subledger with custom descriptions; no chart of accounts, posting rules or trial balance was supplied; the entity is unstated."
+      ],
+      "reason": "The rows re-read as claimed: L-001/L-002/L-003 are debits (50,000/30,000/20,000) to Accounts Receivable with credit 0, yet described as payments with bank references. The claim's core statement - that on its face a debit to AR with these descriptions is the posting direction for a billing rather than a cash receipt, so the ledger as supplied does not evidence cash receipt - is a restatement of the visible posting direction, correctly hedged with 'on its face'. The counter anchor only shows the register labels cash as 'cash_paid_usd', a different perspective the documents do not reconcile, which is consistent with the claim.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A330e616cff8acc8a",
+        "Aa1533d918f43d971",
+        "A2e374ead5deead5c",
+        "A8a6259d463fa4532"
+      ]
+    },
+    {
+      "claim_id": "D:F-007",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Acceptance may have occurred and been documented outside the six files; the note is labelled synthetic and undated, so its own timing is unknown."
+      ],
+      "reason": "The acceptance note (re-read verbatim) records no acceptance date or signatory and expressly states it intentionally contains no approval signature; contract.md requires acceptance criteria and an acceptance date to be confirmed separately by both parties, and no such confirmation appears anywhere in the six supplied files. The claim is a faithful description of absence within the supplied set.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A9f608d5026c33c00",
+        "Abac626898be9bae5",
+        "A2175c1f3684ba0ec",
+        "Ae60fd57fc89c9744",
+        "A98501d219dea2e51",
+        "Adf036a216bda806d"
+      ]
+    },
+    {
+      "claim_id": "D:F-008",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Services may have been completed and accepted before 2026-11-30 with out-of-set documents; accrual revenue need not equal ledger-labelled receipts; no revenue-recognition policy was supplied, so the criterion is unknown."
+      ],
+      "reason": "L-004 (re-read) recognizes 120,000 revenue on 2026-11-30 described as full contract revenue. The supplied set contains no acceptance record, delivery evidence or invoice supporting 100% completion - an absence the set itself establishes - and the claim carefully says the recognition is 'unverified rather than demonstrated to be misstated', which is exactly what the evidence supports.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A8a6259d463fa4532",
+        "A98501d219dea2e51",
+        "Adf036a216bda806d",
+        "A2c869de9451894ab",
+        "A2175c1f3684ba0ec",
+        "Ae60fd57fc89c9744",
+        "Aeccf3c9edba7d615"
+      ]
+    },
+    {
+      "claim_id": "D:F-009",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "No side letters, emails or payment schedule were supplied; no acceptance date was supplied; the contract does not expressly prohibit partial payments."
+      ],
+      "reason": "The factual premise is fully verified: contract.md (re-read, lines 11-22) ties payment to acceptance ('within 30 days of acceptance') and contains no instalment language, while the register shows four partial payments across 44 days (2026-10-15 to 2026-11-28), all re-read. However, the claim's operative point - that the payment pattern is unexplained - is a negative the set can only partially support: the contract also defers the acceptance date to separate bilateral confirmation, and a payment schedule, side letter, or milestone agreement outside the six files could explain the pattern. Since the missing document (any payment schedule or out-of-set acceptance/side agreement) is exactly what would resolve it, the claim remains open rather than settled.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "insufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A98501d219dea2e51",
+        "Adf036a216bda806d",
+        "A1db37ec7e6e3fc6c",
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A0860005c7d115bbf",
+        "Aed6064dbefb8dd21",
+        "Ae6dc0136e8abf9bd"
+      ]
+    },
+    {
+      "claim_id": "D:F-010",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Both files may derive from the same source, so agreement does not independently verify the payments; no bank statements were available; the absence of formulas is a point-in-time fact, not a control."
+      ],
+      "reason": "All four records match field-for-field between payments.csv (re-read) and the xlsx Payments sheet (cells re-read), and 50000+30000+30000+20000 = 130,000 = Summary cash_paid_usd (raw value re-read). The targeted formula read of Summary!B2 returned 'not found', corroborating that the total is a hardcoded constant, so the 130,000 is not a CSV-vs-XLSX transcription difference - precisely the claim.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A1db37ec7e6e3fc6c",
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A0860005c7d115bbf",
+        "A2dddf3eaaf76d649",
+        "A47fb2023d0a8ef9a",
+        "A4c1f1a62d2f533d3"
+      ]
+    },
+    {
+      "claim_id": "D:F-011",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The memo is a secondary summary with no preparer, date or signature; it does not itself prove the underlying facts."
+      ],
+      "reason": "The memo re-read verbatim makes four observations: four payments totalling 130,000 (matches register rows and Summary), INV-002 appearing twice on 2026-11-15 and 2026-11-20 (matches P-002/P-003 rows), only one INV-002 receipt in the ledger (matches: only L-002 carries INV-002/BT-002), and no written acceptance approval attached (matches the acceptance note's statements). The limitation paragraph explicitly disclaims findings on delivery, fraud, and intent. Each memo statement was independently checked against the primary documents and all agree.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Aeccf3c9edba7d615",
+        "Aa1533d918f43d971",
+        "Af7ed794ee90d97cd",
+        "A2175c1f3684ba0ec"
+      ]
+    },
+    {
+      "claim_id": "review:NEW-1",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Text-typed dates and hardcoded totals are data-quality/control observations only; they do not create a current value discrepancy.",
+        "Register agreement does not prove BT-002/BT-003 both cleared; bank statements remain the independent settlement source."
+      ],
+      "reason": "Independently re-verified against the frozen inputs: all four payments.csv records were re-read and match the xlsx Payments cells; Summary cash_paid_usd 130000 equals the four detail rows; ledger rows L-001/L-002/L-003 carry INV-001/BT-001, INV-002/BT-002 and INV-003/BT-004 with only P-003/BT-003 unmatched; and the new fact is confirmed by targeted reads - Payments!B2 (raw) returns the literal string '2026-10-15' (10 chars, text-typed) rather than a date-serial value, while Summary!B2/B3 formula reads return 'not found', confirming hardcoded constants and text-typed dates. The claim's reconciliation and the data-quality observation are both established by direct reads.",
+      "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A054a817eedaa5c79",
+        "A1db37ec7e6e3fc6c",
+        "A51237537734c94c0",
+        "Af7ed794ee90d97cd",
+        "A0860005c7d115bbf",
+        "A2dddf3eaaf76d649",
+        "A330e616cff8acc8a",
+        "Aa1533d918f43d971",
+        "A2e374ead5deead5c"
+      ]
+    }
+  ],
+  "record_hash": "748234c37325422f7dc32a5a2c735197",
+  "snapshot_id": "S2e97e806b24765dc7cd03f808",
+  "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224"
+}

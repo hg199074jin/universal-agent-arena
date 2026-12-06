@@ -1,0 +1,15 @@
+{
+  "arbitration_hash": "cc79c6f373d746a38bf11b18e3f735f2",
+  "claim_ids": [
+    "B:F-03"
+  ],
+  "dispute_id": "de1abf51abf55f41d",
+  "evidence_refs": [
+    "A485078d57ebb84d0",
+    "Ab7e89e8f67cb4ac8"
+  ],
+  "reason": "The arithmetic is settled by the two cited anchors: payments.csv data row r1 (A485078d57ebb84d0) records amount_usd = 12000, and contract.md line 5 (Ab7e89e8f67cb4ac8) verbatim states 'Fee: USD 10,000.'. The claim is explicitly scoped to 'comparing the cited values only', and 12,000 - 10,000 = 2,000 is exact and reproducible from those two values alone. No challenge or counter-evidence was raised; the claim draws no conclusion beyond the difference itself, so it stands as stated.",
+  "resolution": "accepted",
+  "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+  "version": 1
+}

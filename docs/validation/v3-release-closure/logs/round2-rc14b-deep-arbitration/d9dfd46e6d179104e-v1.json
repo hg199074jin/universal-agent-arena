@@ -1,0 +1,20 @@
+{
+  "arbitration_hash": "550dc33297dea98576d2981c3bd90a08",
+  "claim_ids": [
+    "B:F-06"
+  ],
+  "dispute_id": "d9dfd46e6d179104e",
+  "evidence_refs": [
+    "A2175c1f3684ba0ec",
+    "A8a6259d463fa4532",
+    "A98501d219dea2e51",
+    "Ae60fd57fc89c9744",
+    "Ae6dc0136e8abf9bd",
+    "Aeccf3c9edba7d615",
+    "Af8cece4a7629912b"
+  ],
+  "reason": "Ledger row L-004 re-read verbatim credits 120,000 to Revenue on 2026-11-30 described as 'Full contract revenue recognized' (A8a6259d463fa4532); contract.md sets the fee at USD 120,000 (Af8cece4a7629912b) and the end at 2026-12-31 (Ae6dc0136e8abf9bd), making recognition 31 days before contract end; contract.md ties payment to acceptance whose criteria and date are to be confirmed separately (A98501d219dea2e51); the acceptance note records no acceptance date or signatory (A2175c1f3684ba0ec) and states it intentionally contains no approval signature (Ae60fd57fc89c9744); memo Observation 4 confirms no written acceptance approval is attached (Aeccf3c9edba7d615). The claim asserts a cutoff and supporting-evidence risk, i.e. an absence, and that absence is established by the supplied set itself; both challengers raised nothing.",
+  "resolution": "accepted",
+  "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+  "version": 1
+}

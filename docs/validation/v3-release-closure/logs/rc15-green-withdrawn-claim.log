@@ -1,0 +1,6 @@
+test_withdrawn_claim_is_not_required_or_sent_to_the_evaluator (tests.unit.review.test_release_closure_rc15.WithdrawnClaimBatchTests.test_withdrawn_claim_is_not_required_or_sent_to_the_evaluator) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.015s
+
+OK

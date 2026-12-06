@@ -1,0 +1,20 @@
+{
+  "arbitration_hash": "4e08a61e44bdb749896670f18812a701",
+  "claim_ids": [
+    "C:F-10"
+  ],
+  "dispute_id": "d7d011fcf254b5629",
+  "evidence_refs": [
+    "A0860005c7d115bbf",
+    "A1db37ec7e6e3fc6c",
+    "A51237537734c94c0",
+    "Ae6dc0136e8abf9bd",
+    "Aeccf3c9edba7d615",
+    "Aed6064dbefb8dd21",
+    "Af7ed794ee90d97cd"
+  ],
+  "reason": "Both halves of the position (claim C:F-10) are verifiable from anchors: contract.md fixes the term as effective 2026-10-01 (anchor Aed6064dbefb8dd21) and ending 2026-12-31 (anchor Ae6dc0136e8abf9bd), and the four register dates re-read from payments.csv — 2026-10-15 (A1db37ec7e6e3fc6c), 2026-11-15 (A51237537734c94c0), 2026-11-20 (Af7ed794ee90d97cd), 2026-11-28 (A0860005c7d115bbf) — all fall within that window. The memo's own limitation paragraph (Aeccf3c9edba7d615) expressly makes 'no finding about delivery completion, fraud, or intent.' Neither challenger raised a contradicting challenge; the term-comparison claim is settled by direct reads.",
+  "resolution": "accepted",
+  "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+  "version": 1
+}

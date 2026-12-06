@@ -1,0 +1,15 @@
+{
+  "arbitration_hash": "72ef4d0cadfbf69f57a004368c1190a4",
+  "claim_ids": [
+    "A:F-04"
+  ],
+  "dispute_id": "dfbfc3e0bd0497c8f",
+  "evidence_refs": [
+    "A27aacf86221ca019",
+    "Ac7333c0a22770775"
+  ],
+  "reason": "Both elements are established verbatim: contract.md line 6 (A27aacf86221ca019) contains both the 30-days-from-acceptance term and 'The acceptance date is not recorded.'; acceptance-note.txt line 1 (Ac7333c0a22770775) verbatim states 'Acceptance note: no signature and no acceptance date are recorded in this synthetic set.' The frozen manifest confirms these are the only contract and acceptance documents supplied, so no other file supplies an acceptance date or signature. The claim is a direct restatement of the two anchors and is fully supported; the challengers offered no counter-evidence.",
+  "resolution": "accepted",
+  "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+  "version": 1
+}

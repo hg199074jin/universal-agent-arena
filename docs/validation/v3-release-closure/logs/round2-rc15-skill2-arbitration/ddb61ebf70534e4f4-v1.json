@@ -1,0 +1,15 @@
+{
+  "arbitration_hash": "d1ac407b0fa7923ea1c502f44d1fdab2",
+  "claim_ids": [
+    "C:F-03"
+  ],
+  "dispute_id": "ddb61ebf70534e4f4",
+  "evidence_refs": [
+    "A485078d57ebb84d0",
+    "Ab7e89e8f67cb4ac8"
+  ],
+  "reason": "Both inputs to the arithmetic are anchor-verified and I re-read them directly: anchor Ab7e89e8f67cb4ac8 gives the stated fee of 10,000 and anchor A485078d57ebb84d0 gives the recorded amount_usd of 12000 (direct cell read returned exactly '12000'; the manifest confirms the column order payment_id,date,amount_usd,invoice_id,bank_ref and exactly one data row). The arithmetic is deterministic: 12000 - 10000 = 2000 and 2000/10000 = 20%. The claim that the cause is not determined matches the manifest's three-file set containing no invoice, amendment, credit, refund, tax, or adjustment record. The claim draws no conclusion about error or intent, so it is fully supported.",
+  "resolution": "accepted",
+  "snapshot_sha256": "8d5881bf707b65ad71a51fdd73c07a719d4fac1696bc9f0c1ac2c0b8776efcc3",
+  "version": 1
+}

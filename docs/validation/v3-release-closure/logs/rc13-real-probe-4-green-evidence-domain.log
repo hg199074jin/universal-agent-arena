@@ -1,0 +1,6 @@
+evaluator: HttpJudgeEvaluator | reason: None
+claims: 26 | candidates: manifest
+accepted: 26 of 26 | support: {'supported': 26}
+refused: 0
+uncovered: [] count 0
+EXIT:0

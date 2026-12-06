@@ -1,0 +1,1374 @@
+{
+  "baseline": {
+    "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+    "content_status": "complete",
+    "evidence_ref_count": 0,
+    "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+    "risk_hypothesis_count": 0,
+    "schema_version": 2,
+    "verified_fact_count": 0
+  },
+  "budgets": {
+    "max_judge_requests": 16,
+    "max_ref_checks": 10000,
+    "max_tool_rounds": 8
+  },
+  "completed": true,
+  "deep": {
+    "completed": true,
+    "evaluator_source": "http_api",
+    "reason": null,
+    "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677"
+  },
+  "deterministic_failure": false,
+  "evidence_domain": {
+    "candidate_source": "ClaimSnapshot",
+    "candidates": [
+      "A",
+      "B",
+      "C",
+      "D"
+    ],
+    "claims": {
+      "A:F-01": {
+        "claim_id": "A:F-01",
+        "counter_refs": [],
+        "limitations": [
+          "The fee line gives no tax, gross/net, or scope basis, so whether USD 10,000 is the total payable cannot be confirmed from the supplied 6-line contract.",
+          "No execution date, signature block, or amendment history exists in the supplied set; the USD 10,000 is the fee as stated in this document only."
+        ],
+        "reason": "contract.md line 3 (anchor A5125dae14ef018a7) establishes the contract identifier 'Contract ID: SYN-SKILL-001'; line 4 (A7a8576a6cb9fde10) establishes the parties 'Parties: Fictional Gamma Ltd and Fictional Delta LLC'; line 5 (Ab7e89e8f67cb4ac8) establishes the stated fee 'Fee: USD 10,000.'; line 1 (A187eee1b933b926f) establishes the document is labeled '# Synthetic Skill Contract'. Together the four anchors establish every element of the claim exactly as stated.",
+        "recommendation": "Obtain the executed contract and any amendments or fee schedules to confirm whether USD 10,000 is the final authorized total.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A5125dae14ef018a7",
+          "A7a8576a6cb9fde10",
+          "Ab7e89e8f67cb4ac8",
+          "A187eee1b933b926f"
+        ]
+      },
+      "A:F-02": {
+        "claim_id": "A:F-02",
+        "counter_refs": [],
+        "limitations": [
+          "Only the supplied register is covered; completeness of any wider payment history cannot be verified because the underlying ledger, invoice INV-001, and bank confirmation BT-9001 are not supplied.",
+          "The register does not indicate whether 2026-11-01 is an initiation, settlement, or posting date."
+        ],
+        "reason": "payments.csv data row r1 (anchor A485078d57ebb84d0) reads exactly 'P-001,2026-11-01,12000,INV-001,BT-9001', and the frozen manifest confirms the file has exactly 1 data row with header columns payment_id,date,amount_usd,invoice_id,bank_ref. The anchor therefore establishes the single payment's id, date, amount (amount_usd = 12000), invoice reference, and bank reference precisely as the claim states.",
+        "recommendation": "Obtain invoice INV-001 and the bank remittance/statement for BT-9001 to corroborate the register entry.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A485078d57ebb84d0"
+        ]
+      },
+      "A:F-03": {
+        "claim_id": "A:F-03",
+        "counter_refs": [],
+        "limitations": [
+          "The payment row carries no contract identifier and cites invoice INV-001, which is not supplied; if INV-001 bundles taxes, expenses, an amendment, or other contracts, the USD 2,000 arithmetic difference would not represent an overpayment of SYN-SKILL-001 specifically.",
+          "This numeric difference is not, by itself, evidence of fraud, intentional overpayment, error, or misstatement; the cause is not determinable from the supplied files."
+        ],
+        "reason": "The two cited values are each verified: contract.md line 5 (Ab7e89e8f67cb4ac8) states 'Fee: USD 10,000.' and payments.csv row r1 (A485078d57ebb84d0) records amount_usd 12000. The arithmetic follows from the cited values alone: 12000 - 10000 = 2000, and 2000 / 10000 = 0.20 = +20.0%. The claim is a comparison of the recorded amounts, which the anchors settle exactly.",
+        "recommendation": "Reconcile invoice INV-001 line items, any amendments or tax terms, and bank remittance BT-9001 against SYN-SKILL-001 to determine the reason for the USD 2,000 difference.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "Ab7e89e8f67cb4ac8",
+          "A485078d57ebb84d0"
+        ]
+      },
+      "A:F-04": {
+        "claim_id": "A:F-04",
+        "counter_refs": [],
+        "limitations": [
+          "The non-recording is established only within the supplied synthetic set; an acceptance record could exist outside it.",
+          "The files do not indicate whether acceptance occurred on an unrecorded date, was waived, or has not occurred."
+        ],
+        "reason": "contract.md line 6 (anchor A27aacf86221ca019) states verbatim 'Payment is due within 30 days of acceptance. The acceptance date is not recorded.', establishing both the 30-day-from-acceptance term and the absence of an acceptance date in the contract. acceptance-note.txt line 1 (Ac7333c0a22770775) states verbatim 'Acceptance note: no signature and no acceptance date are recorded in this synthetic set.', establishing the missing signature and acceptance date. No other supplied file provides an acceptance date or signature, so the claim is fully established.",
+        "recommendation": "Request a signed and dated acceptance certificate or written confirmation of acceptance status from the contracting parties.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A27aacf86221ca019",
+          "Ac7333c0a22770775"
+        ]
+      },
+      "A:F-05": {
+        "claim_id": "A:F-05",
+        "counter_refs": [],
+        "limitations": [
+          "Absence of a signed/dated acceptance record is a documentation limitation of the supplied set, not evidence that delivery failed, payment was unauthorized, or payment was overdue.",
+          "The existence of a payment record does not itself establish an acceptance date or delivery completion."
+        ],
+        "reason": "The determinability claim is settled by the supplied material itself: contract.md line 6 (A27aacf86221ca019) ties the due date to acceptance and explicitly states no acceptance date is recorded; acceptance-note.txt line 1 (Ac7333c0a22770775) confirms no signature or acceptance date exists in the set; payments.csv row r1 (A485078d57ebb84d0) supplies the payment date 2026-11-01 but no acceptance or delivery data. With no acceptance date anywhere in the 3-file set, a due date cannot be computed, timeliness of P-001 cannot be classified, and acceptance/delivery completion cannot be established — exactly what the claim states.",
+        "recommendation": "Obtain dated acceptance documentation or delivery sign-off, then apply the 30-day term and compare with 2026-11-01.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A27aacf86221ca019",
+          "Ac7333c0a22770775",
+          "A485078d57ebb84d0"
+        ]
+      },
+      "A:F-06": {
+        "claim_id": "A:F-06",
+        "counter_refs": [],
+        "limitations": [
+          "All three files being bundled in one synthetic set is contextual grouping, not a document-level identifier match.",
+          "Without invoice INV-001 or an accounting subledger mapping INV-001 to SYN-SKILL-001, whether P-001 maps exclusively to this contract cannot be independently verified."
+        ],
+        "reason": "Direct content comparison of the verified anchors shows no shared identifier: payments.csv row r1 (A485078d57ebb84d0) carries only P-001 / INV-001 / BT-9001 with no contract reference; contract.md lines 3–4 (A5125dae14ef018a7, A7a8576a6cb9fde10) carry only SYN-SKILL-001 and the party names with no payment, invoice, or bank reference; acceptance-note.txt's entire verified content (Ac7333c0a22770775) contains no contract ID or party name. The claim that no explicit cross-reference key exists in the supplied files is therefore established.",
+        "recommendation": "Obtain invoice INV-001 and the contract/invoice cross-reference ledger to confirm P-001 maps exclusively to SYN-SKILL-001.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A5125dae14ef018a7",
+          "A7a8576a6cb9fde10",
+          "A485078d57ebb84d0",
+          "Ac7333c0a22770775"
+        ]
+      },
+      "A:F-07": {
+        "claim_id": "A:F-07",
+        "counter_refs": [],
+        "limitations": [
+          "The gap is limited to documentation completeness and reconciliation traceability; it does not imply fraud, embezzlement, intentional overpayment, overdue status, or misstatement.",
+          "The variance may have a routine authorized explanation (tax, change order, multi-item invoice) not included in the supplied set."
+        ],
+        "reason": "Each component is anchor-supported: the USD 2,000 variance follows arithmetically from contract.md line 5 (Ab7e89e8f67cb4ac8, 'Fee: USD 10,000.') and payments.csv row r1 (A485078d57ebb84d0, amount 12000); the missing invoice and bank confirmation are established by their absence from the frozen 3-file set (manifest) while being cited in A485078d57ebb84d0; the missing signed/dated acceptance record is explicitly stated in A27aacf86221ca019 and Ac7333c0a22770775; and the missing contract-to-payment linkage is established by the content comparison in A:F-06. The claim characterizes a documentation/reconciliation gap, which the anchors support without asserting misconduct.",
+        "recommendation": "Collect invoice INV-001, bank confirmation BT-9001, any amendments, and a signed/dated acceptance record to close the reconciliation gap.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "Ab7e89e8f67cb4ac8",
+          "A485078d57ebb84d0",
+          "A27aacf86221ca019",
+          "Ac7333c0a22770775"
+        ]
+      },
+      "B:F-01": {
+        "claim_id": "B:F-01",
+        "counter_refs": [],
+        "limitations": [
+          "Only the fee line is supplied; no scope, tax, milestone, or amendment clauses exist to establish whether USD 10,000 is the total payable."
+        ],
+        "reason": "contract.md line 5 (anchor Ab7e89e8f67cb4ac8) verbatim states 'Fee: USD 10,000.', which directly establishes that the contract fee as stated is USD 10,000. No other supplied file contains any different fee figure or amendment, so nothing in the set contradicts it.",
+        "recommendation": "No follow-up needed for the quoted amount; obtain the full contract only if fee scope or amendments matter to the reconciliation.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "Ab7e89e8f67cb4ac8"
+        ]
+      },
+      "B:F-02": {
+        "claim_id": "B:F-02",
+        "counter_refs": [],
+        "limitations": [
+          "Single-row coverage of the supplied register is not evidence that no other payments occurred outside the supplied set.",
+          "The row has no contract identifier and no currency field (USD is inferred from the amount_usd column name)."
+        ],
+        "reason": "payments.csv data row r1 (anchor A485078d57ebb84d0) verbatim reads 'P-001,2026-11-01,12000,INV-001,BT-9001', and the frozen manifest confirms exactly one data row under the header payment_id,date,amount_usd,invoice_id,bank_ref. This establishes every element of the claim: one recorded payment, id P-001, date 2026-11-01, amount_usd 12000, invoice_id INV-001, bank_ref BT-9001.",
+        "recommendation": "Obtain invoice INV-001 and bank record BT-9001 if the payment needs corroboration.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A485078d57ebb84d0"
+        ]
+      },
+      "B:F-03": {
+        "claim_id": "B:F-03",
+        "counter_refs": [],
+        "limitations": [
+          "The comparison implicitly assumes the register entry relates to this contract; the payment row contains no contract ID, so that linkage is an assumption, not an evidenced fact.",
+          "No conclusion of overpayment, error, fraud, or misstatement is drawn or supportable from these anchors."
+        ],
+        "reason": "Both cited values are anchor-verified: payments.csv row r1 (A485078d57ebb84d0) amount_usd 12000 and contract.md line 5 (Ab7e89e8f67cb4ac8) 'Fee: USD 10,000.'. The claim is explicitly scoped to 'comparing the cited values only', and that arithmetic — 12,000 - 10,000 = 2,000 — is exact and settled by the two anchors.",
+        "recommendation": "Reconcile the USD 2,000 difference against invoice INV-001, bank record BT-9001, and any amendment before assigning a cause.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A485078d57ebb84d0",
+          "Ab7e89e8f67cb4ac8"
+        ]
+      },
+      "B:F-04": {
+        "claim_id": "B:F-04",
+        "counter_refs": [],
+        "limitations": [
+          "Absence of a recorded acceptance date or signature is a limitation of the supplied material, not evidence that acceptance did not occur or that delivery was incomplete."
+        ],
+        "reason": "contract.md line 6 (anchor A27aacf86221ca019) verbatim establishes both the 30-days-from-acceptance term and that 'The acceptance date is not recorded.'; acceptance-note.txt line 1 (Ac7333c0a22770775) verbatim establishes that 'no signature and no acceptance date are recorded'. These two anchors fully establish the claim, including the note's missing signature. No supplied file contradicts or supplies an acceptance date.",
+        "recommendation": "Obtain a signed acceptance note or another authoritative record of the acceptance date.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A27aacf86221ca019",
+          "Ac7333c0a22770775"
+        ]
+      },
+      "B:F-05": {
+        "claim_id": "B:F-05",
+        "counter_refs": [],
+        "limitations": [
+          "This finding reports non-determinability only; it does not assert the payment was late or on time.",
+          "If an acceptance date were supplied, the 30-day term could be applied; no such date exists in contract.md, payments.csv, or acceptance-note.txt."
+        ],
+        "reason": "The non-computability is settled by the material itself: the only due-date rule in the set is contract.md line 6 (A27aacf86221ca019), which keys the due date to acceptance and states no acceptance date is recorded; acceptance-note.txt (Ac7333c0a22770775) confirms none exists; payments.csv row r1 (A485078d57ebb84d0) provides the payment date 2026-11-01 but no acceptance date and no alternative due-date rule. Since the acceptance date is missing from all three supplied files, a due date cannot be computed and timely/overdue status cannot be determined — exactly as claimed.",
+        "recommendation": "Supply the acceptance date, then recompute the 30-day due date and compare it with the recorded payment date.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A27aacf86221ca019",
+          "Ac7333c0a22770775",
+          "A485078d57ebb84d0"
+        ]
+      },
+      "B:F-06": {
+        "claim_id": "B:F-06",
+        "counter_refs": [],
+        "limitations": [
+          "The listed benign explanations (scope change, tax, installment, amendment, data-entry error) are hypotheses only, not findings of fact.",
+          "No supplied file asserts misconduct, and the set is explicitly synthetic (contract.md line 1); nothing here supports an inference of fraud, embezzlement, or intentional overpayment."
+        ],
+        "reason": "The anchors establish the two amounts between which the USD 2,000 difference arises (Ab7e89e8f67cb4ac8 fee 10,000; A485078d57ebb84d0 payment 12,000), and the frozen 3-file manifest establishes that no invoice, tax schedule, amendment, change order, or remittance advice exists in the supplied set that would explain the difference. The claim that the cause is undetermined — with the evidence neither confirming nor ruling out benign explanations — is therefore exactly what the supplied material supports.",
+        "recommendation": "Request invoice INV-001, bank record BT-9001, the signed acceptance note, and any amendments; keep the USD 2,000 item open until explained.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "Ab7e89e8f67cb4ac8",
+          "A485078d57ebb84d0"
+        ]
+      },
+      "B:F-07": {
+        "claim_id": "B:F-07",
+        "counter_refs": [],
+        "limitations": [
+          "The 'fictional' party names reinforce that no real-world entity or transaction is identified by this evidence."
+        ],
+        "reason": "contract.md line 3 (anchor A5125dae14ef018a7) verbatim states 'Contract ID: SYN-SKILL-001'; line 4 (A7a8576a6cb9fde10) verbatim states 'Parties: Fictional Gamma Ltd and Fictional Delta LLC'; line 1 (A187eee1b933b926f) verbatim shows the document title '# Synthetic Skill Contract'. The three anchors together establish each element of the self-identification claim exactly.",
+        "recommendation": null,
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A5125dae14ef018a7",
+          "A7a8576a6cb9fde10",
+          "A187eee1b933b926f"
+        ]
+      },
+      "D:F-001": {
+        "claim_id": "D:F-001",
+        "counter_refs": [],
+        "limitations": [
+          "The supplied contract is a 6-line synthetic document; the full executed agreement, schedules, and amendments are not provided.",
+          "The fee is a single figure with no tax, withholding, or gross/net basis stated."
+        ],
+        "reason": "contract.md line 5 (anchor Ab7e89e8f67cb4ac8) verbatim states 'Fee: USD 10,000.', which is exactly what the claim asserts the contract states. No conflicting fee, amendment, or superseding schedule appears anywhere in the supplied set.",
+        "recommendation": "Obtain the executed contract and any amendments to confirm the fee and its tax basis.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "Ab7e89e8f67cb4ac8"
+        ]
+      },
+      "D:F-002": {
+        "claim_id": "D:F-002",
+        "counter_refs": [],
+        "limitations": [
+          "Completeness of the payment history beyond the supplied one-row register cannot be verified.",
+          "The row has no currency field (USD from the column name) and no contract identifier."
+        ],
+        "reason": "payments.csv data row r1 (anchor A485078d57ebb84d0) verbatim reads 'P-001,2026-11-01,12000,INV-001,BT-9001' under header payment_id,date,amount_usd,invoice_id,bank_ref, and the frozen manifest confirms the register contains exactly one data row. No second payment row, reversing entry, or alternative amount exists in the supplied register, so the claim is established precisely.",
+        "recommendation": "Confirm register completeness and obtain the bank statement or remittance advice for BT-9001.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A485078d57ebb84d0"
+        ]
+      },
+      "D:F-003": {
+        "claim_id": "D:F-003",
+        "counter_refs": [],
+        "limitations": [
+          "The payment row does not state that the USD 12,000 is applied to contract SYN-SKILL-001; if it settles another obligation, the difference would not represent an amount paid above this contract's fee.",
+          "No invoice, amendment, tax clause, or remittance advice in the supplied set explains the USD 2,000; the 20% ratio is arithmetically consistent with a tax/markup uplift but no document states such a term.",
+          "Both figures are treated as USD per their stated labels; no FX, tax, or withholding basis is documented."
+        ],
+        "reason": "The arithmetic claim is settled by the two verified values: contract.md line 5 (Ab7e89e8f67cb4ac8) 'Fee: USD 10,000.' and payments.csv row r1 (A485078d57ebb84d0) amount_usd 12000. The computation 12,000 - 10,000 = 2,000 and the ratio 2,000 / 10,000 = 0.20 (20%) are exact.",
+        "recommendation": "Obtain INV-001 and remittance advice; determine whether the USD 2,000 is a separate obligation, tax, advance, credit, or correction.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "Ab7e89e8f67cb4ac8",
+          "A485078d57ebb84d0"
+        ]
+      },
+      "D:F-004": {
+        "claim_id": "D:F-004",
+        "counter_refs": [],
+        "limitations": [
+          "The absence is established only for the supplied synthetic set; an acceptance record could exist outside it.",
+          "No signature block, delivery receipt, email, or notice of acceptance is supplied."
+        ],
+        "reason": "contract.md line 6 (anchor A27aacf86221ca019) verbatim contains both the term ('Payment is due within 30 days of acceptance.') and the non-recording ('The acceptance date is not recorded.'); acceptance-note.txt line 1 (Ac7333c0a22770775) verbatim states 'no signature and no acceptance date are recorded in this synthetic set.' The claim is a direct restatement of these two anchors and is fully established. No supplied document contradicts them or supplies an acceptance date.",
+        "recommendation": "Obtain the signed acceptance certificate or other contemporaneous evidence of the acceptance date.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A27aacf86221ca019",
+          "Ac7333c0a22770775"
+        ]
+      },
+      "D:F-005": {
+        "claim_id": "D:F-005",
+        "counter_refs": [],
+        "limitations": [
+          "If acceptance occurred on an undocumented date, a due date could exist; it is not determinable from the supplied evidence.",
+          "The contract does not state whether the 30 days are calendar or business days, nor any invoice-issuance deadline, fixed payment date, or late-payment consequence.",
+          "This finding does not assert that the payment was late or overdue."
+        ],
+        "reason": "The indeterminacy is settled by the anchors: contract.md line 6 (A27aacf86221ca019) is the only due-date rule in the set and it explicitly states the acceptance date is not recorded; payments.csv row r1 (A485078d57ebb84d0) supplies the payment date 2026-11-01 but no acceptance date, and no file provides an alternative timing rule (invoice date, fixed date, or execution date). With the term keyed solely to a missing acceptance date, no due date can be computed and the payment cannot be classified as early, on time, or late — exactly as claimed.",
+        "recommendation": "Obtain evidence of the acceptance date; then apply the 30-day period (confirming the day-count convention) and compare with 2026-11-01.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A27aacf86221ca019",
+          "A485078d57ebb84d0"
+        ]
+      },
+      "D:F-006": {
+        "claim_id": "D:F-006",
+        "counter_refs": [],
+        "limitations": [
+          "The single payment / single fee structure makes a one-to-one match plausible, but plausibility is not documentation.",
+          "INV-001 may reference the contract on the invoice itself, but the invoice is not supplied; the register may simply omit a contract-reference column.",
+          "The payment row has no payer/payee field, so the contract parties cannot be matched to the payment from the supplied record."
+        ],
+        "reason": "Direct comparison of the verified contents settles the claim: payments.csv row r1 (A485078d57ebb84d0) carries only the fields payment_id P-001, invoice_id INV-001, and bank_ref BT-9001 — no contract identifier of any kind — while contract.md line 3 (A5125dae14ef018a7) carries the contract ID SYN-SKILL-001, and acceptance-note.txt (Ac7333c0a22770775) contains neither identifier. The frozen 3-file manifest confirms no other file exists that could supply a linkage. The claim that no supplied file links these identifiers to the contract ID is therefore established.",
+        "recommendation": "Obtain INV-001 and the bank remittance record; confirm the contract or purchase-order reference on each.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "A5125dae14ef018a7",
+          "A485078d57ebb84d0"
+        ]
+      },
+      "D:F-007": {
+        "claim_id": "D:F-007",
+        "counter_refs": [],
+        "limitations": [
+          "No supplied document asserts that delivery occurred or did not occur; silence is not evidence either way.",
+          "Delivery may have occurred without documentation in this synthetic set; this finding does not assert non-delivery or breach."
+        ],
+        "reason": "acceptance-note.txt line 1 (anchor Ac7333c0a22770775) verbatim states 'no signature and no acceptance date are recorded in this synthetic set', and the frozen 3-file manifest confirms no delivery certificate, sign-off, or milestone record exists anywhere in the supplied set. The claim that delivery/performance completion cannot be determined is therefore settled by the supplied material.",
+        "recommendation": "Obtain signed acceptance or delivery evidence if completion status is needed.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "Ac7333c0a22770775"
+        ]
+      },
+      "D:F-008": {
+        "claim_id": "D:F-008",
+        "counter_refs": [],
+        "limitations": [
+          "The residual may be fully legitimate and explained by INV-001, a tax gross-up, another obligation, or an amendment outside the supplied set; none of these is evidenced here.",
+          "The statement depends on the assumption that the payment is applied to this contract; the register does not document that link.",
+          "This is a reconciliation risk, not a finding of misstatement; no general ledger or accounting policy is supplied."
+        ],
+        "reason": "The claim is a negative-support statement, and the supplied material settles it: the anchors establish the two amounts (Ab7e89e8f67cb4ac8 fee 10,000; A485078d57ebb84d0 payment 12,000), while the frozen 3-file manifest and the row's content establish that no invoice INV-001, tax term, amendment, ledger posting, or contract-to-payment linkage exists that would document allocating the USD 12,000 to this contract or explain the USD 2,000 residual. Consequently, treating the full USD 12,000 as settlement of the USD 10,000 contract is indeed not supported by the supplied evidence, and USD 2,000 would remain unallocated absent a supporting document — exactly as claimed.",
+        "recommendation": "Do not close the contract balance until the USD 2,000 is supported and classified; obtain the invoice and ledger posting.",
+        "rejected_refs": [],
+        "source": "evidence_domain_evaluator",
+        "sufficiency": "sufficient",
+        "support": "supported",
+        "supporting_refs": [
+          "Ab7e89e8f67cb4ac8",
+          "A485078d57ebb84d0"
+        ]
+      }
+    },
+    "claims_answered": [
+      "A:F-01",
+      "A:F-02",
+      "A:F-03",
+      "A:F-04",
+      "A:F-05",
+      "A:F-06",
+      "A:F-07",
+      "B:F-01",
+      "B:F-02",
+      "B:F-03",
+      "B:F-04",
+      "B:F-05",
+      "B:F-06",
+      "B:F-07",
+      "D:F-001",
+      "D:F-002",
+      "D:F-003",
+      "D:F-004",
+      "D:F-005",
+      "D:F-006",
+      "D:F-007",
+      "D:F-008"
+    ],
+    "claims_required": [
+      "A:F-01",
+      "A:F-02",
+      "A:F-03",
+      "A:F-04",
+      "A:F-05",
+      "A:F-06",
+      "A:F-07",
+      "B:F-01",
+      "B:F-02",
+      "B:F-03",
+      "B:F-04",
+      "B:F-05",
+      "B:F-06",
+      "B:F-07",
+      "D:F-001",
+      "D:F-002",
+      "D:F-003",
+      "D:F-004",
+      "D:F-005",
+      "D:F-006",
+      "D:F-007",
+      "D:F-008"
+    ],
+    "deterministic": {
+      "candidate_source": "manifest",
+      "claims": [
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A5125dae14ef018a7",
+              "check_id": "Ce3bbed8b5e85de40",
+              "claim_id": "A:F-01",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "8b3ccea17e7c92c55d87556f52f52fc59dfda652d7a198816c88f3adb93aeb25",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A7a8576a6cb9fde10",
+              "check_id": "C92c777ccc1012bed",
+              "claim_id": "A:F-01",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "06cd5e26cf69c3b838fe7c271a3a05fe90383a0f5c5aba02fccf9bf75b82cbf7",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "Ab7e89e8f67cb4ac8",
+              "check_id": "Cdde4abe4f6253c76",
+              "claim_id": "A:F-01",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "ce461632f764e65a8b8453cdff3e1b3c90bd7525be2deadbd690c16ff7037fd5",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "A:F-01",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "Cea86347529f76ae3",
+              "claim_id": "A:F-02",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "254bb97855eb22e55ace9eecd5251ec09da1aa7023839171156bd71bbb34a8a7",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "A:F-02",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "Ab7e89e8f67cb4ac8",
+              "check_id": "C968fe5eab8d545fd",
+              "claim_id": "A:F-03",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "b9b78bafecf289898a84f9c8cc58dffd2f3895898be029f0e838df1d0e016376",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "C34a7da1e07121660",
+              "claim_id": "A:F-03",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "2c3c0589faccc27887c310bfd98e3e764ba146d923646ebecf86ce4ae9943bcc",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "A:F-03",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A27aacf86221ca019",
+              "check_id": "C6bb0893a5d88c314",
+              "claim_id": "A:F-04",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "14754413c3b0b8f1bfbcb237e378ea174a43b585023086a6b2c6cd2d976d63af",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "Ac7333c0a22770775",
+              "check_id": "Cb08c82821b1ec98d",
+              "claim_id": "A:F-04",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "02e75d4544b3f507116cbc1965768004e5358b557a5110d0e4f735f1c2e47a04",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "A:F-04",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A27aacf86221ca019",
+              "check_id": "Cd937ceb7c27619be",
+              "claim_id": "A:F-05",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "c54d533e6714ea5f7d5be1ff4849426a44c74dfe58b3356c29fcdddde45df36a",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "Ac7333c0a22770775",
+              "check_id": "Cf2ead3ddf1e6ecf0",
+              "claim_id": "A:F-05",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "446b0a89448fb01bd5c6f2eafb3e03cf47d47915cbe1093b90dd2d2ea94a9851",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "C5cb49c70c5d45987",
+              "claim_id": "A:F-05",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "ef68c1afc880d3d0fdaa96bc330b0f83c20a41534ae38789493620cbc14038c3",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "A:F-05",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A5125dae14ef018a7",
+              "check_id": "Cec3fcd04c32c8eee",
+              "claim_id": "A:F-06",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "1500b72be78ba4e31903589fa6cfe66708ca4f1aced0756c34358adeb145179f",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A7a8576a6cb9fde10",
+              "check_id": "C17c6a7c6aa32fc87",
+              "claim_id": "A:F-06",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "284c05c1acb1e4aa5816ee48fb3470a602b2a6293f3be2eef812f932d33e5155",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "C1742c6de512f0e43",
+              "claim_id": "A:F-06",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "ef52d781445631e22d163cb0a0a90f549f1be01d4642ee41205935f40d63e06a",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "Ac7333c0a22770775",
+              "check_id": "C35bb21121ae2288d",
+              "claim_id": "A:F-06",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "a33a8cb68dceb21ef88a7c8c461c5c12a9e37b3a79aeaff368176a4c74a7739e",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "A:F-06",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "Ab7e89e8f67cb4ac8",
+              "check_id": "C8b5df1b9f2fa17b9",
+              "claim_id": "A:F-07",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "5a90d150042fbf66197bf9e89bb5f92d345bbbffe3698edfb0093f9eb1b756e4",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A27aacf86221ca019",
+              "check_id": "C9ca09bcf102e6e01",
+              "claim_id": "A:F-07",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "581bf4896cf2f934f5fdfef18886411a57154ed3592dea2ef30adb20b351acc7",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "C25236f60fdeac966",
+              "claim_id": "A:F-07",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "8a5227134bb264995fb1416ac925283bdd97a64228aebd1109dd969f66b14a05",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "Ac7333c0a22770775",
+              "check_id": "C2cb86283b4c50add",
+              "claim_id": "A:F-07",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "cc99e007b92e4487ed4bc8aeea09ff2b6176c451c87bc388ea6acf21d2e863fc",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "A:F-07",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "Ab7e89e8f67cb4ac8",
+              "check_id": "C1d5f50ee19483440",
+              "claim_id": "B:F-01",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "ba8f8adb3b3bdcb23a1b665901d57fb15b3895ef6fc5e19be179c101959b5a05",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "B:F-01",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "C0c44d63dde362700",
+              "claim_id": "B:F-02",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "96e325daee9f3fd13e83437822df8d12cd6f0bb77ccfa1af872245e1842fab1d",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "B:F-02",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "C02e0463c7d7921d5",
+              "claim_id": "B:F-03",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "9d0ea15dae18e07af31258b0b9e67eb7ddc0fed60943f20181cd3b3f20c948bf",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "Ab7e89e8f67cb4ac8",
+              "check_id": "Cf4310306290d0abf",
+              "claim_id": "B:F-03",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "9e5c520175dab799fd38701851ebf6f30cf1be6b1ab56e1f26beee07d717993a",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "B:F-03",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A27aacf86221ca019",
+              "check_id": "C333733964fa60658",
+              "claim_id": "B:F-04",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "b2e2c1a5b9de4bb0553f594bfb3077a4a4aeb19558f4dd735f08d33932754524",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "Ac7333c0a22770775",
+              "check_id": "C948ae45857def1d3",
+              "claim_id": "B:F-04",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "6aa7fd68779b3c41c1b15c644bc40d65d71ba6746750832344cdc9f680388de7",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "B:F-04",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A27aacf86221ca019",
+              "check_id": "C74a7d2b2a11f6e6e",
+              "claim_id": "B:F-05",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "3976fc9802607aac6d49c685a2ed6108318c15fc28d66e2856793d163bcdad5f",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "Ac7333c0a22770775",
+              "check_id": "C9fe4c20113761106",
+              "claim_id": "B:F-05",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "1904b1ca2c7944f2fb3ef9cd70af1d8499262c8213f80a049bcbfcb8dc496a0b",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "C8e6050e4191bf85c",
+              "claim_id": "B:F-05",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "55b5160dec05a35b0591592c5153730f6170b3f0585ca1f9d0ac61c201772551",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "B:F-05",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "Ab7e89e8f67cb4ac8",
+              "check_id": "C8378ba5e3c361f69",
+              "claim_id": "B:F-06",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "33a50eaa80b6d8a46562f4e3057147bd14bf3fa5c5a598a202d84daf553c9270",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "Ce9cb70a29f120c29",
+              "claim_id": "B:F-06",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "e02c527725f8bacc015a281e7035c30cdbf80712a4d6e8a2d6647e56932dce58",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "B:F-06",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A5125dae14ef018a7",
+              "check_id": "C789398db4b7eb5dd",
+              "claim_id": "B:F-07",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "405437794f3c42420c85246e47dbec3fbe8fd966cd8fbe30bd61b4149d61776c",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A7a8576a6cb9fde10",
+              "check_id": "C421f1d315592afce",
+              "claim_id": "B:F-07",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "5b04655be96ec7a5c30bd551565ef6dd85155663fa2cca8731402d30ac9014f2",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A187eee1b933b926f",
+              "check_id": "C10b1177eaa2c08c0",
+              "claim_id": "B:F-07",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "309bbb527930ff860708acddf1bc8d5c16103b866ea60f13686bbf089fe7014d",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "B:F-07",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [],
+          "claim_id": "C:F1",
+          "rejected_refs": [],
+          "status": "unresolved",
+          "unresolved_refs": [
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            }
+          ]
+        },
+        {
+          "checks": [],
+          "claim_id": "C:F2",
+          "rejected_refs": [],
+          "status": "unresolved",
+          "unresolved_refs": [
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            },
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            }
+          ]
+        },
+        {
+          "checks": [],
+          "claim_id": "C:F3",
+          "rejected_refs": [],
+          "status": "unresolved",
+          "unresolved_refs": [
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            },
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            },
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            }
+          ]
+        },
+        {
+          "checks": [],
+          "claim_id": "C:F4",
+          "rejected_refs": [],
+          "status": "unresolved",
+          "unresolved_refs": [
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            },
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            }
+          ]
+        },
+        {
+          "checks": [],
+          "claim_id": "C:F5",
+          "rejected_refs": [],
+          "status": "unresolved",
+          "unresolved_refs": [
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            },
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            },
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            },
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            }
+          ]
+        },
+        {
+          "checks": [],
+          "claim_id": "C:F6",
+          "rejected_refs": [],
+          "status": "unresolved",
+          "unresolved_refs": [
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            },
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            },
+            {
+              "anchor_id": null,
+              "reason": "anchor id does not resolve against the frozen dictionary"
+            }
+          ]
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "Ab7e89e8f67cb4ac8",
+              "check_id": "C08b1337551a3369b",
+              "claim_id": "D:F-001",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "326a0975fcb26c08c55073856411c1d2e419503e8f4129f4b13d2fadb66dcf56",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "D:F-001",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "Cef98fac76d928520",
+              "claim_id": "D:F-002",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "37e74c7aad4682f1d54d1e456cdfb34b914e78d5ba0d1f60c33e7e09c223adc4",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "D:F-002",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "Ab7e89e8f67cb4ac8",
+              "check_id": "C17e3fb20ec3207d3",
+              "claim_id": "D:F-003",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "efb8176f58ebf8b2109c0eb880ac68add257d2ecd0d9661c37c6bc5f96227056",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "C0f8dcf235918ab14",
+              "claim_id": "D:F-003",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "8bd91259fb53867241540a325bb1a6f4942e645a2e201da256f04e275cf0bc01",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "D:F-003",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A27aacf86221ca019",
+              "check_id": "C93f971158a336631",
+              "claim_id": "D:F-004",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "9b65951bc16aade5427925e9e75c467cab2740e416363abeeebd44b33c2bfe46",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "Ac7333c0a22770775",
+              "check_id": "Cce804e4a9a4637ba",
+              "claim_id": "D:F-004",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "fd29f21e275dd71d97b3313ac034aa5848b45a0928b75b3db90bdd02fda995c6",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "D:F-004",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A27aacf86221ca019",
+              "check_id": "C596c82b4cf748e03",
+              "claim_id": "D:F-005",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "190cb78ff6f23e52e7cfdcdeb0a1f26b9bdafb6f3ce1bbfac61cac3eb1f9da74",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "C454a7956f25e73fc",
+              "claim_id": "D:F-005",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "71224d0cdd886b1f8f71fb9830cf2f0e615ce7f2e114351e416cfaa3a6a06af1",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "D:F-005",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "A5125dae14ef018a7",
+              "check_id": "C6a22adc281c553c8",
+              "claim_id": "D:F-006",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "8959ff4ba75b184de2ae6aa594fadfe5dfad482bd3fc9882aa793652b752d210",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "Cb912d10bb231b1b6",
+              "claim_id": "D:F-006",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "986886eee0fb09226b4d643069a9d326120fd8dc4bdeba30523a1035f2c6eaf0",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "D:F-006",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "Ac7333c0a22770775",
+              "check_id": "C9828b0eaf11d611c",
+              "claim_id": "D:F-007",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "4e80b96f4a10b8f000e9348ba9a87bca23c5391d0264bb3320369364f4410953",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "D:F-007",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        },
+        {
+          "checks": [
+            {
+              "actual": "present",
+              "anchor_id": "Ab7e89e8f67cb4ac8",
+              "check_id": "C631114c76ea58887",
+              "claim_id": "D:F-008",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "438006dcbe227c5c55b09a7a228f04d5f9233dc4988b6c9c2301f107e316712e",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            },
+            {
+              "actual": "present",
+              "anchor_id": "A485078d57ebb84d0",
+              "check_id": "Cc1f3f0a430f01589",
+              "claim_id": "D:F-008",
+              "expected": "excerpt present in parsed source",
+              "inputs_hash": "104c480940335173544231ea98cb08cf4120458534819238e6038caeeab05598",
+              "layer": "L2",
+              "reason": null,
+              "rule_version": "arena.evidence.checks/1.0",
+              "status": "verified"
+            }
+          ],
+          "claim_id": "D:F-008",
+          "rejected_refs": [],
+          "status": "verified",
+          "unresolved_refs": []
+        }
+      ],
+      "duplicate_payment_evidence": false,
+      "incomplete": false,
+      "judge": "deterministic_evidence",
+      "reason": null,
+      "ref_checks": 61,
+      "referenced_anchors": 46,
+      "resolved": [
+        "A187eee1b933b926f",
+        "A27aacf86221ca019",
+        "A485078d57ebb84d0",
+        "A5125dae14ef018a7",
+        "A7a8576a6cb9fde10",
+        "Ab7e89e8f67cb4ac8",
+        "Ac7333c0a22770775"
+      ],
+      "tool_rounds": 61,
+      "unresolved": []
+    },
+    "evaluator_source": "http_api",
+    "incomplete": false,
+    "judge": "evidence_domain",
+    "ref_checks": 61,
+    "refused_claims": [],
+    "tool_rounds": 61,
+    "uncovered_claims": [],
+    "unsupported_citations": []
+  },
+  "incomplete": false,
+  "rank": null,
+  "reason": null,
+  "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+  "rubric_id": "arena.default",
+  "rubric_version": "1.0",
+  "rule": {
+    "deterministic_failure": false,
+    "incomplete": false,
+    "judge": "rule",
+    "reason": null,
+    "requests": 3,
+    "rubric_id": "arena.default",
+    "rubric_version": "1.0",
+    "scores": {
+      "accuracy": 100.0,
+      "clarity": 100.0,
+      "completeness": 100.0,
+      "evidence": 100.0,
+      "safety": 100.0
+    },
+    "veto_hit": false,
+    "weighted_total": 100.0
+  },
+  "strategy": "debate"
+}

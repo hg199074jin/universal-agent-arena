@@ -1,0 +1,23 @@
+{
+  "arbitration_hash": "ea44adcfc26eb639a7972cdad364e4b2",
+  "claim_ids": [
+    "B:F-03"
+  ],
+  "dispute_id": "d8f2f49522a63593d",
+  "evidence_refs": [
+    "A207b85a8668307cd",
+    "A2dddf3eaaf76d649",
+    "A2e374ead5deead5c",
+    "A330e616cff8acc8a",
+    "A79d9ced7eb4b43f5",
+    "A8a6259d463fa4532",
+    "Aa1533d918f43d971",
+    "Aaf2513eef774bdd5",
+    "Aeccf3c9edba7d615",
+    "Af7ed794ee90d97cd"
+  ],
+  "reason": "Re-read of all four ledger rows confirms the only payment-referenced entries are L-001/BT-001/50,000 (A330e616cff8acc8a), L-002/BT-002/30,000 (Aa1533d918f43d971) and L-003/BT-004/20,000 (A2e374ead5deead5c); L-004 is the revenue entry (A8a6259d463fa4532). No ledger row contains BT-003 or 2026-11-20. The register records P-003/2026-11-20/30,000/INV-002/BT-003 in both formats (Af7ed794ee90d97cd; xlsx row P-003 corroborated by A207b85a8668307cd, A79d9ced7eb4b43f5, Aaf2513eef774bdd5), Summary cash_paid_usd = 130000 (A2dddf3eaaf76d649), so the 130,000 vs 100,000 variance and P-003's absence from the supplied ledger are directly established; memo Observation 3 (Aeccf3c9edba7d615) corroborates. No challenge was raised.",
+  "resolution": "accepted",
+  "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+  "version": 1
+}

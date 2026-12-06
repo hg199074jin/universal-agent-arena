@@ -1,0 +1,14 @@
+{
+  "arbitration_hash": "0e4e233aeeba354b32f14a5798248244",
+  "claim_ids": [
+    "C:F-01"
+  ],
+  "dispute_id": "d3700466800e56b39",
+  "evidence_refs": [
+    "Ab7e89e8f67cb4ac8"
+  ],
+  "reason": "Anchor Ab7e89e8f67cb4ac8 is the frozen excerpt of contract.md line 5 with exact text 'Fee: USD 10,000.' and char positions 108-124, matching the verbatim quote and line number asserted in the claim. My direct read_range of contract.md lines 1-6 confirms no other or conflicting fee anywhere in the document. The only limitation - no signed contract history or amendment is supplied to confirm or alter this fee - is consistent with the claim, which states the quoted value as a fact about the supplied material.",
+  "resolution": "accepted",
+  "snapshot_sha256": "8d5881bf707b65ad71a51fdd73c07a719d4fac1696bc9f0c1ac2c0b8776efcc3",
+  "version": 1
+}

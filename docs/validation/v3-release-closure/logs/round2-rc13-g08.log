@@ -1,0 +1,66 @@
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/review -p test_release_closure_rc09.py -v
+test_a_missing_required_role_blocks_completion (test_release_closure_rc09.DeepExecutionTests.test_a_missing_required_role_blocks_completion) ... ok
+test_deep_executes_only_the_frozen_roles (test_release_closure_rc09.DeepExecutionTests.test_deep_executes_only_the_frozen_roles) ... ok
+test_skill_deep_entry_names_its_strategy (test_release_closure_rc09.DeepExecutionTests.test_skill_deep_entry_names_its_strategy) ... ok
+test_standard_review_defers_the_single_ai_batch (test_release_closure_rc09.DeepExecutionTests.test_standard_review_defers_the_single_ai_batch) ... ok
+test_debate_deep_plan_is_eleven_plus_one (test_release_closure_rc09.RolePlanTests.test_debate_deep_plan_is_eleven_plus_one) ... ok
+test_plan_hash_carries_the_role_plan_and_tampering_is_refused (test_release_closure_rc09.RolePlanTests.test_plan_hash_carries_the_role_plan_and_tampering_is_refused) ... ok
+test_six_strategies_have_legal_plans (test_release_closure_rc09.RolePlanTests.test_six_strategies_have_legal_plans) ... ok
+test_team_and_hybrid_deep_are_rejected_at_preflight (test_release_closure_rc09.RolePlanTests.test_team_and_hybrid_deep_are_rejected_at_preflight) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.143s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/strategy -p test_planner.py -v
+test_different_strategy_changes_hash (test_planner.PlanHashTests.test_different_strategy_changes_hash) ... ok
+test_ephemeral_fields_do_not_change_hash (test_planner.PlanHashTests.test_ephemeral_fields_do_not_change_hash) ... ok
+test_same_content_same_hash (test_planner.PlanHashTests.test_same_content_same_hash) ... ok
+test_task_hash_is_content_only (test_planner.PlanHashTests.test_task_hash_is_content_only) ... ok
+test_dag_validation (test_planner.QuorumBoundaryTests.test_dag_validation) ... ok
+test_hybrid_allows_same_baseline (test_planner.QuorumBoundaryTests.test_hybrid_allows_same_baseline) ... ok
+test_hybrid_rejects_cross_baseline (test_planner.QuorumBoundaryTests.test_hybrid_rejects_cross_baseline) ... ok
+test_team_never_ranks (test_planner.QuorumBoundaryTests.test_team_never_ranks) ... ok
+test_deep_review_boundaries (test_planner.StrategyGateTests.test_deep_review_boundaries) ... ok
+test_matrix_accepts_legal_combinations (test_planner.StrategyGateTests.test_matrix_accepts_legal_combinations) ... ok
+test_matrix_rejects_illegal_combinations (test_planner.StrategyGateTests.test_matrix_rejects_illegal_combinations) ... ok
+test_planner_rejects_cycles_and_unknown_deps (test_planner.StrategyGateTests.test_planner_rejects_cycles_and_unknown_deps) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.008s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/review -p test_bb_deep_review.py -v
+test_single_shared_baseline_and_judge_review_binding (test_bb_deep_review.BaselineTests.test_single_shared_baseline_and_judge_review_binding) ... ok
+test_caps_are_enforced_and_metrics_separated (test_bb_deep_review.BudgetTests.test_caps_are_enforced_and_metrics_separated) ... ok
+test_no_auto_resend_of_unknown_requests (test_bb_deep_review.BudgetTests.test_no_auto_resend_of_unknown_requests) ... ok
+test_arbitration_versioned (test_bb_deep_review.DeepFlowTests.test_arbitration_versioned) ... ok
+test_correction_without_new_evidence_refused (test_bb_deep_review.DeepFlowTests.test_correction_without_new_evidence_refused) ... ok
+test_stage_order_and_single_baseline (test_bb_deep_review.DeepFlowTests.test_stage_order_and_single_baseline) ... ok
+
+----------------------------------------------------------------------
+Ran 6 tests in 0.052s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/integration -p test_six_strategy_e2e.py -v
+test_worker_view_never_contains_oracle (test_six_strategy_e2e.OracleIsolationTests.test_worker_view_never_contains_oracle) ... ok
+test_business_class_pack_runs_four_worker_race (test_six_strategy_e2e.SixStrategyE2ETests.test_business_class_pack_runs_four_worker_race)
+C-T12: business-class synthetic task vs the fixed four-worker baseline. ... ok
+test_debate_accepts_deep_and_freezes (test_six_strategy_e2e.SixStrategyE2ETests.test_debate_accepts_deep_and_freezes) ... ok
+test_debate_requires_deep (test_six_strategy_e2e.SixStrategyE2ETests.test_debate_requires_deep) ... ok
+test_direct_strategy_runs_single_worker (test_six_strategy_e2e.SixStrategyE2ETests.test_direct_strategy_runs_single_worker) ... ok
+test_hybrid_deep_is_rejected_at_preflight (test_six_strategy_e2e.SixStrategyE2ETests.test_hybrid_deep_is_rejected_at_preflight) ... ok
+test_hybrid_standard_runs_with_same_baseline (test_six_strategy_e2e.SixStrategyE2ETests.test_hybrid_standard_runs_with_same_baseline) ... ok
+test_race_strategy_runs_and_freezes (test_six_strategy_e2e.SixStrategyE2ETests.test_race_strategy_runs_and_freezes) ... ok
+test_review_strategy_runs_one_plus_one (test_six_strategy_e2e.SixStrategyE2ETests.test_review_strategy_runs_one_plus_one) ... ok
+test_team_deep_is_rejected_at_preflight (test_six_strategy_e2e.SixStrategyE2ETests.test_team_deep_is_rejected_at_preflight) ... ok
+test_team_standard_waits_for_integration (test_six_strategy_e2e.SixStrategyE2ETests.test_team_standard_waits_for_integration) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 4.424s
+
+OK
+### exit:0

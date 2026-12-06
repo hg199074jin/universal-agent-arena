@@ -1,0 +1,22 @@
+{
+  "arbitration_hash": "19cf06efe61d35e6d5697b65135991e2",
+  "claim_ids": [
+    "B:F-01"
+  ],
+  "dispute_id": "d61c051adf4a6f82f",
+  "evidence_refs": [
+    "A44a40962eb9046e8",
+    "A51237537734c94c0",
+    "A51bc6f449836c51f",
+    "A6c4dc6b2e600aec3",
+    "Aaf2513eef774bdd5",
+    "Acc1a4f551861c866",
+    "Aeccf3c9edba7d615",
+    "Af43385b0de8ead4a",
+    "Af7ed794ee90d97cd"
+  ],
+  "reason": "Both registers show INV-002 twice for USD 30,000 each: payments.csv rows r2 (P-002, 2026-11-15, BT-002; A51237537734c94c0) and r3 (P-003, 2026-11-20, BT-003; Af7ed794ee90d97cd), and the xlsx Payments sheet shows INV-002 in both D3 and D4 (A6c4dc6b2e600aec3, A44a40962eb9046e8) with 30000 in C3 and C4 (Acc1a4f551861c866, Af43385b0de8ead4a) and distinct bank references BT-002/BT-003 (A51bc6f449836c51f, Aaf2513eef774bdd5). Memo Observation 2 (Aeccf3c9edba7d615) corroborates the two dates. Every element of the position is directly quoted in the supplied files; neither challenger raised a challenge.",
+  "resolution": "accepted",
+  "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+  "version": 1
+}

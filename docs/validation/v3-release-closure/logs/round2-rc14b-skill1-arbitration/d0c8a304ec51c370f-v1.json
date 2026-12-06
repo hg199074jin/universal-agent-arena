@@ -1,0 +1,16 @@
+{
+  "arbitration_hash": "9d53e9d49d54534a8d3b1fbb5e3eb1e1",
+  "claim_ids": [
+    "B:F-05"
+  ],
+  "dispute_id": "d0c8a304ec51c370f",
+  "evidence_refs": [
+    "A485078d57ebb84d0",
+    "A5125dae14ef018a7",
+    "A7a8576a6cb9fde10"
+  ],
+  "reason": "Verified absence of shared identifiers decides this. A full read of the frozen contract.md (all 6 lines) shows the string SYN-SKILL-001 appears only on line 3 and the file never references INV-001 or BT-9001; conversely, the payment row (anchor A485078d57ebb84d0) contains exactly five values (P-001, 2026-11-01, 12000, INV-001, BT-9001) whose columns per the frozen manifest are payment_id, date, amount_usd, invoice_id, bank_ref — no contract ID, party name, or description. The manifest confirms no fourth file exists that could carry a linking document (no invoice, remittance advice, or purchase order). The only linkage is contextual: one contract and one payment row supplied together. That is an assumption, not evidence, so the position that documentary linkage is not established is correct.",
+  "resolution": "accepted",
+  "snapshot_sha256": "a3e608caff16e5d9da067f31c1483087fb9008aeb4b17814956c2e4776515341",
+  "version": 1
+}

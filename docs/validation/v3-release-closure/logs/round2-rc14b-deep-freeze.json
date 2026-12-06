@@ -1,0 +1,9 @@
+{
+  "arbitration_hash": "44a733aca10ab1315280387adbc102d8",
+  "baseline_hash": "f21228e3fb5e0b506dd5c2384025b13a",
+  "blind_map_sha256": "c19008d7a4bc7a97494cdab9f1f0117234d58ab790d9a10e85698b9ea4b2b4af",
+  "judge_reviews_hash": "0cadd31523eb3a9502dde804af1c094f",
+  "packet_hash_sha256": "7bf7a91d181286f05f09c6e0f039783e8940ab29321bfbb27a9fbb29e14c784c",
+  "scorecard_sha256": "c08010220e87cb864091de159946189aba517707c2eace8237e1c7d31c8071d0",
+  "verdict_sha256": "9f7fb3eb904f1100994deeb38457446286df5537dc5b8b23a8a5e698e87b32a0"
+}

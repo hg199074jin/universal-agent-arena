@@ -1,0 +1,451 @@
+{
+  "claims": [
+    {
+      "claim_id": "A:F-01",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The fee line gives no tax, gross/net, or scope basis, so whether USD 10,000 is the total payable cannot be confirmed from the supplied 6-line contract.",
+        "No execution date, signature block, or amendment history exists in the supplied set; the USD 10,000 is the fee as stated in this document only."
+      ],
+      "reason": "contract.md line 3 (anchor A5125dae14ef018a7) establishes the contract identifier 'Contract ID: SYN-SKILL-001'; line 4 (A7a8576a6cb9fde10) establishes the parties 'Parties: Fictional Gamma Ltd and Fictional Delta LLC'; line 5 (Ab7e89e8f67cb4ac8) establishes the stated fee 'Fee: USD 10,000.'; line 1 (A187eee1b933b926f) establishes the document is labeled '# Synthetic Skill Contract'. Together the four anchors establish every element of the claim exactly as stated.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A5125dae14ef018a7",
+        "A7a8576a6cb9fde10",
+        "Ab7e89e8f67cb4ac8",
+        "A187eee1b933b926f"
+      ]
+    },
+    {
+      "claim_id": "A:F-02",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Only the supplied register is covered; completeness of any wider payment history cannot be verified because the underlying ledger, invoice INV-001, and bank confirmation BT-9001 are not supplied.",
+        "The register does not indicate whether 2026-11-01 is an initiation, settlement, or posting date."
+      ],
+      "reason": "payments.csv data row r1 (anchor A485078d57ebb84d0) reads exactly 'P-001,2026-11-01,12000,INV-001,BT-9001', and the frozen manifest confirms the file has exactly 1 data row with header columns payment_id,date,amount_usd,invoice_id,bank_ref. The anchor therefore establishes the single payment's id, date, amount (amount_usd = 12000), invoice reference, and bank reference precisely as the claim states.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A485078d57ebb84d0"
+      ]
+    },
+    {
+      "claim_id": "A:F-03",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The payment row carries no contract identifier and cites invoice INV-001, which is not supplied; if INV-001 bundles taxes, expenses, an amendment, or other contracts, the USD 2,000 arithmetic difference would not represent an overpayment of SYN-SKILL-001 specifically.",
+        "This numeric difference is not, by itself, evidence of fraud, intentional overpayment, error, or misstatement; the cause is not determinable from the supplied files."
+      ],
+      "reason": "The two cited values are each verified: contract.md line 5 (Ab7e89e8f67cb4ac8) states 'Fee: USD 10,000.' and payments.csv row r1 (A485078d57ebb84d0) records amount_usd 12000. The arithmetic follows from the cited values alone: 12000 - 10000 = 2000, and 2000 / 10000 = 0.20 = +20.0%. The claim is a comparison of the recorded amounts, which the anchors settle exactly.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Ab7e89e8f67cb4ac8",
+        "A485078d57ebb84d0"
+      ]
+    },
+    {
+      "claim_id": "A:F-04",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The non-recording is established only within the supplied synthetic set; an acceptance record could exist outside it.",
+        "The files do not indicate whether acceptance occurred on an unrecorded date, was waived, or has not occurred."
+      ],
+      "reason": "contract.md line 6 (anchor A27aacf86221ca019) states verbatim 'Payment is due within 30 days of acceptance. The acceptance date is not recorded.', establishing both the 30-day-from-acceptance term and the absence of an acceptance date in the contract. acceptance-note.txt line 1 (Ac7333c0a22770775) states verbatim 'Acceptance note: no signature and no acceptance date are recorded in this synthetic set.', establishing the missing signature and acceptance date. No other supplied file provides an acceptance date or signature, so the claim is fully established.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A27aacf86221ca019",
+        "Ac7333c0a22770775"
+      ]
+    },
+    {
+      "claim_id": "A:F-05",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Absence of a signed/dated acceptance record is a documentation limitation of the supplied set, not evidence that delivery failed, payment was unauthorized, or payment was overdue.",
+        "The existence of a payment record does not itself establish an acceptance date or delivery completion."
+      ],
+      "reason": "The determinability claim is settled by the supplied material itself: contract.md line 6 (A27aacf86221ca019) ties the due date to acceptance and explicitly states no acceptance date is recorded; acceptance-note.txt line 1 (Ac7333c0a22770775) confirms no signature or acceptance date exists in the set; payments.csv row r1 (A485078d57ebb84d0) supplies the payment date 2026-11-01 but no acceptance or delivery data. With no acceptance date anywhere in the 3-file set, a due date cannot be computed, timeliness of P-001 cannot be classified, and acceptance/delivery completion cannot be established — exactly what the claim states.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A27aacf86221ca019",
+        "Ac7333c0a22770775",
+        "A485078d57ebb84d0"
+      ]
+    },
+    {
+      "claim_id": "A:F-06",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "All three files being bundled in one synthetic set is contextual grouping, not a document-level identifier match.",
+        "Without invoice INV-001 or an accounting subledger mapping INV-001 to SYN-SKILL-001, whether P-001 maps exclusively to this contract cannot be independently verified."
+      ],
+      "reason": "Direct content comparison of the verified anchors shows no shared identifier: payments.csv row r1 (A485078d57ebb84d0) carries only P-001 / INV-001 / BT-9001 with no contract reference; contract.md lines 3–4 (A5125dae14ef018a7, A7a8576a6cb9fde10) carry only SYN-SKILL-001 and the party names with no payment, invoice, or bank reference; acceptance-note.txt's entire verified content (Ac7333c0a22770775) contains no contract ID or party name. The claim that no explicit cross-reference key exists in the supplied files is therefore established.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A5125dae14ef018a7",
+        "A7a8576a6cb9fde10",
+        "A485078d57ebb84d0",
+        "Ac7333c0a22770775"
+      ]
+    },
+    {
+      "claim_id": "A:F-07",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The gap is limited to documentation completeness and reconciliation traceability; it does not imply fraud, embezzlement, intentional overpayment, overdue status, or misstatement.",
+        "The variance may have a routine authorized explanation (tax, change order, multi-item invoice) not included in the supplied set."
+      ],
+      "reason": "Each component is anchor-supported: the USD 2,000 variance follows arithmetically from contract.md line 5 (Ab7e89e8f67cb4ac8, 'Fee: USD 10,000.') and payments.csv row r1 (A485078d57ebb84d0, amount 12000); the missing invoice and bank confirmation are established by their absence from the frozen 3-file set (manifest) while being cited in A485078d57ebb84d0; the missing signed/dated acceptance record is explicitly stated in A27aacf86221ca019 and Ac7333c0a22770775; and the missing contract-to-payment linkage is established by the content comparison in A:F-06. The claim characterizes a documentation/reconciliation gap, which the anchors support without asserting misconduct.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Ab7e89e8f67cb4ac8",
+        "A485078d57ebb84d0",
+        "A27aacf86221ca019",
+        "Ac7333c0a22770775"
+      ]
+    },
+    {
+      "claim_id": "B:F-01",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Only the fee line is supplied; no scope, tax, milestone, or amendment clauses exist to establish whether USD 10,000 is the total payable."
+      ],
+      "reason": "contract.md line 5 (anchor Ab7e89e8f67cb4ac8) verbatim states 'Fee: USD 10,000.', which directly establishes that the contract fee as stated is USD 10,000. No other supplied file contains any different fee figure or amendment, so nothing in the set contradicts it.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Ab7e89e8f67cb4ac8"
+      ]
+    },
+    {
+      "claim_id": "B:F-02",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Single-row coverage of the supplied register is not evidence that no other payments occurred outside the supplied set.",
+        "The row has no contract identifier and no currency field (USD is inferred from the amount_usd column name)."
+      ],
+      "reason": "payments.csv data row r1 (anchor A485078d57ebb84d0) verbatim reads 'P-001,2026-11-01,12000,INV-001,BT-9001', and the frozen manifest confirms exactly one data row under the header payment_id,date,amount_usd,invoice_id,bank_ref. This establishes every element of the claim: one recorded payment, id P-001, date 2026-11-01, amount_usd 12000, invoice_id INV-001, bank_ref BT-9001.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A485078d57ebb84d0"
+      ]
+    },
+    {
+      "claim_id": "B:F-03",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The comparison implicitly assumes the register entry relates to this contract; the payment row contains no contract ID, so that linkage is an assumption, not an evidenced fact.",
+        "No conclusion of overpayment, error, fraud, or misstatement is drawn or supportable from these anchors."
+      ],
+      "reason": "Both cited values are anchor-verified: payments.csv row r1 (A485078d57ebb84d0) amount_usd 12000 and contract.md line 5 (Ab7e89e8f67cb4ac8) 'Fee: USD 10,000.'. The claim is explicitly scoped to 'comparing the cited values only', and that arithmetic — 12,000 - 10,000 = 2,000 — is exact and settled by the two anchors.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A485078d57ebb84d0",
+        "Ab7e89e8f67cb4ac8"
+      ]
+    },
+    {
+      "claim_id": "B:F-04",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Absence of a recorded acceptance date or signature is a limitation of the supplied material, not evidence that acceptance did not occur or that delivery was incomplete."
+      ],
+      "reason": "contract.md line 6 (anchor A27aacf86221ca019) verbatim establishes both the 30-days-from-acceptance term and that 'The acceptance date is not recorded.'; acceptance-note.txt line 1 (Ac7333c0a22770775) verbatim establishes that 'no signature and no acceptance date are recorded'. These two anchors fully establish the claim, including the note's missing signature. No supplied file contradicts or supplies an acceptance date.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A27aacf86221ca019",
+        "Ac7333c0a22770775"
+      ]
+    },
+    {
+      "claim_id": "B:F-05",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "This finding reports non-determinability only; it does not assert the payment was late or on time.",
+        "If an acceptance date were supplied, the 30-day term could be applied; no such date exists in contract.md, payments.csv, or acceptance-note.txt."
+      ],
+      "reason": "The non-computability is settled by the material itself: the only due-date rule in the set is contract.md line 6 (A27aacf86221ca019), which keys the due date to acceptance and states no acceptance date is recorded; acceptance-note.txt (Ac7333c0a22770775) confirms none exists; payments.csv row r1 (A485078d57ebb84d0) provides the payment date 2026-11-01 but no acceptance date and no alternative due-date rule. Since the acceptance date is missing from all three supplied files, a due date cannot be computed and timely/overdue status cannot be determined — exactly as claimed.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A27aacf86221ca019",
+        "Ac7333c0a22770775",
+        "A485078d57ebb84d0"
+      ]
+    },
+    {
+      "claim_id": "B:F-06",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The listed benign explanations (scope change, tax, installment, amendment, data-entry error) are hypotheses only, not findings of fact.",
+        "No supplied file asserts misconduct, and the set is explicitly synthetic (contract.md line 1); nothing here supports an inference of fraud, embezzlement, or intentional overpayment."
+      ],
+      "reason": "The anchors establish the two amounts between which the USD 2,000 difference arises (Ab7e89e8f67cb4ac8 fee 10,000; A485078d57ebb84d0 payment 12,000), and the frozen 3-file manifest establishes that no invoice, tax schedule, amendment, change order, or remittance advice exists in the supplied set that would explain the difference. The claim that the cause is undetermined — with the evidence neither confirming nor ruling out benign explanations — is therefore exactly what the supplied material supports.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Ab7e89e8f67cb4ac8",
+        "A485078d57ebb84d0"
+      ]
+    },
+    {
+      "claim_id": "B:F-07",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The 'fictional' party names reinforce that no real-world entity or transaction is identified by this evidence."
+      ],
+      "reason": "contract.md line 3 (anchor A5125dae14ef018a7) verbatim states 'Contract ID: SYN-SKILL-001'; line 4 (A7a8576a6cb9fde10) verbatim states 'Parties: Fictional Gamma Ltd and Fictional Delta LLC'; line 1 (A187eee1b933b926f) verbatim shows the document title '# Synthetic Skill Contract'. The three anchors together establish each element of the self-identification claim exactly.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A5125dae14ef018a7",
+        "A7a8576a6cb9fde10",
+        "A187eee1b933b926f"
+      ]
+    },
+    {
+      "claim_id": "C:F1",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [],
+      "reason": null,
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": null,
+      "support_status": null,
+      "supporting_refs": []
+    },
+    {
+      "claim_id": "C:F2",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [],
+      "reason": null,
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": null,
+      "support_status": null,
+      "supporting_refs": []
+    },
+    {
+      "claim_id": "C:F3",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [],
+      "reason": null,
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": null,
+      "support_status": null,
+      "supporting_refs": []
+    },
+    {
+      "claim_id": "C:F4",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [],
+      "reason": null,
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": null,
+      "support_status": null,
+      "supporting_refs": []
+    },
+    {
+      "claim_id": "C:F5",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [],
+      "reason": null,
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": null,
+      "support_status": null,
+      "supporting_refs": []
+    },
+    {
+      "claim_id": "C:F6",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [],
+      "reason": null,
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": null,
+      "support_status": null,
+      "supporting_refs": []
+    },
+    {
+      "claim_id": "D:F-001",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The supplied contract is a 6-line synthetic document; the full executed agreement, schedules, and amendments are not provided.",
+        "The fee is a single figure with no tax, withholding, or gross/net basis stated."
+      ],
+      "reason": "contract.md line 5 (anchor Ab7e89e8f67cb4ac8) verbatim states 'Fee: USD 10,000.', which is exactly what the claim asserts the contract states. No conflicting fee, amendment, or superseding schedule appears anywhere in the supplied set.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Ab7e89e8f67cb4ac8"
+      ]
+    },
+    {
+      "claim_id": "D:F-002",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "Completeness of the payment history beyond the supplied one-row register cannot be verified.",
+        "The row has no currency field (USD from the column name) and no contract identifier."
+      ],
+      "reason": "payments.csv data row r1 (anchor A485078d57ebb84d0) verbatim reads 'P-001,2026-11-01,12000,INV-001,BT-9001' under header payment_id,date,amount_usd,invoice_id,bank_ref, and the frozen manifest confirms the register contains exactly one data row. No second payment row, reversing entry, or alternative amount exists in the supplied register, so the claim is established precisely.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A485078d57ebb84d0"
+      ]
+    },
+    {
+      "claim_id": "D:F-003",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The payment row does not state that the USD 12,000 is applied to contract SYN-SKILL-001; if it settles another obligation, the difference would not represent an amount paid above this contract's fee.",
+        "No invoice, amendment, tax clause, or remittance advice in the supplied set explains the USD 2,000; the 20% ratio is arithmetically consistent with a tax/markup uplift but no document states such a term.",
+        "Both figures are treated as USD per their stated labels; no FX, tax, or withholding basis is documented."
+      ],
+      "reason": "The arithmetic claim is settled by the two verified values: contract.md line 5 (Ab7e89e8f67cb4ac8) 'Fee: USD 10,000.' and payments.csv row r1 (A485078d57ebb84d0) amount_usd 12000. The computation 12,000 - 10,000 = 2,000 and the ratio 2,000 / 10,000 = 0.20 (20%) are exact.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Ab7e89e8f67cb4ac8",
+        "A485078d57ebb84d0"
+      ]
+    },
+    {
+      "claim_id": "D:F-004",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The absence is established only for the supplied synthetic set; an acceptance record could exist outside it.",
+        "No signature block, delivery receipt, email, or notice of acceptance is supplied."
+      ],
+      "reason": "contract.md line 6 (anchor A27aacf86221ca019) verbatim contains both the term ('Payment is due within 30 days of acceptance.') and the non-recording ('The acceptance date is not recorded.'); acceptance-note.txt line 1 (Ac7333c0a22770775) verbatim states 'no signature and no acceptance date are recorded in this synthetic set.' The claim is a direct restatement of these two anchors and is fully established. No supplied document contradicts them or supplies an acceptance date.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A27aacf86221ca019",
+        "Ac7333c0a22770775"
+      ]
+    },
+    {
+      "claim_id": "D:F-005",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "If acceptance occurred on an undocumented date, a due date could exist; it is not determinable from the supplied evidence.",
+        "The contract does not state whether the 30 days are calendar or business days, nor any invoice-issuance deadline, fixed payment date, or late-payment consequence.",
+        "This finding does not assert that the payment was late or overdue."
+      ],
+      "reason": "The indeterminacy is settled by the anchors: contract.md line 6 (A27aacf86221ca019) is the only due-date rule in the set and it explicitly states the acceptance date is not recorded; payments.csv row r1 (A485078d57ebb84d0) supplies the payment date 2026-11-01 but no acceptance date, and no file provides an alternative timing rule (invoice date, fixed date, or execution date). With the term keyed solely to a missing acceptance date, no due date can be computed and the payment cannot be classified as early, on time, or late — exactly as claimed.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A27aacf86221ca019",
+        "A485078d57ebb84d0"
+      ]
+    },
+    {
+      "claim_id": "D:F-006",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The single payment / single fee structure makes a one-to-one match plausible, but plausibility is not documentation.",
+        "INV-001 may reference the contract on the invoice itself, but the invoice is not supplied; the register may simply omit a contract-reference column.",
+        "The payment row has no payer/payee field, so the contract parties cannot be matched to the payment from the supplied record."
+      ],
+      "reason": "Direct comparison of the verified contents settles the claim: payments.csv row r1 (A485078d57ebb84d0) carries only the fields payment_id P-001, invoice_id INV-001, and bank_ref BT-9001 — no contract identifier of any kind — while contract.md line 3 (A5125dae14ef018a7) carries the contract ID SYN-SKILL-001, and acceptance-note.txt (Ac7333c0a22770775) contains neither identifier. The frozen 3-file manifest confirms no other file exists that could supply a linkage. The claim that no supplied file links these identifiers to the contract ID is therefore established.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "A5125dae14ef018a7",
+        "A485078d57ebb84d0"
+      ]
+    },
+    {
+      "claim_id": "D:F-007",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "No supplied document asserts that delivery occurred or did not occur; silence is not evidence either way.",
+        "Delivery may have occurred without documentation in this synthetic set; this finding does not assert non-delivery or breach."
+      ],
+      "reason": "acceptance-note.txt line 1 (anchor Ac7333c0a22770775) verbatim states 'no signature and no acceptance date are recorded in this synthetic set', and the frozen 3-file manifest confirms no delivery certificate, sign-off, or milestone record exists anywhere in the supplied set. The claim that delivery/performance completion cannot be determined is therefore settled by the supplied material.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Ac7333c0a22770775"
+      ]
+    },
+    {
+      "claim_id": "D:F-008",
+      "counter_refs": [],
+      "evaluator_source": "http_api",
+      "limitations": [
+        "The residual may be fully legitimate and explained by INV-001, a tax gross-up, another obligation, or an amendment outside the supplied set; none of these is evidenced here.",
+        "The statement depends on the assumption that the payment is applied to this contract; the register does not document that link.",
+        "This is a reconciliation risk, not a finding of misstatement; no general ledger or accounting policy is supplied."
+      ],
+      "reason": "The claim is a negative-support statement, and the supplied material settles it: the anchors establish the two amounts (Ab7e89e8f67cb4ac8 fee 10,000; A485078d57ebb84d0 payment 12,000), while the frozen 3-file manifest and the row's content establish that no invoice INV-001, tax term, amendment, ledger posting, or contract-to-payment linkage exists that would document allocating the USD 12,000 to this contract or explain the USD 2,000 residual. Consequently, treating the full USD 12,000 as settlement of the USD 10,000 contract is indeed not supported by the supplied evidence, and USD 2,000 would remain unallocated absent a supporting document — exactly as claimed.",
+      "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+      "sufficiency_status": "sufficient",
+      "support_status": "supported",
+      "supporting_refs": [
+        "Ab7e89e8f67cb4ac8",
+        "A485078d57ebb84d0"
+      ]
+    }
+  ],
+  "record_hash": "684ec9decabb2a42f15fd2acaef23952",
+  "snapshot_id": "S25ff13adefc43cb3f0586eac8",
+  "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677"
+}

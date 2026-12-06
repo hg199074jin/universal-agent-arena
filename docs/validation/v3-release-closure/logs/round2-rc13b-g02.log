@@ -1,0 +1,57 @@
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/runtime -p test_release_closure_rc03.py -v
+test_baseline_file_must_match_its_frozen_event (test_release_closure_rc03.Rc03ArtifactTests.test_baseline_file_must_match_its_frozen_event) ... ok
+test_decision_survives_a_lost_projection (test_release_closure_rc03.Rc03ArtifactTests.test_decision_survives_a_lost_projection) ... ok
+test_orphan_snapshot_without_completion_event_is_refused (test_release_closure_rc03.Rc03ArtifactTests.test_orphan_snapshot_without_completion_event_is_refused) ... ok
+test_snapshot_rewritten_with_a_recomputed_hash_is_still_refused (test_release_closure_rc03.Rc03ArtifactTests.test_snapshot_rewritten_with_a_recomputed_hash_is_still_refused) ... ok
+test_a_new_draft_does_not_supersede_the_last_ready_version (test_release_closure_rc03.Rc03DeliveryTests.test_a_new_draft_does_not_supersede_the_last_ready_version) ... ok
+test_ready_is_idempotent_only_for_the_same_content (test_release_closure_rc03.Rc03DeliveryTests.test_ready_is_idempotent_only_for_the_same_content) ... ok
+test_ready_v2_supersedes_v1_and_v1_export_is_refused (test_release_closure_rc03.Rc03DeliveryTests.test_ready_v2_supersedes_v1_and_v1_export_is_refused) ... ok
+test_rewritten_record_is_refused (test_release_closure_rc03.Rc03DeliveryTests.test_rewritten_record_is_refused) ... ok
+test_corrupt_complete_line_is_not_truncated_as_a_torn_tail (test_release_closure_rc03.Rc03EventTests.test_corrupt_complete_line_is_not_truncated_as_a_torn_tail) ... ok
+test_torn_tail_recovery_is_durable_even_on_idempotent_replay (test_release_closure_rc03.Rc03EventTests.test_torn_tail_recovery_is_durable_even_on_idempotent_replay) ... ok
+test_transition_reads_state_and_seq_in_one_transaction (test_release_closure_rc03.Rc03EventTests.test_transition_reads_state_and_seq_in_one_transaction) ... ok
+
+----------------------------------------------------------------------
+Ran 11 tests in 0.165s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/runtime -p test_followup_s12_stream_cas.py -v
+test_bool_and_negative_versions_are_rejected (test_followup_s12_stream_cas.StreamCasTests.test_bool_and_negative_versions_are_rejected) ... ok
+test_replay_returns_original_even_when_version_moved (test_followup_s12_stream_cas.StreamCasTests.test_replay_returns_original_even_when_version_moved) ... ok
+test_two_os_processes_same_version_append_at_most_once (test_followup_s12_stream_cas.StreamCasTests.test_two_os_processes_same_version_append_at_most_once) ... ok
+test_version_conflict_on_stale_write (test_followup_s12_stream_cas.StreamCasTests.test_version_conflict_on_stale_write) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.114s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/unit/runtime -p test_reader_liveness_race.py -v
+test_a_deep_run_that_died_mid_review_is_not_left_a_zombie (test_reader_liveness_race.ReaderLivenessRaceTests.test_a_deep_run_that_died_mid_review_is_not_left_a_zombie)
+F14: a Deep producer that died inside the chain left a zombie JUDGING. ... ok
+test_a_finished_deep_run_is_never_interrupted (test_reader_liveness_race.ReaderLivenessRaceTests.test_a_finished_deep_run_is_never_interrupted)
+The F14 guard must not interrupt a Deep run that really finished. ... ok
+test_dead_runner_during_active_work_is_still_interrupted (test_reader_liveness_race.ReaderLivenessRaceTests.test_dead_runner_during_active_work_is_still_interrupted) ... ok
+test_live_runner_is_never_interrupted (test_reader_liveness_race.ReaderLivenessRaceTests.test_live_runner_is_never_interrupted) ... ok
+test_operator_gate_state_in_the_view_is_never_interrupted (test_reader_liveness_race.ReaderLivenessRaceTests.test_operator_gate_state_in_the_view_is_never_interrupted)
+AWAITING_JUDGE / AWAITING_INTEGRATION are operator-facing COMPAT ... ok
+test_stale_reader_never_interrupts_a_produced_run (test_reader_liveness_race.ReaderLivenessRaceTests.test_stale_reader_never_interrupts_a_produced_run) ... ok
+test_terminal_run_is_never_interrupted (test_reader_liveness_race.ReaderLivenessRaceTests.test_terminal_run_is_never_interrupted) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.280s
+
+OK
+### exit:0
+### command: PYTHONPATH=scripts:. python3 -m unittest discover -s tests/integration -p test_doctor_recovery.py -v
+test_doctor_reports_registered_runs_and_rebuilds_index (test_doctor_recovery.DoctorIntegrationTests.test_doctor_reports_registered_runs_and_rebuilds_index) ... ok
+test_tombstoned_run_excluded_and_reported (test_doctor_recovery.DoctorIntegrationTests.test_tombstoned_run_excluded_and_reported) ... ok
+test_torn_tail_recovery_and_corrupt_line_fail_closed (test_doctor_recovery.DoctorIntegrationTests.test_torn_tail_recovery_and_corrupt_line_fail_closed) ... ok
+test_unregistered_leftover_is_reported_never_scheduled (test_doctor_recovery.DoctorIntegrationTests.test_unregistered_leftover_is_reported_never_scheduled) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 0.730s
+
+OK
+### exit:0

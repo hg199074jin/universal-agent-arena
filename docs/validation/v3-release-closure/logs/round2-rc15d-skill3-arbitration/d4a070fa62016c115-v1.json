@@ -1,0 +1,14 @@
+{
+  "arbitration_hash": "1d132cce16c61050e805d83396b09837",
+  "claim_ids": [
+    "D:F-007"
+  ],
+  "dispute_id": "d4a070fa62016c115",
+  "evidence_refs": [
+    "Ac7333c0a22770775"
+  ],
+  "reason": "acceptance-note.txt line 1 (Ac7333c0a22770775) verbatim states 'no signature and no acceptance date are recorded in this synthetic set', establishing the only supplied acceptance evidence contains no signatory or date. The frozen manifest confirms exactly 3 files (acceptance-note.txt, contract.md, payments.csv) with no delivery certificate, sign-off, or milestone record anywhere in the set. The claim asserts non-determinability of delivery/performance completion, which is exactly what the material supports — it does not assert non-delivery. No challenge or counter-evidence was raised.",
+  "resolution": "accepted",
+  "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+  "version": 1
+}

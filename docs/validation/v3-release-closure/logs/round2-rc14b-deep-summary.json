@@ -1,0 +1,116 @@
+{
+  "run_id": "20261206-032606-484aa482",
+  "final_state": "COMPLETED",
+  "blind_state": "REVEALED",
+  "quorum": {
+    "integration_ok": null,
+    "partial_quorum": false,
+    "ranking_allowed": true,
+    "requested_count": 4,
+    "status": "READY_FOR_JUDGE",
+    "strategy": "debate",
+    "valid_count": 4
+  },
+  "mapping": {
+    "run_id": "20261206-032606-484aa482",
+    "mapping": {
+      "A": "codex",
+      "B": "agy",
+      "C": "claude",
+      "D": "opencode"
+    },
+    "quorum": {
+      "integration_ok": null,
+      "partial_quorum": false,
+      "ranking_allowed": true,
+      "requested_count": 4,
+      "status": "READY_FOR_JUDGE",
+      "strategy": "debate",
+      "valid_count": 4
+    },
+    "blind_compromised": false
+  },
+  "strategy": "debate",
+  "review_depth": "Deep",
+  "plan": {
+    "pack_hash": null,
+    "pack_ref": null,
+    "plan_hash": "61103d8d4531be8e0c4daee12e1f9977704c68d6f6304a373bdfb1c3ef336f2c",
+    "policy_hash": "f346740cb69586249cedb7c9f97e5a92042c4550be86a83e2ecff46c2e8cddec",
+    "role_plan_hash": "c8766a6d8cc42ab81f980bd3e3af404ad8e5ce9fd843b055321934d98b2f1c01"
+  },
+  "review_completed": true,
+  "reason": null,
+  "evaluator_source": "http_api",
+  "claims_required": 36,
+  "claims_answered": 36,
+  "support": {
+    "supported": 36
+  },
+  "sufficiency": {
+    "sufficient": 33,
+    "insufficient": 3
+  },
+  "uncovered": [],
+  "refused": 0,
+  "ref_checks": 208,
+  "deterministic_failure": false,
+  "disputes": 5,
+  "arbitration": {
+    "records": 5,
+    "resolutions": {
+      "accepted": 5
+    }
+  },
+  "correction": {
+    "action": "revise",
+    "withdrawn": [],
+    "accepted_new": 1,
+    "refused_new": 0
+  },
+  "budget": {
+    "api_requests": 13,
+    "cli_invocations": 4,
+    "logical_stage_calls": 9,
+    "reached": [],
+    "tokens": 0,
+    "tool_rounds": 8,
+    "turns": 0,
+    "wall_started_at": 1796527567.525782
+  },
+  "decisions": 33,
+  "delivery": {
+    "state": "READY",
+    "version": 1,
+    "body_claims": 30,
+    "validation_valid": true,
+    "unresolved": [
+      "C:F-05",
+      "D:F-007",
+      "B:F-08",
+      "D:F-004",
+      "D:F-009"
+    ],
+    "artifact_hashes": {
+      "json_file_sha256": "a35a4d1dd474ab4220cf371936110d4810524254c53614f1914c3fd4899aa941",
+      "md_file_sha256": "6d025eb068ff6ea6e04634807cfc7680b4575ad955e7e510b59a62d4e9f42942"
+    }
+  },
+  "exports": {
+    "word": {
+      "path": "20261206-032606-484aa482-v1.docx",
+      "sha256": "f8412e14717b693dabef04b63ea007f2ad803bf6083a5e3b298f68b8d905dea2",
+      "bytes": 63105
+    },
+    "excel": {
+      "path": "20261206-032606-484aa482-v1.xlsx",
+      "sha256": "646ea98c6b06f9270a147c910cccb78ad34c34ace6625e7e2ac2d8c9c8fee084",
+      "bytes": 72587
+    },
+    "pdf": {
+      "path": "20261206-032606-484aa482-v1.pdf",
+      "sha256": "4785aacfac3e0e6c7e39f73f78cb97dd5739078b7cfce6e62dc4bfe0bbbc577f",
+      "bytes": 247151
+    }
+  }
+}

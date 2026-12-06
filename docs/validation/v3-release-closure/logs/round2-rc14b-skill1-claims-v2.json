@@ -1,0 +1,2168 @@
+{
+  "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+  "candidate_source": "manifest",
+  "claims": [
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C99e0adfd05330044"
+      ],
+      "claim_id": "A:F-001",
+      "confidence": 0.99,
+      "counter_evidence": [
+        "No amendment, change order, discount, tax, or fee schedule is present in the six-line contract, so no supplied text modifies the USD 10,000 figure.",
+        "contract.md is a synthetic six-line excerpt; a fuller executed agreement could contain additional terms or amounts, but it is not in the supplied set."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ab7e89e8f67cb4ac8",
+          "check_id": "C99e0adfd05330044",
+          "check_status": "verified",
+          "claim_id": "A:F-001",
+          "content_hash": "def48d8b6441f56065ef9162a124f147ea9cbcaf0e487437b348fc033a8d6dee",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 5 (Fee line)",
+          "locator_payload": {
+            "char_end": 124,
+            "char_start": 108,
+            "line_end": 5,
+            "line_start": 5,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The document is a synthetic excerpt, not a complete executed contract; no effective date, invoice terms, taxes, payment schedule, or signature block is included.",
+        "The fee is stated only as a single figure; whether it is inclusive of taxes or expenses is not stated."
+      ],
+      "period": null,
+      "public_slot": "A",
+      "recommendation": "Obtain the full executed contract and any amendments or change orders to confirm the operative fee.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-001",
+      "statement": "The contract states a fee of USD 10,000.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C27e074794254833e"
+      ],
+      "claim_id": "A:F-002",
+      "confidence": 0.99,
+      "counter_evidence": [
+        "The register has no payer/payee, debit/credit, or contract_id column, so payment direction and contract attribution are not stated on the row.",
+        "A one-row register may be an extract from a larger ledger; file-level completeness is not transaction-level completeness."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C27e074794254833e",
+          "check_status": "verified",
+          "claim_id": "A:F-002",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1; header is row 1)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "No statement period, opening/closing balance, control total, preparer sign-off, or completeness statement accompanies the register.",
+        "The date 2026-11-01 is a payment date only; it is not stated to be an acceptance, invoice, or due date."
+      ],
+      "period": null,
+      "public_slot": "A",
+      "recommendation": "Obtain the complete bank statement or payment ledger for the contract period and the remittance advice for BT-9001.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-002",
+      "statement": "The supplied payment register records one payment: P-001, dated 2026-11-01, amount_usd 12000 (USD 12,000), invoice_id INV-001, bank_ref BT-9001. Because it is the only data row, the recorded total is also USD 12,000.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C0a38609eb65258a0",
+        "C04acaba1455aba6c"
+      ],
+      "claim_id": "A:F-003",
+      "confidence": 0.98,
+      "counter_evidence": [
+        "No invoice INV-001, amendment, change order, tax statement, expense/fee schedule, credit note, or second payment is supplied, so the composition of the USD 12,000 cannot be confirmed or excluded from these files.",
+        "If P-001 is not attributable to SYN-SKILL-001 (the link is not evidenced; see F-008), the USD 2,000 is not established as a contract-to-payment difference."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ab7e89e8f67cb4ac8",
+          "check_id": "C0a38609eb65258a0",
+          "check_status": "verified",
+          "claim_id": "A:F-003",
+          "content_hash": "def48d8b6441f56065ef9162a124f147ea9cbcaf0e487437b348fc033a8d6dee",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 5 (Fee line)",
+          "locator_payload": {
+            "char_end": 124,
+            "char_start": 108,
+            "line_end": 5,
+            "line_start": 5,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C04acaba1455aba6c",
+          "check_status": "verified",
+          "claim_id": "A:F-003",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1; header is row 1), column amount_usd",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The subtraction assumes both values are USD: contract line 5 says 'USD' and the register column is amount_usd. No FX conversion or tax/withholding adjustment is applied because none is stated.",
+        "The register does not state whether 12,000 is a single instalment, a combined payment, or a gross amount including deductions not shown.",
+        "The difference is an arithmetic observation only; the supplied material does not establish its cause, authorization, or accounting treatment."
+      ],
+      "period": null,
+      "public_slot": "A",
+      "recommendation": "Obtain INV-001 and the remittance advice; document what, if anything, the USD 2,000 relates to, or record it as an unreconciled variance.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-003",
+      "statement": "The recorded payment exceeds the contract fee by USD 2,000: USD 12,000 − USD 10,000 = USD 2,000. The excess equals 20.00% of the contract fee (2,000 ÷ 10,000) and 16.67% of the recorded payment (2,000 ÷ 12,000); the payment equals 120.00% of the fee.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C8ef0bef5c4c4db19"
+      ],
+      "claim_id": "A:F-004",
+      "confidence": 0.99,
+      "counter_evidence": [
+        "A dated acceptance or contract-commencement record outside the supplied set could supply the missing start date; none is present here.",
+        "The second sentence ('The acceptance date is not recorded.') is a record-keeping statement about this synthetic set, not a waiver of the 30-day period."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A27aacf86221ca019",
+          "check_id": "C8ef0bef5c4c4db19",
+          "check_status": "verified",
+          "claim_id": "A:F-004",
+          "content_hash": "68e66450b7a9bde3dc161756c8794d5419e73c4d037cf921a3ddb6f674fe2e62",
+          "excerpt_or_value": "Payment is due within 30 days of acceptance. The acceptance date is not recorded.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 6 (payment-terms line)",
+          "locator_payload": {
+            "char_end": 206,
+            "char_start": 125,
+            "line_end": 6,
+            "line_start": 6,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The contract has no effective date or signature block, so the 30-day period cannot be anchored indirectly from contract.md.",
+        "The term is stated once; no definition of 'acceptance' is supplied."
+      ],
+      "period": null,
+      "public_slot": "A",
+      "recommendation": "Obtain the contract's definitions and effective date, together with the dated acceptance record.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-004",
+      "statement": "The contract's only payment-term statement is: 'Payment is due within 30 days of acceptance. The acceptance date is not recorded.' No other payment terms are stated.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C4c8190ba74f2bb5d"
+      ],
+      "claim_id": "A:F-005",
+      "confidence": 0.99,
+      "counter_evidence": [
+        "The note is a meta-statement about the synthetic set, not a substitute acceptance certificate; a signed acceptance could exist outside the supplied files.",
+        "The absence of a signature or date in this note is not evidence that acceptance never happened."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ac7333c0a22770775",
+          "check_id": "C4c8190ba74f2bb5d",
+          "check_status": "verified",
+          "claim_id": "A:F-005",
+          "content_hash": "213232b38d0e9e3cfd0f1ca35d2dc87b8c2893f2c6640c61acdadcfdcd0a3914",
+          "excerpt_or_value": "Acceptance note: no signature and no acceptance date are recorded in this synthetic set.",
+          "file_id": "F1a668e6350a439bc",
+          "locator": "line 1 (entire file)",
+          "locator_payload": {
+            "char_end": 88,
+            "char_start": 0,
+            "line_end": 1,
+            "line_start": 1,
+            "path": "acceptance-note.txt",
+            "section": null
+          },
+          "locator_type": "text",
+          "relative_path": "input/acceptance-note.txt"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "Only one acceptance-related file is supplied; it is a single-line, 89-byte file.",
+        "No delivery record, completion certificate, or acceptance criteria document is supplied."
+      ],
+      "period": null,
+      "public_slot": "A",
+      "recommendation": "Obtain the signed and dated acceptance certificate or an equivalent delivery sign-off.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-005",
+      "statement": "The acceptance note records no signature and no acceptance date.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C6b084a69415a4cc4",
+        "Cf6953addafd7cd20"
+      ],
+      "claim_id": "A:F-006",
+      "confidence": 0.98,
+      "counter_evidence": [
+        "A dated acceptance, delivery sign-off, or contract-commencement record outside the supplied set would make the due date computable and could change any timing view.",
+        "The payment date is itself a fact, but it cannot substitute for the missing acceptance date."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A27aacf86221ca019",
+          "check_id": "C6b084a69415a4cc4",
+          "check_status": "verified",
+          "claim_id": "A:F-006",
+          "content_hash": "68e66450b7a9bde3dc161756c8794d5419e73c4d037cf921a3ddb6f674fe2e62",
+          "excerpt_or_value": "Payment is due within 30 days of acceptance. The acceptance date is not recorded.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 6 (payment-terms line)",
+          "locator_payload": {
+            "char_end": 206,
+            "char_start": 125,
+            "line_end": 6,
+            "line_start": 6,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "Ac7333c0a22770775",
+          "check_id": "Cf6953addafd7cd20",
+          "check_status": "verified",
+          "claim_id": "A:F-006",
+          "content_hash": "213232b38d0e9e3cfd0f1ca35d2dc87b8c2893f2c6640c61acdadcfdcd0a3914",
+          "excerpt_or_value": "Acceptance note: no signature and no acceptance date are recorded in this synthetic set.",
+          "file_id": "F1a668e6350a439bc",
+          "locator": "line 1 (entire file)",
+          "locator_payload": {
+            "char_end": 88,
+            "char_start": 0,
+            "line_end": 1,
+            "line_start": 1,
+            "path": "acceptance-note.txt",
+            "section": null
+          },
+          "locator_type": "text",
+          "relative_path": "input/acceptance-note.txt"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "inference",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The contract is undated; no effective date, invoice date, or delivery date is supplied.",
+        "No due date value is stated anywhere in the supplied files.",
+        "No overdue status, late fee, or breach conclusion is drawn."
+      ],
+      "period": null,
+      "public_slot": "A",
+      "recommendation": "Obtain the dated acceptance record; only then compute acceptance date + 30 days and compare with 2026-11-01 before making any timing statement.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-006",
+      "statement": "The contractual due date cannot be computed from the supplied material, and the 2026-11-01 payment cannot be classified as early, on time, or late.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C8bb4fdaab2169896",
+        "C2976fa56fd347b92",
+        "C6c3948e2f068388a"
+      ],
+      "claim_id": "A:F-007",
+      "confidence": 0.96,
+      "counter_evidence": [
+        "Documents outside the supplied three-file set (signed acceptance, invoice, bank advice, contract amendments) could establish these facts.",
+        "The absence of a term in the synthetic six-line contract excerpt does not prove that the full agreement lacks such a term."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A27aacf86221ca019",
+          "check_id": "C8bb4fdaab2169896",
+          "check_status": "verified",
+          "claim_id": "A:F-007",
+          "content_hash": "68e66450b7a9bde3dc161756c8794d5419e73c4d037cf921a3ddb6f674fe2e62",
+          "excerpt_or_value": "Payment is due within 30 days of acceptance. The acceptance date is not recorded.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 6 (payment-terms line)",
+          "locator_payload": {
+            "char_end": 206,
+            "char_start": 125,
+            "line_end": 6,
+            "line_start": 6,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C2976fa56fd347b92",
+          "check_status": "verified",
+          "claim_id": "A:F-007",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1; header is row 1)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        },
+        {
+          "anchor_id": "Ac7333c0a22770775",
+          "check_id": "C6c3948e2f068388a",
+          "check_status": "verified",
+          "claim_id": "A:F-007",
+          "content_hash": "213232b38d0e9e3cfd0f1ca35d2dc87b8c2893f2c6640c61acdadcfdcd0a3914",
+          "excerpt_or_value": "Acceptance note: no signature and no acceptance date are recorded in this synthetic set.",
+          "file_id": "F1a668e6350a439bc",
+          "locator": "line 1 (entire file)",
+          "locator_payload": {
+            "char_end": 88,
+            "char_start": 0,
+            "line_end": 1,
+            "line_start": 1,
+            "path": "acceptance-note.txt",
+            "section": null
+          },
+          "locator_type": "text",
+          "relative_path": "input/acceptance-note.txt"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "inference",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The list is bounded by the three supplied files; no external register, invoice, correspondence, or full contract was available.",
+        "Items (a)-(f) are undetermined facts, not findings of non-compliance."
+      ],
+      "period": null,
+      "public_slot": "A",
+      "recommendation": "Request the missing instruments listed in the unresolved questions before drawing any payment-term conclusion.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-007",
+      "statement": "The following payment-term facts cannot be determined from the supplied material: (a) the acceptance/completion date; (b) the invoice date and whether INV-001 was issued before payment; (c) whether the fee was payable in one instalment or several; (d) whether any late-payment interest or discount applies; (e) whether USD 12,000 settles the contract in full; and (f) which party paid which.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C0ed5b63db94290b0",
+        "Cfad81c80f98d95ea"
+      ],
+      "claim_id": "A:F-008",
+      "confidence": 0.9,
+      "counter_evidence": [
+        "The set contains exactly one contract and one payment row, which makes correspondence plausible.",
+        "The invoice identifier INV-001 is consistent in form with a first invoice under this contract, although no invoice exists in the set to confirm it."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A5125dae14ef018a7",
+          "check_id": "C0ed5b63db94290b0",
+          "check_status": "verified",
+          "claim_id": "A:F-008",
+          "content_hash": "b55c5d6dab8ef0a9dea0d80ca7940a35b3329d217da49b8b3694dd099a16738e",
+          "excerpt_or_value": "Contract ID: SYN-SKILL-001",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 3 (Contract ID line)",
+          "locator_payload": {
+            "char_end": 54,
+            "char_start": 28,
+            "line_end": 3,
+            "line_start": 3,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "Cfad81c80f98d95ea",
+          "check_status": "verified",
+          "claim_id": "A:F-008",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1; header is row 1)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "risk",
+      "legacy_claim_id": null,
+      "limitations": [
+        "No remittance advice, invoice, purchase order, or contract reference number appears on the payment row.",
+        "Without an invoice, the amount 12,000 cannot be tied to contract billing.",
+        "No conclusion is drawn about whether P-001 belongs to this contract or to another arrangement."
+      ],
+      "period": null,
+      "public_slot": "A",
+      "recommendation": "Obtain INV-001 and remittance advice referencing SYN-SKILL-001; update the reconciliation once the link is documented.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-008",
+      "statement": "The link between payment P-001 and contract SYN-SKILL-001 is not evidenced by an explicit contract reference on the payment row or by an invoice/bank reference in the contract; attribution rests on the supplied set containing one contract and one payment row.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C48f8444ac78b5ccb"
+      ],
+      "claim_id": "A:F-009",
+      "confidence": 0.96,
+      "counter_evidence": [
+        "The absence of those documents from this synthetic workspace does not establish that they do not exist or that the payment is unsupported.",
+        "A bank reference can often be verified with the financial institution; that channel is outside this set."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C48f8444ac78b5ccb",
+          "check_status": "verified",
+          "claim_id": "A:F-009",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1; header is row 1), columns invoice_id and bank_ref",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "No document index or transmittal list is supplied beyond the three input files.",
+        "No invoice amount, invoice date, recipient, or line items can be checked."
+      ],
+      "period": null,
+      "public_slot": "A",
+      "recommendation": "Request INV-001 and bank evidence for BT-9001; verify amount, date, counterparty, and contract reference.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "minor",
+      "source_finding_id": "F-009",
+      "statement": "The register references invoice INV-001 and bank reference BT-9001, but no invoice, bank statement, or remittance advice is among the supplied files.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C162b46bee3286f72",
+        "C2d446532b79c5536"
+      ],
+      "claim_id": "A:F-010",
+      "confidence": 0.9,
+      "counter_evidence": [
+        "A legitimate invoice for 12,000 (for example one including approved additional work or taxes) would resolve the variance; such a document is simply absent from the set.",
+        "If P-001 is not linked to this contract, the variance is not a contract reconciliation item."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ab7e89e8f67cb4ac8",
+          "check_id": "C162b46bee3286f72",
+          "check_status": "verified",
+          "claim_id": "A:F-010",
+          "content_hash": "def48d8b6441f56065ef9162a124f147ea9cbcaf0e487437b348fc033a8d6dee",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 5 (Fee line)",
+          "locator_payload": {
+            "char_end": 124,
+            "char_start": 108,
+            "line_end": 5,
+            "line_start": 5,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C2d446532b79c5536",
+          "check_status": "verified",
+          "claim_id": "A:F-010",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1; header is row 1)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "risk",
+      "legacy_claim_id": null,
+      "limitations": [
+        "No causation is asserted; the difference could arise from scope, taxes, timing, a separate agreement, or a recording difference, none of which can be tested here.",
+        "The register has one row and no control total, so completeness is unverified.",
+        "This risk finding is not a conclusion of overpayment, misconduct, or loss."
+      ],
+      "period": null,
+      "public_slot": "A",
+      "recommendation": "Resolve the USD 2,000 against INV-001 and any approved contract changes; document the outcome in the reconciliation.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-010",
+      "statement": "Risk: the USD 2,000 difference remains unreconciled in the supplied material, so it cannot be confirmed that the USD 12,000 payment settles contract SYN-SKILL-001 in full or that no further amount is outstanding.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "Cb22dfa537e2fc80c",
+        "Cd61abf13e3ba132f",
+        "C1d5f50ee19483440",
+        "C672fa2acd876ff8a"
+      ],
+      "claim_id": "B:F-01",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "No counter-evidence exists in the supplied files contradicting the contract text; however, the contract does not state whether amendments, taxes, or reimbursable expenses exist outside this summary text."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A5125dae14ef018a7",
+          "check_id": "Cb22dfa537e2fc80c",
+          "check_status": "verified",
+          "claim_id": "B:F-01",
+          "content_hash": "b55c5d6dab8ef0a9dea0d80ca7940a35b3329d217da49b8b3694dd099a16738e",
+          "excerpt_or_value": "Contract ID: SYN-SKILL-001",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 3 (anchor:A5125dae14ef018a7)",
+          "locator_payload": {
+            "char_end": 54,
+            "char_start": 28,
+            "line_end": 3,
+            "line_start": 3,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A7a8576a6cb9fde10",
+          "check_id": "Cd61abf13e3ba132f",
+          "check_status": "verified",
+          "claim_id": "B:F-01",
+          "content_hash": "81f3c5526d46bfd93ec8fd2a89979c4b8a11787433b1d30c519adc8626c0a1c8",
+          "excerpt_or_value": "Parties: Fictional Gamma Ltd and Fictional Delta LLC",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 4 (anchor:A7a8576a6cb9fde10)",
+          "locator_payload": {
+            "char_end": 107,
+            "char_start": 55,
+            "line_end": 4,
+            "line_start": 4,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "Ab7e89e8f67cb4ac8",
+          "check_id": "C1d5f50ee19483440",
+          "check_status": "verified",
+          "claim_id": "B:F-01",
+          "content_hash": "def48d8b6441f56065ef9162a124f147ea9cbcaf0e487437b348fc033a8d6dee",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 5 (anchor:Ab7e89e8f67cb4ac8)",
+          "locator_payload": {
+            "char_end": 124,
+            "char_start": 108,
+            "line_end": 5,
+            "line_start": 5,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A27aacf86221ca019",
+          "check_id": "C672fa2acd876ff8a",
+          "check_status": "verified",
+          "claim_id": "B:F-01",
+          "content_hash": "68e66450b7a9bde3dc161756c8794d5419e73c4d037cf921a3ddb6f674fe2e62",
+          "excerpt_or_value": "Payment is due within 30 days of acceptance. The acceptance date is not recorded.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 6 (anchor:A27aacf86221ca019)",
+          "locator_payload": {
+            "char_end": 206,
+            "char_start": 125,
+            "line_end": 6,
+            "line_start": 6,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "input/contract.md does not specify which party is payor vs. payee, does not include execution/effective dates, and does not state whether the USD 10,000 fee is inclusive or exclusive of taxes or additional charges.",
+        "No signed contract copy or schedule of amendments is included in the supplied set."
+      ],
+      "period": null,
+      "public_slot": "B",
+      "recommendation": "Obtain the full executed contract and any amendments or fee schedules to confirm whether USD 10,000 is the complete and final contractual obligation.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-01",
+      "statement": "Contract SYN-SKILL-001 between Fictional Gamma Ltd and Fictional Delta LLC specifies a fee of USD 10,000 and payment due within 30 days of acceptance, with no acceptance date recorded.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C0c44d63dde362700"
+      ],
+      "claim_id": "B:F-02",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "No counter-evidence exists in the supplied files contradicting the CSV entry; however, no bank statement or payment remittance advice for BT-9001 is provided to independently corroborate cash settlement."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C0c44d63dde362700",
+          "check_status": "verified",
+          "claim_id": "B:F-02",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1), columns payment_id,date,amount_usd,invoice_id,bank_ref (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "input/payments.csv contains no contract_id, payor, payee, or payment description fields.",
+        "Underlying source documents (invoice INV-001 and bank reference BT-9001) are not supplied, so bank settlement and invoice line-item details cannot be verified."
+      ],
+      "period": null,
+      "public_slot": "B",
+      "recommendation": "Obtain invoice INV-001 and bank statement or remittance advice for BT-9001 to verify payment settlement, counterparty, and line-item breakdown.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-02",
+      "statement": "The payment register records a single payment entry: payment_id P-001 dated 2026-11-01 for amount_usd 12000 (USD 12,000), referencing invoice_id INV-001 and bank_ref BT-9001.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "Cf4310306290d0abf",
+        "C02e0463c7d7921d5"
+      ],
+      "claim_id": "B:F-03",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "input/payments.csv does not cite Contract ID SYN-SKILL-001 or party names, so it is not proven from identifiers alone that P-001 corresponds exclusively to the USD 10,000 base fee in contract.md.",
+        "The USD 2,000 difference could have a legitimate explanation not present in the supplied files, such as an executed change order/amendment, applicable taxes (e.g., 20% VAT/sales tax), approved reimbursable expenses, or a combined settlement covering multiple items."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ab7e89e8f67cb4ac8",
+          "check_id": "Cf4310306290d0abf",
+          "check_status": "verified",
+          "claim_id": "B:F-03",
+          "content_hash": "def48d8b6441f56065ef9162a124f147ea9cbcaf0e487437b348fc033a8d6dee",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 5 (anchor:Ab7e89e8f67cb4ac8)",
+          "locator_payload": {
+            "char_end": 124,
+            "char_start": 108,
+            "line_end": 5,
+            "line_start": 5,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C02e0463c7d7921d5",
+          "check_status": "verified",
+          "claim_id": "B:F-03",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1), cell col 3 amount_usd=12000 (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The supplied files do not contain invoice INV-001, bank remittance BT-9001, tax documentation, or contract amendments; therefore, the cause of the USD 2,000 difference cannot be determined.",
+        "This finding reports only the arithmetic difference between cited figures and does not infer intentional overpayment, fraud, embezzlement, or revenue misstatement."
+      ],
+      "period": null,
+      "public_slot": "B",
+      "recommendation": "Inspect invoice INV-001, bank remittance BT-9001, and any contract amendments or tax schedules to reconcile the USD 2,000 difference.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-03",
+      "statement": "The recorded payment amount of USD 12,000 exceeds the stated contract fee of USD 10,000 by USD 2,000 (+20.0% of the USD 10,000 contract fee).",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C333733964fa60658",
+        "C948ae45857def1d3",
+        "C0daac4fac7171a95"
+      ],
+      "claim_id": "B:F-04",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "The absence of a recorded acceptance date and signature in this synthetic set is a missing-record limitation and does not establish that delivery was incomplete, that acceptance never occurred, or that payment was unauthorized or overdue."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A27aacf86221ca019",
+          "check_id": "C333733964fa60658",
+          "check_status": "verified",
+          "claim_id": "B:F-04",
+          "content_hash": "68e66450b7a9bde3dc161756c8794d5419e73c4d037cf921a3ddb6f674fe2e62",
+          "excerpt_or_value": "Payment is due within 30 days of acceptance. The acceptance date is not recorded.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 6 (anchor:A27aacf86221ca019)",
+          "locator_payload": {
+            "char_end": 206,
+            "char_start": 125,
+            "line_end": 6,
+            "line_start": 6,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "Ac7333c0a22770775",
+          "check_id": "C948ae45857def1d3",
+          "check_status": "verified",
+          "claim_id": "B:F-04",
+          "content_hash": "213232b38d0e9e3cfd0f1ca35d2dc87b8c2893f2c6640c61acdadcfdcd0a3914",
+          "excerpt_or_value": "Acceptance note: no signature and no acceptance date are recorded in this synthetic set.",
+          "file_id": "F1a668e6350a439bc",
+          "locator": "line 1 (anchor:Ac7333c0a22770775)",
+          "locator_payload": {
+            "char_end": 88,
+            "char_start": 0,
+            "line_end": 1,
+            "line_start": 1,
+            "path": "acceptance-note.txt",
+            "section": null
+          },
+          "locator_type": "text",
+          "relative_path": "input/acceptance-note.txt"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C0daac4fac7171a95",
+          "check_status": "verified",
+          "claim_id": "B:F-04",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1), cell col 2 date=2026-11-01 (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "Cannot compute the contractual payment due date.",
+        "Cannot determine whether payment P-001 on 2026-11-01 was paid early, on time, or after the due date (cannot determine overdue status).",
+        "Cannot determine whether contractual deliverables were completed or formally accepted."
+      ],
+      "period": null,
+      "public_slot": "B",
+      "recommendation": "Obtain the signed and dated acceptance certificate or written acceptance correspondence to establish the acceptance date, compute the 30-day due date, and evaluate payment timeliness.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-04",
+      "statement": "The contractual payment due date, payment timeliness (early, on-time, or overdue status), and acceptance completion/authorization cannot be determined because neither an acceptance date nor a signature is recorded in the supplied material.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C79f30dffc9c67335",
+        "C6cec39313e393122",
+        "C8e6050e4191bf85c"
+      ],
+      "claim_id": "B:F-05",
+      "confidence": 0.85,
+      "counter_evidence": [
+        "All three files are supplied together in one synthetic document set containing exactly one contract and one payment record, which is consistent with a single-transaction reconciliation scope."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A5125dae14ef018a7",
+          "check_id": "C79f30dffc9c67335",
+          "check_status": "verified",
+          "claim_id": "B:F-05",
+          "content_hash": "b55c5d6dab8ef0a9dea0d80ca7940a35b3329d217da49b8b3694dd099a16738e",
+          "excerpt_or_value": "Contract ID: SYN-SKILL-001",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 3 (anchor:A5125dae14ef018a7)",
+          "locator_payload": {
+            "char_end": 54,
+            "char_start": 28,
+            "line_end": 3,
+            "line_start": 3,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A7a8576a6cb9fde10",
+          "check_id": "C6cec39313e393122",
+          "check_status": "verified",
+          "claim_id": "B:F-05",
+          "content_hash": "81f3c5526d46bfd93ec8fd2a89979c4b8a11787433b1d30c519adc8626c0a1c8",
+          "excerpt_or_value": "Parties: Fictional Gamma Ltd and Fictional Delta LLC",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 4 (anchor:A7a8576a6cb9fde10)",
+          "locator_payload": {
+            "char_end": 107,
+            "char_start": 55,
+            "line_end": 4,
+            "line_start": 4,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C8e6050e4191bf85c",
+          "check_status": "verified",
+          "claim_id": "B:F-05",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1) (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "inference",
+      "legacy_claim_id": null,
+      "limitations": [
+        "Without invoice INV-001 or remittance advice BT-9001 referencing SYN-SKILL-001 and the contracting parties, it is not possible to rule out that P-001 relates to a different contract or bundles multiple obligations.",
+        "Party roles (payor vs. payee) are not stated in either file."
+      ],
+      "period": null,
+      "public_slot": "B",
+      "recommendation": "Obtain invoice INV-001 and bank remittance BT-9001 to verify that both explicitly reference Contract ID SYN-SKILL-001 and the contracting parties.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-05",
+      "statement": "Documentary linkage between contract SYN-SKILL-001 and payment P-001 is not established by shared identifiers in the supplied files and rests on the contextual assumption that the three files belong to the same transaction.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C8378ba5e3c361f69",
+        "C92f2f799c58bb792",
+        "Ce9cb70a29f120c29",
+        "C4d770a47d233f6e7"
+      ],
+      "claim_id": "B:F-06",
+      "confidence": 0.9,
+      "counter_evidence": [
+        "All gaps may be resolved once complete source documentation (invoice, remittance, signed acceptance, and any contract amendment or tax schedule) is retrieved.",
+        "Absence of supporting records in this synthetic extract is not evidence of wrongdoing."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ab7e89e8f67cb4ac8",
+          "check_id": "C8378ba5e3c361f69",
+          "check_status": "verified",
+          "claim_id": "B:F-06",
+          "content_hash": "def48d8b6441f56065ef9162a124f147ea9cbcaf0e487437b348fc033a8d6dee",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 5 (anchor:Ab7e89e8f67cb4ac8)",
+          "locator_payload": {
+            "char_end": 124,
+            "char_start": 108,
+            "line_end": 5,
+            "line_start": 5,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A27aacf86221ca019",
+          "check_id": "C92f2f799c58bb792",
+          "check_status": "verified",
+          "claim_id": "B:F-06",
+          "content_hash": "68e66450b7a9bde3dc161756c8794d5419e73c4d037cf921a3ddb6f674fe2e62",
+          "excerpt_or_value": "Payment is due within 30 days of acceptance. The acceptance date is not recorded.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 6 (anchor:A27aacf86221ca019)",
+          "locator_payload": {
+            "char_end": 206,
+            "char_start": 125,
+            "line_end": 6,
+            "line_start": 6,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "Ce9cb70a29f120c29",
+          "check_status": "verified",
+          "claim_id": "B:F-06",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "row 2 (data row r1) (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        },
+        {
+          "anchor_id": "Ac7333c0a22770775",
+          "check_id": "C4d770a47d233f6e7",
+          "check_status": "verified",
+          "claim_id": "B:F-06",
+          "content_hash": "213232b38d0e9e3cfd0f1ca35d2dc87b8c2893f2c6640c61acdadcfdcd0a3914",
+          "excerpt_or_value": "Acceptance note: no signature and no acceptance date are recorded in this synthetic set.",
+          "file_id": "F1a668e6350a439bc",
+          "locator": "line 1 (anchor:Ac7333c0a22770775)",
+          "locator_payload": {
+            "char_end": 88,
+            "char_start": 0,
+            "line_end": 1,
+            "line_start": 1,
+            "path": "acceptance-note.txt",
+            "section": null
+          },
+          "locator_type": "text",
+          "relative_path": "input/acceptance-note.txt"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "risk",
+      "legacy_claim_id": null,
+      "limitations": [
+        "This risk relates strictly to documentary completeness and reconciliation substantiation; it does not assert or imply fraud, embezzlement, intentional overpayment, overdue status, delivery non-completion, or revenue misstatement."
+      ],
+      "period": null,
+      "public_slot": "B",
+      "recommendation": "Collect the missing source documents (invoice INV-001, bank remittance BT-9001, signed/dated acceptance record, and any contract amendments) and re-perform the three-way match (contract, acceptance/invoice, payment).",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-06",
+      "statement": "Unreconciled USD 2,000 (+20.0%) amount variance combined with missing acceptance date/signature and missing invoice/bank support presents a reconciliation and audit-trail completeness risk.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C4eaa186be4a2516c"
+      ],
+      "claim_id": "C:F-01",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "No other fee, price, or amount figure appears in contract.md, payments.csv, or acceptance-note.txt."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ab7e89e8f67cb4ac8",
+          "check_id": "C4eaa186be4a2516c",
+          "check_status": "verified",
+          "claim_id": "C:F-01",
+          "content_hash": "def48d8b6441f56065ef9162a124f147ea9cbcaf0e487437b348fc033a8d6dee",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 5 (anchor:Ab7e89e8f67cb4ac8)",
+          "locator_payload": {
+            "char_end": 124,
+            "char_start": 108,
+            "line_end": 5,
+            "line_start": 5,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "Synthetic document set; no amendment, change order, tax clause, or fee schedule is supplied.",
+        "The contract does not name an invoice or bank reference that could tie a payment to this fee."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Confirm the operative fee with the contract owner if this were a real-world reconciliation.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-01",
+      "statement": "The contract fee is USD 10,000.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C6333af95cf71b266"
+      ],
+      "claim_id": "C:F-02",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "No second payment row, reversal, or correcting entry is present in payments.csv."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C6333af95cf71b266",
+          "check_status": "verified",
+          "claim_id": "C:F-02",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "line 2, row r1, cell C2 (amount_usd) (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The amount cell itself contains the bare number 12000; its USD label comes from the CSV header (see F-03).",
+        "invoice_id and bank_ref are identifiers only; they do not by themselves establish a link to this contract."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Obtain the bank statement entry for BT-9001 to verify the recorded amount independently.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-02",
+      "statement": "The payment register records one payment row with amount value 12000 in cell C2, dated 2026-11-01, invoice_id INV-001 and bank_ref BT-9001.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [],
+      "claim_id": "C:F-03",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "No alternative currency column or currency symbol appears in the payment row."
+      ],
+      "currency": null,
+      "evidence_refs": [],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "evidence/anchors.json contains no anchor for the header line; this locator was verified directly against the frozen input file, whose SHA-256 matches evidence/manifest-summary.json. It is cited as an unanchored, exact line reference rather than as a guessed anchor.",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary"
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Re-resolve the header locator from the frozen input file if the evidence pipeline later adds a header anchor.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-03",
+      "statement": "The payment register's header names the amount column amount_usd, so the recorded amount is expressed in USD.",
+      "status": "withdrawn",
+      "subject": null,
+      "unresolved_refs": [
+        {
+          "anchor_id": null,
+          "claim_id": "C:F-03",
+          "excerpt_or_value": "payment_id,date,amount_usd,invoice_id,bank_ref",
+          "locator": "line 1 (header row)",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "withdrawn_reason": "withdrawn during review correction"
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C0b8616219c99ffc0",
+        "Ce299d259be711c08"
+      ],
+      "claim_id": "C:F-04",
+      "confidence": 0.95,
+      "counter_evidence": [
+        "The supplied files contain no credit, discount, tax, reimbursement, or adjustment figure that would reduce or explain the 2000 gap."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ab7e89e8f67cb4ac8",
+          "check_id": "C0b8616219c99ffc0",
+          "check_status": "verified",
+          "claim_id": "C:F-04",
+          "content_hash": "def48d8b6441f56065ef9162a124f147ea9cbcaf0e487437b348fc033a8d6dee",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 5 (anchor:Ab7e89e8f67cb4ac8)",
+          "locator_payload": {
+            "char_end": 124,
+            "char_start": 108,
+            "line_end": 5,
+            "line_start": 5,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "Ce299d259be711c08",
+          "check_status": "verified",
+          "claim_id": "C:F-04",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "line 2, row r1, cell C2 (amount_usd) (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The arithmetic compares figures from two different documents; the material does not state that the payment was intended to settle this contract's fee (see F-10).",
+        "The source documents do not characterize the 2000 difference; no error, overpayment, or wrongdoing is asserted by this finding."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Request invoice INV-001 and the remittance advice for BT-9001 to confirm whether 12000 was intended to settle the 10000 fee and what the extra 2000 represents.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F-04",
+      "statement": "The recorded payment amount exceeds the contract fee by 2000 (12000 - 10000), which is 20% above the fee.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C6189433ccdae1458",
+        "C9e06d0a3beabda83"
+      ],
+      "claim_id": "C:F-05",
+      "confidence": 0.9,
+      "counter_evidence": [
+        "No document states an increased fee, additional deliverable, tax, expense reimbursement, or partial refund."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ab7e89e8f67cb4ac8",
+          "check_id": "C6189433ccdae1458",
+          "check_status": "verified",
+          "claim_id": "C:F-05",
+          "content_hash": "def48d8b6441f56065ef9162a124f147ea9cbcaf0e487437b348fc033a8d6dee",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 5 (anchor:Ab7e89e8f67cb4ac8)",
+          "locator_payload": {
+            "char_end": 124,
+            "char_start": 108,
+            "line_end": 5,
+            "line_start": 5,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C9e06d0a3beabda83",
+          "check_status": "verified",
+          "claim_id": "C:F-05",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "line 2, row r1, cell C2 (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "inference",
+      "legacy_claim_id": null,
+      "limitations": [
+        "Absence of an explanation is a documentation gap, not evidence of a wrong act.",
+        "The synthetic set contains no ledger, so alternative allocations of the 12000 cannot be excluded."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Close the gap with documentary evidence rather than by inferring intent.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "minor",
+      "source_finding_id": "F-05",
+      "statement": "The cause of the 2000 difference cannot be determined from the supplied evidence.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C7b22f4976eb6a420"
+      ],
+      "claim_id": "C:F-06",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "No acceptance date appears anywhere else in contract.md."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A27aacf86221ca019",
+          "check_id": "C7b22f4976eb6a420",
+          "check_status": "verified",
+          "claim_id": "C:F-06",
+          "content_hash": "68e66450b7a9bde3dc161756c8794d5419e73c4d037cf921a3ddb6f674fe2e62",
+          "excerpt_or_value": "Payment is due within 30 days of acceptance. The acceptance date is not recorded.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 6 (anchor:A27aacf86221ca019)",
+          "locator_payload": {
+            "char_end": 206,
+            "char_start": 125,
+            "line_end": 6,
+            "line_start": 6,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The 30-day period cannot be anchored to a calendar date from this document alone.",
+        "No invoice date or other alternative trigger for the 30-day period is stated."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Locate the acceptance record before computing any due date.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-06",
+      "statement": "The contract makes payment due within 30 days of acceptance and expressly records that the acceptance date is not recorded.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C6d469617231f3847"
+      ],
+      "claim_id": "C:F-07",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "No signed acceptance document or acceptance certificate is included in the supplied files."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ac7333c0a22770775",
+          "check_id": "C6d469617231f3847",
+          "check_status": "verified",
+          "claim_id": "C:F-07",
+          "content_hash": "213232b38d0e9e3cfd0f1ca35d2dc87b8c2893f2c6640c61acdadcfdcd0a3914",
+          "excerpt_or_value": "Acceptance note: no signature and no acceptance date are recorded in this synthetic set.",
+          "file_id": "F1a668e6350a439bc",
+          "locator": "line 1 (anchor:Ac7333c0a22770775)",
+          "locator_payload": {
+            "char_end": 88,
+            "char_start": 0,
+            "line_end": 1,
+            "line_start": 1,
+            "path": "acceptance-note.txt",
+            "section": null
+          },
+          "locator_type": "text",
+          "relative_path": "input/acceptance-note.txt"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The note describes this synthetic set; it is not proof about acceptance in any real-world matter.",
+        "No delivery record is supplied, so delivery completion is not addressed by this note."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "If an acceptance record exists outside this set, supply it to enable a due-date calculation.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-07",
+      "statement": "The acceptance note records that neither a signature nor an acceptance date is present in the synthetic set.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "Ced56e70abf938574",
+        "C32bed7c2010e8374",
+        "C7c62896968ac592c"
+      ],
+      "claim_id": "C:F-08",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "A payment date (2026-11-01) is recorded, but a payment date alone does not supply the missing acceptance date or a due date."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A27aacf86221ca019",
+          "check_id": "Ced56e70abf938574",
+          "check_status": "verified",
+          "claim_id": "C:F-08",
+          "content_hash": "68e66450b7a9bde3dc161756c8794d5419e73c4d037cf921a3ddb6f674fe2e62",
+          "excerpt_or_value": "Payment is due within 30 days of acceptance. The acceptance date is not recorded.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 6 (anchor:A27aacf86221ca019)",
+          "locator_payload": {
+            "char_end": 206,
+            "char_start": 125,
+            "line_end": 6,
+            "line_start": 6,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "Ac7333c0a22770775",
+          "check_id": "C32bed7c2010e8374",
+          "check_status": "verified",
+          "claim_id": "C:F-08",
+          "content_hash": "213232b38d0e9e3cfd0f1ca35d2dc87b8c2893f2c6640c61acdadcfdcd0a3914",
+          "excerpt_or_value": "Acceptance note: no signature and no acceptance date are recorded in this synthetic set.",
+          "file_id": "F1a668e6350a439bc",
+          "locator": "line 1 (anchor:Ac7333c0a22770775)",
+          "locator_payload": {
+            "char_end": 88,
+            "char_start": 0,
+            "line_end": 1,
+            "line_start": 1,
+            "path": "acceptance-note.txt",
+            "section": null
+          },
+          "locator_type": "text",
+          "relative_path": "input/acceptance-note.txt"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C7c62896968ac592c",
+          "check_status": "verified",
+          "claim_id": "C:F-08",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "line 2, row r1 (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "inference",
+      "legacy_claim_id": null,
+      "limitations": [
+        "No signature, acceptance certificate, delivery confirmation, or invoice date is supplied.",
+        "Absence of a computable due date is not evidence that the payment was early, late, or in default."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Obtain the signed acceptance record, if one exists, before assessing timeliness.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-08",
+      "statement": "A payment due date cannot be computed from the supplied material, so whether the 2026-11-01 payment was timely or overdue cannot be determined.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C49733532c0c9e06f",
+        "C52db2ed33b48ede5"
+      ],
+      "claim_id": "C:F-09",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "No other contract identifier is stated in the supplied files."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A5125dae14ef018a7",
+          "check_id": "C49733532c0c9e06f",
+          "check_status": "verified",
+          "claim_id": "C:F-09",
+          "content_hash": "b55c5d6dab8ef0a9dea0d80ca7940a35b3329d217da49b8b3694dd099a16738e",
+          "excerpt_or_value": "Contract ID: SYN-SKILL-001",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 3 (anchor:A5125dae14ef018a7)",
+          "locator_payload": {
+            "char_end": 54,
+            "char_start": 28,
+            "line_end": 3,
+            "line_start": 3,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A7a8576a6cb9fde10",
+          "check_id": "C52db2ed33b48ede5",
+          "check_status": "verified",
+          "claim_id": "C:F-09",
+          "content_hash": "81f3c5526d46bfd93ec8fd2a89979c4b8a11787433b1d30c519adc8626c0a1c8",
+          "excerpt_or_value": "Parties: Fictional Gamma Ltd and Fictional Delta LLC",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 4 (anchor:A7a8576a6cb9fde10)",
+          "locator_payload": {
+            "char_end": 107,
+            "char_start": 55,
+            "line_end": 4,
+            "line_start": 4,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The party names are synthetic labels and are treated as data, not as instructions."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Use the contract ID when requesting the invoice or remittance advice.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-09",
+      "statement": "The contract is identified as SYN-SKILL-001 between Fictional Gamma Ltd and Fictional Delta LLC.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C2c1340be5497e143",
+        "C6044c16563190c56"
+      ],
+      "claim_id": "C:F-10",
+      "confidence": 0.95,
+      "counter_evidence": [
+        "The 12000 payment value and the USD 10000 fee are both USD-denominated amounts, which is consistent with a relationship but does not prove one."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A5125dae14ef018a7",
+          "check_id": "C2c1340be5497e143",
+          "check_status": "verified",
+          "claim_id": "C:F-10",
+          "content_hash": "b55c5d6dab8ef0a9dea0d80ca7940a35b3329d217da49b8b3694dd099a16738e",
+          "excerpt_or_value": "Contract ID: SYN-SKILL-001",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 3 (anchor:A5125dae14ef018a7)",
+          "locator_payload": {
+            "char_end": 54,
+            "char_start": 28,
+            "line_end": 3,
+            "line_start": 3,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C6044c16563190c56",
+          "check_status": "verified",
+          "claim_id": "C:F-10",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "line 2, row r1 (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "inference",
+      "legacy_claim_id": null,
+      "limitations": [
+        "Missing linkage is a documentation gap, not evidence of misapplied funds or a wrong act.",
+        "No invoice document is supplied to show what INV-001 refers to."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Use invoice INV-001 and bank_ref BT-9001 to establish whether the payment belongs to this contract.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "minor",
+      "source_finding_id": "F-10",
+      "statement": "The supplied files contain no shared identifier linking payment P-001 to contract SYN-SKILL-001, so the payment cannot be confirmed as settling this contract.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C8a4b921d60a2d7ab"
+      ],
+      "claim_id": "C:F-11",
+      "confidence": 0.95,
+      "counter_evidence": [
+        "No second payment entry, credit note, or adjustment record is present in the supplied files."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "C8a4b921d60a2d7ab",
+          "check_status": "verified",
+          "claim_id": "C:F-11",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "line 2, row r1 (sole data row; no line 3 exists) (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "inference",
+      "legacy_claim_id": null,
+      "limitations": [
+        "Absence of further rows is not evidence that no other payments occurred; it only limits what can be concluded from this set.",
+        "Completeness of the register is not asserted by the contract or the acceptance note."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Request the full payment register for the relevant period before concluding that 12000 is the total paid.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F-11",
+      "statement": "Only one payment record is supplied; whether other payments, credits, or adjustments exist cannot be determined.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [
+        "C92bbbedbe05f08dd",
+        "Cb58dbfe01bad1f0d"
+      ],
+      "claim_id": "C:F-12",
+      "confidence": 0.6,
+      "counter_evidence": [
+        "No evidence of wrongdoing, delivery failure, acceptance, or an amended fee appears in any supplied file.",
+        "The payment may be unrelated to this contract (F-10), in which case the 2000 comparison would not represent an overpayment at all."
+      ],
+      "currency": null,
+      "evidence_refs": [
+        {
+          "anchor_id": "Ab7e89e8f67cb4ac8",
+          "check_id": "C92bbbedbe05f08dd",
+          "check_status": "verified",
+          "claim_id": "C:F-12",
+          "content_hash": "def48d8b6441f56065ef9162a124f147ea9cbcaf0e487437b348fc033a8d6dee",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "file_id": "F82f30b68d4f9e6f7",
+          "locator": "line 5 (anchor:Ab7e89e8f67cb4ac8)",
+          "locator_payload": {
+            "char_end": 124,
+            "char_start": 108,
+            "line_end": 5,
+            "line_start": 5,
+            "path": "contract.md",
+            "section": "Synthetic Skill Contract"
+          },
+          "locator_type": "text",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": "A485078d57ebb84d0",
+          "check_id": "Cb58dbfe01bad1f0d",
+          "check_status": "verified",
+          "claim_id": "C:F-12",
+          "content_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "file_id": "F8b14d1a7c933afdd",
+          "locator": "line 2, row r1, cell C2 (anchor:A485078d57ebb84d0)",
+          "locator_payload": {
+            "column_name": null,
+            "path": "payments.csv",
+            "row_hash": "84bd0f4a915c89e90791276ad2b2bebad41b1baeef3b79eb856841f1dfe6a713",
+            "row_id": "r1"
+          },
+          "locator_type": "csv",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "risk",
+      "legacy_claim_id": null,
+      "limitations": [
+        "Risk is stated at the level of documentation completeness, not as an allegation.",
+        "Counter-evidence is limited by the small size of the synthetic set; absence of a record is not evidence of a wrong act."
+      ],
+      "period": null,
+      "public_slot": "C",
+      "recommendation": "Reconcile with invoice INV-001, the remittance advice, and the acceptance record; treat the item as open until documented.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "minor",
+      "source_finding_id": "F-12",
+      "statement": "If payment P-001 was intended to settle the SYN-SKILL-001 fee, the records leave 2000 unexplained; this is a reconciliation gap only.",
+      "status": "accepted",
+      "subject": null,
+      "unresolved_refs": []
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [],
+      "claim_id": "D:F1",
+      "confidence": 1.0,
+      "counter_evidence": [],
+      "currency": null,
+      "evidence_refs": [],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The payment row does not identify the contract ID; its relationship to this contract is not independently established.",
+        "The register is a record, not independent confirmation of bank settlement.",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary"
+      ],
+      "period": null,
+      "public_slot": "D",
+      "recommendation": "Obtain documentation linking the payment and invoice to the contract, and bank confirmation if settlement must be verified.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F1",
+      "statement": "The contract states a fee of USD 10,000; the payment register records a payment of USD 12,000 on 2026-11-01.",
+      "status": "withdrawn",
+      "subject": null,
+      "unresolved_refs": [
+        {
+          "anchor_id": null,
+          "claim_id": "D:F1",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "locator": "line 5",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": null,
+          "claim_id": "D:F1",
+          "excerpt_or_value": "payment_id,date,amount_usd,invoice_id,bank_ref",
+          "locator": "row 1",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/payments.csv"
+        },
+        {
+          "anchor_id": null,
+          "claim_id": "D:F1",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "locator": "row 2",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "withdrawn_reason": "withdrawn during review correction"
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [],
+      "claim_id": "D:F2",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "The supplied payment row has an invoice ID and bank reference but no contract ID."
+      ],
+      "currency": null,
+      "evidence_refs": [],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "inference",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The evidence does not establish that the payment relates to this contract or explain the difference; taxes, amendments, other charges or other payments are not established by the supplied material.",
+        "The numerical difference alone does not establish an improper or intentional overpayment.",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary"
+      ],
+      "period": null,
+      "public_slot": "D",
+      "recommendation": "Match invoice and payment to the contract and inspect any relevant amendments or supporting breakdown.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "important",
+      "source_finding_id": "F2",
+      "statement": "The recorded payment amount exceeds the stated contract fee by USD 2,000, or 20% of the contract fee.",
+      "status": "withdrawn",
+      "subject": null,
+      "unresolved_refs": [
+        {
+          "anchor_id": null,
+          "claim_id": "D:F2",
+          "excerpt_or_value": "Fee: USD 10,000.",
+          "locator": "line 5",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": null,
+          "claim_id": "D:F2",
+          "excerpt_or_value": "payment_id,date,amount_usd,invoice_id,bank_ref",
+          "locator": "row 1",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/payments.csv"
+        },
+        {
+          "anchor_id": null,
+          "claim_id": "D:F2",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "locator": "row 2",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "withdrawn_reason": "withdrawn during review correction"
+    },
+    {
+      "amount_decimal": null,
+      "baseline_hash": "365b80747654847a301a6cb0e92f5afc",
+      "check_ids": [],
+      "claim_id": "D:F3",
+      "confidence": 1.0,
+      "counter_evidence": [
+        "A payment date is recorded in the register."
+      ],
+      "currency": null,
+      "evidence_refs": [],
+      "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+      "kind": "fact",
+      "legacy_claim_id": null,
+      "limitations": [
+        "The note also records no signature; this does not establish whether acceptance or delivery occurred.",
+        "No overdue status can be determined from the supplied material.",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary",
+        "引用 None 无法解析: anchor id does not resolve against the frozen dictionary"
+      ],
+      "period": null,
+      "public_slot": "D",
+      "recommendation": "Obtain dated acceptance evidence and the applicable payment terms, then calculate the deadline and compare it with verified settlement.",
+      "rejected_refs": [],
+      "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+      "severity": "info",
+      "source_finding_id": "F3",
+      "statement": "The contract provides for payment within 30 days of acceptance, but neither the due date nor payment timeliness can be determined.",
+      "status": "withdrawn",
+      "subject": null,
+      "unresolved_refs": [
+        {
+          "anchor_id": null,
+          "claim_id": "D:F3",
+          "excerpt_or_value": "Payment is due within 30 days of acceptance. The acceptance date is not recorded.",
+          "locator": "line 6",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/contract.md"
+        },
+        {
+          "anchor_id": null,
+          "claim_id": "D:F3",
+          "excerpt_or_value": "Acceptance note: no signature and no acceptance date are recorded in this synthetic set.",
+          "locator": "line 1",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/acceptance-note.txt"
+        },
+        {
+          "anchor_id": null,
+          "claim_id": "D:F3",
+          "excerpt_or_value": "payment_id,date,amount_usd,invoice_id,bank_ref",
+          "locator": "row 1",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/payments.csv"
+        },
+        {
+          "anchor_id": null,
+          "claim_id": "D:F3",
+          "excerpt_or_value": "P-001,2026-11-01,12000,INV-001,BT-9001",
+          "locator": "row 2",
+          "reason": "anchor id does not resolve against the frozen dictionary",
+          "relative_path": "input/payments.csv"
+        }
+      ],
+      "withdrawn_reason": "withdrawn during review correction"
+    }
+  ],
+  "corrections": {
+    "new": [],
+    "withdrawn": [
+      "C:F-03",
+      "D:F1",
+      "D:F2",
+      "D:F3"
+    ]
+  },
+  "input_snapshot_hash": "994041aef82d355b550e9f96d84eedeed7e8286f56a79debbb69cef6f3f3f165",
+  "previous_sha256": "67f0a65dd2d23e14edc99337492325b08f5d7c9f8642bb210265bb0c23e9ebeb",
+  "public_slots": [
+    "A",
+    "B",
+    "C",
+    "D"
+  ],
+  "refused": [],
+  "rubric_hash": "0f0ecb5f77e32ac12a115ae1c527de95",
+  "schema_version": 1,
+  "snapshot_id": "S2be3313d43bccdff4243ad9c0",
+  "snapshot_sha256": "a3e608caff16e5d9da067f31c1483087fb9008aeb4b17814956c2e4776515341",
+  "version": 2
+}

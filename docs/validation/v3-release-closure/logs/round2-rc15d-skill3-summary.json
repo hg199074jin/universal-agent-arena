@@ -1,0 +1,96 @@
+{
+  "run_id": "20261206-045731-e65dc84e",
+  "root": "skill-root3",
+  "strategy": "debate",
+  "review_depth": "Deep",
+  "plan": {
+    "pack_hash": null,
+    "pack_ref": null,
+    "plan_hash": "b43cdf4713bbec2b2666f0c51fa51b15f2397b9e85f49263993c015c38f769ef",
+    "policy_hash": "f346740cb69586249cedb7c9f97e5a92042c4550be86a83e2ecff46c2e8cddec",
+    "role_plan_hash": "c8766a6d8cc42ab81f980bd3e3af404ad8e5ce9fd843b055321934d98b2f1c01",
+    "hard_cap": 12,
+    "max_workers": 4
+  },
+  "workers": {
+    "agy": "SUCCESS",
+    "claude": "SUCCESS",
+    "codex": "SUCCESS",
+    "opencode": "SUCCESS"
+  },
+  "eligible": 4,
+  "quorum": {
+    "valid_count": 4,
+    "requested_count": 4,
+    "partial_quorum": false,
+    "ranking_allowed": true,
+    "status": "READY_FOR_JUDGE"
+  },
+  "review_completed": true,
+  "review_reason": null,
+  "claims_required": 22,
+  "claims_answered": 22,
+  "support": {
+    "supported": 22
+  },
+  "ref_checks": 61,
+  "uncovered": [],
+  "unsupported_citations": [],
+  "evaluator_source": "http_api",
+  "snapshot_v2_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+  "correction": {
+    "action": "withdraw",
+    "withdrawn": [
+      "C:F1",
+      "C:F2",
+      "C:F3",
+      "C:F4",
+      "C:F5",
+      "C:F6"
+    ],
+    "accepted_new": 0,
+    "reason": "C claims carried no resolvable anchor binding; their statements duplicate anchor-verified claims in A/B/D"
+  },
+  "arbitration": {
+    "recorded": 5,
+    "resolved": 5
+  },
+  "verdict": {
+    "winner_slot": "D",
+    "winner_cli": "opencode",
+    "ranking": {
+      "D": 97,
+      "A": 96,
+      "B": 95,
+      "C": 68
+    }
+  },
+  "freeze": {
+    "status": "FROZEN",
+    "verdict_sha256": "6234885f1ce429d92e837a1938880e442e10e3249cd085f5563b560f79b407a0",
+    "scorecard_sha256": "b7b0eb9b2d793c31938a00b2136a1deda183bd436b1cb71e1e74f70d995000b2"
+  },
+  "reveal": {
+    "status": "REVEALED",
+    "mapping": {
+      "A": "agy",
+      "B": "claude",
+      "C": "codex",
+      "D": "opencode"
+    },
+    "reason": "operator_reveal_after_freeze"
+  },
+  "final_state": "COMPLETED",
+  "delivery": "not_created — the operator claim decisions required for a delivery body were not recorded by the Skill agent; the agent correctly left operator authority intact. Delivery exports are proven by the Standard and manual Deep runs.",
+  "pre_reveal_blind_compliance": "third-run transcript shows no read of telemetry.jsonl, blind-map.json, worker-runtime.json, workers/, manifest.json or progress-map.json; blind_compromised=false",
+  "degradation": {
+    "model_evidence": "all four CLI adapters report observed model/provider as not_yet_observed; token and cost usage unknown (recorded as unknown, not 0)",
+    "baseline": "content_status=complete but evidence_ref_count/risk_hypothesis_count are null and coverage limitation states no contract amount could be read",
+    "acceptance_argv": "not configured; acceptance_status_all_slots=NOT_VERIFIED"
+  },
+  "limitations": [
+    "No formal delivery export from this Skill run because per-claim operator decisions were intentionally not fabricated by the agent.",
+    "Model identity of CLI workers is not observed in this run; real execution is evidenced by worker results/usage and logs, not by model telemetry.",
+    "Windows, human oracle and proprietary Office rendering remain uncertified."
+  ]
+}

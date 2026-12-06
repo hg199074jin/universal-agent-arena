@@ -1,0 +1,175 @@
+{
+ "recorded": 33,
+ "unresolved": [
+  "B:F-08",
+  "D:F-004",
+  "D:F-009"
+ ],
+ "results": [
+  {
+   "claim_id": "A:F01",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Da84a5b8d705c4b81\", \"version\": 1}"
+  },
+  {
+   "claim_id": "A:F02",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Df3438d973313f496\", \"version\": 1}"
+  },
+  {
+   "claim_id": "A:F03",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D4b9124cf588c98cf\", \"version\": 1}"
+  },
+  {
+   "claim_id": "A:F04",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Dec5b80b824c941cb\", \"version\": 1}"
+  },
+  {
+   "claim_id": "B:F-01",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Dfacaccb5840b7ec4\", \"version\": 1}"
+  },
+  {
+   "claim_id": "B:F-02",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D2940dde586c43efe\", \"version\": 1}"
+  },
+  {
+   "claim_id": "B:F-03",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D724077762033a3f4\", \"version\": 1}"
+  },
+  {
+   "claim_id": "B:F-04",
+   "type": "accept",
+   "result": "{\"decision_id\": \"De5243940daa6a788\", \"version\": 1}"
+  },
+  {
+   "claim_id": "B:F-05",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D59c9e62b46b0f7ec\", \"version\": 1}"
+  },
+  {
+   "claim_id": "B:F-06",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D675ea617b2c1f939\", \"version\": 1}"
+  },
+  {
+   "claim_id": "B:F-07",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D0eb32e6b26581faa\", \"version\": 1}"
+  },
+  {
+   "claim_id": "B:F-09",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D8dac32554cb39f78\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-01",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Dc6082f97b620eef6\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-02",
+   "type": "accept",
+   "result": "{\"decision_id\": \"De8b7e9a47b975be4\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-03",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Dd9578cd5b56f0631\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-04",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D86edf9cf5eea1887\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-05",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D826a2fe8ddd762f8\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-06",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D97e73606f209b6cf\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-07",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D46c62a426fb76c74\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-08",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D17a4a9847e9b0288\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-09",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Db634a0d9607ef1a6\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-10",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D580ff7a61246d9b9\", \"version\": 1}"
+  },
+  {
+   "claim_id": "C:F-11",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D93745f8f24821994\", \"version\": 1}"
+  },
+  {
+   "claim_id": "D:F-001",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Df4c253bf44bc9e4a\", \"version\": 1}"
+  },
+  {
+   "claim_id": "D:F-002",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Daca4be4b58f0e060\", \"version\": 1}"
+  },
+  {
+   "claim_id": "D:F-003",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D5f5572fa91a2bed6\", \"version\": 1}"
+  },
+  {
+   "claim_id": "D:F-005",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D6d493320ec2282ab\", \"version\": 1}"
+  },
+  {
+   "claim_id": "D:F-006",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D5bd1c630b3850477\", \"version\": 1}"
+  },
+  {
+   "claim_id": "D:F-007",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Dc7a535d8c8e61aa5\", \"version\": 1}"
+  },
+  {
+   "claim_id": "D:F-008",
+   "type": "accept",
+   "result": "{\"decision_id\": \"D472fe13fc22115ed\", \"version\": 1}"
+  },
+  {
+   "claim_id": "D:F-010",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Dd17d7234807a1906\", \"version\": 1}"
+  },
+  {
+   "claim_id": "D:F-011",
+   "type": "accept",
+   "result": "{\"decision_id\": \"Dde1c06e39455602b\", \"version\": 1}"
+  },
+  {
+   "claim_id": "review:NEW-1",
+   "type": "reject",
+   "result": "{\"decision_id\": \"D8585319944729057\", \"version\": 1}"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+  "arbitration_hash": "c78e8dc9eda34fd124ef51804dc8b93e",
+  "claim_ids": [
+    "A:F02"
+  ],
+  "dispute_id": "d8c178d147e8dc16b",
+  "evidence_refs": [
+    "A2e374ead5deead5c",
+    "A330e616cff8acc8a",
+    "A51237537734c94c0",
+    "A8a6259d463fa4532",
+    "Aa1533d918f43d971",
+    "Aeccf3c9edba7d615",
+    "Af7ed794ee90d97cd"
+  ],
+  "reason": "payments.csv row r2 records P-002/2026-11-15/30,000/INV-002/BT-002 (A51237537734c94c0) and row r3 records P-003/2026-11-20/30,000/INV-002/BT-003 (Af7ed794ee90d97cd) — distinct dates and distinct bank references, both citing INV-002. Re-reading all four ledger rows shows the only INV-002/BT-002 entry is L-002 (Aa1533d918f43d971); L-001 carries INV-001/BT-001 (A330e616cff8acc8a), L-003 carries INV-003/BT-004 (A2e374ead5deead5c), and L-004 has invoice_id SYN-2026-001 with empty bank_ref (A8a6259d463fa4532), so BT-003 and 2026-11-20 appear nowhere in the ledger; memo Observation 3 (Aeccf3c9edba7d615) corroborates that only one INV-002 receipt is recorded. Within the supplied set the BT-003 register entry is genuinely unmatched; no challenge was raised.",
+  "resolution": "accepted",
+  "snapshot_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+  "version": 1
+}

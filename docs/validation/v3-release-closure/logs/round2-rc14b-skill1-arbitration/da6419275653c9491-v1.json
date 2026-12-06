@@ -1,0 +1,16 @@
+{
+  "arbitration_hash": "5bad82bd3f12fa460f60bb17bdbfc1b4",
+  "claim_ids": [
+    "C:F-08"
+  ],
+  "dispute_id": "da6419275653c9491",
+  "evidence_refs": [
+    "A27aacf86221ca019",
+    "A485078d57ebb84d0",
+    "Ac7333c0a22770775"
+  ],
+  "reason": "Independent verification confirms the position. The 30-day term runs from acceptance (anchor A27aacf86221ca019, contract.md line 6: 'Payment is due within 30 days of acceptance. The acceptance date is not recorded.'), and both supplied acceptance-related sources expressly state no acceptance date exists (same anchor; anchor Ac7333c0a22770775, acceptance-note.txt line 1: 'Acceptance note: no signature and no acceptance date are recorded in this synthetic set.'). The only date on record in the set is the payment date 2026-11-01 (anchor A485078d57ebb84d0, sole payments.csv data row), and the frozen manifest confirms the set contains exactly three files with no invoice, bank advice, or delivery record that could supply the missing acceptance date. With no acceptance date, acceptance + 30 days is not computable, so the payment cannot be classified early, on time, or late. The decision rests on verified absence of the anchoring date, not on vote counts.",
+  "resolution": "accepted",
+  "snapshot_sha256": "a3e608caff16e5d9da067f31c1483087fb9008aeb4b17814956c2e4776515341",
+  "version": 1
+}

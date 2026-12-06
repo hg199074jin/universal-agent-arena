@@ -1,0 +1,61 @@
+{
+  "authoritative_state": null,
+  "baseline_sha256": "7af4717b61cd5c935dc61566d0bc8f84ac26d8431f9b86bb57f474e0b166262c",
+  "blind_compromised": false,
+  "budget_ledger": {
+    "api_requests": 3,
+    "cli_invocations": 2,
+    "logical_stage_calls": 3,
+    "reached": [
+      "logical_stage_calls"
+    ],
+    "tokens": 0,
+    "tool_rounds": 2,
+    "turns": 0,
+    "wall_started_at": 1796527012.252616
+  },
+  "deep": null,
+  "deliveries": [
+    ".versions",
+    ".versions.lock",
+    "20261206-031651-15ecbaf2",
+    "20261206-031651-15ecbaf2-v1.json",
+    "exports"
+  ],
+  "freeze_sha256": "22d8bdb0bfd552a25adadf1638f1dad8df424fcc4efd5338c16e6c432c08e5db",
+  "plan": {
+    "hard_cap": 4,
+    "plan_hash": "c39f5c9b5ed80a94f4daa73144ae3eafffa15a5754699aed4c906a441ef2701e",
+    "planned_logical_calls": 3,
+    "role_plan_hash": "74d2573942ae96d3b3d47bd54a4bc3730333cd9c7c21b0b20c36d74c32bfd462"
+  },
+  "review": {
+    "claims_answered": 17,
+    "claims_required": 17,
+    "completed": true,
+    "deterministic_failure": false,
+    "evidence_domain_source": "http_api",
+    "rank": null,
+    "reason": null
+  },
+  "review_depth": "Standard",
+  "review_report_sha256": "ca5caad87a55e7a02a23ece69e2984b3a14f86786c757a984e00b105f7b530fb",
+  "run_id": "20261206-031651-15ecbaf2",
+  "scorecard_sha256": "95e35ff0e72e93f3fdaf5ba6621f3cd4026df5007cb2b8adfdb0754d2d95f5d4",
+  "state": "COMPLETED",
+  "strategy": "review",
+  "verdict_sha256": "39cc7fe9c73973a1d2b540caef84e847b6bf3288bd10fd04f6bd07d509282d85",
+  "workers": {
+    "claude": {
+      "eligible": true,
+      "reason": "success",
+      "status": "SUCCESS"
+    },
+    "codex": {
+      "eligible": true,
+      "reason": "",
+      "status": "SUCCESS"
+    }
+  },
+  "workspace_type": "Document"
+}

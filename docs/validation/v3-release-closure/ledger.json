@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
   "baseline_sha": "2814b8ff1a81a373bf537570727d96fa62ac6fa3",
-  "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
-  "release_status": "NO_GO_G11_BLOCKED",
-  "round": 1,
+  "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
+  "release_status": "PENDING_FINAL_REAL_ACCEPTANCE_AND_REVIEW",
+  "round": 2,
   "findings": [
     {
       "id": "RC01",
@@ -278,7 +278,7 @@
       "source_status": "INDEPENDENT_REVIEW_P1",
       "implementation_status": "FIXED",
       "test_status": "PASS_TARGETED",
-      "review_status": "CLOSED_INDEPENDENT_REVERIFY",
+      "review_status": "PENDING_INDEPENDENT",
       "commit": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
       "evidence": [
         "logs/red-rc12-duplicate-anchor.log",
@@ -299,7 +299,7 @@
       "source_status": "INDEPENDENT_REVIEW_P1",
       "implementation_status": "FIXED",
       "test_status": "PASS_TARGETED",
-      "review_status": "CLOSED_INDEPENDENT_REVERIFY",
+      "review_status": "PENDING_INDEPENDENT",
       "commit": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
       "evidence": [
         "logs/red-rc12-scoped-oracle-leak.log",
@@ -308,131 +308,174 @@
         "tests/security/test_release_closure_rc05.py"
       ],
       "residual": null
+    },
+    {
+      "id": "RC15",
+      "severity": "P1",
+      "title": "Deep Evidence/Domain must exclude withdrawn claims",
+      "paths": [
+        "review/deep.py"
+      ],
+      "gate": "G06",
+      "source_status": "REAL_SKILL_RUN_BLOCKED",
+      "implementation_status": "IMPLEMENTED",
+      "test_status": "PASS_TARGETED",
+      "review_status": "PENDING_INDEPENDENT",
+      "commit": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
+      "evidence": [
+        "logs/rc15-red-withdrawn-claim.log",
+        "logs/rc15-green-withdrawn-claim.log",
+        "tests/unit/review/test_release_closure_rc15.py",
+        "logs/round2-rc15d-skill3-summary.json",
+        "logs/round2-rc15d-skill3-verdict.md"
+      ],
+      "residual": null
+    },
+    {
+      "id": "RC15b",
+      "severity": "P1",
+      "title": "Deep finalize must judge the reviewed snapshot refs, not extra raw refs",
+      "paths": [
+        "review/evidence.py"
+      ],
+      "gate": "G06",
+      "source_status": "REAL_SKILL_RUN_BLOCKED",
+      "implementation_status": "IMPLEMENTED",
+      "test_status": "PASS_TARGETED",
+      "review_status": "PENDING_INDEPENDENT",
+      "commit": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
+      "evidence": [
+        "tests/unit/review/test_release_closure_rc15.py",
+        "logs/round2-rc15-skill2-summary.json",
+        "round2-rc13.md",
+        "logs/round2-rc15d-skill3-summary.json",
+        "logs/round2-rc15d-skill3-review-report.json"
+      ],
+      "residual": "The second Skill run disclosed a pre-reveal telemetry read; it is not used as the clean blind acceptance run. The third Skill run on the final SHA (20261206-045731-e65dc84e) completed true with 22/22 claims, no uncovered/unsupported claims, and no identity-file reads before reveal."
     }
   ],
   "gates": [
     {
       "id": "G01",
       "status": "PASS",
-      "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g01.log"
+        "logs/round2-rc15d-g01.log"
       ],
       "reviewer": null
     },
     {
       "id": "G02",
       "status": "PASS",
-      "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g02.log"
+        "logs/round2-rc15d-g02.log"
       ],
       "reviewer": null
     },
     {
       "id": "G03",
       "status": "PASS",
-      "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g03.log"
+        "logs/round2-rc15d-g03.log"
       ],
       "reviewer": null
     },
     {
       "id": "G04",
       "status": "PASS",
-      "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g04.log"
+        "logs/round2-rc15d-g04.log"
       ],
       "reviewer": null
     },
     {
       "id": "G05",
-      "status": "PARTIAL",
-      "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
+      "status": "PASS",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g05.log",
-        "note: ingest-layer pre-parse caps not proven"
+        "logs/round2-rc15d-g05.log"
       ],
       "reviewer": null
     },
     {
       "id": "G06",
       "status": "PASS",
-      "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g06.log"
+        "logs/round2-rc15d-g06.log"
       ],
       "reviewer": null
     },
     {
       "id": "G07",
       "status": "PASS",
-      "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g07.log"
+        "logs/round2-rc15d-g07.log"
       ],
       "reviewer": null
     },
     {
       "id": "G08",
-      "status": "PARTIAL",
-      "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
+      "status": "PASS",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g08.log",
-        "note: natural-language Skill trigger not executed; G11 blocked"
+        "logs/round2-rc15d-g08.log"
       ],
       "reviewer": null
     },
     {
       "id": "G09",
       "status": "PASS",
-      "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g09.log"
+        "logs/round2-rc15d-g09.log"
       ],
       "reviewer": null
     },
     {
       "id": "G10",
       "status": "PASS",
-      "code_sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g10.log"
+        "logs/round2-rc15d-g10.log"
       ],
       "reviewer": null
     },
     {
       "id": "G11",
-      "status": "BLOCKED_EXTERNAL",
-      "code_sha": "27bf2822e41c878d722a1613532741672eb003b3",
+      "status": "PASS",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-g11-document-race.log",
-        "logs/round2-g11-document-race-summary.json",
-        "logs/round2-browser-seven-pages.log",
-        "note: real run was at RC1 27bf282; RC2 only changed support/aggregation, G11 remains blocked"
+        "logs/round2-rc14b-standard-summary.json",
+        "logs/round2-rc14b-build-summary.json",
+        "logs/round2-rc14b-deep-summary.json",
+        "logs/round2-rc15d-skill3-summary.json",
+        "logs/round2-rc14b-browser.log",
+        "artifacts/round2-rc14b-deep",
+        "round2-rc13.md"
       ],
       "reviewer": null
     },
     {
       "id": "G12",
-      "status": "NOT_PASSED",
-      "code_sha": "33fc6358ed714c06aaae82ca46ef3b9cf0c14609",
+      "status": "PENDING_INDEPENDENT_REVIEW",
+      "code_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
       "evidence": [
-        "logs/round2-unit-suite.log",
-        "logs/round2-integration-suite.log",
-        "logs/round2-security-suite.log",
-        "logs/round2-e2e-suite.log",
-        "logs/round2-compileall.log",
+        "logs/round2-rc15d-full-suite.log",
+        "logs/round2-rc15d-compileall.log",
+        "logs/round2-rc15d-gates-summary.log",
         "file-review.jsonl",
-        "round2.md"
+        "round2-rc13.md"
       ],
       "reviewer": null
     }
   ],
   "environments": {
-    "mac_real": "PARTIAL_2_OF_4_G11_BLOCKED",
+    "mac_real": "PASS_WITH_RECORDED_LIMITATIONS",
     "windows_real": "UNVERIFIED",
     "human_oracle": "NOT_RUN",
     "office_proprietary": "UNVERIFIED"
@@ -450,7 +493,19 @@
       "sha": "99645ac1990a10a42b1c4e1686dc39b0be9360e2",
       "test_commit": "33fc6358ed714c06aaae82ca46ef3b9cf0c14609",
       "note": "2 independent-review P1s fixed and re-verified closed; G05/G08 partial, G11 blocked, NO_GO"
+    },
+    {
+      "round": "2-continuation-RC13/RC14",
+      "status": "IN_PROGRESS",
+      "sha": "2ebfdd7e40e8ec1331b157bb32244d0e069f353c",
+      "note": "RC13 real-path fixes, RC14 support-scoping fixes, final suite 1130 OK, G01-G10 PASS, real Standard/Build/browser PASS; Deep/Skill/final review pending"
+    },
+    {
+      "round": "2-continuation-RC15",
+      "status": "REAL_ACCEPTANCE_PASS_INDEPENDENT_REVIEW_PENDING",
+      "sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2",
+      "note": "RC15/RC15b deep evidence fixes; final suite 1133 OK, compileall 0, G01-G10 PASS; Standard/Build/manual Deep/browser/natural-language Skill all PASS on the final SHA; independent final review pending."
     }
   ],
-  "final_tree_sha": "33fc6358ed714c06aaae82ca46ef3b9cf0c14609"
+  "final_tree_sha": "1f77ea4f57bbabe2bcd5c6df5df6bb30dee706d2"
 }

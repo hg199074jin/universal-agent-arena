@@ -1,0 +1,1 @@
+{"step": "apply", "plan_hash": "0f1628ac8c3f8cab8e4be297875c8cdec049e9e4931ee19507213581f469e772", "applied": ["invoice.py", "legacy.py", "tax.py", "tests/test_invoice.py"], "deleted": ["legacy.py"], "acceptance": {"status": "PASSED", "passed": true, "returncode": 0, "stdout_tail": "acceptance-ok\n", "stderr_tail": ""}}

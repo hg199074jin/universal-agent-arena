@@ -1,0 +1,27 @@
+{
+  "claim_count": 36,
+  "operator_decisions": {
+    "accepted": 32,
+    "rejected": 1,
+    "unresolved": 3
+  },
+  "quorum": {
+    "partial_quorum": false,
+    "ranking_allowed": true,
+    "valid_count": 4
+  },
+  "ranked": false,
+  "review_completed": true,
+  "review_depth": "Deep",
+  "scores": {},
+  "strategy": "debate",
+  "support": {
+    "insufficient": 3,
+    "sufficient": 33,
+    "supported": 36,
+    "unresolved": 3
+  },
+  "synthetic": true,
+  "uncovered_claims": [],
+  "winner": null
+}

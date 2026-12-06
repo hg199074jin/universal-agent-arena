@@ -1,0 +1,10 @@
+test_fresh_install_doctor_is_read_only_and_home_untouched (tests.e2e.test_install_rollback.InstallRollbackTests.test_fresh_install_doctor_is_read_only_and_home_untouched) ... ok
+test_legacy_v1_run_is_read_only_and_not_scheduled (tests.e2e.test_install_rollback.InstallRollbackTests.test_legacy_v1_run_is_read_only_and_not_scheduled) ... ok
+test_versioned_install_upgrade_rollback_preserves_logs (tests.e2e.test_install_rollback.InstallRollbackTests.test_versioned_install_upgrade_rollback_preserves_logs)
+GA-002/T32: two identifiable code versions, real upgrade + rollback. ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 1.350s
+
+OK
+EXIT:0

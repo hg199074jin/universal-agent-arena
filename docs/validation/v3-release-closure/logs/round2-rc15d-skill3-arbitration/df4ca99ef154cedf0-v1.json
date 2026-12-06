@@ -1,0 +1,17 @@
+{
+  "arbitration_hash": "f876c10dc24dd080aaaf4b6378c7a589",
+  "claim_ids": [
+    "A:F-06"
+  ],
+  "dispute_id": "df4ca99ef154cedf0",
+  "evidence_refs": [
+    "A485078d57ebb84d0",
+    "A5125dae14ef018a7",
+    "A7a8576a6cb9fde10",
+    "Ac7333c0a22770775"
+  ],
+  "reason": "Direct content comparison of the verified anchors shows no shared identifier: payments.csv data row r1 (A485078d57ebb84d0) carries only payment_id P-001, invoice_id INV-001, and bank_ref BT-9001, with no contract reference of any kind; contract.md line 3 (A5125dae14ef018a7) carries only 'Contract ID: SYN-SKILL-001' and line 4 (A7a8576a6cb9fde10) only 'Parties: Fictional Gamma Ltd and Fictional Delta LLC', with no payment, invoice, or bank reference; acceptance-note.txt's entire verified content (Ac7333c0a22770775) contains neither the contract ID nor any party name. The frozen manifest confirms no fourth file could supply a linkage. The claim that no explicit cross-reference key exists in the supplied files is therefore established; the challengers offered no counter-evidence.",
+  "resolution": "accepted",
+  "snapshot_sha256": "538cc8a0eb9f288ca4c3fa7066c1462e792db6646717b5205b29563d555ff677",
+  "version": 1
+}

@@ -1,0 +1,24 @@
+{
+  "accepted_new_claims": [
+    {
+      "claim_id": "review:NEW-1",
+      "evidence_refs": [
+        "A054a817eedaa5c79"
+      ],
+      "statement": "Re-verification of the frozen inputs confirms the register is internally and cross-format consistent, and adds one new verifiable fact: the Payments sheet of payments.xlsx stores dates as raw text values rather than date-formatted cells (cell B2 holds the literal string '2026-10-15'), so any workbook sorting/filtering of payment dates relies on string comparison; the frozen snapshot shows no cross-format or cross-document value discrepancy, with payments.csv and the Payments sheet matching on all four records and Summary cash_paid_usd 130000 reconciling to the four detail rows (50000 + 30000 + 30000 + 20000) and to the ledger's INV-001/BT-001, INV-002/BT-002 and INV-003/BT-004 entries, with only P-003/BT-003 unmatched."
+    }
+  ],
+  "action": "revise",
+  "new_candidate_hash": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+  "old_candidate_hash": "8946abe6797fd145db663e2e5f85d0e9442b21c0b6e634f57bec81b731f75266",
+  "rationale": "Direct re-reading of the frozen inputs (contract.md full text; payments.csv rows r1 and r3; ledger.csv rows r3 and r4) confirms the arithmetic and reconciliation claims in the candidate snapshot: the register's four records total USD 130,000 against the USD 120,000 contract fee; INV-002 carries two USD 30,000 payments with distinct dates and bank references; ledger.csv contains no BT-003 or second INV-002 entry; and ledger.csv debits (50,000+30,000+20,000) do not balance against the single 120,000 revenue credit within the extract. No anchor contradicts any retained claim, so no withdrawal is warranted. The correction adds one new, independently verifiable fact not already in first_round_refs: anchor A054a817eedaa5c79 shows Payments!B2 stores the payment date as a raw text cell ('2026-10-15'), i.e. text-formatted rather than date-typed data in the XLSX register - a data-quality observation that supplements the register-consistency statements (B:F-09, C:F-07, D:F-010) without altering any of their conclusions. All new-claim anchors were verified to be absent from evidence_context.first_round_refs, and each evidence_refs entry quotes the exact excerpt_or_value it relies on.",
+  "record_hash": "18b58aa3e397e1fa2ad1a145a416392b",
+  "refused_new_claims": [],
+  "rejected_reason": null,
+  "snapshot_v1_sha256": "8946abe6797fd145db663e2e5f85d0e9442b21c0b6e634f57bec81b731f75266",
+  "snapshot_v2_sha256": "af54dd80666b2e19f4ca213a6bae5a293cf62f3a52052c37cb93a0c26859c224",
+  "unmatched_withdrawals": [],
+  "verification_refused": [],
+  "withdrawn_claim_ids": [],
+  "withdrawn_claims": []
+}

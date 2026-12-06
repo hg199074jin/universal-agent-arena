@@ -1,0 +1,16 @@
+{
+  "arbitration_hash": "cd4c974168fb5f1d6488b27e74a717d4",
+  "claim_ids": [
+    "B:F-001"
+  ],
+  "dispute_id": "d2358b409b23486b6",
+  "evidence_refs": [
+    "A5125dae14ef018a7",
+    "A7a8576a6cb9fde10",
+    "Ab7e89e8f67cb4ac8"
+  ],
+  "reason": "Anchor A5125dae14ef018a7 establishes the contract ID 'SYN-SKILL-001' (contract.md line 3), anchor A7a8576a6cb9fde10 establishes the parties 'Fictional Gamma Ltd and Fictional Delta LLC' (line 4), and anchor Ab7e89e8f67cb4ac8 quotes the fee verbatim ('Fee: USD 10,000.', line 5). My direct read_range of contract.md lines 1-6 confirms the fee line is the only line containing an amount, supporting 'the only amount appearing in the contract'. The stated limitations (the line is labelled 'Fee', not defined as total payable; the contract is undated) are accurate and do not contradict the claim.",
+  "resolution": "accepted",
+  "snapshot_sha256": "8d5881bf707b65ad71a51fdd73c07a719d4fac1696bc9f0c1ac2c0b8776efcc3",
+  "version": 1
+}
