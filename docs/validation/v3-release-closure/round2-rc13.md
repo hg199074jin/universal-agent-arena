@@ -76,7 +76,8 @@ global model configuration was used or printed.
 ### 4.1 Build direct — PASS
 
 - Run: `20261206-031822-0d60086b`; strategy `direct`, Standard, one Claude
-  worker, frozen base `8097d008d894ae7e375a4ba38d2161089ae65cfd`.
+  worker, frozen base `8097d008d894ae7e375a4ba38d2161089ae65cfd`. This probe
+  ran on parent `2ebfdd7e`; RC15/RC15b do not touch Build or acceptance paths.
 - Worker `SUCCESS`, eligible; frozen acceptance `python3 acceptance/check.py`
   returned **0 / acceptance-ok** (`PASSED`).
 - The operator read the real diff: `invoice.py` implemented and legacy import
@@ -95,6 +96,9 @@ global model configuration was used or printed.
 
 - Run: `20261206-031651-15ecbaf2`; strategy `review`, Standard, two workers
   (claude, codex), frozen plan **3/4** with the canonical Standard role plan.
+  This probe ran on parent `2ebfdd7e`; the RC15 diff is confined to the Deep
+  Evidence/Domain filter and `finalize_deep_review`, which Standard does not
+  call.
 - Both workers `SUCCESS` and **eligible**. The real HTTP Evidence/Domain pass
   answered **17/17 required claims**, no uncovered claim, no deterministic
   veto; 82 local reference checks; 3 API requests / 2 tool rounds.
@@ -117,6 +121,10 @@ global model configuration was used or printed.
 ### 4.3 Four-agent Deep — PASS
 
 Run `20261206-032606-484aa482`: strategy `debate`, Deep, four workers enabled.
+This probe ran on parent `2ebfdd7e`; RC15/RC15b change only the Deep
+Evidence/Domain required-claim filter and finalize snapshot-ref authority, and
+the final-SHA natural-language Skill run in §4.4 exercises the corrected Deep
+chain end-to-end.
 The first reservation froze the canonical **11/12** role plan
 (`plan_hash 61103d8d…`, `role_plan_hash c8766a6d…`). All four workers finished
 `SUCCESS` and **eligible**: codex (A), agy (B), claude (C) and opencode (D).
@@ -272,10 +280,12 @@ Open after the real acceptance; none is a known P0/P1 in the final tree:
    free-text locators are rejected by legacy `arena verify` even when the
    ClaimSnapshot anchor refs and arithmetic are exact; recorded as a citation
    formatting limitation.
-9. **Evidence path hygiene**: newly added RC15/Skill evidence is sanitized to
-   `<RUN_DIR>`/`<ROOT>`/`<WORK_DIR>`; some older RC13/RC14 logs still contain
-   absolute local paths. They contain no credential or enterprise data and
-   are under the validation tree only.
+9. **Evidence path hygiene**: host-specific absolute paths in the committed
+   validation text are redacted to placeholders (`logs/SANITIZATION.md`).
+   The three hash-bound Build evidence JSONs are intentionally byte-identical
+   because their `plan_hash` covers the repo path; their only host value is a
+   generic OS temporary clone path. No credential or enterprise data is
+   present.
 10. **Independent final review** is pending; G11/G12 remain not final until
     that review reports 0 P0/P1.
 
