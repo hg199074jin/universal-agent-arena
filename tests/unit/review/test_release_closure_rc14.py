@@ -88,6 +88,18 @@ class DuplicateScopingTests(unittest.TestCase):
         self.assertEqual(outcome["support_status"], CONTRADICTED, outcome["reason"])
         self.assertIn("only 1", outcome["reason"])
 
+    def test_one_payment_plus_its_ledger_row_is_not_a_duplicate(self):
+        # The same payment seen in two registers is still one payment. The old
+        # pair-count treated the payment row and the ledger row as two paid
+        # rows because both carry INV-002.
+        claim = _claim(
+            "Invoice INV-002 appears twice in two registers: P-002 and ledger L-002.",
+            ["A-p2", "A-l2"],
+        )
+        outcome = deterministic_support(claim, ANCHORS, FILES)
+        self.assertEqual(outcome["support_status"], CONTRADICTED, outcome["reason"])
+        self.assertIn("no single cited source", outcome["reason"])
+
     def test_evaluator_support_survives_the_scoped_rule(self):
         claim = _claim(
             "INV-002 appears twice for USD 30,000 each; a possible duplicate payment requires investigation.",

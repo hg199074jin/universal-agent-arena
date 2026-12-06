@@ -259,22 +259,34 @@ def _duplicate_rule(claim: dict, anchors: dict[str, Any], files: list[dict]) -> 
             "refs": [],
             "decisive": True,
         }
-    pairs = {(_identity(row.get("contract")), _identity(row.get("invoice"))) for row in scoped}
-    if len(scoped) >= 2 and len(pairs) == 1:
-        return {
-            "support_status": SUPPORTED,
-            "sufficiency_status": SUFFICIENT,
-            "reason": f"{len(scoped)} paid rows share contract/invoice {sorted(pairs)[0]}",
-            "rule": "duplicate_payment",
-            "refs": [],
-            "decisive": True,
-        }
+    # A duplicate must be two rows in the SAME source register. One payment row
+    # plus its ledger counterpart also produce two matching invoice rows, but
+    # they are the same payment seen twice, not a duplicate payment. Cross-
+    # source corroboration is not a duplicate (RC14: the same defect class as
+    # the repeated-anchor P1, on the file axis instead of the anchor axis).
+    by_source: dict[str, list[dict]] = {}
+    for row in scoped:
+        by_source.setdefault(str(row.get("__path") or ""), []).append(row)
+    for path, group in sorted(by_source.items()):
+        pairs = {(_identity(row.get("contract")), _identity(row.get("invoice"))) for row in group}
+        if len(group) >= 2 and len(pairs) == 1:
+            return {
+                "support_status": SUPPORTED,
+                "sufficiency_status": SUFFICIENT,
+                "reason": (
+                    f"{len(group)} paid rows in {path or 'the cited source'} "
+                    f"share contract/invoice {sorted(pairs)[0]}"
+                ),
+                "rule": "duplicate_payment",
+                "refs": [],
+                "decisive": True,
+            }
     return {
         "support_status": CONTRADICTED,
         "sufficiency_status": INSUFFICIENT,
         "reason": (
-            f"{len(scoped)} paid row(s) across {len(pairs)} contract/invoice pair(s): "
-            "the cited material does not establish a duplicate payment"
+            f"{len(scoped)} paid row(s) across {len(by_source)} source(s): "
+            "no single cited source carries two matching paid rows"
         ),
         "rule": "duplicate_payment",
         "refs": [],
