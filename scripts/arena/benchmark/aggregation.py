@@ -73,7 +73,7 @@ def load_catalog_facts(root: Path) -> list[dict]:
         run_dir = runs_root / run_id
         manifest_path = run_dir / "manifest.json"
         try:
-            manifest = json.loads(manifest_path.read_text())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             manifest = {}
 
@@ -234,7 +234,7 @@ def _rule_version(run_dir: Path) -> str | None:
     """
     path = Path(run_dir) / "review" / "baseline" / "baseline.json"
     try:
-        baseline = json.loads(path.read_text())
+        baseline = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     version = baseline.get("rule_version") if isinstance(baseline, dict) else None
@@ -255,8 +255,8 @@ def _frozen_verdict(run_dir: Path) -> dict | None:
     if not (scorecard_path.is_file() and freeze_path.is_file()):
         return None
     try:
-        scorecard = json.loads(scorecard_path.read_text())
-        freeze = json.loads(freeze_path.read_text())
+        scorecard = json.loads(scorecard_path.read_text(encoding="utf-8"))
+        freeze = json.loads(freeze_path.read_text(encoding="utf-8"))
         digest = hashlib.sha256(scorecard_path.read_bytes()).hexdigest()
     except (OSError, json.JSONDecodeError):
         return None
@@ -283,7 +283,7 @@ def _blind_map(run_dir: Path, manifest: dict) -> dict[str, str] | None:
     if str(manifest.get("blind_state") or "").upper() != "REVEALED":
         return None
     try:
-        mapping = json.loads((Path(run_dir) / "blind-map.json").read_text())
+        mapping = json.loads((Path(run_dir) / "blind-map.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(mapping, dict):
@@ -307,7 +307,7 @@ def _run_usage(run_dir: Path) -> dict:
     cost_total = 0.0
     cost_complete = True
     try:
-        lines = path.read_text().splitlines()
+        lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
         return {"duration_seconds": None, "cost_status": "unknown", "cost_usd": None}
     for line in lines:
@@ -694,7 +694,7 @@ def load_trial_records(root: Path) -> dict[str, dict]:
     records: dict[str, dict] = {}
     for path in sorted(base.glob("*/*/trials/*.json")):
         try:
-            record = json.loads(path.read_text())
+            record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
         if isinstance(record, dict) and record.get("trial_id"):

@@ -555,7 +555,7 @@ def ingest_snapshot(
     def _write_private(path: Path, payload: Any) -> None:
         tmp = path.with_suffix(path.suffix + ".tmp")
         tmp.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         os.chmod(tmp, 0o600)
         os.replace(tmp, path)
 

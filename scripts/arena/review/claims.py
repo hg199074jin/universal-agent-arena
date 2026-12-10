@@ -479,7 +479,7 @@ def _publish_snapshot(run_dir: Path, snapshot: dict) -> dict:
     frozen_hash = snapshot["snapshot_sha256"]
     if path.exists():
         try:
-            existing = json.loads(path.read_text())
+            existing = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise ClaimSnapshotError(f"snapshot v{version} exists but is unreadable: {exc}")
         if not isinstance(existing, dict):
@@ -552,7 +552,7 @@ def load_snapshot(run_dir: Path | str, *, version: int) -> dict | None:
     if not path.exists():
         return None
     try:
-        snapshot = json.loads(path.read_text())
+        snapshot = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return None
     if not isinstance(snapshot, dict):

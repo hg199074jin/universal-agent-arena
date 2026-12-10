@@ -63,7 +63,7 @@ _ATTEMPT_STATE_BY_STATUS = {
 def _atomic_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     tmp.chmod(0o600)
     os.replace(tmp, path)
 
@@ -143,7 +143,7 @@ def start_run(
         from .preflight import run_model_preflight
 
         preflight_report = run_model_preflight(config)
-    task_text = Path(task_path).read_text()
+    task_text = Path(task_path).read_text(encoding="utf-8")
     workspace_type = workspace_type or config.workspace_type
     selected = select_workers(config, quick=quick, rotation=rotation)
     for name, agent in config.agents.items():
@@ -176,7 +176,7 @@ def start_run(
         except Exception as exc:  # rotation is auditable but must not fake success
             rotation_record["rotation_error"] = str(exc)
         run.manifest["quick_rotation"] = rotation_record
-    (run.run_dir / "task.md").write_text(task_text)
+    (run.run_dir / "task.md").write_text(task_text, encoding="utf-8", newline="\n")
     (run.run_dir / "task.md").chmod(0o444)
     if preflight_report:
         run.manifest["model_preflight"] = preflight_report
@@ -395,11 +395,29 @@ def start_run(
     return run.manifest["run_id"]
 
 
+def _read_json_view(path: Path, timeout: float = 2.0) -> Any:
+    """Read a JSON view written by os.replace() in another process.
+
+    On Windows os.replace() leaves the replaced file delete-pending for a few
+    milliseconds; an open() in that window is denied (ERROR_ACCESS_DENIED ->
+    PermissionError). POSIX rename() needs no such retry, and a genuinely
+    unreadable file still raises once the deadline passes.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
+
 def load_run(root: str | Path, run_id: str) -> Run:
     root = Path(root)
     run_dir = root / "runs" / run_id
-    manifest = json.loads((run_dir / "manifest.json").read_text())
-    slot_to_worker = json.loads((run_dir / "progress-map.json").read_text())
+    manifest = _read_json_view(run_dir / "manifest.json")
+    slot_to_worker = _read_json_view(run_dir / "progress-map.json")
     return Run(
         run_dir=run_dir,
         manifest_path=run_dir / "manifest.json",
@@ -431,7 +449,7 @@ def _refresh_manifest_view(run: Run) -> None:
     from the view.
     """
     try:
-        fresh = json.loads(run.manifest_path.read_text())
+        fresh = json.loads(run.manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return
     if isinstance(fresh, dict):
@@ -494,7 +512,7 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
     cleaned = True
     pids_path = run.run_dir / "worker-pids.json"
     try:
-        worker_pids = json.loads(pids_path.read_text())
+        worker_pids = json.loads(pids_path.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         worker_pids = {}
     try:
@@ -764,7 +782,7 @@ def _review_recorded(run: Run) -> bool:
     returns (or records its honest INCOMPLETE).
     """
     try:
-        report = json.loads((run.run_dir / "review" / "report.json").read_text())
+        report = json.loads((run.run_dir / "review" / "report.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return False
     if not isinstance(report, dict):
@@ -795,7 +813,7 @@ def _count_resolved_arbitrations(arbitration_dir) -> int:
     resolved = 0
     for path in directory.glob("*.json"):
         try:
-            record = json.loads(path.read_text())
+            record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError, RecursionError):
             # Every unreadable-artifact class, named explicitly:
             #  OSError             - I/O failure
@@ -865,7 +883,7 @@ def _heartbeat_loop(run: Run, attempt_ids: dict[str, str], pid_file: Path, inter
 
     while not stop_event.wait(interval):
         try:
-            entries = json.loads(Path(pid_file).read_text())
+            entries = json.loads(Path(pid_file).read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError, OSError):
             continue
         for worker_id, entry in entries.items():
@@ -931,7 +949,7 @@ def cancel_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     if run.manifest.get("state") in TERMINAL_STATES:
         raise SlotError("run is already terminal")
     try:
-        entries = json.loads((run.run_dir / "worker-pids.json").read_text())
+        entries = json.loads((run.run_dir / "worker-pids.json").read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         entries = {}
     entry = entries.get(worker_id)
@@ -1006,14 +1024,14 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
         if record.event["kind"] == "ATTEMPT_CREATED" and record.payload.get("slot") == slot
     ]
     attempt_no = (max(previous_attempts) if previous_attempts else 0) + 1
-    attempt_id = f"{run.manifest['run_id']}:{worker_id}:{attempt_no}"
+    attempt_id = f"{run.manifest['run_id']}-{worker_id}-{attempt_no}"
     retry_of = worker.get("current_attempt_id")
     config = config_from_dict(run.manifest["config"])
-    runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
+    runtime = json.loads((run.run_dir / "worker-runtime.json").read_text(encoding="utf-8"))
     item = next((entry for entry in runtime["workers"] if entry["worker_id"] == worker_id), None)
     if item is None:
         raise SlotError("worker runtime record missing")
-    task_text = (run.run_dir / "task.md").read_text()
+    task_text = (run.run_dir / "task.md").read_text(encoding="utf-8")
     attempt_root = run.run_dir / "attempts" / attempt_id
     if run.manifest["workspace_type"] == "Document":
         workspaces = prepare_document_workspaces(attempt_root, Path(run.manifest["source_root"]), config, task_text)
@@ -1225,7 +1243,7 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
 
 def _cleanup_worker_groups(run: Run) -> None:
     try:
-        entries = json.loads((run.run_dir / "worker-pids.json").read_text())
+        entries = json.loads((run.run_dir / "worker-pids.json").read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return
     for entry in entries.values():
@@ -1263,7 +1281,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
     elif canonical not in {None, "QUEUED", "RUNNING"} and run.manifest.get("state") not in {"RUNNING", "STARTING"}:
         raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
-    runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
+    runtime = json.loads((run.run_dir / "worker-runtime.json").read_text(encoding="utf-8"))
     config = config_from_dict(run.manifest["config"])
     strategy = str(run.manifest.get("strategy") or "race")
     active_ids = [
@@ -1374,7 +1392,42 @@ def run_existing(root: str | Path, run_id: str) -> None:
             )
         )
 
+    def _slot_cancel_committed_on_disk(worker_id: str) -> bool:
+        # cancel_slot() runs in ANOTHER process. Its CANCELLED manifest write can
+        # race this runner's own write, so the durable CANCEL_REQUESTED event is
+        # the authority: once it exists the slot is cancelled for good.
+        try:
+            disk = load_run(root, run_id)
+            worker_state = (disk.manifest["workers"].get(worker_id) or {}).get("status")
+            if worker_state == "CANCELLED":
+                return True
+            events_path = disk.run_dir / "events.jsonl"
+            if not events_path.exists():
+                return False
+            attempt_id = (disk.manifest["workers"].get(worker_id) or {}).get("current_attempt_id") or f"{disk.manifest['run_id']}-{worker_id}-1"
+            for line in events_path.read_text(encoding="utf-8").splitlines():
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                payload = event.get("payload") or {}
+                if event.get("kind") == "CANCEL_REQUESTED" and payload.get("attempt_id") == attempt_id:
+                    return True
+            return False
+        except Exception:
+            return False
+
     def on_update(worker_id: str, status: str) -> None:
+        if status in {"CANCELLED", "INTERRUPTED"}:
+            update_worker_status(run, worker_id, status=status)
+            return
+        if _slot_cancel_committed_on_disk(worker_id) or run.manifest["workers"][worker_id].get("status") == "CANCELLED":
+            run.manifest["workers"][worker_id].update(
+                {"status": "CANCELLED", "cleanup_verified": True, "eligible": False}
+            )
+            run.save_manifest()
+            update_public_status(run)
+            return
         update_worker_status(run, worker_id, status=status)
         # R01: worker updates must not rewrite run state — RUNNING was already
         # committed through the event path; only the heartbeat view moves here.
@@ -1574,16 +1627,33 @@ def run_existing(root: str | Path, run_id: str) -> None:
             run.save_public_status()
             continue
         _validate_attempt_outcome("RUNNING", result.status)
-        worker.update(
-            {
-                "status": result.status,
-                "returncode": result.returncode,
-                "reason": result.reason,
-                "elapsed_seconds": result.elapsed_seconds,
-                "cleanup_verified": result.cleanup_verified,
-                "logs": result.log_paths,
-            }
-        )
+        # A slot cancel can commit while this worker is being killed; the dead
+        # process then reports FAILED, which must not undo the operator's
+        # CANCELLED. The durable CANCEL_REQUESTED is the authority.
+        if _slot_cancel_committed_on_disk(result.worker_id):
+            result.status = "CANCELLED"
+            worker.update(
+                {
+                    "status": "CANCELLED",
+                    "returncode": result.returncode,
+                    "reason": "slot_cancel",
+                    "elapsed_seconds": result.elapsed_seconds,
+                    "cleanup_verified": True,
+                    "eligible": False,
+                    "logs": result.log_paths,
+                }
+            )
+        else:
+            worker.update(
+                {
+                    "status": result.status,
+                    "returncode": result.returncode,
+                    "reason": result.reason,
+                    "elapsed_seconds": result.elapsed_seconds,
+                    "cleanup_verified": result.cleanup_verified,
+                    "logs": result.log_paths,
+                }
+            )
         attempt_root = run.run_dir / "attempts" / attempt_ids.get(
             result.worker_id, f"{run.manifest['run_id']}-{result.worker_id}-1"
         )
@@ -1990,7 +2060,7 @@ def _freeze_shared_baseline(run) -> None:
         try:
             import json as _json
 
-            summary = _json.loads((run.run_dir / "evidence" / "manifest-summary.json").read_text())
+            summary = _json.loads((run.run_dir / "evidence" / "manifest-summary.json").read_text(encoding="utf-8"))
         except Exception:
             summary = {}
         freeze_baseline(

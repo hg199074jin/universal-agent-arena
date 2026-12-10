@@ -145,7 +145,7 @@ def export_report(
     path = target / f"report-{cohort}.json"
     if path.is_file():
         try:
-            existing = json.loads(path.read_text())
+            existing = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             existing = None
         if existing is not None and _report_content_digest(existing) == _report_content_digest(report):
@@ -677,7 +677,7 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
     if not manifest_path.is_file():
         raise BackupError("no manifest — refusing restore")
     try:
-        manifest = json.loads(manifest_path.read_text())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise BackupError(f"manifest is not readable: {exc}") from exc
     if not isinstance(manifest, dict):

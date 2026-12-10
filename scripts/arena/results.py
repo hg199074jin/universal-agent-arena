@@ -143,7 +143,7 @@ def parse_worker_result(
     parsed.schema_valid = True
     report_path = snapshot / "report.md"
     if report_path.exists():
-        report = report_path.read_text(errors="replace")
+        report = report_path.read_text(errors="replace", encoding="utf-8")
         summary = str(candidate.get("summary") or "")
         parsed.report_conflict = bool(summary and summary not in report)
     return parsed
@@ -253,14 +253,14 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
             )
         if parsed.result is not None:
             result_path = run.run_dir / "workers" / worker_id / "result.json"
-            result_path.write_text(json.dumps(parsed.result, indent=2, ensure_ascii=False) + "\n")
+            result_path.write_text(json.dumps(parsed.result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
             result_path.chmod(0o600)
             markdown = run.run_dir / "workers" / worker_id / "result.md"
             source_report = run.run_dir / "workers" / worker_id / "snapshot" / "report.md"
             if source_report.exists() and not parsed.report_conflict:
-                markdown.write_text(source_report.read_text(errors="replace"))
+                markdown.write_text(source_report.read_text(errors="replace", encoding="utf-8"))
             else:
-                markdown.write_text(f"# {parsed.result.get('summary', 'Result')}\n")
+                markdown.write_text(f"# {parsed.result.get('summary', 'Result')}\n", encoding="utf-8", newline="\n")
             markdown.chmod(0o600)
         if eligibility["eligible"]:
             valid_count += 1

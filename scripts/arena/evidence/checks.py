@@ -462,13 +462,13 @@ def record_check(run_dir, check: dict) -> dict:
     summary_path = evidence_dir / "manifest-summary.json"
     if summary_path.exists():
         try:
-            summary = _json.loads(summary_path.read_text())
+            summary = _json.loads(summary_path.read_text(encoding="utf-8"))
         except (_json.JSONDecodeError, OSError):
             summary = {}
         checks = summary.setdefault("checks", [])
         if check["check_id"] not in {item.get("check_id") for item in checks}:
             checks.append(check)
-            summary_path.write_text(_json.dumps(summary, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+            summary_path.write_text(_json.dumps(summary, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     from ..runtime.events import append
 
     stream = run_dir / "events.jsonl"
@@ -502,7 +502,7 @@ def resolve_evidence_root(run_dir, relative_path: str):
     manifest = {}
     if manifest_path.exists():
         try:
-            manifest = _json.loads(manifest_path.read_text())
+            manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, _json.JSONDecodeError):
             manifest = {}
     if manifest.get("workspace_type") == "Build":

@@ -23,7 +23,7 @@ def validate_delivery(context, delivery: dict[str, Any]) -> dict[str, Any]:
     anchors_path = evidence_dir / "anchors.json"
     if anchors_path.exists():
         try:
-            anchors = json.loads(anchors_path.read_text())
+            anchors = json.loads(anchors_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             anchors = {}
     if not isinstance(anchors, dict):
@@ -32,7 +32,7 @@ def validate_delivery(context, delivery: dict[str, Any]) -> dict[str, Any]:
     summary_path = evidence_dir / "manifest-summary.json"
     if summary_path.exists():
         try:
-            manifest_summary = json.loads(summary_path.read_text())
+            manifest_summary = json.loads(summary_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             manifest_summary = {}
     known_artifacts = {entry.get("file_id") for entry in manifest_summary.get("files", [])}

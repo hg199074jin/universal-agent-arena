@@ -226,7 +226,7 @@ refused; the oracle hash must match the persisted current version.
     if persisted.get("split") == "holdout":
         refs_path = track_refs_root(root) / "refs.jsonl"
         if refs_path.exists():
-            for line in refs_path.read_text().splitlines():
+            for line in refs_path.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
                     continue
                 import json as _json
@@ -473,7 +473,7 @@ never readable again.
     # append-only either way — nothing is ever resurrected).
     if current is None:
         raise GoldenError(f"case {case_id}@{version} has no proposal — nothing to tombstone")
-    refs = [json.loads(line) for line in (track_refs_root(root) / "refs.jsonl").read_text().splitlines() if line.strip()] if (track_refs_root(root) / "refs.jsonl").exists() else []
+    refs = [json.loads(line) for line in (track_refs_root(root) / "refs.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()] if (track_refs_root(root) / "refs.jsonl").exists() else []
     for ref in refs:
         if ref.get("case_id") == case_id and ref.get("version") == version and not ref.get("broken"):
             raise GoldenEntryRefused(f"case {case_id}@{version} is referenced by immutable track {ref.get('track_id')} — re-verify the split before tombstoning (409 GOLDEN_REFERENCED)")

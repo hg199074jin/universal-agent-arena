@@ -33,7 +33,6 @@ class ArenaConfig:
         default_factory=lambda: {
             "claude": AgentConfig(),
             "codex": AgentConfig(),
-            "grok": AgentConfig(),
             "agy": AgentConfig(),
             "opencode": AgentConfig(),
         }
@@ -434,7 +433,7 @@ def config_from_dict(data: dict[str, Any]) -> ArenaConfig:
 def load_config(path: str | Path) -> ArenaConfig:
     config_path = Path(path)
     try:
-        data = json.loads(config_path.read_text())
+        data = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ConfigError(f"cannot load config: {exc}") from exc
     return config_from_dict(data)

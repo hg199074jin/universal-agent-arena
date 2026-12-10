@@ -195,7 +195,7 @@ def _find_workspace(run, worker_id: str):
     if not runtime_path.exists():
         return None
     try:
-        runtime = json.loads(runtime_path.read_text())
+        runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     for entry in runtime.get("workers", []):

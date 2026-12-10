@@ -128,12 +128,12 @@ class Scheduler:
     def _record_pid(self, path: Path, worker_id: str, pid: int, start_token: str) -> None:
         with self._lock:
             try:
-                data = json.loads(path.read_text())
+                data = json.loads(path.read_text(encoding="utf-8"))
             except (FileNotFoundError, json.JSONDecodeError):
                 data = {}
             data[worker_id] = {"pid": pid, "start_token": start_token}
             tmp = path.with_suffix(path.suffix + ".tmp")
-            tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+            tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
             os.chmod(tmp, 0o600)
             os.replace(tmp, path)
 
@@ -162,6 +162,15 @@ class Scheduler:
                 try:
                     spec.on_launch()
                 except Exception as exc:  # noqa: BLE001 - refusal is the contract
+                    # A refused launch starts no process, so nothing else will
+                    # ever write this log; record why the slot failed instead
+                    # of leaving an empty stderr next to a FAILED worker.
+                    try:
+                        stderr_path.write_text(
+                            "launch_refused: %s\n" % (exc,), encoding="utf-8"
+                        )
+                    except OSError:
+                        pass
                     return WorkerResult(
                         worker_id=spec.worker_id,
                         returncode=None,

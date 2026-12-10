@@ -9,6 +9,16 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+# stdout/stderr are a machine-readable contract (JSON, stable keys). On a
+# Chinese-locale Windows a piped stdout defaults to cp936, so a non-ASCII
+# character (e.g. the em dash in a refusal message) reaches consumers as GBK
+# and breaks any UTF-8 reader. Pin UTF-8 regardless of locale.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):  # pragma: no cover - non-TextIOWrapper
+        pass
+
 from arena.config import ConfigError, resolve_config
 from arena.preflight import PreflightError, run_model_preflight
 from arena.runner import RunRecoveryError, cancel_run, run_existing, start_run, status_run, wait_run
@@ -271,7 +281,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _read_json_file(path: Path) -> dict | None:
     try:
-        value = json.loads(path.read_text())
+        value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     return value if isinstance(value, dict) else None
@@ -410,7 +420,7 @@ def main(argv=None) -> int:
 
             try:
                 expected = _planner.build_execution_plan(
-                    task_text=Path(args.task).read_text(),
+                    task_text=Path(args.task).read_text(encoding="utf-8"),
                     input_hash=_workspaces.content_input_hash(Path(args.input), workspace_type=args.workspace_type),
                     workspace_type=args.workspace_type,
                     race_type=config.race_type,
@@ -570,7 +580,7 @@ def main(argv=None) -> int:
             if not anchors_path.exists():
                 print(json.dumps({"error": "no frozen evidence snapshot for this run"}))
                 return 2
-            anchors = json.loads(anchors_path.read_text())
+            anchors = json.loads(anchors_path.read_text(encoding="utf-8"))
             anchor_id = args.anchor
             if args.claim:
                 from arena.delivery.version import RunContext
@@ -704,7 +714,7 @@ def main(argv=None) -> int:
 
         resolved = _cfg.resolve_config(None, root=args.root)
         config = resolved.config
-        task_text = Path(args.task).read_text()
+        task_text = Path(args.task).read_text(encoding="utf-8")
         input_hash = content_input_hash(Path(args.input), workspace_type=args.workspace_type)
         pack_hash = None
         if args.pack:
@@ -747,8 +757,8 @@ def main(argv=None) -> int:
                 doc_path = version_dir / "pack.yaml"
                 if doc_path.is_file():
                     packs.append({
-                        "pack_id": json.loads(doc_path.read_text()).get("id"),
-                        "version": json.loads(doc_path.read_text()).get("version"),
+                        "pack_id": json.loads(doc_path.read_text(encoding="utf-8")).get("id"),
+                        "version": json.loads(doc_path.read_text(encoding="utf-8")).get("version"),
                         "pack_hash": compute_pack_hash(version_dir),
                     })
         print(json.dumps({"packs": packs}, ensure_ascii=False))
@@ -761,7 +771,7 @@ def main(argv=None) -> int:
         manifest = {}
         if manifest_path.exists():
             try:
-                manifest = json.loads(manifest_path.read_text())
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 manifest = {}
         try:
@@ -786,7 +796,7 @@ def main(argv=None) -> int:
         tracks = []
         if base.exists():
             for track_path in sorted(base.glob("*/*/track.json")):
-                doc = json.loads(track_path.read_text())
+                doc = json.loads(track_path.read_text(encoding="utf-8"))
                 tracks.append({"track_id": doc["track_id"], "version": doc["version"],
                               "cases": len(doc["case_refs"]), "track_hash": doc["track_hash"]})
         print(json.dumps({"tracks": tracks}, ensure_ascii=False))
@@ -862,7 +872,7 @@ def main(argv=None) -> int:
             # R11: --out writes the de-identified report to a file (never ignored).
             out_path = Path(args.out)
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_text(payload + "\n")
+            out_path.write_text(payload + "\n", encoding="utf-8", newline="\n")
             print(json.dumps({"cohort": args.cohort, "out": str(out_path), "tp": evaluation["tp"]}, ensure_ascii=False))
         else:
             print(payload)
@@ -1153,7 +1163,7 @@ def main(argv=None) -> int:
                     )
                     result["binding_base_head"] = binding.get("base_head")
                 tmp_plan = plan_path.with_name(plan_path.name + f".{__import__('os').getpid()}.tmp")
-                tmp_plan.write_text(json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+                tmp_plan.write_text(json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
                 tmp_plan.chmod(0o600)
                 tmp_plan.replace(plan_path)
                 _emit_apply_event(
@@ -1188,7 +1198,7 @@ def main(argv=None) -> int:
                     approval_path.name + f".{__import__('os').getpid()}.tmp"
                 )
                 tmp_approval.write_text(
-                    json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+                    json.dumps(result, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
                 )
                 tmp_approval.chmod(0o600)
                 tmp_approval.replace(approval_path)
@@ -1242,8 +1252,8 @@ def main(argv=None) -> int:
         from arena.judge_packet import freeze_verdict
         from arena.runner import load_run
         run = load_run(args.root, args.run_id)
-        scorecard = json.loads(Path(args.scorecard).read_text())
-        freeze_verdict(run, Path(args.verdict).read_text(), scorecard)
+        scorecard = json.loads(Path(args.scorecard).read_text(encoding="utf-8"))
+        freeze_verdict(run, Path(args.verdict).read_text(encoding="utf-8"), scorecard)
         print(json.dumps({"run_id": args.run_id, "frozen": True}))
         return 0
     return 2

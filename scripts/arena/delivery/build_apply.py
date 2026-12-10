@@ -58,12 +58,17 @@ def _canonical(payload: Any) -> str:
 
 
 def _git(repo: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        ["git", "-C", str(repo), *args],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
+    try:
+        return subprocess.run(
+            ["git", "-C", str(repo), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        # No git on PATH: fail as a refused apply, never as a traceback
+        # escaping the CLI.
+        raise ApplyError(f"BLOCKED: git is not available: {exc}") from exc
 
 
 def _git_common_dir(repo: Path) -> str:
@@ -193,6 +198,21 @@ def _file_mode(path: Path) -> int:
     if mode & ~0o777:
         raise ApplyError(f"BLOCKED: special permission bits on {path}")
     return mode
+
+
+def _mode_matches(path: Path, expected: int) -> bool:
+    """True when the on-disk mode honours the plan.
+
+    Windows has no POSIX mode bits: os.chmod only toggles the read-only
+    attribute, so every writable file reports 0o666 whatever 0o644/0o600 the
+    plan recorded. Compare the single bit the OS actually enforces there.
+    """
+    actual = _file_mode(path)
+    if actual == expected:
+        return True
+    if os.name == "nt":
+        return bool(actual & 0o200) == bool(expected & 0o200)
+    return False
 
 
 def _conflict_free(paths: list[str]) -> None:
@@ -551,7 +571,7 @@ def apply_plan(
     }
     index_path = preimage_dir / "preimage-index.json"
     tmp_index = index_path.with_name(index_path.name + f".{os.getpid()}.tmp")
-    tmp_index.write_text(json.dumps(index_payload, indent=2, sort_keys=True) + "\n")
+    tmp_index.write_text(json.dumps(index_payload, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     tmp_index.chmod(0o600)
     os.replace(tmp_index, index_path)
 
@@ -586,7 +606,7 @@ def apply_plan(
                         raise ApplyError(f"apply refused: target vanished/changed: {relative}")
                     if _sha256_bytes(target.read_bytes()) != record["old_sha256"]:
                         raise ApplyError(f"apply refused: preimage changed: {relative}")
-                    if _file_mode(target) != record["old_mode"]:
+                    if not _mode_matches(target, record["old_mode"]):
                         raise ApplyError(f"apply refused: mode changed: {relative}")
                 try:
                     if operation["op"] == "delete":
@@ -686,7 +706,7 @@ def verify_apply(
     index_path = _preimage_index_path(run_dir, plan["plan_hash"])
     if not index_path.exists():
         raise ApplyError("verify refused: no preimage index (apply never ran or was cleaned)")
-    index = json.loads(index_path.read_text())
+    index = json.loads(index_path.read_text(encoding="utf-8"))
     if index.get("plan_hash") != plan["plan_hash"]:
         raise ApplyError("verify refused: preimage index belongs to another plan")
     if binding["git_common_dir"] != plan["git_common_dir"]:
@@ -717,7 +737,7 @@ def verify_apply(
         if _sha256_bytes(target.read_bytes()) != operation["new_sha256"]:
             mismatches.append(relative)
             continue
-        if _file_mode(target) != operation["new_mode"]:
+        if not _mode_matches(target, operation["new_mode"]):
             mismatches.append(relative)
     acceptance = None
     if acceptance_argv:
@@ -790,7 +810,7 @@ def _emit_failed(
             indent=2,
             sort_keys=True,
         )
-        + "\n"
+        + "\n", encoding="utf-8", newline="\n"
     )
     from ..runtime.events import append
 

@@ -416,7 +416,7 @@ def build_input_only_context(run_dir: Path | None, *, rubric_hash: str | None = 
         return context
     run_dir = Path(run_dir)
     try:
-        anchors = json.loads((run_dir / "evidence" / "anchors.json").read_text())
+        anchors = json.loads((run_dir / "evidence" / "anchors.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         anchors = {}
     if isinstance(anchors, dict):
@@ -430,7 +430,7 @@ def build_input_only_context(run_dir: Path | None, *, rubric_hash: str | None = 
                 "excerpt": _excerpt(anchor),
             })
     try:
-        summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text())
+        summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         summary = {}
     if isinstance(summary, dict):
@@ -467,7 +467,7 @@ def build_evidence_context(run_dir: Path | None, *, first_round_refs: set[str] |
     # The model cannot infer it from the prompt, so expose it explicitly; the
     # tool scope still independently verifies it server-side.
     try:
-        manifest = json.loads((run_dir / "manifest.json").read_text())
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         manifest = {}
     context["run_id"] = (
@@ -496,7 +496,7 @@ def build_evidence_context(run_dir: Path | None, *, first_round_refs: set[str] |
     else:
         for result_path in sorted((run_dir / "workers").glob("*/result.json")):
             try:
-                payload = json.loads(result_path.read_text())
+                payload = json.loads(result_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
             for finding in payload.get("findings") or []:
@@ -518,7 +518,7 @@ def build_evidence_context(run_dir: Path | None, *, first_round_refs: set[str] |
     context["claims"] = claims_out
     context["first_round_refs"] = sorted(cited)
     try:
-        anchors = json.loads((run_dir / "evidence" / "anchors.json").read_text())
+        anchors = json.loads((run_dir / "evidence" / "anchors.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         anchors = {}
     if isinstance(anchors, dict):
@@ -532,7 +532,7 @@ def build_evidence_context(run_dir: Path | None, *, first_round_refs: set[str] |
                 "excerpt": _excerpt(anchor),
             })
     try:
-        summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text())
+        summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         summary = {}
     for check in (summary.get("checks") or []) if isinstance(summary, dict) else []:

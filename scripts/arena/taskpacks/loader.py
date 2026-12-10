@@ -123,11 +123,17 @@ def _manifest_digest(rows: list[tuple[str, str]]) -> str:
 
 def compute_pack_hash(pack_dir: Path) -> str:
     """Deterministic hash over sorted (rel_path, file_sha256) — hashing file
-    CONTENTS only, so the self-referential 'hash' field cannot influence it."""
+    CONTENTS only, so the self-referential 'hash' field cannot influence it.
+
+    Paths go in as POSIX (``as_posix``): the in-memory manifest is built from
+    payload names that always use ``/``, so a directory walk on Windows must
+    normalize its ``\\`` separators or the published hash can never match the
+    preview hash.
+    """
     rows: list[tuple[str, str]] = []
     for path in sorted(Path(pack_dir).rglob("*")):
         if path.is_file():
-            rows.append((str(path.relative_to(pack_dir)),
+            rows.append((path.relative_to(pack_dir).as_posix(),
                          hashlib.sha256(path.read_bytes()).hexdigest()))
     return _manifest_digest(rows)
 

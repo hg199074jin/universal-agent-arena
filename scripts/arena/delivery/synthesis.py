@@ -102,7 +102,7 @@ def _reviewed_snapshot(run_dir: Path) -> dict | None:
         existing.setdefault("snapshot_source", "review")
         return existing
     try:
-        manifest = json.loads((Path(run_dir) / "manifest.json").read_text())
+        manifest = json.loads((Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         manifest = {}
     if not isinstance(manifest, dict):
@@ -607,7 +607,10 @@ def _write_artifact(path: Path, text: str) -> None:
 
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:12]}.tmp")
-    with open(tmp, "w", encoding="utf-8") as handle:
+    # newline="": `text` is hashed as delivered, so the file must hold exactly
+    # those bytes. Without it Windows rewrites LF to CRLF and the stored
+    # json_file_sha256/md_file_sha256 no longer match the artifact.
+    with open(tmp, "w", encoding="utf-8", newline="") as handle:
         handle.write(text)
         handle.flush()
         os.fsync(handle.fileno())
@@ -687,7 +690,7 @@ def _blind_compromised(run_dir: Path) -> bool:
     if not manifest_path.exists():
         return False
     try:
-        manifest = json.loads(manifest_path.read_text())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return False
     return bool(manifest.get("blind_compromised"))
@@ -697,7 +700,7 @@ def _winning_slot(run_dir: Path) -> str | None:
     """The slot the frozen scorecard names as winner, if it names one."""
     scorecard = Path(run_dir) / "judge" / "scorecard.json"
     try:
-        payload = json.loads(scorecard.read_text())
+        payload = json.loads(scorecard.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(payload, dict):
@@ -948,7 +951,7 @@ def _anonymous_projection(run_dir: Path) -> dict | None:
     if not verdict.exists() or not scorecard.exists():
         return None
     try:
-        payload = json.loads(scorecard.read_text())
+        payload = json.loads(scorecard.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     anonymous = {

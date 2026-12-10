@@ -43,7 +43,7 @@ class ApiError(Exception):
 
 def _run_manifest(root: Path, run_id: str) -> dict:
     try:
-        return json.loads((root / "runs" / run_id / "manifest.json").read_text())
+        return json.loads((root / "runs" / run_id / "manifest.json").read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         raise ApiError(404, "NOT_FOUND", "run not found")
 
@@ -71,7 +71,7 @@ def _check_version(root: Path, run_id: str, body: dict) -> None:
 
 def _load_json_file(path: Path, default):
     try:
-        value = json.loads(path.read_text())
+        value = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return default
     return value if isinstance(value, type(default)) else default
@@ -111,7 +111,7 @@ def _persisted_checks(run_dir: Path) -> list[dict]:
     checks: dict[str, dict] = {}
     path = run_dir / "evidence" / "checks.jsonl"
     if path.is_file():
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
             try:
@@ -131,7 +131,7 @@ def _decision_rows(run_dir: Path) -> list[dict]:
     rows: list[dict] = []
     path = run_dir / "decisions.jsonl"
     if path.is_file():
-        for line in path.read_text().splitlines():
+        for line in path.read_text(encoding="utf-8").splitlines():
             if not line.strip():
                 continue
             try:
@@ -337,7 +337,7 @@ class ArenaApp:
             return False, "scoped run path escapes the runs root"
         manifest_path = run_dir / "manifest.json"
         try:
-            manifest = json.loads(manifest_path.read_text())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return False, "scoped run is not registered (manifest unreadable)"
         if not isinstance(manifest, dict) or manifest.get("run_id") != run_id:
@@ -374,14 +374,14 @@ class ArenaApp:
     # ---- idempotency for run creation ----
     def _load_idempotency(self) -> dict:
         try:
-            return json.loads(self._idempotency_path.read_text())
+            return json.loads(self._idempotency_path.read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError):
             return {}
 
     def _save_idempotency(self, data: dict) -> None:
         self._idempotency_path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = self._idempotency_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         tmp.chmod(0o600)
         import os
 
@@ -431,7 +431,7 @@ class ArenaApp:
                 task_path = Path(resolve_handle(self.root, body["task_handle"])["path"])
             except HandleError as exc:
                 raise ApiError(422, "INVALID_TASK", str(exc))
-            task_text = task_path.read_text()
+            task_text = task_path.read_text(encoding="utf-8")
         if not isinstance(task_text, str) or not task_text.strip():
             raise ApiError(422, "MISSING_TASK", "task_text or task_handle is required")
         config = None
@@ -505,7 +505,7 @@ class ArenaApp:
         tasks_dir = self.root / "web" / "tasks"
         tasks_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         temp_task = tasks_dir / f"task-{uuid.uuid4().hex}.md"
-        temp_task.write_text(task_text)
+        temp_task.write_text(task_text, encoding="utf-8", newline="\n")
         try:
             run_id = start_run(
                 self.root,
@@ -552,13 +552,13 @@ class ArenaApp:
             result_path = candidate_dir / "result.json"
             if result_path.exists():
                 try:
-                    entry["result"] = json.loads(result_path.read_text())
+                    entry["result"] = json.loads(result_path.read_text(encoding="utf-8"))
                 except json.JSONDecodeError:
                     entry["result"] = None
             verification = candidate_dir / "verification.json"
             if verification.exists():
                 try:
-                    entry["verification"] = json.loads(verification.read_text())
+                    entry["verification"] = json.loads(verification.read_text(encoding="utf-8"))
                 except json.JSONDecodeError:
                     entry["verification"] = None
             items.append(entry)
@@ -568,10 +568,10 @@ class ArenaApp:
         judge = self.root / "runs" / run_id / "judge"
         if not (judge / "freeze.json").exists():
             return {"pending": True, "run_id": run_id}
-        verdict_text = (judge / "verdict.md").read_text() if (judge / "verdict.md").exists() else ""
+        verdict_text = (judge / "verdict.md").read_text(encoding="utf-8") if (judge / "verdict.md").exists() else ""
         scorecard = None
         try:
-            scorecard = json.loads((judge / "scorecard.json").read_text())
+            scorecard = json.loads((judge / "scorecard.json").read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError):
             pass
         return {"pending": False, "run_id": run_id, "verdict_markdown": verdict_text, "scorecard": scorecard}
@@ -694,7 +694,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         run_dir = self.app.root / "runs" / run_id
         record_path = run_dir / "deliveries" / "exports" / f"{export_id}.json"
         try:
-            record = json.loads(record_path.read_text())
+            record = json.loads(record_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             raise ApiError(404, "EXPORT_NOT_FOUND", "export is not available")
         if record.get("run_id") != run_id:
@@ -1282,13 +1282,13 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         challenges_by_id: dict[str, dict] = {}
         for path in sorted((review_dir / "challenges").glob("*.json")) if (review_dir / "challenges").exists() else []:
             try:
-                item = json.loads(path.read_text())
+                item = json.loads(path.read_text(encoding="utf-8"))
                 challenges_by_id[item.get("dispute_id")] = item
             except (OSError, json.JSONDecodeError):
                 continue
         for path in sorted((review_dir / "disputes").glob("*.json")) if (review_dir / "disputes").exists() else []:
             try:
-                dispute = json.loads(path.read_text())
+                dispute = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
             record = challenges_by_id.get(dispute.get("dispute_id")) or {}
@@ -1310,19 +1310,19 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         correction_path = review_dir / "correction" / "correction.json"
         if correction_path.is_file():
             try:
-                correction = json.loads(correction_path.read_text())
+                correction = json.loads(correction_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 correction = None
         arbitrations = []
         for path in sorted((review_dir / "arbitration").glob("*.json")) if (review_dir / "arbitration").exists() else []:
             try:
-                arbitrations.append(json.loads(path.read_text()))
+                arbitrations.append(json.loads(path.read_text(encoding="utf-8")))
             except (OSError, json.JSONDecodeError):
                 continue
         judge_reviews = []
         for path in sorted((review_dir / "judges").glob("*.json")) if (review_dir / "judges").exists() else []:
             try:
-                item = json.loads(path.read_text())
+                item = json.loads(path.read_text(encoding="utf-8"))
                 judge_reviews.append(
                     {
                         "role": item.get("role"),
@@ -1391,7 +1391,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         checks_path = evidence_dir / "checks.jsonl"
         pending: list[dict] = []
         if checks_path.exists():
-            for line in checks_path.read_text().splitlines():
+            for line in checks_path.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
                     continue
                 try:
@@ -1479,7 +1479,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         if exports_dir.is_dir():
             for candidate in exports_dir.glob("*.json"):
                 try:
-                    record = json.loads(candidate.read_text())
+                    record = json.loads(candidate.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
                     continue
                 if not isinstance(record, dict) or record.get("run_id") != run_id:
@@ -1531,7 +1531,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
             if not version_path.is_file():
                 raise ApiError(404, "NOT_FOUND", f"delivery {delivery_id} has no version {requested_version}")
             try:
-                doc = json.loads(version_path.read_text())
+                doc = json.loads(version_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
                 raise ApiError(409, "STREAM_CORRUPT", f"delivery version unreadable: {exc}")
         else:
@@ -1545,7 +1545,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 raise ApiError(409, "STATE_CONFLICT", "no delivery version to export")
             # Highest integer version — never lexicographic (v10 sorts before v2).
             try:
-                doc = json.loads(max(available, key=lambda item: item[0])[1].read_text())
+                doc = json.loads(max(available, key=lambda item: item[0])[1].read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError) as exc:
                 raise ApiError(409, "STREAM_CORRUPT", f"delivery version unreadable: {exc}")
         source_bytes = (
@@ -1576,7 +1576,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         exports_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         record["run_id"] = run_id
         (exports_dir / f"{record['export_id']}.json").write_text(
-            json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+            json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
         )
         append_event(
             run_dir / "events.jsonl",
@@ -1698,7 +1698,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                     if not version_dir.is_dir() or not doc_path.is_file():
                         continue
                     try:
-                        doc = json.loads(doc_path.read_text())
+                        doc = json.loads(doc_path.read_text(encoding="utf-8"))
                     except (OSError, json.JSONDecodeError):
                         continue
                     entry = {
@@ -1791,7 +1791,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 manifest_path = Path(root) / "runs" / run_id / "manifest.json"
                 if manifest_path.is_file():
                     try:
-                        state = json.loads(manifest_path.read_text()).get("run_state")
+                        state = json.loads(manifest_path.read_text(encoding="utf-8")).get("run_state")
                         status = {
                             "COMPLETED": "completed", "AWAITING_JUDGE": "completed",
                             "FAILED": "failed", "CANCELLED": "cancelled",
@@ -1982,7 +1982,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
         ) if runs_root.is_dir() else []
         for manifest_path in candidates:
             try:
-                manifest = json.loads(manifest_path.read_text())
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
             # Attempt-scoped evidence lives on the worker record (observed may
@@ -2074,7 +2074,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
             raise ApiError(404, "NOT_FOUND", "run not found")
         manifest = {}
         try:
-            manifest = json.loads(manifest_path.read_text())
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ApiError(409, "STREAM_CORRUPT", f"run manifest unreadable: {exc}")
         if manifest.get("run_state") in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED", "INTEGRATION_REJECTED"}:
@@ -2128,7 +2128,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
         repo = None
         if manifest_path.exists():
             try:
-                repo = json.loads(manifest_path.read_text()).get("source_root")
+                repo = json.loads(manifest_path.read_text(encoding="utf-8")).get("source_root")
             except (OSError, json.JSONDecodeError):
                 repo = None
         if not repo:
@@ -2140,7 +2140,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
         manifest = {}
         if manifest_path.exists():
             try:
-                manifest = json.loads(manifest_path.read_text())
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 manifest = {}
         if manifest.get("workspace_type") != "Build":
@@ -2162,7 +2162,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
         stored_plan = {}
         if plans_dir.exists():
             try:
-                stored_plan = json.loads(plans_dir.read_text())
+                stored_plan = json.loads(plans_dir.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 stored_plan = {}
         if mode in {"approve", "apply", "verify"} and stored_plan.get("plan_hash") != plan_hash:
@@ -2180,7 +2180,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 binding = {}
                 if binding_path.exists():
                     try:
-                        binding = json.loads(binding_path.read_text())
+                        binding = json.loads(binding_path.read_text(encoding="utf-8"))
                     except (OSError, json.JSONDecodeError):
                         binding = {}
                 if not isinstance(binding, dict) or not binding:
@@ -2267,7 +2267,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 return 202, payload
             if not approval_path.exists():
                 raise ApplyError("unapproved: no persisted approval for this plan")
-            approval = json.loads(approval_path.read_text())
+            approval = json.loads(approval_path.read_text(encoding="utf-8"))
             if mode == "apply":
                 payload = apply_plan(repo, plan, approval, run_dir=run_dir)
                 return 202, payload
@@ -2308,7 +2308,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
     def _persist_json(path: Path, payload: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         tmp = path.with_suffix(path.suffix + ".tmp")
-        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+        tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         import os
 
         os.chmod(tmp, 0o600)
@@ -2353,7 +2353,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
             if not anchors_path.exists():
                 return {"results": [], "legacy_unverified": True}
             try:
-                anchors = json.loads(anchors_path.read_text())
+                anchors = json.loads(anchors_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 raise ApiError(409, "STREAM_CORRUPT", "evidence stream unreadable")
             from ..evidence.checks import check_accuracy, check_existence, record_check, resolve_evidence_root
@@ -2363,7 +2363,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
             if anchor_id is None and body.get("claim_id"):
                 decisions_path = run_dir / "decisions.jsonl"
                 if decisions_path.exists():
-                    for line in decisions_path.read_text().splitlines():
+                    for line in decisions_path.read_text(encoding="utf-8").splitlines():
                         if not line.strip():
                             continue
                         item = json.loads(line)
@@ -2414,7 +2414,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
         found = False
         for summary_path in sorted((Path(self.app.root) / "runs").glob("*/evidence/manifest-summary.json")):
             try:
-                summary = json.loads(summary_path.read_text())
+                summary = json.loads(summary_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
             matched = False
@@ -2440,7 +2440,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
         root = Path(self.app.root)
         for summary_path in sorted((root / "runs").glob("*/evidence/manifest-summary.json")):
             try:
-                summary = json.loads(summary_path.read_text())
+                summary = json.loads(summary_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
             run_id = summary_path.parent.parent.name
@@ -2650,7 +2650,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
             "body_claims": doc.get("body_claims") or [],
             "unresolved_claims": doc.get("unresolved_claims") or [],
             "strategy_report": doc.get("strategy_report"),
-            "markdown": markdown_path.read_text() if markdown_path.is_file() else "",
+            "markdown": markdown_path.read_text(encoding="utf-8") if markdown_path.is_file() else "",
             "downloads": [
                 {"format": fmt, "path": f"runs/{run_id}/deliveries/{delivery_id}/v{version}{suffix}"}
                 for fmt, suffix in (("markdown", ".md"), ("json", ".json"))
@@ -2662,7 +2662,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
         preview: list[dict] = []
         decisions_path = run_dir / "decisions.jsonl"
         if decisions_path.exists():
-            for line in decisions_path.read_text().splitlines():
+            for line in decisions_path.read_text(encoding="utf-8").splitlines():
                 if line.strip():
                     item = json.loads(line)
                     preview.append(
@@ -2784,7 +2784,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
                     self.wfile.flush()
                     cursor = record.seq
                 if telemetry_path.exists():
-                    lines = telemetry_path.read_text(errors="replace").splitlines()
+                    lines = telemetry_path.read_text(errors="replace", encoding="utf-8").splitlines()
                     for line in lines[telemetry_seen:]:
                         telemetry_seen += 1
                         try:

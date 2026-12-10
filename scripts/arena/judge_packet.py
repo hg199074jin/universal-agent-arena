@@ -21,7 +21,7 @@ def _sha256(path: Path) -> str:
 def _atomic_write(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text)
+    tmp.write_text(text, encoding="utf-8", newline="\n")
     tmp.chmod(0o600)
     os.replace(tmp, path)
 
@@ -83,7 +83,7 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
     identities = list(run.manifest["workers"]) + ["Claude Code", "Codex", "Antigravity", "OpenCode"]
     paths = [str(run.run_dir), str(run.manifest.get("source_root") or "")]
     try:
-        runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
+        runtime = json.loads((run.run_dir / "worker-runtime.json").read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         runtime = {"workers": []}
     for worker in runtime.get("workers", []):
@@ -92,7 +92,7 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
     packet = run.run_dir / "judge" / "packet"
     packet.mkdir(parents=True, exist_ok=True, mode=0o700)
     residual_risk = False
-    index = ["# Judge Packet", "", "## Task", "", (run.run_dir / "task.md").read_text(), "", "## Candidates", ""]
+    index = ["# Judge Packet", "", "## Task", "", (run.run_dir / "task.md").read_text(encoding="utf-8"), "", "## Candidates", ""]
     for slot, worker_id in blind_map.items():
         candidate_dir = packet / f"candidate-{slot}"
         candidate_dir.mkdir(exist_ok=True, mode=0o700)
@@ -104,13 +104,13 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
             if not source.exists() and filename in {"result.json", "result.md"}:
                 source = source_dir / "snapshot" / "output" / filename
             if source.exists():
-                text = source.read_text(errors="replace")
+                text = source.read_text(errors="replace", encoding="utf-8")
                 clean, risk = _sanitize_text(text, identities, paths, redact_identities=not filename.endswith(".patch"))
                 residual_risk = residual_risk or risk
                 _atomic_write(candidate_dir / filename, clean)
         verification = source_dir / "verification" / "verification.json"
         if verification.exists():
-            data = json.loads(verification.read_text())
+            data = json.loads(verification.read_text(encoding="utf-8"))
             for raw_key in ("stdout_tail", "stderr_tail"):
                 data.pop(raw_key, None)
             clean, risk = _sanitize_json(data, identities, paths)
@@ -121,7 +121,7 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
     clean_manifest, manifest_risk = _sanitize_json(raw_manifest, identities, paths)
     residual_risk = residual_risk or manifest_risk
     _atomic_write(packet / "input-manifest.json", json.dumps(clean_manifest, indent=2, ensure_ascii=False) + "\n")
-    raw_task, task_risk = _sanitize_text((run.run_dir / "task.md").read_text(), identities, paths)
+    raw_task, task_risk = _sanitize_text((run.run_dir / "task.md").read_text(encoding="utf-8"), identities, paths)
     residual_risk = residual_risk or task_risk
     _atomic_write(packet / "task.md", raw_task)
     index_text = "\n".join(index)
@@ -197,7 +197,7 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
         if not report_path.exists():
             raise JudgePacketError("REVIEW_INCOMPLETE: no review report artifact exists")
         try:
-            report_artifact = json.loads(report_path.read_text())
+            report_artifact = json.loads(report_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise JudgePacketError(f"REVIEW_INCOMPLETE: review report is unreadable ({exc})")
         if not isinstance(report_artifact, dict) or not report_artifact.get("completed"):
@@ -213,7 +213,7 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
         if not baseline_path.exists():
             raise JudgePacketError("REVIEW_INCOMPLETE: no frozen baseline exists")
         try:
-            baseline_artifact = json.loads(baseline_path.read_text())
+            baseline_artifact = json.loads(baseline_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise JudgePacketError(f"REVIEW_INCOMPLETE: frozen baseline is unreadable ({exc})")
         if int(baseline_artifact.get("schema_version") or 0) < 2:
@@ -331,7 +331,7 @@ def reveal(root: str | Path, run_id: str) -> dict[str, Any]:
     freeze_path = judge / "freeze.json"
     if not freeze_path.exists():
         raise JudgePacketError("verdict and scorecard are not frozen")
-    freeze = json.loads(freeze_path.read_text())
+    freeze = json.loads(freeze_path.read_text(encoding="utf-8"))
     if freeze["verdict_sha256"] != _sha256(judge / "verdict.md"):
         raise JudgePacketError("verdict hash mismatch")
     if freeze["scorecard_sha256"] != _sha256(judge / "scorecard.json"):
@@ -341,7 +341,7 @@ def reveal(root: str | Path, run_id: str) -> dict[str, Any]:
     blind_map_path = run.run_dir / "blind-map.json"
     if freeze.get("blind_map_sha256") and freeze["blind_map_sha256"] != _sha256(blind_map_path):
         raise JudgePacketError("blind map hash mismatch")
-    expected = json.loads((judge / "packet-hash.json").read_text())
+    expected = json.loads((judge / "packet-hash.json").read_text(encoding="utf-8"))
     packet = judge / "packet"
     actual = {}
     for path in sorted(packet.rglob("*")):
@@ -349,7 +349,7 @@ def reveal(root: str | Path, run_id: str) -> dict[str, Any]:
             actual[path.relative_to(packet).as_posix()] = _sha256(path)
     if actual != expected:
         raise JudgePacketError("packet content hash mismatch")
-    blind_map = json.loads(blind_map_path.read_text())
+    blind_map = json.loads(blind_map_path.read_text(encoding="utf-8"))
 
     lifecycle.append_run_event(
         run,
@@ -374,7 +374,7 @@ def reveal(root: str | Path, run_id: str) -> dict[str, Any]:
 
 def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -> dict[str, Any]:
     run = _load_run(root, run_id)
-    blind_map = json.loads((run.run_dir / "blind-map.json").read_text())
+    blind_map = json.loads((run.run_dir / "blind-map.json").read_text(encoding="utf-8"))
     if slot not in blind_map:
         raise JudgePacketError("unknown anonymous slot")
     worker_id = blind_map[slot]
@@ -420,7 +420,7 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
                 checks.append({"relative_path": relative, "status": "rejected", "reason": "file_missing_or_symlink"})
                 overall = "rejected"
                 continue
-        text = source.read_text(errors="replace")
+        text = source.read_text(errors="replace", encoding="utf-8")
         matched = bool(excerpt and excerpt in text)
         locator_ok = True
         locator_supported = True
@@ -499,7 +499,7 @@ def _baseline_hash(run) -> str | None:
     import json
 
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(data, dict):

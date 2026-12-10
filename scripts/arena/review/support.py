@@ -677,7 +677,7 @@ def record_support(
     record = {**content, "support_hash": support_hash}
     path = _support_path(run_dir, claim_id, snapshot_sha256)
     if path.exists():
-        existing = json.loads(path.read_text())
+        existing = json.loads(path.read_text(encoding="utf-8"))
         if existing.get("support_hash") == support_hash and existing == record:
             return existing
         raise SupportError(
@@ -721,7 +721,7 @@ def load_support(
     if not path.exists():
         return None
     try:
-        record = json.loads(path.read_text())
+        record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SupportError(f"support record is unreadable: {exc}") from exc
     if not isinstance(record, dict):

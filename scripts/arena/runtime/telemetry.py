@@ -92,7 +92,7 @@ class TelemetryStore:
         if not self.path.exists():
             return []
         records = []
-        for raw in self.path.read_text(errors="replace").splitlines():
+        for raw in self.path.read_text(errors="replace", encoding="utf-8").splitlines():
             if raw.strip():
                 records.append(json.loads(raw))
         return records

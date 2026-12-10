@@ -45,14 +45,14 @@ def write_lease(
     }
     path = lease_path(attempt_dir)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+    tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     os.replace(tmp, path)
     return payload
 
 
 def read_lease(attempt_dir: Path) -> dict | None:
     try:
-        data = json.loads(lease_path(attempt_dir).read_text())
+        data = json.loads(lease_path(attempt_dir).read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return None
     return data if isinstance(data, dict) else None

@@ -25,7 +25,7 @@ def _load(root: Path) -> dict:
     if not path.exists():
         return {"handles": {}}
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except json.JSONDecodeError as exc:
         raise HandleError(f"handle store unreadable: {exc}") from exc
 
@@ -34,7 +34,7 @@ def _save(root: Path, data: dict) -> None:
     path = _store_path(root)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     tmp.chmod(0o600)
     os.replace(tmp, path)
 

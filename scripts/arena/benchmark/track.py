@@ -141,7 +141,7 @@ def load_track(root: Path, track_id: str, version: str) -> dict:
     path = data_root(root) / "tracks" / track_id / version / "track.json"
     if not path.is_file():
         raise TrackError(f"track {track_id}@{version} not found")
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def create_trial(
@@ -270,7 +270,7 @@ def link_trial_run(root: Path, *, track_id: str, version: str, trial: dict, run_
     )
     run_manifest_path = Path(root) / "runs" / run_id / "manifest.json"
     if run_manifest_path.is_file():
-        manifest = json.loads(run_manifest_path.read_text())
+        manifest = json.loads(run_manifest_path.read_text(encoding="utf-8"))
         manifest.setdefault("trial_ref", {"track_id": track_id, "version": version, "trial_id": trial["trial_id"]})
         tmp = run_manifest_path.with_name(run_manifest_path.name + ".tmp")
         with tmp.open("w", encoding="utf-8") as handle:
@@ -340,7 +340,7 @@ def regression_gate(
         if not trials_dir.is_dir():
             continue
         for path in sorted(trials_dir.glob("*.json")):
-            trial = json.loads(path.read_text())
+            trial = json.loads(path.read_text(encoding="utf-8"))
             paired.setdefault(trial.get("case_id", "?"), []).append(trial)
     dropped_trials = []
     for case_id, trials in paired.items():
