@@ -65,7 +65,7 @@ class BuiltinPackTests(unittest.TestCase):
 
 class ImportSafetyTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -151,7 +151,7 @@ class PreviewConfirmTests(unittest.TestCase):
     NAME = "p-preview"
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.session = "session-token-1"
         self.instance = "instance-1"
@@ -245,7 +245,7 @@ class PathAndPayloadSafetyTests(unittest.TestCase):
     """S20/S21: payload paths, duplicates, extensions and sizes fail closed."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -313,7 +313,7 @@ class PathAndPayloadSafetyTests(unittest.TestCase):
 
 class SchemaStrictnessTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -353,7 +353,7 @@ class AtomicPublicationTests(unittest.TestCase):
     """S21: a mid-import failure leaves no half-pack and no registry entry."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.payload = _payload(pack_id="p-atomic")
 
@@ -406,7 +406,7 @@ class RegistryVerificationTests(unittest.TestCase):
     """S21: registered packs are hash-verified when read back."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.target = import_pack(
             self.root, pack_id="p-reg", version="1.0.0", source_ref="s",

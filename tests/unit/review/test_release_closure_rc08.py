@@ -53,7 +53,7 @@ def _run(root: Path, workspace_type: str = "Document", config=None):
 
 class GenericBaselineTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -191,7 +191,7 @@ class GenericBaselineTests(unittest.TestCase):
 
 class BuildBaselineTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):

@@ -37,7 +37,7 @@ class CleanupPredicateTests(unittest.TestCase):
 
 class FixtureIsolationTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.fixture = self.root / "fixtures"
         self.fixture.mkdir()

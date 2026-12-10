@@ -26,7 +26,7 @@ from arena.review.evidence import MAX_DETERMINISTIC_REF_CHECKS, run_review
 
 class DeterministicBudgetTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name) / "run"
         (self.run_dir / "workers" / "claude").mkdir(parents=True)
         (self.run_dir / "evidence").mkdir(parents=True)
@@ -96,7 +96,7 @@ class ToolBatchTests(unittest.TestCase):
     def setUp(self):
         from arena.manifest import create_run
 
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
         evidence = self.run.run_dir / "evidence"
@@ -209,7 +209,7 @@ class ChallengerFailureRecordTests(unittest.TestCase):
         from arena.review.budget import BudgetLedger
         from arena.review.deep import DeepReport, _run_challengers
 
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         run_dir = Path(tmp.name) / "run"
         run_dir.mkdir()
@@ -277,7 +277,7 @@ class PreparedWorkspaceTests(unittest.TestCase):
         import hashlib
         from arena.manifest import create_run
 
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run = create_run(self.root / "root", task_sha256="b" * 64,
                               workspace_type="Document")
@@ -366,7 +366,7 @@ class PreparedIntegrityTests(unittest.TestCase):
         import hashlib
         from arena.workspaces import PreparedWorkspace
 
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         (self.root / "input").mkdir()
         (self.root / "input" / "a.txt").write_text("alpha\n")

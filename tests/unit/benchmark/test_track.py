@@ -21,7 +21,7 @@ CASE = {"case_id": "audit-case", "version": "1.0.0", "input_hash": "a" * 64, "or
 
 class TrackTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -110,7 +110,7 @@ class Round2ReviewTests(unittest.TestCase):
     """Round-2 review: split recorded; holdout cannot enter a dev Track."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):

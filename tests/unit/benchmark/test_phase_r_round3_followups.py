@@ -17,7 +17,7 @@ class N1V1IdentityTests(unittest.TestCase):
     V1 CLI must exist, or arm B is BLOCKED (never V3-as-V1)."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.repo = self.root / "v1"
         (self.repo / "scripts").mkdir(parents=True)
@@ -94,7 +94,7 @@ class N2N3ReaderLivenessTests(unittest.TestCase):
     terminal run to INTERRUPTED."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         # Arms A/C run start_run, which reads the frozen task + source files.
         (self.root / "t.md").write_text("# task\n")
@@ -152,7 +152,7 @@ class N4OracleFailClosedTests(unittest.TestCase):
     "no oracle" (that would quietly disable false-positive accounting)."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         # Arms A/C run start_run, which reads the frozen task + source files.
         (self.root / "t.md").write_text("# task\n")

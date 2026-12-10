@@ -28,7 +28,7 @@ def _config(strategy, workers=("claude",)):
 
 class SixStrategyE2ETests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()

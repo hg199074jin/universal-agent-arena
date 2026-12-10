@@ -14,7 +14,7 @@ from arena.review.baseline import freeze_baseline
 
 class R05IndependentBaselineTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name) / "run"
         self.run_dir.mkdir(parents=True)
 

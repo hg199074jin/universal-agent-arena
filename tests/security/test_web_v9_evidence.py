@@ -102,7 +102,7 @@ def build_run(root: Path, name: str, files: dict[str, bytes], findings: list[dic
 
 class EvidenceWorkbenchTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         find_refs = [{"row_id": "r1"}, {"row_id": "r2"}]
         self.run_dir, self.anchors, self.claims = build_run(

@@ -12,7 +12,7 @@ from arena.review.budget import BudgetError, BudgetLedger
 
 class UsageLedgerTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
 
     def tearDown(self):
@@ -85,7 +85,7 @@ class BudgetLedgerAuthority:
 
 class EscalationTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
 
     def tearDown(self):

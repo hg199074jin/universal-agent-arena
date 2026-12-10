@@ -41,7 +41,7 @@ def _forge(record: dict, **changes) -> str:
 
 class ChainTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.stream = Path(self.tmp.name) / "run.jsonl"
 
     def tearDown(self):
@@ -210,7 +210,7 @@ class ChainTests(unittest.TestCase):
 
 class LockSemanticsTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.stream = Path(self.tmp.name) / "run.jsonl"
 
     def tearDown(self):
@@ -292,7 +292,7 @@ class LockSemanticsTests(unittest.TestCase):
 
 class TwoProcessTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.stream = Path(self.tmp.name) / "run.jsonl"
 
     def tearDown(self):
@@ -333,7 +333,7 @@ class BbTelemetryIsolationTests(unittest.TestCase):
 
         from arena.runtime import events, telemetry
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             run_dir = Path(tmp)
             stream = run_dir / "events.jsonl"
             for kind in (

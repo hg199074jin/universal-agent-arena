@@ -52,7 +52,7 @@ class CatalogIdempotencyTests(unittest.TestCase):
     """GA-008: idempotency compares the COMPLETE registration payload."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         runs = self.root / "runs"
         for rel in ("runs/run-1", "runs/other"):
@@ -178,7 +178,7 @@ class FreezeRevealGuardTests(unittest.TestCase):
     """GA-003: freeze requires JUDGING + artifacts; reveal requires VERDICT_FROZEN + SEALED."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -284,7 +284,7 @@ class LeaseTests(unittest.TestCase):
     def test_scan_leftovers_reports_and_does_not_mutate(self):
         from arena.process import pid_start_token
 
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             root = Path(d)
             runs = root / "runs"
             run_id = "run-scan"
@@ -328,7 +328,7 @@ class LeaseTests(unittest.TestCase):
             self.assertTrue(all(item["action"] == "no_auto_resend" for item in scan["unknown_intents"]))
 
     def test_doctor_scan_leftovers_cli(self):
-        with tempfile.TemporaryDirectory() as d:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
             root = Path(d)
             (root / "runs").mkdir()
             env = dict(os.environ, PYTHONPATH=str(ROOT / "scripts"))
@@ -347,7 +347,7 @@ class CancelIntentTests(unittest.TestCase):
     """GA-006: intent is durable before any signal; uncertain cleanup is INTERRUPTED."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -428,7 +428,7 @@ class ReplayModelEvidenceTests(unittest.TestCase):
     """GA-005: replay attempt evidence is fresh; old attempt evidence is preserved."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -495,7 +495,7 @@ class AttemptImmutabilityTests(unittest.TestCase):
     """GA-003 residual: terminal attempts are immutable and _run refuses re-entry."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()

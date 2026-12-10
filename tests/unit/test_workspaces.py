@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from arena.config import default_config
+from arena.config import default_config, select_workers
 from arena.workspaces import (
     IntegrityError,
     SetupError,
@@ -22,7 +22,7 @@ def git(repo, *args):
 
 class DocumentWorkspaceTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -34,7 +34,7 @@ class DocumentWorkspaceTests(unittest.TestCase):
 
     def test_document_copies_are_independent_readonly_and_same_task(self):
         workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task\nAnalyze.")
-        self.assertEqual(len(workspaces), 4)
+        self.assertEqual(len(workspaces), len(select_workers(self.config)))
         task_hashes = {w.task_sha256 for w in workspaces.values()}
         self.assertEqual(len(task_hashes), 1)
         first = workspaces["claude"]
@@ -88,7 +88,7 @@ class DocumentWorkspaceTests(unittest.TestCase):
 
 class BuildWorkspaceTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.repo = self.root / "repo"
         self.repo.mkdir()
@@ -106,9 +106,9 @@ class BuildWorkspaceTests(unittest.TestCase):
     def test_build_worktrees_share_explicit_head(self):
         head = git(self.repo, "rev-parse", "HEAD")
         workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
-        self.assertEqual(len(workspaces), 4)
+        self.assertEqual(len(workspaces), len(select_workers(self.config)))
         self.assertEqual({w.head for w in workspaces.values()}, {head})
-        self.assertEqual(len({w.cwd for w in workspaces.values()}), 4)
+        self.assertEqual(len({w.cwd for w in workspaces.values()}), len(select_workers(self.config)))
 
     def test_dirty_repo_is_rejected_by_default(self):
         (self.repo / "README.md").write_text("dirty\n")
@@ -146,7 +146,7 @@ class WorkspaceAclTests(unittest.TestCase):
         # output/ or the runner cannot read back result.json.
         from arena.workspaces import _private_mkdir
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp) / "arena-test"
             _private_mkdir(root)
             _private_mkdir(root / "output")
@@ -162,7 +162,7 @@ class WorkspaceAclTests(unittest.TestCase):
     def test_workspace_dirs_are_private_on_posix(self):
         from arena.workspaces import _private_mkdir
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp) / "arena-test"
             _private_mkdir(root)
             self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
@@ -174,7 +174,7 @@ if __name__ == "__main__":
 
 class ConfiguredWorkspaceRootTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -189,7 +189,7 @@ class ConfiguredWorkspaceRootTests(unittest.TestCase):
     def test_document_workspaces_use_configured_root_and_leave_it_alive(self):
         self.config.workspace_root = str(self.trusted_root)
         workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
-        self.assertEqual(len(workspaces), 4)
+        self.assertEqual(len(workspaces), len(select_workers(self.config)))
         self.assertTrue(self.trusted_root.exists())
         for worker in workspaces.values():
             self.assertIn(self.trusted_root.resolve(), worker.cwd.resolve().parents)
@@ -206,7 +206,7 @@ class ConfiguredWorkspaceRootTests(unittest.TestCase):
         git(repo, "commit", "-qm", "init")
         self.config.workspace_root = str(self.trusted_root)
         workspaces = prepare_build_workspaces(self.root / "runs", repo, self.config, "# Task")
-        self.assertEqual(len(workspaces), 4)
+        self.assertEqual(len(workspaces), len(select_workers(self.config)))
         self.assertTrue(self.trusted_root.exists())
         for worker in workspaces.values():
             self.assertIn(self.trusted_root.resolve(), worker.cwd.resolve().parents)

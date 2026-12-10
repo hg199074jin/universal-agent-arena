@@ -10,7 +10,7 @@ from arena.manifest import create_run, update_public_status, update_worker_statu
 
 class ManifestTests(unittest.TestCase):
     def test_create_run_writes_private_manifest_and_anonymous_public_status(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             run = create_run(Path(tmp), task_sha256="a" * 64, workspace_type="Document")
             self.assertTrue(run.manifest_path.exists())
             self.assertTrue(run.public_status_path.exists())
@@ -25,7 +25,7 @@ class ManifestTests(unittest.TestCase):
                 self.assertEqual(stat.S_IMODE(run.run_dir.stat().st_mode), 0o700)
 
     def test_public_status_never_contains_worker_identity_or_private_paths(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             run = create_run(Path(tmp), task_sha256="b" * 64, workspace_type="Build")
             update_worker_status(run, "claude", status="RUNNING")
             update_public_status(run, state="RUNNING")
@@ -37,7 +37,7 @@ class ManifestTests(unittest.TestCase):
             self.assertNotIn(str(run.run_dir), text)
 
     def test_atomic_update_leaves_valid_json(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             run = create_run(Path(tmp), task_sha256="c" * 64, workspace_type="Document")
             for index in range(20):
                 update_public_status(run, state="RUNNING", heartbeat=index)
@@ -46,7 +46,7 @@ class ManifestTests(unittest.TestCase):
             self.assertFalse(list(run.run_dir.glob("*.tmp")))
 
     def test_manifest_update_preserves_mode(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             run = create_run(Path(tmp), task_sha256="d" * 64, workspace_type="Document")
             before = stat.S_IMODE(run.manifest_path.stat().st_mode)
             run.manifest["heartbeat"] = 1

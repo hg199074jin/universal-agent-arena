@@ -25,7 +25,7 @@ from arena.runtime.lifecycle import canonical_state, transition_run
 
 class ReaderLivenessRaceTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):

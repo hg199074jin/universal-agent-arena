@@ -28,7 +28,7 @@ class BudgetTests(unittest.TestCase):
 
 class BaselineTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
 
     def tearDown(self):
@@ -50,7 +50,7 @@ class BaselineTests(unittest.TestCase):
 
 class DeepFlowTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         evidence = self.run_dir / "evidence"
         evidence.mkdir()

@@ -32,7 +32,7 @@ FAKE = Path(__file__).resolve().parents[3] / "tests" / "fixtures" / "fake-cli" /
 
 class NewPagesProtocolSmokeTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()

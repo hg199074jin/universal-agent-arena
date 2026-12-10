@@ -30,7 +30,7 @@ def _sha(data: bytes) -> str:
 
 class DeliveryWorkbenchTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run_dir, self.anchors, self.claims = build_run(
             self.root, "run-v9",

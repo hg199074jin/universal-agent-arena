@@ -20,7 +20,7 @@ def _sha(data: bytes) -> str:
 
 class ExistenceCheckTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.path = self.root / "ledger.csv"
         self.path.write_text("date,amount\n2026-01,10\n")

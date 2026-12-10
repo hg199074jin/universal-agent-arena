@@ -38,7 +38,7 @@ def _v1_available() -> bool:
 
 class ComparisonHarness(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.base = Path(self.tmp.name)
         self.source = self.base / "input"
         self.source.mkdir()
@@ -239,7 +239,7 @@ class BlockedEnvironmentTests(ComparisonHarness):
 
 class NormalizerTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):

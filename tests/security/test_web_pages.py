@@ -14,7 +14,7 @@ class WebPageHarnessMixin:
     """Shared local-server harness for the page tests."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         source = self.root / "source"
         source.mkdir()

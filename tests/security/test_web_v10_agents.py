@@ -17,7 +17,7 @@ from arena.web.app import create_server
 
 class AgentEffectiveConfigTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         config_dir = self.root / "config"
         config_dir.mkdir()

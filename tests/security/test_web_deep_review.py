@@ -46,7 +46,7 @@ def _pdf_text_layer(path: Path) -> str:
 
 class DeepReviewApiTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -363,7 +363,7 @@ class BuildApplyWebTests(unittest.TestCase):
     real (no NameError), unknown plan_hash refuses, unapproved apply refuses."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -617,7 +617,7 @@ class WebDeepRunTests(unittest.TestCase):
     """BB02 web: review_depth=Deep actually dispatches Deep (no Standard downgrade)."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -732,7 +732,7 @@ class VerifyThenDeliverWebTests(unittest.TestCase):
     creates the delivery version from decided claims."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()

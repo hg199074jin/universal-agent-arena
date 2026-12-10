@@ -72,7 +72,7 @@ def _server(capture: _Capture, responses: list[dict], *, status: int = 200, raw:
 
 class HttpProtocolTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         os.environ[KEY_ENV] = "s04-test-key"
         self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")

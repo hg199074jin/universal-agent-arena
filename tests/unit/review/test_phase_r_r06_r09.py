@@ -14,7 +14,7 @@ from arena.review.evidence import run_evidence_judge, run_review
 
 class R06ReviewTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name) / "run"
         (self.run_dir / "workers" / "claude").mkdir(parents=True)
         (self.run_dir / "evidence").mkdir(parents=True)
@@ -97,7 +97,7 @@ class R06ReviewTests(unittest.TestCase):
 
 class R08ArbitrationTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
 
     def tearDown(self):
@@ -183,7 +183,7 @@ class R09BudgetTests(unittest.TestCase):
         self.assertEqual(ledger.metrics["logical_stage_calls"], 2)
 
     def test_shared_ledger_charges_are_visible_cross_process(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "ledger.json"
             first = BudgetLedger(planned_logical_calls=11, hard_cap=12, ledger_path=path)
             first.record(logical_stage_calls=5)
@@ -193,7 +193,7 @@ class R09BudgetTests(unittest.TestCase):
                 second.record(logical_stage_calls=8)
 
     def test_partial_mutation_on_error_leaves_ledger_clean(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "l.json"
             ledger = BudgetLedger(planned_logical_calls=4, hard_cap=4, ledger_path=path)
             # (a) unknown metric: nothing may be charged
@@ -208,7 +208,7 @@ class R09BudgetTests(unittest.TestCase):
             self.assertEqual(ledger.metrics["api_requests"], 4)
 
     def test_wall_clock_is_shared_and_not_reset(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "l.json"
             first = BudgetLedger(planned_logical_calls=11, hard_cap=12, ledger_path=path)
             first.record(tokens=1)  # persists wall_started_at
@@ -221,7 +221,7 @@ class R09BudgetTests(unittest.TestCase):
     def test_wall_reached_accepts_integer_timestamps(self):
         import time
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "l.json"
             # A JSON integer epoch (seconds) must be honored, not ignored.
             path.write_text(json.dumps({

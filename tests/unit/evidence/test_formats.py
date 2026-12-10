@@ -20,7 +20,7 @@ from arena.evidence.formats import (
 
 class TextFormatTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -62,7 +62,7 @@ class TextFormatTests(unittest.TestCase):
 
 class CsvFormatTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.path = self.root / "payments.csv"
         self.path.write_text(" payer , amount\nalpha, 10\nbeta, 20\n")
@@ -90,7 +90,7 @@ class CsvFormatTests(unittest.TestCase):
 
 class XlsxFormatTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.path = self._minimal_xlsx()
 
@@ -168,7 +168,7 @@ class XlsxFormatTests(unittest.TestCase):
 
 class PdfFormatTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -208,7 +208,7 @@ class PdfFormatTests(unittest.TestCase):
 
 class GitFormatTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         import subprocess
 

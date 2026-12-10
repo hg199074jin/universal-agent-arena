@@ -73,7 +73,7 @@ class _ReviewRun:
     """A real run directory with a real frozen evidence snapshot."""
 
     def __init__(self, root: Path):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = root
         self.source = Path(self.tmp.name) / "input"
         self.source.mkdir(parents=True)
@@ -928,7 +928,7 @@ class NoAdapterFreezeChainTests(unittest.TestCase):
     """S02 end to end: a real runner run without an adapter cannot freeze."""
 
     def test_real_run_without_adapter_records_incomplete_review(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             source = root / "source"
             source.mkdir()

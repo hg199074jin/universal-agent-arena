@@ -502,29 +502,56 @@ def preview_pack(
 # --------------------------------------------------------------------------- #
 @contextmanager
 def _exclusive_lock(path: Path, *, timeout: float = 10.0) -> Iterator[None]:
-    """Companion lock so two imports cannot race the same pack_id/version."""
+    """Companion lock so two imports cannot race the same pack_id/version.
+
+    Uses POSIX flock where available and msvcrt.locking on Windows (the same
+    two-platform scheme as arena.runtime.locks), so pack import works on both.
+    """
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        try:
-            import fcntl
-        except ImportError as exc:  # pragma: no cover - Windows is BLOCKED_EXTERNAL
-            raise PackError("pack import requires POSIX file locking") from exc
-        deadline = time.monotonic() + timeout
-        while True:
+
+    def _try_lock() -> bool:
+        if os.name == "nt":
+            import msvcrt
+
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    raise PackError("pack import lock timeout")
-                time.sleep(0.05)
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                return True
+            except OSError:
+                return False
+        import fcntl
+
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+
+    def _unlock() -> None:
+        if os.name == "nt":
+            import msvcrt
+
+            try:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+            return
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+    try:
+        deadline = time.monotonic() + timeout
+        while not _try_lock():
+            if time.monotonic() >= deadline:
+                raise PackError("pack import lock timeout")
+            time.sleep(0.05)
         yield
     finally:
         try:
-            import fcntl
-
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            _unlock()
         except Exception:
             pass
         os.close(fd)

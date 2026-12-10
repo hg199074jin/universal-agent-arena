@@ -117,7 +117,7 @@ class _Audit:
     def __init__(self, root: Path, *, ledger: str = LEDGER, contract: str = CONTRACT,
                  payment: str = PAYMENT, approval: str = APPROVAL,
                  findings: dict[str, list[dict]] | None = None):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         source = Path(self.tmp.name) / "input"
         source.mkdir(parents=True)
         (source / "ledger.csv").write_text(ledger)

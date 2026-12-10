@@ -50,7 +50,7 @@ def _make_ready(out: Path, doc: dict) -> None:
 
 class LongOfficeBundleTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.out = self.root / "deliveries"
         claims = []

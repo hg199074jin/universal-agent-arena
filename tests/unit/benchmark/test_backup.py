@@ -11,7 +11,7 @@ from arena.benchmark.track import create_trial, create_track
 
 class BackupTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -153,7 +153,7 @@ class Round3RedTests(unittest.TestCase):
     """Round-3 review P0-1: restore must not resurrect later tombstones."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):

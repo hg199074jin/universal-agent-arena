@@ -20,7 +20,7 @@ def sha256(path: Path) -> str:
 
 class InstallRollbackTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name) / "arena-root"
         self.root.mkdir()
         self.home = Path(self.tmp.name) / "home"

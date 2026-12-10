@@ -20,7 +20,7 @@ def valid_result():
 
 class ResultParsingTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
         self.snapshot = self.run.run_dir / "workers/claude/snapshot"
@@ -94,7 +94,7 @@ if __name__ == "__main__":
 
 class BuildSnapshotParsingTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Build")
         self.snapshot = self.run.run_dir / "workers/claude/snapshot"
@@ -116,7 +116,7 @@ class BuildSnapshotParsingTests(unittest.TestCase):
 
 class ResultLimitTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
         self.snapshot = self.run.run_dir / "workers/claude/snapshot"

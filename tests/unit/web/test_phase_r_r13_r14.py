@@ -10,7 +10,7 @@ from arena.web.app import create_server
 
 class R13ScopedGrantTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.server = create_server(self.root, scoped_run="cli-run-1")
         import threading
@@ -83,7 +83,7 @@ class R14PackSwitchTests(unittest.TestCase):
         # structurally valid pack never enters a run.
         from arena.strategy.taskpacks import PackInjectionError, resolve_pack
 
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         try:
             with _env({"ARENA_DISABLE_UNVALIDATED_PACKS": "1"}):
                 with self.assertRaises(PackInjectionError) as ctx:
@@ -96,7 +96,7 @@ class R14PackSwitchTests(unittest.TestCase):
         # R-T44: with the switch OFF, a validated pack resolves with its hash.
         from arena.strategy.taskpacks import resolve_pack
 
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         try:
             with _env({"ARENA_DISABLE_UNVALIDATED_PACKS": "0"}):
                 pack_dir = Path(self.tmp.name) / "packs" / "p" / "1.0.0"
@@ -119,7 +119,7 @@ class R13ScopedGrantNegativeTests(unittest.TestCase):
     RUN_ID = "cli-run-1"
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.server = create_server(self.root, scoped_run=self.RUN_ID)
         import threading

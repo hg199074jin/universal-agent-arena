@@ -9,7 +9,7 @@ from arena.web.app import create_server
 
 class R15R17WebTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.server = create_server(self.root)
         import threading
@@ -226,7 +226,7 @@ class R11WebCliParityTests(unittest.TestCase):
     def setUp(self):
         import threading
 
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.server = create_server(self.root)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
