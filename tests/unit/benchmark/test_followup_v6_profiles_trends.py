@@ -38,6 +38,7 @@ from arena.benchmark.mappings import (
 )
 from arena.runtime.events import append
 from arena.storage.catalog import register_run
+import os
 
 
 def _write(path: Path, payload: dict) -> None:
@@ -539,13 +540,14 @@ class ReportParityTests(_Base):
 
     def test_the_cli_report_export_is_the_same_entry(self):
         import subprocess
+        import os
         import sys
 
         proc = subprocess.run(
             [sys.executable, str(Path(__file__).resolve().parents[3] / "scripts" / "arena.py"),
              "report", "export", "--cohort", "production", "--root", str(self.root)],
-            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
-            env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=Path(__file__).resolve().parents[3],
+            env={"PYTHONPATH": "scripts", "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", ""))},
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         summary = json.loads(proc.stdout)

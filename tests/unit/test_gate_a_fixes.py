@@ -293,17 +293,17 @@ class LeaseTests(unittest.TestCase):
             append(stream, "RUN_CREATED", {"task_hash": "a" * 64},
                    idempotency_key="create-run-scan", stream_id=run_id, run_id=run_id)
             append(stream, "EXTERNAL_INTENT",
-                   {"operation_id": "spawn:run-scan:claude:1", "kind": "cli_spawn",
-                    "target": "claude", "attempt": "run-scan:claude:1", "request_hash": "x"},
-                   idempotency_key="spawn-intent:run-scan:claude:1",
+                   {"operation_id": "spawn:run-scan-claude-1", "kind": "cli_spawn",
+                    "target": "claude", "attempt": "run-scan-claude-1", "request_hash": "x"},
+                   idempotency_key="spawn-intent:run-scan-claude-1",
                    stream_id=run_id, run_id=run_id)
             first_hash = replay(stream)[0].event["sha256"]
             register_run(runs, run_id, create_key="k", initial_event_hash=first_hash,
                          controlled_path=run_id)
-            attempt = runs / run_id / "attempts" / "run-scan:claude:1"
+            attempt = runs / run_id / "attempts" / "run-scan-claude-1"
             lease_module.write_lease(
                 attempt, run_id=run_id, worker_id="claude",
-                attempt_id="run-scan:claude:1", pid=os.getpid(),
+                attempt_id="run-scan-claude-1", pid=os.getpid(),
                 start_token=pid_start_token(os.getpid()), now=0,
             )
             orphan = runs / "orphan-run"
@@ -324,7 +324,7 @@ class LeaseTests(unittest.TestCase):
             self.assertEqual(scan["attempts"][0]["class"], "stale_live_pid")
             self.assertEqual(scan["attempts"][0]["recommended_state"], "INTERRUPTED")
             ops = {item["operation_id"] for item in scan["unknown_intents"]}
-            self.assertIn("spawn:run-scan:claude:1", ops)
+            self.assertIn("spawn:run-scan-claude-1", ops)
             self.assertTrue(all(item["action"] == "no_auto_resend" for item in scan["unknown_intents"]))
 
     def test_doctor_scan_leftovers_cli(self):
@@ -335,7 +335,7 @@ class LeaseTests(unittest.TestCase):
             result = subprocess.run(
                 [sys.executable, str(ROOT / "scripts" / "arena.py"),
                  "doctor", "--scan-leftovers", "--root", str(root)],
-                capture_output=True, text=True, timeout=60, env=env,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=env,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             payload = json.loads(result.stdout)
@@ -551,25 +551,25 @@ class AttemptImmutabilityTests(unittest.TestCase):
         run.manifest["run_state"] = "RUNNING"
         run.manifest["runner"] = {"pid": os.getpid(), "start_token": pid_start_token(os.getpid())}
         run.manifest["workers"]["claude"].update(
-            {"status": "SUCCESS", "current_attempt_id": run.manifest["run_id"] + ":claude:1"}
+            {"status": "SUCCESS", "current_attempt_id": run.manifest["run_id"] + "-claude-1"}
         )
         run.manifest["workers"]["codex"].update(
-            {"status": "RUNNING", "current_attempt_id": run.manifest["run_id"] + ":codex:1"}
+            {"status": "RUNNING", "current_attempt_id": run.manifest["run_id"] + "-codex-1"}
         )
         run.save_manifest()
         token = pid_start_token(os.getpid())
         # Completed worker: its heartbeat stopped long ago; must be ignored.
         write_lease(
-            run.run_dir / "attempts" / (run.manifest["run_id"] + ":claude:1"),
+            run.run_dir / "attempts" / (run.manifest["run_id"] + "-claude-1"),
             run_id=run.manifest["run_id"], worker_id="claude",
-            attempt_id=run.manifest["run_id"] + ":claude:1",
+            attempt_id=run.manifest["run_id"] + "-claude-1",
             pid=os.getpid(), start_token=token, now=time.time() - 100,
         )
         # Active worker: fresh lease.
         write_lease(
-            run.run_dir / "attempts" / (run.manifest["run_id"] + ":codex:1"),
+            run.run_dir / "attempts" / (run.manifest["run_id"] + "-codex-1"),
             run_id=run.manifest["run_id"], worker_id="codex",
-            attempt_id=run.manifest["run_id"] + ":codex:1",
+            attempt_id=run.manifest["run_id"] + "-codex-1",
             pid=os.getpid(), start_token=token, now=time.time(),
         )
         status = status_run(self.root, run.manifest["run_id"])
@@ -630,7 +630,7 @@ class AttemptImmutabilityTests(unittest.TestCase):
         run.manifest["run_state"] = "RUNNING"
         run.manifest["runner"] = {"pid": os.getpid(), "start_token": pid_start_token(os.getpid())}
         run.save_manifest()
-        attempt = run.manifest["run_id"] + ":claude:1"
+        attempt = run.manifest["run_id"] + "-claude-1"
         write_lease(
             run.run_dir / "attempts" / attempt,
             run_id=run.manifest["run_id"],

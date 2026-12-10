@@ -45,7 +45,7 @@ class CrossSurfaceChainTests(unittest.TestCase):
     def cli(self, *args):
         result = subprocess.run(
             [sys.executable, str(CLI), *args, "--root", str(self.root)],
-            capture_output=True, text=True, timeout=120,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         return json.loads(result.stdout)

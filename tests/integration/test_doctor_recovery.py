@@ -43,7 +43,7 @@ class DoctorIntegrationTests(unittest.TestCase):
             [sys.executable, str(CLI), "doctor", "--root", str(self.root), "--rebuild-index"],
             check=True,
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
         payload = json.loads(result.stdout)
         self.assertIn(run_id, payload["registered_runs"])

@@ -24,6 +24,7 @@ import unittest
 from pathlib import Path
 
 from arena.delivery.build_apply import plan_apply
+import os
 
 
 def git(repo, *args):
@@ -41,7 +42,7 @@ class WinnerBindingProducerTests(unittest.TestCase):
         git(self.repo, "init", "-q")
         git(self.repo, "config", "user.name", "Arena")
         git(self.repo, "config", "user.email", "arena@example.com")
-        (self.repo / "module.py").write_text("VALUE = 1\n")
+        (self.repo / "module.py").write_text("VALUE = 1\n", newline="\n")
         git(self.repo, "add", "module.py")
         git(self.repo, "commit", "-qm", "init")
         self.base_head = git(self.repo, "rev-parse", "HEAD")
@@ -60,17 +61,15 @@ class WinnerBindingProducerTests(unittest.TestCase):
         """
         (self.run_dir / "judge").mkdir(parents=True)
         (self.run_dir / "judge" / "scorecard.json").write_text(
-            json.dumps({"winner_slot": winner_slot, "accuracy": 90})
-        )
-        (self.run_dir / "blind-map.json").write_text(json.dumps(slot_to_worker))
+            json.dumps({"winner_slot": winner_slot, "accuracy": 90}), newline="\n")
+        (self.run_dir / "blind-map.json").write_text(json.dumps(slot_to_worker), newline="\n")
         (self.run_dir / "manifest.json").write_text(
-            json.dumps({"workspace_type": "Build", "input_path": str(self.repo), "source_root": str(self.repo)})
-        )
+            json.dumps({"workspace_type": "Build", "input_path": str(self.repo), "source_root": str(self.repo)}), newline="\n")
         runtime = {"workers": []}
         for worker, diff in diffs.items():
             worker_dir = self.run_dir / "workers" / worker
             worker_dir.mkdir(parents=True, exist_ok=True)
-            (worker_dir / "diff.patch").write_text(diff)
+            (worker_dir / "diff.patch").write_text(diff, newline="\n")
             # The frozen candidate tree: apply_plan writes full file content,
             # so the binding reads the post-change content from here.
             snapshot = worker_dir / "snapshot"
@@ -78,11 +77,11 @@ class WinnerBindingProducerTests(unittest.TestCase):
             for relative in frozen_contents.get(worker, {}):
                 target = snapshot / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(frozen_contents[worker][relative])
+                target.write_text(frozen_contents[worker][relative], newline="\n")
             runtime["workers"].append(
                 {"worker_id": worker, "source_head": self.base_head, "workspace_type": "Build"}
             )
-        (self.run_dir / "worker-runtime.json").write_text(json.dumps(runtime))
+        (self.run_dir / "worker-runtime.json").write_text(json.dumps(runtime), newline="\n")
 
     def _produce(self):
         from arena.delivery.winner_binding import produce_winner_binding
@@ -186,8 +185,7 @@ class WinnerBindingProducerTests(unittest.TestCase):
             slot_to_worker={"A": "claude"}, winner_slot="A", diffs={"claude": ""}
         )
         (self.run_dir / "manifest.json").write_text(
-            json.dumps({"workspace_type": "Document", "input_path": str(self.repo)})
-        )
+            json.dumps({"workspace_type": "Document", "input_path": str(self.repo)}), newline="\n")
 
         with self.assertRaises(Exception) as caught:
             self._produce()
@@ -224,7 +222,7 @@ class FreezeProducesBindingTests(unittest.TestCase):
         git(self.repo, "init", "-q")
         git(self.repo, "config", "user.name", "Arena")
         git(self.repo, "config", "user.email", "arena@example.com")
-        (self.repo / "module.py").write_text("VALUE = 1\n")
+        (self.repo / "module.py").write_text("VALUE = 1\n", newline="\n")
         git(self.repo, "add", "module.py")
         git(self.repo, "commit", "-qm", "init")
         self.head = git(self.repo, "rev-parse", "HEAD")
@@ -246,12 +244,12 @@ class FreezeProducesBindingTests(unittest.TestCase):
         run_dir = self.run.run_dir
         (run_dir / "judge").mkdir(parents=True, exist_ok=True)
         (run_dir / "judge" / "packet").mkdir(parents=True, exist_ok=True)
-        (run_dir / "judge" / "packet-hash.json").write_text(json.dumps({"packet_hash": "p" * 32}))
-        (run_dir / "blind-map.json").write_text(json.dumps({"A": "claude", "B": "codex"}))
+        (run_dir / "judge" / "packet-hash.json").write_text(json.dumps({"packet_hash": "p" * 32}), newline="\n")
+        (run_dir / "blind-map.json").write_text(json.dumps({"A": "claude", "B": "codex"}), newline="\n")
         (run_dir / "worker-runtime.json").write_text(json.dumps({"workers": [
             {"worker_id": "claude", "source_head": self.head, "workspace_type": "Build"},
             {"worker_id": "codex", "source_head": self.head, "workspace_type": "Build"},
-        ]}))
+        ]}), newline="\n")
         winner_diff = (
             "diff --git a/module.py b/module.py\n"
             "--- a/module.py\n"
@@ -263,11 +261,11 @@ class FreezeProducesBindingTests(unittest.TestCase):
         for worker_id, diff in (("claude", winner_diff), ("codex", "")):
             worker = run_dir / "workers" / worker_id
             worker.mkdir(parents=True, exist_ok=True)
-            (worker / "diff.patch").write_text(diff)
+            (worker / "diff.patch").write_text(diff, newline="\n")
         # The winner's frozen candidate tree: apply writes this content verbatim.
         frozen = run_dir / "workers" / "claude" / "snapshot"
         frozen.mkdir(parents=True, exist_ok=True)
-        (frozen / "module.py").write_text("VALUE = 2\n")
+        (frozen / "module.py").write_text("VALUE = 2\n", newline="\n")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -357,7 +355,7 @@ class FrozenBindingCliChainTests(unittest.TestCase):
         git(self.source_repo, "init", "-q")
         git(self.source_repo, "config", "user.name", "Arena")
         git(self.source_repo, "config", "user.email", "arena@example.com")
-        (self.source_repo / "module.py").write_text("VALUE = 1\n")
+        (self.source_repo / "module.py").write_text("VALUE = 1\n", newline="\n")
         git(self.source_repo, "add", "module.py")
         git(self.source_repo, "commit", "-qm", "init")
         self.head = git(self.source_repo, "rev-parse", "HEAD")
@@ -378,12 +376,12 @@ class FrozenBindingCliChainTests(unittest.TestCase):
 
         run_dir = self.run.run_dir
         (run_dir / "judge" / "packet").mkdir(parents=True, exist_ok=True)
-        (run_dir / "judge" / "packet-hash.json").write_text(json.dumps({"packet_hash": "p" * 32}))
-        (run_dir / "blind-map.json").write_text(json.dumps({"A": "claude", "B": "codex"}))
+        (run_dir / "judge" / "packet-hash.json").write_text(json.dumps({"packet_hash": "p" * 32}), newline="\n")
+        (run_dir / "blind-map.json").write_text(json.dumps({"A": "claude", "B": "codex"}), newline="\n")
         (run_dir / "worker-runtime.json").write_text(json.dumps({"workers": [
             {"worker_id": "claude", "source_head": self.head, "workspace_type": "Build"},
             {"worker_id": "codex", "source_head": self.head, "workspace_type": "Build"},
-        ]}))
+        ]}), newline="\n")
         diff = (
             "diff --git a/module.py b/module.py\n"
             "--- a/module.py\n"
@@ -395,11 +393,11 @@ class FrozenBindingCliChainTests(unittest.TestCase):
         for worker_id, content in (("claude", diff), ("codex", "")):
             worker = run_dir / "workers" / worker_id
             worker.mkdir(parents=True, exist_ok=True)
-            (worker / "diff.patch").write_text(content)
+            (worker / "diff.patch").write_text(content, newline="\n")
         # The winner's frozen candidate tree (what apply writes verbatim).
         frozen = run_dir / "workers" / "claude" / "snapshot"
         frozen.mkdir(parents=True, exist_ok=True)
-        (frozen / "module.py").write_text("VALUE = 2\n")
+        (frozen / "module.py").write_text("VALUE = 2\n", newline="\n")
 
         from arena.judge_packet import freeze_verdict
 
@@ -415,16 +413,17 @@ class FrozenBindingCliChainTests(unittest.TestCase):
 
     def cli(self, *args):
         import subprocess
+        import os
         import sys
 
         env = {
             "PYTHONPATH": str(Path(__file__).resolve().parents[2] / "scripts"),
-            "PATH": "/usr/bin:/bin",
+            "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", "")),
         }
         return subprocess.run(
             [sys.executable,
              str(Path(__file__).resolve().parents[2] / "scripts" / "arena.py"), *args],
-            capture_output=True, text=True, env=env, timeout=90,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=90,
         )
 
     def test_the_frozen_binding_drives_the_whole_cli_chain(self):
@@ -474,18 +473,18 @@ class BindingFaithfulnessTests(unittest.TestCase):
         git(self.repo, "init", "-q")
         git(self.repo, "config", "user.name", "Arena")
         git(self.repo, "config", "user.email", "arena@example.com")
-        (self.repo / "module.py").write_text("VALUE = 1\n")
+        (self.repo / "module.py").write_text("VALUE = 1\n", newline="\n")
         git(self.repo, "add", "module.py")
         git(self.repo, "commit", "-qm", "init")
         self.head = git(self.repo, "rev-parse", "HEAD")
         self.run_dir = self.root / "runs" / "run-x"
         (self.run_dir / "judge").mkdir(parents=True)
-        (self.run_dir / "judge" / "scorecard.json").write_text(json.dumps({"winner_slot": "A"}))
-        (self.run_dir / "blind-map.json").write_text(json.dumps({"A": "claude"}))
-        (self.run_dir / "manifest.json").write_text(json.dumps({"workspace_type": "Build", "source_root": str(self.repo)}))
+        (self.run_dir / "judge" / "scorecard.json").write_text(json.dumps({"winner_slot": "A"}), newline="\n")
+        (self.run_dir / "blind-map.json").write_text(json.dumps({"A": "claude"}), newline="\n")
+        (self.run_dir / "manifest.json").write_text(json.dumps({"workspace_type": "Build", "source_root": str(self.repo)}), newline="\n")
         (self.run_dir / "worker-runtime.json").write_text(json.dumps({"workers": [
             {"worker_id": "claude", "source_head": self.head},
-        ]}))
+        ]}), newline="\n")
         self.worker = self.run_dir / "workers" / "claude"
         self.worker.mkdir(parents=True)
 
@@ -503,11 +502,10 @@ class BindingFaithfulnessTests(unittest.TestCase):
             "diff --git a/module.py b/module.py\n"
             "--- a/module.py\n"
             "+++ b/module.py\n"
-            "@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 2\n"
-        )
+            "@@ -1 +1 @@\n-VALUE = 1\n+VALUE = 2\n", newline="\n")
         snapshot = self.worker / "snapshot"
         snapshot.mkdir()
-        (snapshot / "module.py").write_text("VALUE = 2\n")
+        (snapshot / "module.py").write_text("VALUE = 2\n", newline="\n")
 
         binding = self._produce()
 
@@ -521,8 +519,7 @@ class BindingFaithfulnessTests(unittest.TestCase):
             "deleted file mode 100644\n"
             "--- a/module.py\n"
             "+++ /dev/null\n"
-            "@@ -1 +0,0 @@\n-VALUE = 1\n"
-        )
+            "@@ -1 +0,0 @@\n-VALUE = 1\n", newline="\n")
         (self.worker / "snapshot").mkdir()
         binding = self._produce()
         self.assertEqual(binding["files"], [])
@@ -538,7 +535,7 @@ class BindingFaithfulnessTests(unittest.TestCase):
         self.assertEqual([op["op"] for op in plan["operations"]], ["delete"])
 
     def test_a_binary_snapshot_file_blocks_the_binding(self):
-        (self.worker / "diff.patch").write_text("Binary files a/blob.bin and b/blob.bin differ\n")
+        (self.worker / "diff.patch").write_text("Binary files a/blob.bin and b/blob.bin differ\n", newline="\n")
         snapshot = self.worker / "snapshot"
         snapshot.mkdir()
         (snapshot / "blob.bin").write_bytes(b"\x00\x01\x02")

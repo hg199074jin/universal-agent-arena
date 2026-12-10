@@ -5,6 +5,7 @@ recorded BLOCKED, never fabricated (D30). Real-model and human-review arms stay
 BLOCKED/PARTIAL until operator confirmation.
 """
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -102,8 +103,8 @@ class PhaseDAcceptanceTests(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, str(Path(__file__).resolve().parents[2] / "scripts" / "arena.py"),
              "compare", "run", "--spec", str(spec_path), "--root", str(self.root / "cmp")],
-            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[2],
-            env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=Path(__file__).resolve().parents[2],
+            env={"PYTHONPATH": "scripts", "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", ""))},
         )
         self.assertEqual(proc.returncode, 3, proc.stderr)
         summary = json.loads(proc.stdout)

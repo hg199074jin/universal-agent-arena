@@ -3,6 +3,7 @@ verified apply records preimage + applied list; failure emits BUILD_APPLY_FAILED
 without rollback (Winner + isolated worktree + recovery evidence preserved)."""
 import json
 import subprocess
+import os
 import sys
 import tempfile
 import unittest
@@ -18,7 +19,7 @@ from arena.delivery.build_apply import (
 
 
 def git(repo, *args):
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True).stdout.strip()
+    return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout.strip()
 
 
 class BuildApplyTests(unittest.TestCase):
@@ -186,6 +187,11 @@ class ApprovalBindingTests(unittest.TestCase):
     def test_mid_apply_failure_preserves_winner_content_and_recovery_evidence(self):
         # A real write failure after the first file: the applied file keeps the
         # approved content, the unwritten path is reported, no rollback occurs.
+        if os.name == "nt":
+            # Windows still writes into a directory after chmod(0o500): the
+            # read-only attribute does not deny writes the way rm -w does, so
+            # there is no mid-apply failure to observe.
+            self.skipTest("directory write-denial is POSIX-only")
         blocked = self.repo / "zz-blocked"
         blocked.mkdir()
         plan = plan_apply(
@@ -234,10 +240,10 @@ class CliApplyTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def cli(self, *args):
-        env = {"PYTHONPATH": str(Path(__file__).resolve().parents[2] / "scripts"), "PATH": "/usr/bin:/bin"}
+        env = {"PYTHONPATH": str(Path(__file__).resolve().parents[2] / "scripts"), "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", ""))}
         return subprocess.run(
             [sys.executable, str(Path(__file__).resolve().parents[2] / "scripts" / "arena.py"), *args],
-            capture_output=True, text=True, env=env, timeout=60,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=60,
         )
 
     def test_plan_then_apply_requires_persisted_approval(self):

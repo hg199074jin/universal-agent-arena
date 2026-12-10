@@ -31,7 +31,7 @@ class CliCompatibilityTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(CLI), *args, "--root", str(self.root)],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=120,
         )
         if check:

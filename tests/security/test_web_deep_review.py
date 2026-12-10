@@ -168,8 +168,9 @@ class DeepReviewApiTests(unittest.TestCase):
             }
             json_text = json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
             md_text = f"# delivery v{v}\n"
-            (version_dir / f"v{v}.json").write_text(json_text)
-            (version_dir / f"v{v}.md").write_text(md_text)
+            # LF on every platform: the hashes below cover these exact bytes.
+            (version_dir / f"v{v}.json").write_text(json_text, newline="\n")
+            (version_dir / f"v{v}.md").write_text(md_text, newline="\n")
             mark_delivery_ready(
                 context,
                 delivery_id=run_id,

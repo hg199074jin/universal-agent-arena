@@ -193,8 +193,10 @@ class Rc03DeliveryTests(unittest.TestCase):
     def _ready(self, delivery_id: str, version: int, text: str) -> dict:
         directory = self.deliveries / delivery_id
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / f"v{version}.json").write_text(text)
-        (directory / f"v{version}.md").write_text(text)
+        # LF on every platform: the hashes below are of `text`, and Windows
+        # text mode would write CRLF.
+        (directory / f"v{version}.json").write_text(text, newline="\n")
+        (directory / f"v{version}.md").write_text(text, newline="\n")
         return mark_delivery_ready(
             self.context, delivery_id=delivery_id, version=version,
             artifact_hashes={

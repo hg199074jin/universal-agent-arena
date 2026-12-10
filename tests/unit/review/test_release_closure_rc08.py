@@ -19,6 +19,7 @@ import hashlib
 import json
 import subprocess
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
@@ -214,7 +215,7 @@ class BuildBaselineTests(unittest.TestCase):
         config = default_config()
         config.agents = {"claude": AgentConfig(command="fake", enabled=True)}
         config.workspace_type = "Build"
-        config.acceptance_argv = ["python3", "-m", "unittest", "discover"] if acceptance else None
+        config.acceptance_argv = [sys.executable, "-m", "unittest", "discover"] if acceptance else None
         run = _run(self.root, "Build", config=config)
         head = self._repo()
         spec = "修复 add()，要求：\n\n## 验收标准\n- python3 -m unittest 通过\n"
@@ -246,7 +247,7 @@ class BuildBaselineTests(unittest.TestCase):
         build = content["generic_baseline"]["build"]
         self.assertEqual(build["spec_sha256"], spec_hash)
         self.assertEqual(build["source_head"], head)
-        self.assertEqual(build["acceptance_argv"], ["python3", "-m", "unittest", "discover"])
+        self.assertEqual(build["acceptance_argv"], [sys.executable, "-m", "unittest", "discover"])
         self.assertEqual(build["acceptance_results"]["claude"]["status"], "PASSED")
         self.assertTrue(build["acceptance_required"])
         self.assertTrue(content["generic_baseline"]["task"]["requirements"])

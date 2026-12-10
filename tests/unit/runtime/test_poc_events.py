@@ -264,6 +264,9 @@ class LockSemanticsTests(unittest.TestCase):
         nested = Path(self.tmp.name) / "deliveries" / ".versions"
         with locks.StreamWriteLock(nested, timeout=5):
             pass
+        if os.name == "nt":
+            # Windows has no group/world bits: directory access is ACL-based.
+            self.skipTest("POSIX mode bits are not enforced on Windows")
         mode = nested.parent.stat().st_mode
         self.assertEqual(mode & 0o077, 0, f"parent mode {oct(mode)} is group/world accessible")
 

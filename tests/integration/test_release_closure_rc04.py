@@ -46,8 +46,10 @@ class Rc04BuildApplyTests(unittest.TestCase):
         git(self.repo, "init", "-q")
         git(self.repo, "config", "user.name", "Arena")
         git(self.repo, "config", "user.email", "arena@example.com")
-        (self.repo / "module.py").write_text("VALUE = 1\n")
-        (self.repo / "delete_me.py").write_text("OLD = 1\n")
+        # newline="\n": fixtures must be byte-identical to what the plan hashes,
+        # and Windows text mode would otherwise write CRLF.
+        (self.repo / "module.py").write_text("VALUE = 1\n", newline="\n")
+        (self.repo / "delete_me.py").write_text("OLD = 1\n", newline="\n")
         git(self.repo, "add", "module.py", "delete_me.py")
         git(self.repo, "commit", "-qm", "init")
         self.head = git(self.repo, "rev-parse", "HEAD")
@@ -126,7 +128,10 @@ class Rc04BuildApplyTests(unittest.TestCase):
         outside = self.root / "outside"
         outside.mkdir()
         (outside / "secret.py").write_text("SECRET = 1\n")
-        os.symlink(outside, self.repo / "linkdir")
+        try:
+            os.symlink(outside, self.repo / "linkdir")
+        except OSError as exc:  # Windows needs SeCreateSymbolicLinkPrivilege
+            self.skipTest(f"symlinks unavailable here: {exc}")
         with self.assertRaises(ApplyError):
             self._plan(files=["linkdir/secret.py"], patches={"linkdir/secret.py": "PWN = 1\n"})
         os.symlink(outside / "secret.py", self.repo / "linkfile.py")
@@ -155,7 +160,8 @@ class Rc04BuildApplyTests(unittest.TestCase):
         self.assertEqual(record["old_sha256"], plan["operations"][0]["old_sha256"])
         preimage = self.run_dir / "apply" / plan["plan_hash"] / "preimage" / "module.py"
         self.assertEqual(preimage.read_text(), "VALUE = 1\n")
-        self.assertEqual(stat.S_IMODE(preimage.stat().st_mode), 0o600)
+        if os.name != "nt":  # POSIX mode bits are not enforced on Windows
+            self.assertEqual(stat.S_IMODE(preimage.stat().st_mode), 0o600)
 
     def test_empty_plan_is_refused_unless_explicitly_no_changes(self):
         with self.assertRaises(ApplyError) as caught:
@@ -197,11 +203,11 @@ class Rc04CliGateTests(unittest.TestCase):
         return run
 
     def _cli(self, run, *args):
-        env = {"PYTHONPATH": str(Path(__file__).resolve().parents[2] / "scripts"), "PATH": "/usr/bin:/bin"}
+        env = {"PYTHONPATH": str(Path(__file__).resolve().parents[2] / "scripts"), "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", ""))}
         return subprocess.run(
             [sys.executable, str(Path(__file__).resolve().parents[2] / "scripts" / "arena.py"),
              "apply", run.manifest["run_id"], "--repo", str(self.repo), "--root", str(self.root), *args],
-            capture_output=True, text=True, env=env, timeout=60,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env, timeout=60,
         )
 
     def test_unrevealed_build_run_is_refused(self):

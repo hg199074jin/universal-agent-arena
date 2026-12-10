@@ -327,7 +327,7 @@ class FullChainAuditTests(unittest.TestCase):
                     "--run-id", run_id,
                     "--download-dir", str(download_dir),
                 ],
-                cwd=str(REPO), capture_output=True, text=True, timeout=120,
+                cwd=str(REPO), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
             )
             print("S26 browser node exit", proc.returncode, proc.stdout[-300:], proc.stderr[-500:], flush=True)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
@@ -479,11 +479,11 @@ class FullChainAuditTests(unittest.TestCase):
         scorecard = run_dir / "demo-scorecard.json"
         verdict.write_text("# Verdict\nsynthetic S26\n", encoding="utf-8")
         scorecard.write_text(json.dumps({"winner_slot": "A", "accuracy": 90}), encoding="utf-8")
-        env = {"PYTHONPATH": str(REPO / "scripts"), "PATH": "/usr/bin:/bin"}
+        env = {"PYTHONPATH": str(REPO / "scripts"), "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", ""))}
         frozen = subprocess.run(
             [sys.executable, str(REPO / "scripts" / "arena.py"), "freeze", self.run_id,
              "--verdict", str(verdict), "--scorecard", str(scorecard), "--root", str(self.root)],
-            capture_output=True, text=True, cwd=REPO, env=env,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=REPO, env=env,
         )
         self.assertEqual(frozen.returncode, 0, frozen.stderr)
 
@@ -588,7 +588,7 @@ class FullChainAuditTests(unittest.TestCase):
             [sys.executable, str(REPO / "scripts" / "arena.py"), "history",
              "--cohort", "production", "--root", str(self.root),
              "--oracle-points", ",".join(oracle)],
-            capture_output=True, text=True, cwd=REPO, env=env,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=REPO, env=env,
         )
         self.assertEqual(history.returncode, 0, history.stderr)
         recomputed = json.loads(history.stdout)
@@ -623,13 +623,22 @@ class FullChainAuditTests(unittest.TestCase):
         v1_target = self.root / "v1-worktree"
         v1_available = subprocess.run(
             ["git", "-C", str(REPO), "cat-file", "-e", f"{comparison.V1_BASELINE_SHA}^{{commit}}"],
-            capture_output=True, text=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
         ).returncode == 0
+        # The V1 baseline is a FROZEN historical commit: its synthetic-agent
+        # launcher is a POSIX shell wrapper and it predates every Windows
+        # accommodation, so it cannot execute here — and it must not be
+        # patched, because it is the benchmark. Materialise the worktree (that
+        # much is platform-neutral) but let the report record the arm as
+        # BLOCKED_EXTERNAL, exactly as the module docstring describes for an
+        # environment where the real V1 arm is not available.
+        v1_runnable = v1_available and os.name != "nt"
         try:
             if v1_available:
                 comparison.create_v1_worktree(
                     target=v1_target, sha=comparison.V1_BASELINE_SHA, repo_root=REPO,
                 )
+            if v1_runnable:
                 comparison_report = comparison.run_comparison(
                     spec, base_root=self.root / "comparison-run", v1_root=v1_target,
                 )
@@ -641,11 +650,11 @@ class FullChainAuditTests(unittest.TestCase):
             if v1_target.exists():
                 subprocess.run(
                     ["git", "-C", str(REPO), "worktree", "remove", "--force", str(v1_target)],
-                    capture_output=True, text=True,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
                 )
                 subprocess.run(
                     ["git", "-C", str(REPO), "worktree", "prune"],
-                    capture_output=True, text=True,
+                    capture_output=True, text=True, encoding="utf-8", errors="replace",
                 )
         arm_a = comparison_report["arms"]["A-r1"]
         arm_b = comparison_report["arms"]["B-r1"]
@@ -653,7 +662,7 @@ class FullChainAuditTests(unittest.TestCase):
         self.assertTrue(arm_a["frozen"])
         self.assertEqual(arm_a["evaluation"]["tp"], 3)
         self.assertEqual(arm_c["evaluation"]["fp"], 1)
-        if v1_available:
+        if v1_runnable:
             self.assertTrue(comparison_report["v1"]["ok"])
             self.assertEqual(comparison_report["v1"]["head"], comparison.V1_BASELINE_SHA)
             self.assertTrue(comparison_report["v1"]["clean"])
@@ -662,7 +671,7 @@ class FullChainAuditTests(unittest.TestCase):
             self.assertEqual(arm_b["evaluation"]["fp"], 0)
             self.assertEqual(arm_b["evaluation"]["fn"], 0)
         else:
-            self.assertEqual(arm_b["state"], "BLOCKED_EXTERNAL")
+            self.assertEqual(arm_b["state"], "BLOCKED_EXTERNAL", arm_b)
         self.assertTrue(Path(comparison_report["artifact"]).is_file())
 
 

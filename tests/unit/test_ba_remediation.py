@@ -204,7 +204,8 @@ class FormatHonestyTests(unittest.TestCase):
         ]
         render_readable_view(view_dir, sources)
         view = view_dir / "F1.md"
-        self.assertEqual(stat.S_IMODE(view.stat().st_mode), 0o600)
+        if os.name != "nt":  # POSIX mode bits are not enforced on Windows
+            self.assertEqual(stat.S_IMODE(view.stat().st_mode), 0o600)
         self.assertLessEqual(view.stat().st_size, 2 * 1024 * 1024)
         self.assertTrue(any("truncated" in limitation for limitation in sources[0]["coverage_limitations"]))
 

@@ -35,7 +35,7 @@ class N1V1IdentityTests(unittest.TestCase):
     def _git(self, *args):
         return subprocess.run(
             ["git", "-C", str(self.repo), *args],
-            capture_output=True, text=True, check=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
         )
 
     def _head(self) -> str:

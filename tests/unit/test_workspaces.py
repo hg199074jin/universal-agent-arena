@@ -2,6 +2,7 @@ import os
 import stat
 import subprocess
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
@@ -116,7 +117,7 @@ class BuildWorkspaceTests(unittest.TestCase):
             prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
 
     def test_bootstrap_failure_marks_setup_failed(self):
-        self.config.bootstrap_argv = ["python3", "-c", "raise SystemExit(3)"]
+        self.config.bootstrap_argv = [sys.executable, "-c", "raise SystemExit(3)"]
         with self.assertRaises(SetupError):
             prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
 
@@ -130,7 +131,7 @@ class BuildWorkspaceTests(unittest.TestCase):
         self.assertIn("new file", frozen.diff_path.read_text())
 
     def test_independent_acceptance_failure_is_not_success(self):
-        self.config.acceptance_argv = ["python3", "-c", "raise SystemExit(1)"]
+        self.config.acceptance_argv = [sys.executable, "-c", "raise SystemExit(1)"]
         workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
         frozen = freeze_workspace(workspaces["claude"])
         verification = verify_candidate(frozen, self.config)

@@ -11,6 +11,7 @@ an absent baseline is a BLOCKED_EXTERNAL environment, not a passing test.
 """
 import json
 import subprocess
+import os
 import sys
 import tempfile
 import unittest
@@ -31,7 +32,7 @@ FALSE2 = "该合同已经由双方签署生效"
 def _v1_available() -> bool:
     proc = subprocess.run(
         ["git", "-C", str(REPO_ROOT), "cat-file", "-t", V1_SHA],
-        capture_output=True, text=True,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     return proc.returncode == 0 and proc.stdout.strip() == "commit"
 
@@ -43,17 +44,16 @@ class ComparisonHarness(unittest.TestCase):
         self.source = self.base / "input"
         self.source.mkdir()
         (self.source / "input.md").write_text(
-            "客户在 2025-11 重复支付 5000 元，凭证号 P-001。\n", encoding="utf-8"
-        )
+            "客户在 2025-11 重复支付 5000 元，凭证号 P-001。\n", encoding="utf-8", newline="\n")
         self.worktree = self.base / "v1"
 
     def tearDown(self):
         subprocess.run(
             ["git", "-C", str(REPO_ROOT), "worktree", "remove", "--force", str(self.worktree)],
-            capture_output=True, text=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
         subprocess.run(
-            ["git", "-C", str(REPO_ROOT), "worktree", "prune"], capture_output=True, text=True,
+            ["git", "-C", str(REPO_ROOT), "worktree", "prune"], capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
         self.tmp.cleanup()
 
@@ -89,6 +89,11 @@ class ComparisonHarness(unittest.TestCase):
         return data
 
 
+@unittest.skipIf(
+    os.name == "nt",
+    "arm B runs the pinned V1 CLI, whose POSIX-only launcher cannot execute on "
+    "Windows; the frozen baseline must not be patched to make this test pass",
+)
 class RealThreeArmTests(ComparisonHarness):
     @unittest.skipUnless(_v1_available(), "frozen V1 commit is not in this clone")
     def test_three_arms_freeze_and_report_a_real_degradation(self):
@@ -162,8 +167,8 @@ class RealThreeArmTests(ComparisonHarness):
             [sys.executable, str(REPO_ROOT / "scripts" / "arena.py"), "history",
              "--cohort", "track", "--root", report["scoring_root"],
              "--oracle-points", ",".join(spec.oracle_points)],
-            capture_output=True, text=True, cwd=REPO_ROOT,
-            env={"PYTHONPATH": str(REPO_ROOT / "scripts"), "PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=REPO_ROOT,
+            env={"PYTHONPATH": str(REPO_ROOT / "scripts"), "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", ""))},
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         recomputed = json.loads(proc.stdout)
@@ -232,7 +237,7 @@ class BlockedEnvironmentTests(ComparisonHarness):
         spec = comparison.spec_from_dict(self._spec(), base_dir=self.base)
         base = self.base / "run3"
         base.mkdir()
-        (base / f"comparison-{spec.comparison_id}.json").write_text("{}", encoding="utf-8")
+        (base / f"comparison-{spec.comparison_id}.json").write_text("{}", encoding="utf-8", newline="\n")
         with self.assertRaises(comparison.ComparisonError):
             comparison.run_comparison(spec, base_root=base)
 
@@ -270,7 +275,7 @@ class NormalizerTests(unittest.TestCase):
                 for index, statement in enumerate(statements, start=1)
             ],
             "assumptions": [], "unresolved_questions": [], "recommendations": [],
-        }), encoding="utf-8")
+        }), encoding="utf-8", newline="\n")
 
     def test_whitespace_is_normalized_before_matching(self):
         self._write_result("claude", ["客户在  2025-11\n重复支付 5000 元", "完全无关的句子"])
@@ -288,10 +293,9 @@ class NormalizerTests(unittest.TestCase):
         judge = self.root / "judge"
         judge.mkdir()
         scorecard = judge / "scorecard.json"
-        scorecard.write_text(json.dumps({"winner": "A", "scores": {"A": 10}}), encoding="utf-8")
+        scorecard.write_text(json.dumps({"winner": "A", "scores": {"A": 10}}), encoding="utf-8", newline="\n")
         (judge / "freeze.json").write_text(
-            json.dumps({"scorecard_sha256": "0" * 64}), encoding="utf-8",
-        )
+            json.dumps({"scorecard_sha256": "0" * 64}), encoding="utf-8", newline="\n")
         normalized = comparison.normalize_arm(
             self.root, oracle=(comparison.OraclePoint("P-1", "x"),), false_claims=(),
         )
