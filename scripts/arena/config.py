@@ -33,6 +33,7 @@ class ArenaConfig:
         default_factory=lambda: {
             "claude": AgentConfig(),
             "codex": AgentConfig(),
+            "grok": AgentConfig(),
             "agy": AgentConfig(),
             "opencode": AgentConfig(),
         }

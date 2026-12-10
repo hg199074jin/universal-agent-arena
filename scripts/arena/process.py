@@ -70,13 +70,18 @@ def _windows_taskkill(pid: int, force: bool) -> bool:
     argv = ["taskkill", "/PID", str(pid), "/T"]
     if force:
         argv.append("/F")
-    proc = subprocess.run(
-        argv,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
+    try:
+        proc = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            # No text=True: taskkill's localized (GBK) stderr would make the
+            # UTF-8 decoder raise inside subprocess's reader thread, which
+            # silently corrupts the return code. Only the exit code matters.
+            timeout=(3 if not force else 10),
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
     if proc.returncode == 0:
         return True
     return not _windows_process_exists(pid)  # already gone counts as terminated
@@ -84,10 +89,13 @@ def _windows_taskkill(pid: int, force: bool) -> bool:
 
 def _windows_terminate_tree(pid: int, grace_seconds: float = 5.0, reap=None) -> bool:
     # Graceful close first (WM_CLOSE), then force-kill after the grace window.
+    # Mirrors the POSIX path: SIGTERM window -> SIGKILL escalation.
     if not _windows_process_exists(pid):
         return True
     if not _windows_taskkill(pid, force=False):
-        return False
+        # Tree ignored the graceful request; escalate immediately instead of
+        # vetoing the whole cleanup (POSIX killpg() would have the same shape).
+        return _windows_taskkill(pid, force=True)
     deadline = time.monotonic() + grace_seconds
     while time.monotonic() < deadline:
         if reap is not None:

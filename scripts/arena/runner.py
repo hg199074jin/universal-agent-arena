@@ -16,6 +16,7 @@ from .adapters.agy import AgyAdapter
 from .adapters.base import BaseAdapter
 from .adapters.claude import ClaudeAdapter
 from .adapters.codex import CodexAdapter
+from .adapters.grok import GrokAdapter
 from .adapters.opencode import OpenCodeAdapter
 from .config import ArenaConfig, ConfigError, config_from_dict, default_config, load_config, select_workers
 from .manifest import Run, create_run, update_public_status, update_worker_status
@@ -32,6 +33,7 @@ from .workspaces import (
 ADAPTERS: dict[str, type[BaseAdapter]] = {
     "claude": ClaudeAdapter,
     "codex": CodexAdapter,
+    "grok": GrokAdapter,
     "agy": AgyAdapter,
     "opencode": OpenCodeAdapter,
 }
@@ -935,7 +937,7 @@ def cancel_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     entry = entries.get(worker_id)
     from .runtime import lifecycle
 
-    attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}:{worker_id}:1"
+    attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}-{worker_id}-1"
     # GA-006: slot cancel intent is durable before any signal.
     if lifecycle.has_event_stream(run):
         lifecycle.append_run_event(
@@ -1330,7 +1332,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
         if item["worker_id"] not in active_ids:
             continue
         worker_id = item["worker_id"]
-        attempt_id = f"{run.manifest['run_id']}:{worker_id}:1"
+        attempt_id = f"{run.manifest['run_id']}-{worker_id}-1"
         workspace = PreparedWorkspace(
             worker_id=worker_id,
             cwd=Path(item["cwd"]),
@@ -1392,7 +1394,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 slot=slot_by_worker.get(worker_id, "?"),
                 kind="WORKER_STATUS",
                 summary=status,
-                attempt_id=f"{run.manifest['run_id']}:{worker_id}:1",
+                attempt_id=f"{run.manifest['run_id']}-{worker_id}-1",
             )
 
     attempt_ids: dict[str, str] = {}
@@ -1401,7 +1403,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             worker_id = item["worker_id"]
             if worker_id not in active_ids:
                 continue  # terminal attempt: never recreate or overwrite
-            attempt_id = f"{run.manifest['run_id']}:{worker_id}:1"
+            attempt_id = f"{run.manifest['run_id']}-{worker_id}-1"
             attempt_ids[worker_id] = attempt_id
             run.manifest["workers"][worker_id]["current_attempt_id"] = attempt_id
             lifecycle.append_run_event(
@@ -1443,7 +1445,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
 
     def on_result(result) -> None:
         worker = run.manifest["workers"][result.worker_id]
-        attempt_id = attempt_ids.get(result.worker_id) or f"{run.manifest['run_id']}:{result.worker_id}:1"
+        attempt_id = attempt_ids.get(result.worker_id) or f"{run.manifest['run_id']}-{result.worker_id}-1"
         _apply_attempt_model_evidence(
             worker, result.envelope, run.run_dir / "attempts" / attempt_id
         )
@@ -1553,7 +1555,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 "logs": result.log_paths,
             })
             attempt_id = attempt_ids.get(
-                result.worker_id, f"{run.manifest['run_id']}:{result.worker_id}:1"
+                result.worker_id, f"{run.manifest['run_id']}-{result.worker_id}-1"
             )
             if lifecycle_ok:
                 lifecycle.append_run_event(
@@ -1583,7 +1585,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             }
         )
         attempt_root = run.run_dir / "attempts" / attempt_ids.get(
-            result.worker_id, f"{run.manifest['run_id']}:{result.worker_id}:1"
+            result.worker_id, f"{run.manifest['run_id']}-{result.worker_id}-1"
         )
         _apply_attempt_model_evidence(worker, result.envelope, attempt_root)
         try:

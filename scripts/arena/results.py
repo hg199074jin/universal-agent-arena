@@ -236,7 +236,7 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
         worker["eligible"] = eligibility["eligible"]
         worker["eligibility"] = eligibility
         active_attempt = worker.get("status") in {"PENDING", "STARTING", "RUNNING"}
-        attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}:{worker_id}:1"
+        attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}-{worker_id}-1"
         if lifecycle_ok and not active_attempt and attempt_id not in frozen_attempts:
             lifecycle.append_run_event(
                 run,
