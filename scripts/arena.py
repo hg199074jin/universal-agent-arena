@@ -67,6 +67,7 @@ def build_parser() -> argparse.ArgumentParser:
     c_run.add_argument("--spec", required=True)
     c_run.add_argument("--resume", action="store_true")
     c_run.add_argument("--key-env", default="MAGPIE_CASCADE_KEY")
+    c_run.add_argument("--config", help="Optional local cascade config override JSON")
 
     internal = subparsers.add_parser("_run", help=argparse.SUPPRESS)
     internal.add_argument("run_id")
@@ -144,7 +145,12 @@ def main(argv=None) -> int:
     if args.command == "cascade":
         if args.cascade_cmd == "run":
             from arena.cascade.cli import run_cascade_from_spec
-            out = run_cascade_from_spec(Path(args.spec), resume=args.resume, gateway_key_env=args.key_env)
+            out = run_cascade_from_spec(
+                Path(args.spec),
+                resume=args.resume,
+                gateway_key_env=args.key_env,
+                config_path=args.config,
+            )
             print(json.dumps(out, ensure_ascii=False, indent=2))
             return 0 if out["status"] == "PASS" else 1
         return 2

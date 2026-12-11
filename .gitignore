@@ -4,5 +4,10 @@ __pycache__/
 runs/
 .superpowers/
 config/agents.local.json
+config/cascade.local.json
+*.local.json
+*.env
+.cascade/
+*.magpie-backup
 
 /output/

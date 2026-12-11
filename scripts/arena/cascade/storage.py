@@ -59,7 +59,7 @@ class CascadeStore:
         acquired = False
         while time.monotonic() < deadline:
             try:
-                fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR)
+                fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
                 try:
                     os.write(fd, f"{os.getpid()}".encode("ascii"))
                 finally:
@@ -89,7 +89,10 @@ class CascadeStore:
 
     def _atomic_write_json(self, path: Path, payload: dict[str, Any]) -> None:
         tmp = path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        with tmp.open("w", encoding="utf-8") as f:
+            f.write(json.dumps(payload, ensure_ascii=False, indent=2) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
 
     def read_ledger(self) -> list[dict[str, Any]]:
@@ -246,8 +249,11 @@ def idempotent_write_once(
         if prev and prev.get("sha256") == digest and target.exists():
             return False, digest
         target.parent.mkdir(parents=True, exist_ok=True)
-        tmp = target.with_name(f"{target.name}.{os.getpid()}.tmp")
-        tmp.write_text(content, encoding="utf-8")
+        tmp = target.with_name(f"{target.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
+        with tmp.open("w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, target)
         receipts[step_key] = {"sha256": digest, "target": str(target)}
         store._atomic_write_json(store.idempotency_path, receipts)

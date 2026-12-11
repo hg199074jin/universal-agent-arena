@@ -53,6 +53,27 @@ def render_cascade_prompt(task: CascadeTask, handoff: HandoffPacket | None) -> s
     return "\n".join(parts)
 
 
+def resolve_opencode_bin(explicit: str | None = None) -> str:
+    """Resolve opencode executable portably across Windows (.cmd) and macOS/POSIX."""
+    if explicit:
+        found = shutil.which(explicit)
+        return found or explicit
+    found = shutil.which("opencode")
+    if found:
+        return found
+    if os.name != "nt":
+        candidates = [
+            Path.home() / ".opencode" / "bin" / "opencode",
+            Path("/opt/homebrew/bin/opencode"),
+            Path("/usr/local/bin/opencode"),
+            Path.home() / ".local" / "bin" / "opencode",
+        ]
+        for cand in candidates:
+            if cand.is_file() and os.access(cand, os.X_OK):
+                return str(cand)
+    return "opencode"
+
+
 class OpenCodeCascadeExecutor(BaseCascadeExecutor):
     """Runs OpenCode CLI via Arena's opencode_worker.py with an isolated gateway key & timeout."""
 
@@ -65,7 +86,7 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
     ) -> None:
         self.gateway_key = gateway_key
         self.gateway_url = gateway_url.rstrip("/")
-        self.opencode_bin = opencode_bin or (shutil.which("opencode") or "opencode")
+        self.opencode_bin = resolve_opencode_bin(opencode_bin)
         self.worker_helper = Path(__file__).resolve().parents[1] / "opencode_worker.py"
 
     def _model_arg(self, candidate: ModelCandidate) -> str:
@@ -151,13 +172,14 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
                 encoding="utf-8",
                 errors="replace",
                 env=env,
+                start_new_session=(os.name != "nt"),
             )
             timed_out = False
             try:
                 stdout, stderr = proc.communicate(timeout=task.per_request_timeout_s)
             except subprocess.TimeoutExpired:
                 timed_out = True
-                terminate_process_group(proc.pid, grace_seconds=3.0)
+                terminate_process_group(proc.pid, grace_seconds=3.0, reap=proc.poll)
                 stdout, stderr = proc.communicate()
             if (
                 boot_try == 0

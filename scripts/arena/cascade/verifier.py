@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -109,10 +110,15 @@ class ExternalCommandVerifier(WorkspaceVerifier):
                 failure_reason=f"verifier_script_missing:{self.script_path}",
             )
         try:
+            env = os.environ.copy()
+            env["PYTHONUTF8"] = "1"
             proc = subprocess.run(
                 [sys.executable, "-I", str(self.script_path), str(workspace_dir.resolve())],
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
+                env=env,
                 timeout=self.timeout_s,
             )
         except Exception as exc:

@@ -1,0 +1,577 @@
+{
+  "executed_at": "2026-12-11T22:47:17.976179+08:00",
+  "device_id": "SandrodeMac-mini",
+  "results": {
+    "cli_smoke": {
+      "returncode": 0,
+      "keychain_resolved_without_env": true,
+      "result": {
+        "task_id": "macos-cli-smoke",
+        "device_id": "SandrodeMac-mini",
+        "status": "PASS",
+        "failure_type": "",
+        "final_tier": "C0",
+        "final_model": "workbuddy/deepseek-v4.1-flash",
+        "attempts_count": 1,
+        "spent_budget": 0.02,
+        "total_elapsed_ms": 16059,
+        "reason": "verified_pass",
+        "reconciled_notes": [],
+        "handoff": {
+          "verified_artifacts": [
+            {
+              "path": "total.json",
+              "sha256": "541426ada9831d8cbdd1416ffd61ba73a47e99d4ae27dc887ffeeebf40934845"
+            }
+          ],
+          "unverified_artifacts": [],
+          "remaining_work": [],
+          "artifact_hashes": {
+            "total.json": "541426ada9831d8cbdd1416ffd61ba73a47e99d4ae27dc887ffeeebf40934845",
+            "numbers.json": "86cf8a847cb83cd081858d37a8f916d02a52159ceca290a102412e52867510c0"
+          },
+          "prior_test_results": {},
+          "last_failure_type": "",
+          "last_failure_reason": "",
+          "instruction_for_higher_tier": "Preserve verified_artifacts unchanged. Re-inspect and fix unverified_artifacts and remaining_work."
+        }
+      },
+      "usage_delta": [
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        }
+      ]
+    },
+    "multifile_c0_stop": {
+      "status": "PASS",
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "c1_calls_count": 0,
+      "ledger": [
+        {
+          "task_id": "macos-multifile-c0-stop",
+          "attempt_id": "macos-multifile-c0-stop-att-001",
+          "tier": "C0",
+          "model": "workbuddy/deepseek-v4.1-flash",
+          "acceptance_criteria": [
+            "cleaned_ledger.csv",
+            "reconciliation_summary.json"
+          ],
+          "completed_work": [
+            "cleaned_ledger.csv",
+            "reconciliation_summary.json"
+          ],
+          "remaining_work": [],
+          "artifact_paths": [
+            "cleaned_ledger.csv",
+            "reconciliation_summary.json"
+          ],
+          "test_results": {
+            "artifact_hashes": {
+              "cleaned_ledger.csv": "ec89e10f078ae103cd467ecb8a098e900a1a6975e8815e18136b8436072f8c85",
+              "reconciliation_summary.json": "96da260d1ac16795a4b982bb1df893f2f92c47fb53822499a92be8ce00ebb97c",
+              "rules.md": "79f0ac4c1e9b5a897a29d0203a112518119341e87fb52b974cd32732c1213a64",
+              "vouchers_a.csv": "d8a2768ad0800b006ffa390f530dbbd92b5f971921e1226d11694656dcadd9ab",
+              "vouchers_b.csv": "84d050953922f3dff41c23622efc2859f2e9dd3e6bfd1d7cbb25d7206cff1f93"
+            }
+          },
+          "failure_reason": "",
+          "next_step": "deliver_verified_result",
+          "elapsed_ms": 26353,
+          "usage": {
+            "prompt_tokens": 34249,
+            "completion_tokens": 1715,
+            "reasoning_tokens": 418,
+            "cached_tokens": 137728,
+            "cache_write_tokens": 0,
+            "total_tokens": 35964,
+            "estimated_gateway_cost_raw": 0.00683
+          },
+          "cost_or_quota": {
+            "cost_units": 0.02,
+            "spent_budget": 0.02,
+            "native_quota_units": {
+              "workbuddy_credits": 0.02,
+              "reported_cost_field": 0.00683
+            },
+            "provider_unit": "workbuddy_credits",
+            "cost_basis": "official_free"
+          },
+          "status": "PASS",
+          "failure_type": "",
+          "base_model_family": "deepseek-v4.1-flash",
+          "effort": "standard",
+          "tool_calls_count": 9,
+          "files_changed": [
+            "cleaned_ledger.csv",
+            "reconciliation_summary.json"
+          ],
+          "usage_classification": "real",
+          "timestamp": "2026-12-11T14:48:01.590136+00:00"
+        }
+      ],
+      "usage_delta": [
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        }
+      ]
+    },
+    "c0_to_c1_handoff": {
+      "status": "PASS",
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 2,
+      "part1_sha_before_c1": "62e3d769ea79408516a6b0566620e2d21b5f5a40222ab5e8b7b9cbdb259cd3e5",
+      "part1_sha_after_c1": "62e3d769ea79408516a6b0566620e2d21b5f5a40222ab5e8b7b9cbdb259cd3e5",
+      "part1_preserved_identical": true,
+      "ledger": [
+        {
+          "task_id": "macos-c0-c1-handoff",
+          "attempt_id": "macos-c0-c1-handoff-att-001",
+          "tier": "C0",
+          "model": "workbuddy/deepseek-v4.1-flash",
+          "acceptance_criteria": [
+            "part1_totals.json",
+            "part2_exceptions.json"
+          ],
+          "completed_work": [
+            "part1_totals.json"
+          ],
+          "remaining_work": [
+            "part2_exceptions.json"
+          ],
+          "artifact_paths": [
+            "part1_totals.json"
+          ],
+          "test_results": {
+            "artifact_hashes": {
+              "part1_totals.json": "62e3d769ea79408516a6b0566620e2d21b5f5a40222ab5e8b7b9cbdb259cd3e5",
+              "records.json": "7123b102005bca1a26f98f580a62822d88ba0421cdd41cad30580a2f1a95d87e"
+            }
+          },
+          "failure_reason": "",
+          "next_step": "ESCALATE_NEXT:QUALITY_FAIL",
+          "elapsed_ms": 12929,
+          "usage": {
+            "prompt_tokens": 5537,
+            "completion_tokens": 760,
+            "reasoning_tokens": 125,
+            "cached_tokens": 230912,
+            "cache_write_tokens": 0,
+            "total_tokens": 6297,
+            "estimated_gateway_cost_raw": 0.002054
+          },
+          "cost_or_quota": {
+            "cost_units": 0.02,
+            "spent_budget": 0.02,
+            "native_quota_units": {
+              "workbuddy_credits": 0.02,
+              "reported_cost_field": 0.002054
+            },
+            "provider_unit": "workbuddy_credits",
+            "cost_basis": "official_free"
+          },
+          "status": "PARTIAL",
+          "failure_type": "QUALITY_FAIL",
+          "base_model_family": "deepseek-v4.1-flash",
+          "effort": "standard",
+          "tool_calls_count": 6,
+          "files_changed": [
+            "part1_totals.json"
+          ],
+          "usage_classification": "real",
+          "timestamp": "2026-12-11T14:48:14.658039+00:00"
+        },
+        {
+          "task_id": "macos-c0-c1-handoff",
+          "attempt_id": "macos-c0-c1-handoff-att-002",
+          "tier": "C1",
+          "model": "zhipu/glm-5.3-flash:max",
+          "acceptance_criteria": [
+            "part1_totals.json",
+            "part2_exceptions.json"
+          ],
+          "completed_work": [
+            "part1_totals.json",
+            "part2_exceptions.json"
+          ],
+          "remaining_work": [],
+          "artifact_paths": [
+            "part1_totals.json",
+            "part2_exceptions.json"
+          ],
+          "test_results": {
+            "artifact_hashes": {
+              "part1_totals.json": "62e3d769ea79408516a6b0566620e2d21b5f5a40222ab5e8b7b9cbdb259cd3e5",
+              "part2_exceptions.json": "07d22adabde1b5098585dd50f55e97f65ad46fdbef3c1c40a2f7af61d978a7b3",
+              "records.json": "7123b102005bca1a26f98f580a62822d88ba0421cdd41cad30580a2f1a95d87e"
+            }
+          },
+          "failure_reason": "",
+          "next_step": "deliver_verified_result",
+          "elapsed_ms": 30157,
+          "usage": {
+            "prompt_tokens": 33321,
+            "completion_tokens": 566,
+            "reasoning_tokens": 849,
+            "cached_tokens": 200512,
+            "cache_write_tokens": 0,
+            "total_tokens": 33887,
+            "estimated_gateway_cost_raw": 0.0
+          },
+          "cost_or_quota": {
+            "cost_units": 0.1,
+            "spent_budget": 0.12,
+            "native_quota_units": {
+              "zhipu_5h_pct": 0.1,
+              "reported_cost_field": 0.0
+            },
+            "provider_unit": "zhipu_5h_pct",
+            "cost_basis": "subscription"
+          },
+          "status": "PASS",
+          "failure_type": "",
+          "base_model_family": "glm-5.3-flash",
+          "effort": "max",
+          "tool_calls_count": 7,
+          "files_changed": [
+            "part2_exceptions.json"
+          ],
+          "usage_classification": "real",
+          "timestamp": "2026-12-11T14:48:44.838809+00:00"
+        }
+      ],
+      "usage_delta": [
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "workbuddy",
+          "model": "deepseek-v4.1-flash",
+          "req": "workbuddy/deepseek-v4.1-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "req": "zhipu/glm-5.3-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "req": "zhipu/glm-5.3-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "req": "zhipu/glm-5.3-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "req": "zhipu/glm-5.3-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "req": "zhipu/glm-5.3-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "req": "zhipu/glm-5.3-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "req": "zhipu/glm-5.3-flash",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "zhipu",
+          "model": "glm-5.3-flash",
+          "req": "zhipu/glm-5.3-flash",
+          "status": 200
+        }
+      ]
+    },
+    "process_kill_and_resume": {
+      "phase1_killed_status": "FAILED",
+      "phase1_attempts": 1,
+      "surviving_opencode_processes_for_ws": 0,
+      "phase2_resumed_status": "PASS",
+      "phase2_final_model": "tokenrhythm/xing4.1-preview",
+      "phase2_attempts_total": 2,
+      "usage_delta": [
+        {
+          "agent": "local",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "req": "group/deepseek-pool",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "tokenrhythm",
+          "model": "xing4.1-preview",
+          "req": "tokenrhythm/xing4.1-preview",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "tokenrhythm",
+          "model": "xing4.1-preview",
+          "req": "tokenrhythm/xing4.1-preview",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "tokenrhythm",
+          "model": "xing4.1-preview",
+          "req": "tokenrhythm/xing4.1-preview",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "tokenrhythm",
+          "model": "xing4.1-preview",
+          "req": "tokenrhythm/xing4.1-preview",
+          "status": 200
+        },
+        {
+          "agent": "local",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "req": "group/deepseek-pool",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "tokenrhythm",
+          "model": "xing4.1-preview",
+          "req": "tokenrhythm/xing4.1-preview",
+          "status": 200
+        },
+        {
+          "agent": "local",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "req": "group/deepseek-pool",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "tokenrhythm",
+          "model": "xing4.1-preview",
+          "req": "tokenrhythm/xing4.1-preview",
+          "status": 200
+        },
+        {
+          "agent": "local",
+          "provider": "opencode-go",
+          "model": "deepseek-v4.1-flash",
+          "req": "group/deepseek-pool",
+          "status": 200
+        },
+        {
+          "agent": "opencode",
+          "provider": "tokenrhythm",
+          "model": "xing4.1-preview",
+          "req": "tokenrhythm/xing4.1-preview",
+          "status": 200
+        }
+      ]
+    },
+    "security_and_zcode": {
+      "sensitive_audit_block": {
+        "status": "NEEDS_APPROVAL",
+        "failure_type": "NEEDS_APPROVAL",
+        "attempts_count": 0,
+        "usage_delta_count": 0
+      },
+      "c2_c3_unauthorized_block": {
+        "status": "NEEDS_APPROVAL",
+        "failure_type": "NEEDS_APPROVAL",
+        "attempts_count": 0,
+        "usage_delta_count": 0
+      },
+      "zcode_headless_probe": {
+        "zcode_version": "4.0.0",
+        "returncode": 1,
+        "stdout_preview": "",
+        "stderr_preview": "ZCode Built-in skipped (not-due)\nError: Select a model before sending a message (traceId: c060e3d1-7251-4af5-9819-e68288751e92)\n"
+      }
+    },
+    "baseline_unaffected": {
+      "protected_files_hashes_match": true,
+      "protected_files_detail": {
+        "zcode_hooks": true,
+        "zcode_mcp": true,
+        "zcode_agents_md": true,
+        "opencode_jsonc": true,
+        "zcode_v2_config": false
+      },
+      "magpie_ls_unchanged": true,
+      "main_arena_branch": "main",
+      "main_arena_status": "## main...origin/main\n?? .playwright-mcp/\n?? phase-r-r18-evidence-page.png\n?? s17-history-page.png\n?? v8-pack-page.png\n?? v9-delivery-page.png\n?? v9-evidence-page.png",
+      "deepseek_pool_intact": true,
+      "free_first_intact": true,
+      "session_usage_delta_total": 58,
+      "protected_upstream_200_calls": 0
+    }
+  }
+}

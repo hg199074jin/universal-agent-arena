@@ -41,6 +41,19 @@ def main() -> int:
     if os.name == "nt" and binary and not Path(binary).suffix:
         # Windows CreateProcess only appends .exe; resolve the npm .cmd shim explicitly.
         binary = shutil.which(binary) or binary
+    elif os.name != "nt" and binary == "opencode":
+        found = shutil.which(binary)
+        if not found:
+            for cand in (
+                Path.home() / ".opencode" / "bin" / "opencode",
+                Path("/opt/homebrew/bin/opencode"),
+                Path("/usr/local/bin/opencode"),
+                Path.home() / ".local" / "bin" / "opencode",
+            ):
+                if cand.is_file() and os.access(cand, os.X_OK):
+                    found = str(cand)
+                    break
+        binary = found or binary
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -55,6 +68,22 @@ def main() -> int:
         stderr=subprocess.DEVNULL,
         env=server_env,
     )
+
+    def _shutdown_server() -> None:
+        if server.poll() is None:
+            server.terminate()
+            try:
+                server.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                server.kill()
+
+    if os.name != "nt":
+        def _handle_sigterm(signum, frame):
+            _shutdown_server()
+            raise SystemExit(128 + signum)
+
+        signal.signal(signal.SIGTERM, _handle_sigterm)
+
     try:
         if not wait_ready(port, server):
             print('{"type":"error","error":{"type":"unknown","message":"private server failed to start"}}')
@@ -83,12 +112,7 @@ def main() -> int:
             env=client_env,
         ).returncode
     finally:
-        if server.poll() is None:
-            server.terminate()
-            try:
-                server.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                server.kill()
+        _shutdown_server()
 
 
 if __name__ == "__main__":

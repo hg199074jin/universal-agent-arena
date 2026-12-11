@@ -1,0 +1,90 @@
+{
+  "verified_at": "2026-12-11T22:45:00+08:00",
+  "mac_test_groups": {
+    "cascade-mac-c0": [
+      "workbuddy/deepseek-v4.1-flash",
+      "zhipu/glm-5.3-flash"
+    ],
+    "cascade-mac-c1": [
+      "zhipu/glm-5.3-flash:max",
+      "workbuddy/deepseek-v4.1-flash:max"
+    ],
+    "cascade-mac-text-free": [
+      "workbuddy/hy4flash",
+      "workbuddy/deepseek-v4.1-flash",
+      "zhipu/glm-5.3-flash"
+    ]
+  },
+  "mac_gateway_key": {
+    "name": "cascade-r2-mac-test",
+    "id": "e16f64f5f039befb92410a9a",
+    "limit": "5000000 tokens per day",
+    "maxConcurrency": 2,
+    "allowlist_type": "explicit_concrete_models_only",
+    "allowed_models": [
+      "workbuddy/deepseek-v4.1-flash",
+      "workbuddy/deepseek-v4.1-flash:max",
+      "zhipu/glm-5.3-flash",
+      "zhipu/glm-5.3-flash:max",
+      "workbuddy/hy4flash",
+      "tokenrhythm/xing4.1-preview"
+    ],
+    "keychain_service": "arena-cascade-mac-key"
+  },
+  "rollback_probe": {
+    "probe_group": "cascade-mac-rollback-probe",
+    "pre_groups_count": 19,
+    "during_has_probe": true,
+    "post_has_probe": false,
+    "exact_match_after_rm": true
+  },
+  "channel_probes": {
+    "allowed_200": {
+      "workbuddy/deepseek-v4.1-flash": {
+        "http": 200,
+        "total_tokens": 17
+      },
+      "workbuddy/hy4flash": {
+        "http": 200,
+        "total_tokens": 74
+      },
+      "tokenrhythm/xing4.1-preview": {
+        "http": 200,
+        "total_tokens": 28,
+        "free_until": "2026-12-15T00:00:00+08:00"
+      },
+      "zhipu/glm-5.3-flash": {
+        "http": 200,
+        "total_tokens": 33
+      }
+    },
+    "forbidden_blocked": {
+      "stepfun/step-5": {
+        "http": 403,
+        "upstream_provider": ""
+      },
+      "yundu/gpt-6.2-sol": {
+        "http": 403,
+        "upstream_provider": ""
+      },
+      "aihubmix/coding-glm-5.4": {
+        "http": 403,
+        "upstream_provider": ""
+      },
+      "zhipu/glm-5.4": {
+        "http": 403,
+        "upstream_provider": ""
+      },
+      "grok/grok-4.7": {
+        "http": 404,
+        "upstream_provider": ""
+      }
+    },
+    "mac_channel_differences": {
+      "qwenwork/deepseek-flash": "not_served_on_mac",
+      "doubao/deepseek-v4-1-flash": "disabled_on_mac",
+      "dumate/deepseek-v41-flash": "paused_429_user_rate_limit_exceeded",
+      "opencode-go/*": "paused_month_remaining_14pct_below_15pct_floor_resets_2026-12-16T12:28:42+08:00"
+    }
+  }
+}
