@@ -65,18 +65,93 @@ def _windows_pid_start_token(pid: int) -> str:
         _windows_close_handle(handle)
 
 
+def _windows_descendant_pids(root_pid: int) -> list[int]:
+    """Enumerate child processes bottom-up via Win32 Toolhelp32 (avoids taskkill WMI hangs)."""
+    import ctypes
+    from ctypes import wintypes
+
+    TH32CS_SNAPPROCESS = 0x00000002
+    INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", wintypes.DWORD),
+            ("cntUsage", wintypes.DWORD),
+            ("th32ProcessID", wintypes.DWORD),
+            ("th32DefaultHeapID", ctypes.c_size_t),
+            ("th32ModuleID", wintypes.DWORD),
+            ("cntThreads", wintypes.DWORD),
+            ("th32ParentProcessID", wintypes.DWORD),
+            ("pcPriClassBase", ctypes.c_long),
+            ("dwFlags", wintypes.DWORD),
+            ("szExeFile", wintypes.WCHAR * 260),
+        ]
+
+    snap = ctypes.windll.kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+    if snap == INVALID_HANDLE_VALUE or not snap:
+        return []
+    children_map: dict[int, list[int]] = {}
+    try:
+        entry = PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(PROCESSENTRY32W)
+        ok = ctypes.windll.kernel32.Process32FirstW(snap, ctypes.byref(entry))
+        while ok:
+            children_map.setdefault(int(entry.th32ParentProcessID), []).append(int(entry.th32ProcessID))
+            ok = ctypes.windll.kernel32.Process32NextW(snap, ctypes.byref(entry))
+    finally:
+        _windows_close_handle(snap)
+
+    ordered: list[int] = []
+    visited: set[int] = set()
+
+    def _visit(pid_val: int) -> None:
+        if pid_val in visited:
+            return
+        visited.add(pid_val)
+        for child in children_map.get(pid_val, []):
+            _visit(child)
+        ordered.append(pid_val)
+
+    _visit(root_pid)
+    return ordered
+
+
 def _windows_terminate_tree(pid: int) -> bool:
-    # Windows has no POSIX process groups; taskkill /T terminates the whole tree.
-    proc = subprocess.run(
-        ["taskkill", "/PID", str(pid), "/T", "/F"],
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=15,
-    )
-    if proc.returncode == 0:
+    import ctypes
+
+    if not _windows_process_exists(pid):
         return True
-    return not _windows_process_exists(pid)  # already gone counts as terminated
+    PROCESS_TERMINATE = 0x0001
+    PROCESS_SYNCHRONIZE = 0x00100000
+    try:
+        targets = _windows_descendant_pids(pid) or [pid]
+        for target_pid in targets:
+            handle = ctypes.windll.kernel32.OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, False, target_pid)
+            if not handle:
+                continue
+            try:
+                ctypes.windll.kernel32.TerminateProcess(handle, 1)
+                ctypes.windll.kernel32.WaitForSingleObject(handle, 1000)
+            finally:
+                _windows_close_handle(handle)
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            if not _windows_process_exists(pid):
+                return True
+            time.sleep(0.05)
+        return not _windows_process_exists(pid)
+    except Exception:
+        # Last-resort fallback to taskkill only if Win32 API snapshot fails
+        proc = subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if proc.returncode == 0:
+            return True
+        return not _windows_process_exists(pid)
 
 
 def pid_start_token(pid: int) -> str:

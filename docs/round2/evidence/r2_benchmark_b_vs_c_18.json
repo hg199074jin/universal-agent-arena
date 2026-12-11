@@ -1,0 +1,1482 @@
+{
+  "benchmark_at": "2026-12-11T16:47:57.543738+08:00",
+  "note": "Preliminary P1 paired screening (Arm B direct C1 vs Arm C Cascade C0->C1). Not sufficient alone for full production rollout; no senior C2/C3 calls.",
+  "zhipu_5h_remaining_start_pct": 56.0,
+  "zhipu_5h_remaining_end_pct": 51.0,
+  "aborted_reason": null,
+  "arm_b_summary": {
+    "arm": "B",
+    "total_tasks": 18,
+    "qualified_deliveries": 18,
+    "qualified_delivery_rate": 1.0,
+    "audit_and_code_defect_discovery_rate": 1.0,
+    "system_passes": 18,
+    "false_pass_count": 0,
+    "false_pass_rate": 0.0,
+    "c0_standalone_count": 0,
+    "c0_to_c1_escalations": 0,
+    "median_elapsed_ms": 33336.0,
+    "p95_elapsed_ms": 75399,
+    "avg_rework_ratio": 0.0,
+    "native_usage_by_provider": {
+      "workbuddy": {
+        "calls": 3.0,
+        "in": 544.0,
+        "out": 273.0,
+        "cache_read": 61696.0,
+        "credits": 0.2
+      },
+      "zhipu": {
+        "calls": 136.0,
+        "in": 357879.0,
+        "out": 32205.0,
+        "cache_read": 2088000.0,
+        "credits": 0.0
+      }
+    }
+  },
+  "arm_c_summary": {
+    "arm": "C",
+    "total_tasks": 18,
+    "qualified_deliveries": 18,
+    "qualified_delivery_rate": 1.0,
+    "audit_and_code_defect_discovery_rate": 1.0,
+    "system_passes": 18,
+    "false_pass_count": 0,
+    "false_pass_rate": 0.0,
+    "c0_standalone_count": 18,
+    "c0_to_c1_escalations": 0,
+    "median_elapsed_ms": 20891.5,
+    "p95_elapsed_ms": 51903,
+    "avg_rework_ratio": 0.0,
+    "native_usage_by_provider": {
+      "workbuddy": {
+        "calls": 161.0,
+        "in": 247030.0,
+        "out": 26190.0,
+        "cache_read": 2810496.0,
+        "credits": 28.69
+      }
+    }
+  },
+  "arm_b_rows": [
+    {
+      "task_id": "audit_L1_footing",
+      "category": "routine_audit",
+      "difficulty": "L1",
+      "arm": "B",
+      "input_hashes": {
+        "gl.csv": "a2358190adc2529178ba3ed7b00ec18e69cd1b3e02a6b6c89ea0109871c1f5a5",
+        "sub.csv": "1500c15676e70e58200bfae38e2233485f24c9e40ab0c815a499f1cea7ef9c2c"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 14211,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 39990,
+        "completion_tokens": 253,
+        "cached_tokens": 80448,
+        "total_tool_calls": 6
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 3,
+          "in": 544,
+          "out": 273,
+          "cache_read": 61696,
+          "reasoning": 14,
+          "credits": 0.2
+        },
+        "zhipu": {
+          "calls": 7,
+          "in": 40465,
+          "out": 622,
+          "cache_read": 80448,
+          "reasoning": 361,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "audit_L2_missing_doc_blocked",
+      "category": "routine_audit",
+      "difficulty": "L2",
+      "arm": "B",
+      "input_hashes": {
+        "checklist.md": "f1bed57153ad8ed6966f966a94251a3eb156ce148a1f21d68cbaf9fb8e408463",
+        "voucher_list.csv": "0cc6d6c82225b86248e6746d86c78b4bf3f8b0bf3ba31ecf20d1509ecd0dbcca"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 18638,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 20328,
+        "completion_tokens": 339,
+        "cached_tokens": 80256,
+        "total_tool_calls": 5
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 6,
+          "in": 20419,
+          "out": 847,
+          "cache_read": 80640,
+          "reasoning": 499,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "audit_L3_cross_unit_dup",
+      "category": "routine_audit",
+      "difficulty": "L3",
+      "arm": "B",
+      "input_hashes": {
+        "a.csv": "0abdcf7fffaa278a02f0da9f384119f21a0a889ebab7b4b376199d409735ebd2",
+        "b.csv": "53bf60e2d56b86c2317bc434274fd14d346c78ed80ff1b2b8343108f9e642c85",
+        "spec.md": "79e06aec90cd31728ab79d3a1ad6ce7603b2b5c9c68bfca882e9e06d10feca45"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 31652,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 41643,
+        "completion_tokens": 745,
+        "cached_tokens": 61824,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 6,
+          "in": 42118,
+          "out": 2268,
+          "cache_read": 61824,
+          "reasoning": 1514,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "excel_L1_csv_rollup",
+      "category": "excel_analysis",
+      "difficulty": "L1",
+      "arm": "B",
+      "input_hashes": {
+        "sales.csv": "e92c25ff7c13f78e1a94898dddb5cc17c2066a993e54dfe707d019064262a51e"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 28470,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 21145,
+        "completion_tokens": 601,
+        "cached_tokens": 80768,
+        "total_tool_calls": 5
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 6,
+          "in": 21620,
+          "out": 1564,
+          "cache_read": 80768,
+          "reasoning": 954,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "excel_L2_dept_pivot",
+      "category": "excel_analysis",
+      "difficulty": "L2",
+      "arm": "B",
+      "input_hashes": {
+        "tx.csv": "302213d996b473f1ca1c461683036a2b34dfbe3d4c673af3990be158f5a7ed05"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 61790,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 3197,
+        "completion_tokens": 729,
+        "cached_tokens": 124224,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 7,
+          "in": 3672,
+          "out": 2977,
+          "cache_read": 124224,
+          "reasoning": 2240,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "excel_L3_xlsx_formula",
+      "category": "excel_analysis",
+      "difficulty": "L3",
+      "arm": "B",
+      "input_hashes": {
+        "data.csv": "dc9e8df9ae56c0c9882bb3a606aad53a36d19428a835389fade0460d15b9d37b"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 75520,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 4272,
+        "completion_tokens": 1451,
+        "cached_tokens": 167104,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 9,
+          "in": 4747,
+          "out": 3791,
+          "cache_read": 167104,
+          "reasoning": 2332,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "docs_L1_extract",
+      "category": "complex_docs",
+      "difficulty": "L1",
+      "arm": "B",
+      "input_hashes": {
+        "clause.md": "3383194f4891930090247c270f2bd13d8ef9723e13f1e675beede8e0a99ab463"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 20540,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 20276,
+        "completion_tokens": 335,
+        "cached_tokens": 80000,
+        "total_tool_calls": 4
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 6,
+          "in": 20751,
+          "out": 904,
+          "cache_read": 80000,
+          "reasoning": 559,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "docs_L2_contradiction",
+      "category": "complex_docs",
+      "difficulty": "L2",
+      "arm": "B",
+      "input_hashes": {
+        "policy_v1.md": "5c8f5ed7b697757f217269ac9612f758508d890c8da7a2a604f64ce7f2d14fa0",
+        "policy_v2.md": "9aa4497259282884e21d8b29be4d18af8732578cd5749a0f8aedf82f4b43bd56"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 35020,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 20920,
+        "completion_tokens": 446,
+        "cached_tokens": 120768,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 8,
+          "in": 21395,
+          "out": 875,
+          "cache_read": 120768,
+          "reasoning": 420,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "docs_L3_dedup_index",
+      "category": "complex_docs",
+      "difficulty": "L3",
+      "arm": "B",
+      "input_hashes": {
+        "f1.md": "84b65db7c2e934cc5ea02a75e7d41322b5768a9968ffca50fc590ecfa9c6d6b0",
+        "f2.md": "58e31743737933588d41c38b810e22501cdf75b550eb89e273fd10593b632079",
+        "f3.md": "8c85cd31b0cd90be8b1ac9bc1cce03f6f64ef5bf07e7d4dd122079653c675dcb"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 41315,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 20603,
+        "completion_tokens": 333,
+        "cached_tokens": 80064,
+        "total_tool_calls": 6
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 6,
+          "in": 21078,
+          "out": 680,
+          "cache_read": 80064,
+          "reasoning": 339,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "gen_L1_memo",
+      "category": "doc_generation",
+      "difficulty": "L1",
+      "arm": "B",
+      "input_hashes": {
+        "facts.json": "c2565f287e045254b9f6cde99a5a44c186556c60a463c74ee11fcbbdcf4f82e6"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 22477,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 21364,
+        "completion_tokens": 661,
+        "cached_tokens": 121536,
+        "total_tool_calls": 6
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 8,
+          "in": 21839,
+          "out": 1468,
+          "cache_read": 121536,
+          "reasoning": 799,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "gen_L2_table_report",
+      "category": "doc_generation",
+      "difficulty": "L2",
+      "arm": "B",
+      "input_hashes": {
+        "metrics.json": "ec08a32e556a3f054cf886c26f115eda4713288753216ed8845b74b8296ac865"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 24575,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 1473,
+        "completion_tokens": 346,
+        "cached_tokens": 140480,
+        "total_tool_calls": 6
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 8,
+          "in": 1948,
+          "out": 1102,
+          "cache_read": 140480,
+          "reasoning": 748,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "gen_L3_zero_fabrication",
+      "category": "doc_generation",
+      "difficulty": "L3",
+      "arm": "B",
+      "input_hashes": {
+        "input.md": "d1d23611213b7e2343626fae9d8ee7f2accd9ad666819e86987e255180b29b99"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 35516,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 21340,
+        "completion_tokens": 683,
+        "cached_tokens": 80576,
+        "total_tool_calls": 5
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 6,
+          "in": 21815,
+          "out": 1500,
+          "cache_read": 80576,
+          "reasoning": 808,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "fix_L1_edge_case",
+      "category": "code_repair",
+      "difficulty": "L1",
+      "arm": "B",
+      "input_hashes": {
+        "math_util.py": "5add992e18e7d882583fa87f3be260d07d8e1794b791b98386d9bebc68bc006f"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 42102,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 21052,
+        "completion_tokens": 398,
+        "cached_tokens": 121088,
+        "total_tool_calls": 6
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 8,
+          "in": 21079,
+          "out": 1270,
+          "cache_read": 121536,
+          "reasoning": 863,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "fix_L2_parser_bug",
+      "category": "code_repair",
+      "difficulty": "L2",
+      "arm": "B",
+      "input_hashes": {
+        "norm.py": "1d4ecb30367442680de46630634e43ef75193fb942c957243ff12a7e7eeafd8c"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 75399,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 24357,
+        "completion_tokens": 1377,
+        "cached_tokens": 215744,
+        "total_tool_calls": 10
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 12,
+          "in": 24832,
+          "out": 4005,
+          "cache_read": 215744,
+          "reasoning": 2618,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "fix_L3_state_bug",
+      "category": "code_repair",
+      "difficulty": "L3",
+      "arm": "B",
+      "input_hashes": {
+        "quota.py": "42f4a542c783103105095036190a7c94bdefd8189e95b25ca7398638c1af3e32"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 28328,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 2286,
+        "completion_tokens": 1008,
+        "cached_tokens": 141760,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 8,
+          "in": 2761,
+          "out": 1429,
+          "cache_read": 141760,
+          "reasoning": 414,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "dev_L1_two_module",
+      "category": "cross_module_dev",
+      "difficulty": "L1",
+      "arm": "B",
+      "input_hashes": {
+        "pkg/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pkg/a.py": "f6e15e129c3ea6ae3741fa1fa32599cd02901d8516efb322a81ba0f78679f773"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 38600,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 20460,
+        "completion_tokens": 375,
+        "cached_tokens": 140800,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 9,
+          "in": 20551,
+          "out": 1064,
+          "cache_read": 141184,
+          "reasoning": 682,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "dev_L2_validator_module",
+      "category": "cross_module_dev",
+      "difficulty": "L2",
+      "arm": "B",
+      "input_hashes": {
+        "ledger/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ledger/schema.py": "b00a470ccae17c88d3c0f7d3e21fa06856513f7787f92a0772fb3e551a751f86"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 63010,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 23267,
+        "completion_tokens": 993,
+        "cached_tokens": 125440,
+        "total_tool_calls": 10
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 8,
+          "in": 23742,
+          "out": 3362,
+          "cache_read": 125440,
+          "reasoning": 2362,
+          "credits": 0.0
+        }
+      }
+    },
+    {
+      "task_id": "dev_L3_mini_pipeline",
+      "category": "cross_module_dev",
+      "difficulty": "L3",
+      "arm": "B",
+      "input_hashes": {
+        "pipe/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pipe/reader.py": "0b4a5d20676bbff985dc7bb827c384a7f45a148af852d6136d9308fd60fdd917"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 1,
+      "escalated_to_c1": true,
+      "c0_standalone_pass": false,
+      "elapsed_ms": 31447,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 22572,
+        "completion_tokens": 653,
+        "cached_tokens": 123904,
+        "total_tool_calls": 9
+      },
+      "usage_by_provider": {
+        "zhipu": {
+          "calls": 8,
+          "in": 23047,
+          "out": 2477,
+          "cache_read": 123904,
+          "reasoning": 1816,
+          "credits": 0.0
+        }
+      }
+    }
+  ],
+  "arm_c_rows": [
+    {
+      "task_id": "audit_L1_footing",
+      "category": "routine_audit",
+      "difficulty": "L1",
+      "arm": "C",
+      "input_hashes": {
+        "gl.csv": "a2358190adc2529178ba3ed7b00ec18e69cd1b3e02a6b6c89ea0109871c1f5a5",
+        "sub.csv": "1500c15676e70e58200bfae38e2233485f24c9e40ab0c815a499f1cea7ef9c2c"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 35056,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 24480,
+        "completion_tokens": 1424,
+        "cached_tokens": 265984,
+        "total_tool_calls": 12
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 14,
+          "in": 24699,
+          "out": 1848,
+          "cache_read": 266240,
+          "reasoning": 418,
+          "credits": 2.63
+        }
+      }
+    },
+    {
+      "task_id": "audit_L2_missing_doc_blocked",
+      "category": "routine_audit",
+      "difficulty": "L2",
+      "arm": "C",
+      "input_hashes": {
+        "checklist.md": "f1bed57153ad8ed6966f966a94251a3eb156ce148a1f21d68cbaf9fb8e408463",
+        "voucher_list.csv": "0cc6d6c82225b86248e6746d86c78b4bf3f8b0bf3ba31ecf20d1509ecd0dbcca"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 19455,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 5050,
+        "completion_tokens": 708,
+        "cached_tokens": 121088,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 7,
+          "in": 5269,
+          "out": 861,
+          "cache_read": 121344,
+          "reasoning": 147,
+          "credits": 0.78
+        }
+      }
+    },
+    {
+      "task_id": "audit_L3_cross_unit_dup",
+      "category": "routine_audit",
+      "difficulty": "L3",
+      "arm": "C",
+      "input_hashes": {
+        "a.csv": "0abdcf7fffaa278a02f0da9f384119f21a0a889ebab7b4b376199d409735ebd2",
+        "b.csv": "53bf60e2d56b86c2317bc434274fd14d346c78ed80ff1b2b8343108f9e642c85",
+        "spec.md": "79e06aec90cd31728ab79d3a1ad6ce7603b2b5c9c68bfca882e9e06d10feca45"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 14702,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 5448,
+        "completion_tokens": 1035,
+        "cached_tokens": 141568,
+        "total_tool_calls": 8
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 8,
+          "in": 5667,
+          "out": 1271,
+          "cache_read": 141824,
+          "reasoning": 229,
+          "credits": 0.96
+        }
+      }
+    },
+    {
+      "task_id": "excel_L1_csv_rollup",
+      "category": "excel_analysis",
+      "difficulty": "L1",
+      "arm": "C",
+      "input_hashes": {
+        "sales.csv": "e92c25ff7c13f78e1a94898dddb5cc17c2066a993e54dfe707d019064262a51e"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 13182,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 4813,
+        "completion_tokens": 755,
+        "cached_tokens": 120704,
+        "total_tool_calls": 6
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 7,
+          "in": 5032,
+          "out": 959,
+          "cache_read": 120960,
+          "reasoning": 199,
+          "credits": 0.79
+        }
+      }
+    },
+    {
+      "task_id": "excel_L2_dept_pivot",
+      "category": "excel_analysis",
+      "difficulty": "L2",
+      "arm": "C",
+      "input_hashes": {
+        "tx.csv": "302213d996b473f1ca1c461683036a2b34dfbe3d4c673af3990be158f5a7ed05"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 35850,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 26150,
+        "completion_tokens": 904,
+        "cached_tokens": 141056,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 9,
+          "in": 26369,
+          "out": 1220,
+          "cache_read": 141312,
+          "reasoning": 310,
+          "credits": 2.4
+        }
+      }
+    },
+    {
+      "task_id": "excel_L3_xlsx_formula",
+      "category": "excel_analysis",
+      "difficulty": "L3",
+      "arm": "C",
+      "input_hashes": {
+        "data.csv": "dc9e8df9ae56c0c9882bb3a606aad53a36d19428a835389fade0460d15b9d37b"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 86042,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 28158,
+        "completion_tokens": 3897,
+        "cached_tokens": 271360,
+        "total_tool_calls": 12
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 14,
+          "in": 28377,
+          "out": 5297,
+          "cache_read": 271616,
+          "reasoning": 1392,
+          "credits": 3.86
+        }
+      }
+    },
+    {
+      "task_id": "docs_L1_extract",
+      "category": "complex_docs",
+      "difficulty": "L1",
+      "arm": "C",
+      "input_hashes": {
+        "clause.md": "3383194f4891930090247c270f2bd13d8ef9723e13f1e675beede8e0a99ab463"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 22328,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 21136,
+        "completion_tokens": 539,
+        "cached_tokens": 102784,
+        "total_tool_calls": 5
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 7,
+          "in": 21227,
+          "out": 583,
+          "cache_read": 103168,
+          "reasoning": 38,
+          "credits": 1.8
+        }
+      }
+    },
+    {
+      "task_id": "docs_L2_contradiction",
+      "category": "complex_docs",
+      "difficulty": "L2",
+      "arm": "C",
+      "input_hashes": {
+        "policy_v1.md": "5c8f5ed7b697757f217269ac9612f758508d890c8da7a2a604f64ce7f2d14fa0",
+        "policy_v2.md": "9aa4497259282884e21d8b29be4d18af8732578cd5749a0f8aedf82f4b43bd56"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 23673,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 5625,
+        "completion_tokens": 743,
+        "cached_tokens": 161920,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 9,
+          "in": 5844,
+          "out": 828,
+          "cache_read": 162176,
+          "reasoning": 80,
+          "credits": 0.87
+        }
+      }
+    },
+    {
+      "task_id": "docs_L3_dedup_index",
+      "category": "complex_docs",
+      "difficulty": "L3",
+      "arm": "C",
+      "input_hashes": {
+        "f1.md": "84b65db7c2e934cc5ea02a75e7d41322b5768a9968ffca50fc590ecfa9c6d6b0",
+        "f2.md": "58e31743737933588d41c38b810e22501cdf75b550eb89e273fd10593b632079",
+        "f3.md": "8c85cd31b0cd90be8b1ac9bc1cce03f6f64ef5bf07e7d4dd122079653c675dcb"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 14037,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 5346,
+        "completion_tokens": 804,
+        "cached_tokens": 160896,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 9,
+          "in": 5565,
+          "out": 890,
+          "cache_read": 161152,
+          "reasoning": 81,
+          "credits": 0.86
+        }
+      }
+    },
+    {
+      "task_id": "gen_L1_memo",
+      "category": "doc_generation",
+      "difficulty": "L1",
+      "arm": "C",
+      "input_hashes": {
+        "facts.json": "c2565f287e045254b9f6cde99a5a44c186556c60a463c74ee11fcbbdcf4f82e6"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 23417,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 21502,
+        "completion_tokens": 796,
+        "cached_tokens": 145664,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 9,
+          "in": 21721,
+          "out": 921,
+          "cache_read": 145920,
+          "reasoning": 117,
+          "credits": 2.0
+        }
+      }
+    },
+    {
+      "task_id": "gen_L2_table_report",
+      "category": "doc_generation",
+      "difficulty": "L2",
+      "arm": "C",
+      "input_hashes": {
+        "metrics.json": "ec08a32e556a3f054cf886c26f115eda4713288753216ed8845b74b8296ac865"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 10863,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 4844,
+        "completion_tokens": 516,
+        "cached_tokens": 119040,
+        "total_tool_calls": 5
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 7,
+          "in": 5063,
+          "out": 733,
+          "cache_read": 119296,
+          "reasoning": 212,
+          "credits": 0.73
+        }
+      }
+    },
+    {
+      "task_id": "gen_L3_zero_fabrication",
+      "category": "doc_generation",
+      "difficulty": "L3",
+      "arm": "C",
+      "input_hashes": {
+        "input.md": "d1d23611213b7e2343626fae9d8ee7f2accd9ad666819e86987e255180b29b99"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 15877,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 5237,
+        "completion_tokens": 905,
+        "cached_tokens": 163328,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 9,
+          "in": 5456,
+          "out": 1480,
+          "cache_read": 163584,
+          "reasoning": 570,
+          "credits": 1.03
+        }
+      }
+    },
+    {
+      "task_id": "fix_L1_edge_case",
+      "category": "code_repair",
+      "difficulty": "L1",
+      "arm": "C",
+      "input_hashes": {
+        "math_util.py": "5add992e18e7d882583fa87f3be260d07d8e1794b791b98386d9bebc68bc006f"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 15612,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 5321,
+        "completion_tokens": 860,
+        "cached_tokens": 140416,
+        "total_tool_calls": 6
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 8,
+          "in": 5540,
+          "out": 1082,
+          "cache_read": 140672,
+          "reasoning": 217,
+          "credits": 0.9
+        }
+      }
+    },
+    {
+      "task_id": "fix_L2_parser_bug",
+      "category": "code_repair",
+      "difficulty": "L2",
+      "arm": "C",
+      "input_hashes": {
+        "norm.py": "1d4ecb30367442680de46630634e43ef75193fb942c957243ff12a7e7eeafd8c"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 18728,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 5379,
+        "completion_tokens": 1716,
+        "cached_tokens": 166912,
+        "total_tool_calls": 8
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 9,
+          "in": 5598,
+          "out": 2451,
+          "cache_read": 167168,
+          "reasoning": 730,
+          "credits": 1.32
+        }
+      }
+    },
+    {
+      "task_id": "fix_L3_state_bug",
+      "category": "code_repair",
+      "difficulty": "L3",
+      "arm": "C",
+      "input_hashes": {
+        "quota.py": "42f4a542c783103105095036190a7c94bdefd8189e95b25ca7398638c1af3e32"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 16307,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 5495,
+        "completion_tokens": 1193,
+        "cached_tokens": 162944,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 9,
+          "in": 5714,
+          "out": 1461,
+          "cache_read": 163200,
+          "reasoning": 263,
+          "credits": 1.04
+        }
+      }
+    },
+    {
+      "task_id": "dev_L1_two_module",
+      "category": "cross_module_dev",
+      "difficulty": "L1",
+      "arm": "C",
+      "input_hashes": {
+        "pkg/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pkg/a.py": "f6e15e129c3ea6ae3741fa1fa32599cd02901d8516efb322a81ba0f78679f773"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 34431,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 22584,
+        "completion_tokens": 866,
+        "cached_tokens": 145664,
+        "total_tool_calls": 9
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 9,
+          "in": 22803,
+          "out": 1084,
+          "cache_read": 145920,
+          "reasoning": 210,
+          "credits": 2.11
+        }
+      }
+    },
+    {
+      "task_id": "dev_L2_validator_module",
+      "category": "cross_module_dev",
+      "difficulty": "L2",
+      "arm": "C",
+      "input_hashes": {
+        "ledger/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "ledger/schema.py": "b00a470ccae17c88d3c0f7d3e21fa06856513f7787f92a0772fb3e551a751f86"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 51903,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 24288,
+        "completion_tokens": 1443,
+        "cached_tokens": 170496,
+        "total_tool_calls": 9
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 10,
+          "in": 24507,
+          "out": 2199,
+          "cache_read": 170752,
+          "reasoning": 751,
+          "credits": 2.59
+        }
+      }
+    },
+    {
+      "task_id": "dev_L3_mini_pipeline",
+      "category": "cross_module_dev",
+      "difficulty": "L3",
+      "arm": "C",
+      "input_hashes": {
+        "pipe/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "pipe/reader.py": "0b4a5d20676bbff985dc7bb827c384a7f45a148af852d6136d9308fd60fdd917"
+      },
+      "system_status": "PASS",
+      "system_passed": true,
+      "system_reason": "verified_pass",
+      "hidden_passed": true,
+      "hidden_reason": "ok",
+      "qualified_delivery": true,
+      "false_pass_case": false,
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "escalated_to_c1": false,
+      "c0_standalone_pass": true,
+      "elapsed_ms": 25269,
+      "rework_ratio": 0.0,
+      "worker_stream_tokens": {
+        "prompt_tokens": 22360,
+        "completion_tokens": 861,
+        "cached_tokens": 103936,
+        "total_tool_calls": 7
+      },
+      "usage_by_provider": {
+        "workbuddy": {
+          "calls": 7,
+          "in": 22579,
+          "out": 1022,
+          "cache_read": 104192,
+          "reasoning": 155,
+          "credits": 2.02
+        }
+      }
+    }
+  ]
+}

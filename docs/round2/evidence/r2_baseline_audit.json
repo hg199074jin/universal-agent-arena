@@ -1,0 +1,863 @@
+{
+  "audited_at": "2026-12-11T15:40:55.041218+08:00",
+  "routing_graph_before": {
+    "cycles_detected": false,
+    "all_cycles": [],
+    "groups": {
+      "tad-main": {
+        "name": "tad-main",
+        "routing": null,
+        "affinity": null,
+        "direct_members": [
+          "group/c1-executor",
+          "dumate/deepseek-v41-flash",
+          "zhipu/glm-5.3-flash"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "opencode-go/subq-savant-1.4-free",
+          "tokenrhythm/xing4.1-preview:max",
+          "zhipu/glm-5.3-flash:max",
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "stepfun/step-5",
+          "zhipu/glm-5.3-flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": [
+          "stepfun/step-5"
+        ]
+      },
+      "c0-worker": {
+        "name": "C0-Worker",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "tokenrhythm/xing4.1-preview",
+          "group/deepseek-pool"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "tokenrhythm/xing4.1-preview",
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      },
+      "c1-executor": {
+        "name": "C1-Executor",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "opencode-go/subq-savant-1.4-free",
+          "tokenrhythm/xing4.1-preview:max",
+          "zhipu/glm-5.3-flash:max",
+          "group/deepseek-pool",
+          "stepfun/step-5"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "opencode-go/subq-savant-1.4-free",
+          "tokenrhythm/xing4.1-preview:max",
+          "zhipu/glm-5.3-flash:max",
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "stepfun/step-5"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": [
+          "stepfun/step-5"
+        ]
+      },
+      "c2-advanced": {
+        "name": "C2-Advanced",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "group/deepseek-pool",
+          "zhipu/glm-5.3-flash:max"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "zhipu/glm-5.3-flash:max"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      },
+      "c3-strategic": {
+        "name": "C3-Strategic",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "zhipu/glm-5.4:high",
+          "stepfun/step-5",
+          "group/deepseek-pool",
+          "zhipu/glm-5.3-flash:max"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "zhipu/glm-5.4:high",
+          "stepfun/step-5",
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "zhipu/glm-5.3-flash:max"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": [
+          "stepfun/step-5"
+        ]
+      },
+      "reviewer": {
+        "name": "Reviewer",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "zhipu/glm-5.4:high",
+          "stepfun/step-5",
+          "zhipu/glm-5.3-flash:max",
+          "group/deepseek-pool"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "zhipu/glm-5.4:high",
+          "stepfun/step-5",
+          "zhipu/glm-5.3-flash:max",
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": [
+          "stepfun/step-5"
+        ]
+      },
+      "experimental": {
+        "name": "Experimental",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "aws-quick/smart",
+          "stepfun/step-5",
+          "yundu/gpt-6.2-sol:high"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "aws-quick/smart",
+          "stepfun/step-5",
+          "yundu/gpt-6.2-sol:high"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": [
+          "stepfun/step-5",
+          "yundu/gpt-6.2-sol:high"
+        ]
+      },
+      "classifier-fallback": {
+        "name": "Classifier-Fallback",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "group/deepseek-pool",
+          "zhipu/glm-5.3-flash:low"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "zhipu/glm-5.3-flash:low"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      },
+      "deepseek-pool": {
+        "name": "DeepSeek-Pool",
+        "routing": "pace-drain",
+        "affinity": "turn",
+        "direct_members": [
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      },
+      "expert": {
+        "name": "Expert",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "opencode-go/glm-5.3:high"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "opencode-go/glm-5.3:high"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      },
+      "free-first": {
+        "name": "Free-First",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "group/c0-worker",
+          "group/c1-executor",
+          "group/c2-advanced",
+          "group/c3-strategic"
+        ],
+        "rule_uses": [
+          "group/c1-executor",
+          "group/c0-worker",
+          "group/c1-executor",
+          "group/c2-advanced",
+          "group/c3-strategic"
+        ],
+        "classifier": "group/classifier-fallback",
+        "review": null,
+        "recursive_leaf_models": [
+          "tokenrhythm/xing4.1-preview",
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "opencode-go/subq-savant-1.4-free",
+          "tokenrhythm/xing4.1-preview:max",
+          "zhipu/glm-5.3-flash:max",
+          "stepfun/step-5",
+          "zhipu/glm-5.4:high",
+          "[classifier]qwenwork/deepseek-flash",
+          "[classifier]workbuddy/deepseek-v4.1-flash",
+          "[classifier]doubao/deepseek-v4-1-flash",
+          "[classifier]dumate/deepseek-v41-flash",
+          "[classifier]opencode-go/deepseek-v4.1-flash",
+          "[classifier]zhipu/glm-5.3-flash:low"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": [
+          "stepfun/step-5"
+        ]
+      }
+    }
+  },
+  "usage_audit_raw_7d": {
+    "raw_7d_window_end_utc": "2026-12-11T07:40:54.962986+00:00",
+    "raw_7d_calls": 3690,
+    "raw_7d_in_out_tokens": 14126398,
+    "qwenwork_7d_calls": 2307,
+    "qwenwork_7d_call_share_pct_raw": 62.52,
+    "qwenwork_7d_tokens": 10035233,
+    "qwenwork_7d_token_share_pct_raw": 71.04,
+    "opencode_go_total_rows": 525,
+    "opencode_go_by_model_calls": {
+      "hungerg-free": 17,
+      "": 12,
+      "deepseek-v4.1-flash": 450,
+      "subq-savant-1.4-free": 4,
+      "text-embedding-3-small": 42
+    },
+    "opencode_go_by_model_in_out_tokens": {
+      "hungerg-free": 350351,
+      "": 0,
+      "deepseek-v4.1-flash": 3938796,
+      "subq-savant-1.4-free": 98456,
+      "text-embedding-3-small": 6969
+    },
+    "opencode_go_subq_rows": [
+      {
+        "t_utc": "2026-12-07T11:50:13.309278+08:00",
+        "model": "subq-savant-1.4-free",
+        "in": 88223,
+        "out": 61,
+        "status": 200,
+        "ttft_ms": 601948,
+        "ms": 602348
+      },
+      {
+        "t_utc": "2026-12-07T12:00:15.778553+08:00",
+        "model": "subq-savant-1.4-free",
+        "in": 4921,
+        "out": 501,
+        "status": 200,
+        "ttft_ms": null,
+        "ms": 10011
+      },
+      {
+        "t_utc": "2026-12-11T15:22:20.669482+08:00",
+        "model": "subq-savant-1.4-free",
+        "in": 2236,
+        "out": 68,
+        "status": 200,
+        "ttft_ms": null,
+        "ms": 3205
+      },
+      {
+        "t_utc": "2026-12-11T15:22:23.906369+08:00",
+        "model": "subq-savant-1.4-free",
+        "in": 2321,
+        "out": 125,
+        "status": 200,
+        "ttft_ms": null,
+        "ms": 4331
+      }
+    ],
+    "stepfun_total_rows": 130,
+    "stepfun_last_5_rows": [
+      {
+        "t_utc": "2026-12-04T14:02:51.163204+08:00",
+        "model": "step-5",
+        "in": 306,
+        "out": 93,
+        "status": 200
+      },
+      {
+        "t_utc": "2026-12-04T14:02:54.472067+08:00",
+        "model": "step-5",
+        "in": 939,
+        "out": 416,
+        "status": 200
+      },
+      {
+        "t_utc": "2026-12-04T14:02:59.251339+08:00",
+        "model": "step-5",
+        "in": 518,
+        "out": 205,
+        "status": 200
+      },
+      {
+        "t_utc": "2026-12-04T14:03:06.022904+08:00",
+        "model": "step-5",
+        "in": 260,
+        "out": 49,
+        "status": 200
+      },
+      {
+        "t_utc": "2026-12-10T16:10:04.050456+08:00",
+        "model": "step-5",
+        "in": 11700,
+        "out": 3,
+        "status": 200
+      }
+    ]
+  },
+  "quota_history_opencode_go": {
+    "exists": true,
+    "top_type": "dict",
+    "opencode_go_entries_count": 0,
+    "opencode_go_entries_sample": []
+  },
+  "live_quotas_sanitized": [
+    {
+      "provider": "grok",
+      "kind": "subscription",
+      "plan": null,
+      "balance": null,
+      "until": null,
+      "readAt": "2026-12-11T15:40:54.3976785+08:00",
+      "lastServedAt": "2026-12-10T08:10:38.7051962Z",
+      "error": null,
+      "windows": [
+        {
+          "name": "7 days",
+          "reliability": "official",
+          "used": 21,
+          "remaining": 79,
+          "amount": null,
+          "limit": null,
+          "unit": null,
+          "display": null,
+          "resetsAt": "2026-12-12T01:29:22.574Z",
+          "runsOutAt": null,
+          "runsOut": null
+        }
+      ]
+    },
+    {
+      "provider": "workbuddy",
+      "kind": "subscription",
+      "plan": "Free plan",
+      "balance": null,
+      "until": null,
+      "readAt": "2026-12-11T15:40:54.2324656+08:00",
+      "lastServedAt": "2026-12-11T07:25:49.314154Z",
+      "error": null,
+      "windows": [
+        {
+          "name": "Credits",
+          "reliability": "official",
+          "used": 0,
+          "remaining": 100,
+          "amount": null,
+          "limit": 500,
+          "unit": "credits",
+          "display": "0 / 500",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "runsOutAt": null,
+          "runsOut": null
+        },
+        {
+          "name": "Extra credits",
+          "reliability": "official",
+          "used": 0.682377918895966,
+          "remaining": 99.31762208110403,
+          "amount": 16.06999999,
+          "limit": 2355,
+          "unit": "credits",
+          "display": "16.07 / 2355",
+          "resetsAt": null,
+          "runsOutAt": "2026-12-14T06:19:19Z",
+          "runsOut": 283.93000001
+        },
+        {
+          "name": "Total credits",
+          "reliability": "official",
+          "used": 0.562872153765324,
+          "remaining": 99.43712784623467,
+          "amount": 16.06999999,
+          "limit": 2855,
+          "unit": "credits",
+          "display": "16.07 / 2855",
+          "resetsAt": "2026-12-31T15:59:59Z",
+          "runsOutAt": "2026-12-14T06:19:19Z",
+          "runsOut": 283.93000001
+        },
+        {
+          "name": "deepseek-v4.1-flash tokens (est.)",
+          "reliability": "estimated",
+          "used": 0.0003225,
+          "remaining": 99.9996775,
+          "amount": 645,
+          "limit": 200000000,
+          "unit": null,
+          "display": "645 / ~200M",
+          "resetsAt": "2026-12-12T07:22:04.29Z",
+          "runsOutAt": null,
+          "runsOut": null
+        }
+      ]
+    },
+    {
+      "provider": "aws-quick",
+      "kind": "subscription",
+      "plan": "Quick Lite (free trial)",
+      "balance": null,
+      "until": "2026-12-22T14:36:10Z",
+      "readAt": "2026-12-11T15:40:54.800088+08:00",
+      "lastServedAt": null,
+      "error": null,
+      "windows": [
+        {
+          "name": "Session (5h window)",
+          "reliability": "official",
+          "used": 0,
+          "remaining": 100,
+          "amount": null,
+          "limit": 100,
+          "unit": "min",
+          "display": null,
+          "resetsAt": null,
+          "runsOutAt": null,
+          "runsOut": null
+        },
+        {
+          "name": "Agent hours",
+          "reliability": "official",
+          "used": 11.833333333333334,
+          "remaining": 88.16666666666667,
+          "amount": 1.18,
+          "limit": 10,
+          "unit": "h",
+          "display": null,
+          "resetsAt": "2027-01-01T00:00:00Z",
+          "runsOutAt": null,
+          "runsOut": null
+        }
+      ]
+    },
+    {
+      "provider": "aws-quick",
+      "kind": "subscription",
+      "plan": "Quick Lite (free trial)",
+      "balance": null,
+      "until": null,
+      "readAt": null,
+      "lastServedAt": null,
+      "error": "用量查询失败：HTTP 403 from oidc.us-east-1.amazonaws.com: {\"Context\":null,\"Message\":\"User: anonymous is not authorized to perform: sso-oauth:CreateTokenWithIAM on resource: arn:aws:sso::946112476091:oauthClient/sso",
+      "windows": []
+    },
+    {
+      "provider": "qwenwork",
+      "kind": "subscription",
+      "plan": "个人基础版",
+      "balance": "468.94 credits (monthly 468.94)",
+      "until": "2027-01-07T23:47:43Z",
+      "readAt": "2026-12-11T15:40:53.5663777+08:00",
+      "lastServedAt": "2026-12-11T07:29:27.47658Z",
+      "error": null,
+      "windows": [
+        {
+          "name": "Credits",
+          "reliability": "official",
+          "used": 0,
+          "remaining": 100,
+          "amount": null,
+          "limit": null,
+          "unit": "credits",
+          "display": "468.94 credits",
+          "resetsAt": null,
+          "runsOutAt": "2027-01-07T23:47:43Z",
+          "runsOut": 468.9371
+        }
+      ]
+    },
+    {
+      "provider": "dumate",
+      "kind": "subscription",
+      "plan": "Dumate Pro",
+      "balance": "25039.32 积分",
+      "until": null,
+      "readAt": "2026-12-11T15:40:53.9852424+08:00",
+      "lastServedAt": "2026-12-11T07:06:50.9411681Z",
+      "error": null,
+      "windows": [
+        {
+          "name": "积分余额",
+          "reliability": "official",
+          "used": 42.94,
+          "remaining": 57.06,
+          "amount": 25039.32,
+          "limit": 43880,
+          "unit": "积分",
+          "display": "已用 18840.68 / 43880 积分",
+          "resetsAt": null,
+          "runsOutAt": "2026-12-13T15:37:41Z",
+          "runsOut": 6159.32
+        },
+        {
+          "name": "comate 积分",
+          "reliability": "official",
+          "used": 0,
+          "remaining": 100,
+          "amount": null,
+          "limit": null,
+          "unit": "积分",
+          "display": "剩余 5000 积分（非搭子池）",
+          "resetsAt": null,
+          "runsOutAt": null,
+          "runsOut": null
+        },
+        {
+          "name": "未来分期",
+          "reliability": "official",
+          "used": 0,
+          "remaining": 100,
+          "amount": null,
+          "limit": null,
+          "unit": "积分",
+          "display": "125000 积分未生效",
+          "resetsAt": null,
+          "runsOutAt": null,
+          "runsOut": null
+        },
+        {
+          "name": "邀请",
+          "reliability": "official",
+          "used": 0,
+          "remaining": 100,
+          "amount": null,
+          "limit": null,
+          "unit": null,
+          "display": "我的邀请码 <REDACTED> · 已邀请 0 人 · 分享链接 https://www.dumate.cn/?track=yqyl",
+          "resetsAt": null,
+          "runsOutAt": null,
+          "runsOut": null
+        }
+      ]
+    },
+    {
+      "provider": "opencode-go",
+      "kind": "plan",
+      "plan": null,
+      "balance": null,
+      "until": null,
+      "readAt": "2026-12-11T15:40:52.9440216+08:00",
+      "lastServedAt": "2026-12-11T07:39:17.258914Z",
+      "error": null,
+      "windows": [
+        {
+          "name": "5 hours",
+          "reliability": "official",
+          "used": 0,
+          "remaining": 100,
+          "amount": null,
+          "limit": null,
+          "unit": null,
+          "display": null,
+          "resetsAt": null,
+          "runsOutAt": null,
+          "runsOut": null
+        },
+        {
+          "name": "7 days",
+          "reliability": "official",
+          "used": 14,
+          "remaining": 86,
+          "amount": null,
+          "limit": null,
+          "unit": null,
+          "display": null,
+          "resetsAt": "2026-12-14T00:00:00Z",
+          "runsOutAt": null,
+          "runsOut": null
+        },
+        {
+          "name": "Month",
+          "reliability": "official",
+          "used": 86,
+          "remaining": 14,
+          "amount": null,
+          "limit": null,
+          "unit": null,
+          "display": null,
+          "resetsAt": "2026-12-16T04:28:42Z",
+          "runsOutAt": null,
+          "runsOut": null
+        }
+      ]
+    },
+    {
+      "provider": "zhipu",
+      "kind": "plan",
+      "plan": "lite",
+      "balance": null,
+      "until": "2027-01-24T00:00:00+08:00",
+      "readAt": "2026-12-11T15:40:52.6596661+08:00",
+      "lastServedAt": "2026-12-11T07:22:20.6416727Z",
+      "error": null,
+      "windows": [
+        {
+          "name": "MCP · Month",
+          "reliability": "official",
+          "used": 90,
+          "remaining": 10,
+          "amount": null,
+          "limit": null,
+          "unit": null,
+          "display": null,
+          "resetsAt": "2026-12-24T17:30:37.983+08:00",
+          "runsOutAt": null,
+          "runsOut": null
+        },
+        {
+          "name": "5 hours",
+          "reliability": "official",
+          "used": 41,
+          "remaining": 59,
+          "amount": null,
+          "limit": null,
+          "unit": null,
+          "display": null,
+          "resetsAt": "2026-12-11T19:16:36.371+08:00",
+          "runsOutAt": null,
+          "runsOut": null
+        }
+      ]
+    },
+    {
+      "provider": "stepfun",
+      "kind": "plan",
+      "plan": "Token Plan Plus Annual",
+      "balance": null,
+      "until": "2027-11-29T03:18:59+08:00",
+      "readAt": "2026-12-11T15:40:52.9609097+08:00",
+      "lastServedAt": "2026-12-10T08:10:06.5556996Z",
+      "error": null,
+      "windows": [
+        {
+          "name": "Credits",
+          "reliability": "official",
+          "used": 73.576069375,
+          "remaining": 26.423930624999997,
+          "amount": 1177217110,
+          "limit": 1600000000,
+          "unit": "credits",
+          "display": null,
+          "resetsAt": "2026-12-29T03:19:10+08:00",
+          "runsOutAt": null,
+          "runsOut": null
+        }
+      ]
+    },
+    {
+      "provider": "stepfun",
+      "kind": "balance",
+      "plan": null,
+      "balance": "$0.00",
+      "until": null,
+      "readAt": "2026-12-11T15:40:52.9486298+08:00",
+      "lastServedAt": "2026-12-10T08:10:06.5556996Z",
+      "error": null,
+      "windows": []
+    },
+    {
+      "provider": "yundu",
+      "kind": "balance",
+      "plan": null,
+      "balance": "$14.40",
+      "until": null,
+      "readAt": "2026-12-11T15:40:52.7403916+08:00",
+      "lastServedAt": null,
+      "error": null,
+      "windows": []
+    },
+    {
+      "provider": "siliconflow",
+      "kind": "balance",
+      "plan": null,
+      "balance": null,
+      "until": null,
+      "readAt": null,
+      "lastServedAt": "2026-12-10T07:26:05.8188091Z",
+      "error": "SiliconFlow retired its balance query (/v1/user/info) and has no API for it in its place yet; the balance and vouchers are on https://cloud.siliconflow.cn (余额充值 → 代金券)",
+      "windows": []
+    },
+    {
+      "provider": "aihubmix",
+      "kind": "balance",
+      "plan": null,
+      "balance": "$15.00",
+      "until": null,
+      "readAt": "2026-12-11T15:40:52.7280132+08:00",
+      "lastServedAt": null,
+      "error": null,
+      "windows": []
+    }
+  ],
+  "providers_without_quota_api": [
+    {
+      "provider": "tokenrhythm",
+      "models": [
+        "xing4.1-preview",
+        "hy4",
+        "deepseek-v4.1-flash-1017"
+      ],
+      "quota_reliability": "unknown",
+      "notes": "No Magpie quota API; xing4.1-preview vendor notice free date 2026-12-15 (exact cutoff hour/tz unknown -> enforce conservative 2026-12-15T00:00:00+08:00 cutoff); hy4 & deepseek-v4.1-flash-1017 unpriced/unknown -> remain frozen."
+    },
+    {
+      "provider": "siliconflow",
+      "models": [
+        "Qwen/Qwen3-Embedding-8B",
+        "XingChenAGI/Xing4.1-Preview"
+      ],
+      "quota_reliability": "unknown",
+      "notes": "Retired /v1/user/info balance API; reserved for OpenViking Embedding."
+    }
+  ],
+  "p0_corrections_summary": {
+    "1_qwenwork_call_vs_token_share": {
+      "round1_doc_ratio": "2301/3593 calls = 64.04% call share; R1 text wrote 71% which is actually token share from magpie usage 7d (10M / 14M = 71%)",
+      "current_magpie_usage_7d_calls": "2307/3622 = 63.69%",
+      "current_raw_usage_jsonl_7d_calls": "2307/3690 = 62.52%",
+      "current_raw_usage_jsonl_7d_tokens": "10035233/14126398 = 71.04%"
+    },
+    "2_stepfun_metrics": {
+      "used_pct": 73.576069375,
+      "remaining_pct": 26.423930625,
+      "credits_used_amount": 1177217110,
+      "credits_limit": 1600000000,
+      "resetsAt": "2026-12-29T03:19:10+08:00",
+      "plan_until": "2027-11-29T03:18:59+08:00",
+      "cash_balance": "$0.00"
+    },
+    "3_workbuddy_official_vs_estimated": {
+      "official_windows": [
+        "Credits: 0/500 (resetsAt 2026-12-31T15:59:59Z)",
+        "Extra credits: 16.07/2355 (used 0.68%, runsOut 283.93 at 2026-12-14T06:19:19Z = 2026-12-14T14:19:19+08:00)",
+        "Total credits: 16.07/2855 (used 0.56%)"
+      ],
+      "estimated_window": "deepseek-v4.1-flash tokens (est.): 645 / ~200M (resetsAt 2026-12-12T07:22:04.29Z = 2026-12-12T15:22:04+08:00)",
+      "stale_quotas_json_note": "quotas.json held cached Dec-7 entries before live magpie quota refresh"
+    },
+    "4_exact_expiry_and_timezone": {
+      "qwenwork_until_utc": "2027-01-07T23:47:43Z",
+      "qwenwork_until_cst": "2027-01-08T07:47:43+08:00",
+      "xing_free_until_notice": "2026-12-15 (exact hour/tz unknown from API -> conservative hard block at 2026-12-15T00:00:00+08:00)"
+    },
+    "5_smoke_test_run_binding": {
+      "run_1": "Initial PoC run documented in docs/04-proof-of-concept.md -> 607ms, 71 tokens",
+      "run_2": "Re-verification run saved in evidence/poc_test_results.json (executed_at 2026-12-11T15:25:49.321223, attempt_id live-smoke-c0-att-001) -> 968ms, 71 tokens"
+    },
+    "6_opencode_go_86_pct_attribution": {
+      "finding": "Invalid to attribute 86% monthly usage solely to subq-savant-1.4-free (only 5 calls / 98,456 in+out tokens total; majority is deepseek-v4.1-flash 446 calls / 3,935,007 tokens + hungerg-free 17 calls / 350,351 tokens + text-embedding-3-small 42 calls)"
+    },
+    "7_subq_free_shared_quota_status": {
+      "status": "待 2026-12-16T04:28:42Z (12:28:42+08:00) 月窗重置后单次对照实测确认；当前 Month remaining=14% (<15%)，禁止额外触发消耗配额。",
+      "quota_history_matches": 0
+    }
+  }
+}

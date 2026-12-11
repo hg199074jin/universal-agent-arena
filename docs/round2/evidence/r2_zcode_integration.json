@@ -1,0 +1,43 @@
+{
+  "zcode_returncode": 1,
+  "cascade_deliverable_verified": false,
+  "total_json_content": null,
+  "zcode_primary_agent_calls": [],
+  "cascade_worker_opencode_calls": [],
+  "zcode_primary_tokens_in_out": 0,
+  "cascade_worker_tokens_in_out": 0,
+  "zcode_stdout_preview": "",
+  "zcode_stderr_preview": "Error: Select a model before sending a message (traceId: 79cd953d-d49e-4685-8529-5cc0c9b2d75d)\n",
+  "zcode_cli_standalone_limitation": "zcode 0.18.4 headless `zcode -p` lacks `--model` CLI flag; requires ZCODE_BUILTIN_PROVIDER_CONFIG_FILE and rejected isolated temp ZCODE_PERSONAL_PROVIDER_CONFIG_FILE with 'Select a model before sending a message'. Zero production ZCode files were modified.",
+  "arena_cascade_cli_entrypoint_verified": true,
+  "arena_cascade_cli_output": {
+    "task_id": "arena-cli-cascade-smoke",
+    "status": "PASS",
+    "failure_type": "",
+    "final_tier": "C0",
+    "final_model": "workbuddy/deepseek-v4.1-flash",
+    "attempts_count": 1,
+    "spent_budget": 0.02,
+    "total_elapsed_ms": 11959,
+    "reason": "verified_pass",
+    "reconciled_notes": [],
+    "handoff": {
+      "verified_artifacts": [
+        {
+          "path": "total.json",
+          "sha256": "e835a407350360d281afbf7c21ca8f65c7668905367a225e037c43495c7274be"
+        }
+      ],
+      "unverified_artifacts": [],
+      "remaining_work": [],
+      "artifact_hashes": {
+        "total.json": "e835a407350360d281afbf7c21ca8f65c7668905367a225e037c43495c7274be",
+        "numbers.json": "86cf8a847cb83cd081858d37a8f916d02a52159ceca290a102412e52867510c0"
+      },
+      "prior_test_results": {},
+      "last_failure_type": "",
+      "last_failure_reason": "",
+      "instruction_for_higher_tier": "Preserve verified_artifacts unchanged. Re-inspect and fix unverified_artifacts and remaining_work."
+    }
+  }
+}

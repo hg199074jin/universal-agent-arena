@@ -1,0 +1,15 @@
+{
+  "probed_at": "2026-12-11T15:53:27.987254+08:00",
+  "json_probe": {
+    "ok": false,
+    "http_status": 429,
+    "elapsed_ms": 462,
+    "error": "{\"error\":{\"code\":\"user_rate_limit_exceeded\",\"message\":\"百度搭子 DuMate: user_rate_limit_exceeded. 用户级限流 (HTTP 429)\",\"type\":\"rate_limit_exceeded\"},\"gd_id\":\"gd-b4p5p9hlwk\"}\n"
+  },
+  "tool_probe": {
+    "ok": false,
+    "http_status": 429,
+    "elapsed_ms": 51,
+    "error": "{\"error\":{\"code\":\"insufficient_quota\",\"message\":\"百度搭子 DuMate: user_rate_limit_exceeded. 用户级限流 (rate limited: not asked again before 16:00 UTC+8)\",\"param\":null,\"type\":\"rate_limit_error\"}}\n"
+  }
+}

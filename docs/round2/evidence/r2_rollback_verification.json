@@ -1,0 +1,17 @@
+{
+  "backup_returncode": 0,
+  "backup_size_bytes": 54212,
+  "probe_added_returncode": 0,
+  "probe_present_during_gateway": true,
+  "restore_returncode": 0,
+  "restore_stdout": "restored providers: 0 added, 17 replaced; settings; 0 profiles; 0 agent settings changed\nThe backup's settings use these, not signed in on this computer (a backup carries settings, not sign-ins; to use one here: magpie accounts add <id>): gemini",
+  "probe_present_after_gateway": true,
+  "exact_gateway_models_restored": false,
+  "before_count": 30,
+  "after_count": 43,
+  "finding": "magpie restore restores providers/settings/profiles but does NOT remove groups created after the backup; deterministic group rollback requires paired magpie group rm/set (or providers.json restoration).",
+  "rm_probe_returncode": 0,
+  "probe_present_after_magpie_group_rm": false,
+  "groups_exact_match_pre_r2_after_rm": true,
+  "after_rm_models_count": 42
+}

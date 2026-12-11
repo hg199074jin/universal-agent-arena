@@ -61,6 +61,13 @@ def build_parser() -> argparse.ArgumentParser:
     freeze.add_argument("--scorecard", required=True)
     freeze.add_argument("--root", default=".")
 
+    cascade = subparsers.add_parser("cascade", help="Run Adaptive Model Cascade controller")
+    cascade_sub = cascade.add_subparsers(dest="cascade_cmd", required=True)
+    c_run = cascade_sub.add_parser("run", help="Execute or resume a cascade task spec")
+    c_run.add_argument("--spec", required=True)
+    c_run.add_argument("--resume", action="store_true")
+    c_run.add_argument("--key-env", default="MAGPIE_CASCADE_KEY")
+
     internal = subparsers.add_parser("_run", help=argparse.SUPPRESS)
     internal.add_argument("run_id")
     internal.add_argument("--root", default=".")
@@ -134,6 +141,13 @@ def main(argv=None) -> int:
         freeze_verdict(run, Path(args.verdict).read_text(), scorecard)
         print(json.dumps({"run_id": args.run_id, "frozen": True}))
         return 0
+    if args.command == "cascade":
+        if args.cascade_cmd == "run":
+            from arena.cascade.cli import run_cascade_from_spec
+            out = run_cascade_from_spec(Path(args.spec), resume=args.resume, gateway_key_env=args.key_env)
+            print(json.dumps(out, ensure_ascii=False, indent=2))
+            return 0 if out["status"] == "PASS" else 1
+        return 2
     return 2
 
 

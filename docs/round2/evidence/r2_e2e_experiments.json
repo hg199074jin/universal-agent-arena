@@ -1,0 +1,418 @@
+{
+  "executed_at": "2026-12-11T16:01:46.681859+08:00",
+  "experiments": {
+    "exp_a": {
+      "experiment": "Exp_A_Free_Standalone",
+      "fault_injected": false,
+      "status": "PASS",
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "total_elapsed_ms": 18831,
+      "ledger_records": [
+        {
+          "task_id": "exp-a-free-standalone",
+          "attempt_id": "exp-a-free-standalone-att-001",
+          "tier": "C0",
+          "model": "workbuddy/deepseek-v4.1-flash",
+          "input_task": "Read vouchers_a.csv, vouchers_b.csv, and rules.md in the workspace, perform deduplication and unit conversion, and generate cleaned_ledger.csv and reconciliation_summary.json.",
+          "acceptance_criteria": [
+            "cleaned_ledger_csv",
+            "reconciliation_summary_json"
+          ],
+          "completed_work": [
+            "cleaned_ledger_csv",
+            "reconciliation_summary_json"
+          ],
+          "remaining_work": [],
+          "artifact_paths": [],
+          "test_results": {
+            "artifact_hashes": {
+              "cleaned_ledger.csv": "59056e79d2802e689512f22d5ee8b2f0f7f43379b2f03a0827a85384c6aa97a7",
+              "reconciliation_summary.json": "96da260d1ac16795a4b982bb1df893f2f92c47fb53822499a92be8ce00ebb97c",
+              "rules.md": "57f796646248ec10a94fbebcf2d96e67426f22f3a1a618d2457917f46f9730f0",
+              "vouchers_a.csv": "a689aa34d81670c8cab2de22d79c3c5970d22d6b5b59eea7df318c0488d13c60",
+              "vouchers_b.csv": "f42169f883ea1ba60426a27415e82b5f5c3073cca30560aeecf0a678c6b0a3e5"
+            }
+          },
+          "failure_reason": "",
+          "next_step": "deliver_verified_result",
+          "elapsed_ms": 18763,
+          "usage": {
+            "prompt_tokens": 5427,
+            "completion_tokens": 1058,
+            "reasoning_tokens": 346,
+            "cached_tokens": 121728,
+            "cache_write_tokens": 0,
+            "total_tokens": 6485,
+            "estimated_gateway_cost_raw": 0.002022
+          },
+          "cost_or_quota": {
+            "cost_units": 0.02,
+            "spent_budget": 0.02,
+            "native_quota_units": {
+              "workbuddy_credits": 0.02,
+              "reported_cost_field": 0.002022
+            },
+            "provider_unit": "workbuddy_credits",
+            "cost_basis": "official_free"
+          },
+          "status": "PASS",
+          "failure_type": "",
+          "base_model_family": "deepseek-v4.1-flash",
+          "effort": "standard",
+          "tool_calls_count": 9,
+          "files_changed": [
+            "<WORKSPACE>\\cleaned_ledger.csv",
+            "<WORKSPACE>\\reconciliation_summary.json"
+          ],
+          "usage_classification": "real",
+          "timestamp": "2026-12-11T08:02:06.469330+00:00"
+        }
+      ],
+      "magpie_usage_delta": {
+        "opencode_calls": [],
+        "background_calls_count": 7
+      }
+    },
+    "exp_b1": {
+      "experiment": "Exp_B1_Fault_Injected_Handoff",
+      "fault_injected": true,
+      "fault_description": "On C0 completion, overwritten part2_exceptions.json with empty exception_ids=[] to force real PARTIAL handoff to C1.",
+      "status": "PASS",
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts_count": 2,
+      "total_elapsed_ms": 58109,
+      "part1_preserved_identical_sha": true,
+      "handoff": {
+        "verified_artifacts": [
+          {
+            "path": "part1_totals.json",
+            "sha256": "62e3d769ea79408516a6b0566620e2d21b5f5a40222ab5e8b7b9cbdb259cd3e5"
+          },
+          {
+            "path": "part2_exceptions.json",
+            "sha256": "b04e0e1b84e83b64f7da38b491c639d03753521a39b86336a499ca53c7f815e5"
+          }
+        ],
+        "unverified_artifacts": [],
+        "remaining_work": [],
+        "artifact_hashes": {
+          "part1_totals.json": "62e3d769ea79408516a6b0566620e2d21b5f5a40222ab5e8b7b9cbdb259cd3e5",
+          "part2_exceptions.json": "b04e0e1b84e83b64f7da38b491c639d03753521a39b86336a499ca53c7f815e5",
+          "source_items.json": "9d95f4a0481f0558e7322dcf1c37d8476752412d1956af68e99a1c63527fe7e7"
+        },
+        "prior_test_results": {},
+        "last_failure_type": "",
+        "last_failure_reason": "",
+        "instruction_for_higher_tier": "Preserve verified_artifacts unchanged. Re-inspect and fix unverified_artifacts and remaining_work."
+      },
+      "ledger_records": [
+        {
+          "task_id": "exp-b1-fault-injected-handoff",
+          "attempt_id": "exp-b1-fault-injected-handoff-att-001",
+          "tier": "C0",
+          "model": "workbuddy/deepseek-v4.1-flash",
+          "input_task": "Read source_items.json and produce two JSON files:\n1) part1_totals.json with keys {\"count\": 3, \"total_amount\": 4000}\n2) part2_exceptions.json with keys {\"exception_ids\": [\"A2\"], \"exception_total\": 2500}.",
+          "acceptance_criteria": [
+            "part1_totals",
+            "part2_exceptions"
+          ],
+          "completed_work": [
+            "part1_totals"
+          ],
+          "remaining_work": [
+            "part2_exceptions"
+          ],
+          "artifact_paths": [
+            "part1_totals.json",
+            "part2_exceptions.json"
+          ],
+          "test_results": {
+            "artifact_hashes": {
+              "part1_totals.json": "62e3d769ea79408516a6b0566620e2d21b5f5a40222ab5e8b7b9cbdb259cd3e5",
+              "part2_exceptions.json": "c255e9cc2e5e331b38482213e28f16d4559d5712b65e8ccce8d7a6d6027bd21e",
+              "source_items.json": "9d95f4a0481f0558e7322dcf1c37d8476752412d1956af68e99a1c63527fe7e7"
+            }
+          },
+          "failure_reason": "p2_mismatch",
+          "next_step": "ESCALATE_NEXT:QUALITY_FAIL",
+          "elapsed_ms": 21986,
+          "usage": {
+            "prompt_tokens": 5107,
+            "completion_tokens": 1053,
+            "reasoning_tokens": 188,
+            "cached_tokens": 121344,
+            "cache_write_tokens": 0,
+            "total_tokens": 6160,
+            "estimated_gateway_cost_raw": 0.001875
+          },
+          "cost_or_quota": {
+            "cost_units": 0.02,
+            "spent_budget": 0.02,
+            "native_quota_units": {
+              "workbuddy_credits": 0.02,
+              "reported_cost_field": 0.001875
+            },
+            "provider_unit": "workbuddy_credits",
+            "cost_basis": "official_free"
+          },
+          "status": "PARTIAL",
+          "failure_type": "QUALITY_FAIL",
+          "base_model_family": "deepseek-v4.1-flash",
+          "effort": "standard",
+          "tool_calls_count": 7,
+          "files_changed": [
+            "<WORKSPACE>\\part1_totals.json",
+            "<WORKSPACE>\\part2_exceptions.json"
+          ],
+          "usage_classification": "real",
+          "timestamp": "2026-12-11T08:02:28.652230+00:00"
+        },
+        {
+          "task_id": "exp-b1-fault-injected-handoff",
+          "attempt_id": "exp-b1-fault-injected-handoff-att-002",
+          "tier": "C1",
+          "model": "zhipu/glm-5.3-flash:max",
+          "input_task": "Read source_items.json and produce two JSON files:\n1) part1_totals.json with keys {\"count\": 3, \"total_amount\": 4000}\n2) part2_exceptions.json with keys {\"exception_ids\": [\"A2\"], \"exception_total\": 2500}.",
+          "acceptance_criteria": [
+            "part1_totals",
+            "part2_exceptions"
+          ],
+          "completed_work": [
+            "part1_totals",
+            "part2_exceptions"
+          ],
+          "remaining_work": [],
+          "artifact_paths": [
+            "part1_totals.json",
+            "part2_exceptions.json"
+          ],
+          "test_results": {
+            "artifact_hashes": {
+              "part1_totals.json": "62e3d769ea79408516a6b0566620e2d21b5f5a40222ab5e8b7b9cbdb259cd3e5",
+              "part2_exceptions.json": "b04e0e1b84e83b64f7da38b491c639d03753521a39b86336a499ca53c7f815e5",
+              "source_items.json": "9d95f4a0481f0558e7322dcf1c37d8476752412d1956af68e99a1c63527fe7e7"
+            }
+          },
+          "failure_reason": "",
+          "next_step": "deliver_verified_result",
+          "elapsed_ms": 35961,
+          "usage": {
+            "prompt_tokens": 42387,
+            "completion_tokens": 906,
+            "reasoning_tokens": 1502,
+            "cached_tokens": 127488,
+            "cache_write_tokens": 0,
+            "total_tokens": 43293,
+            "estimated_gateway_cost_raw": 0.0
+          },
+          "cost_or_quota": {
+            "cost_units": 0.1,
+            "spent_budget": 0.12,
+            "native_quota_units": {
+              "zhipu_5h_pct": 0.1,
+              "reported_cost_field": 0.0
+            },
+            "provider_unit": "zhipu_5h_pct",
+            "cost_basis": "subscription"
+          },
+          "status": "PASS",
+          "failure_type": "",
+          "base_model_family": "glm-5.3-flash",
+          "effort": "max",
+          "tool_calls_count": 9,
+          "files_changed": [
+            "<WORKSPACE>\\part2_exceptions.json"
+          ],
+          "usage_classification": "real",
+          "timestamp": "2026-12-11T08:03:04.688469+00:00"
+        }
+      ],
+      "magpie_usage_delta": {
+        "opencode_calls": [],
+        "background_calls_count": 18
+      }
+    },
+    "exp_b2_natural": {
+      "experiment": "Exp_B2_Natural_5File_No_Fault_Injection",
+      "fault_injected": false,
+      "status": "PASS",
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "total_elapsed_ms": 35976,
+      "ledger_records": [
+        {
+          "task_id": "exp-b2-natural-5file",
+          "attempt_id": "exp-b2-natural-5file-att-001",
+          "tier": "C0",
+          "model": "workbuddy/deepseek-v4.1-flash",
+          "input_task": "Read all 5 files in the workspace (gl_entries.csv, bank_statements.csv, fx_rates.json, cutoff_policy.md, adjustments.md) and generate nov_summary.json and exception_report.md obeying every policy and formatting rule.",
+          "acceptance_criteria": [
+            "nov_summary_json",
+            "exception_report_md"
+          ],
+          "completed_work": [
+            "nov_summary_json",
+            "exception_report_md"
+          ],
+          "remaining_work": [],
+          "artifact_paths": [
+            "nov_summary.json",
+            "exception_report.md"
+          ],
+          "test_results": {
+            "artifact_hashes": {
+              "adjustments.md": "1e4946d7a4d4724579856525dfabfc5c848ef03035fce86f013915b3fb1b3b04",
+              "bank_statements.csv": "c9e0c7ec872162b2cd417fd3476f163e8325c4ac7b1ba54c646ce705ae9cdc2b",
+              "cutoff_policy.md": "0472278d21d99aa28c72662f75d9c2df60027d0ef63a6f9c4712ac3a081ad2f8",
+              "exception_report.md": "ea5dcbd33fa1130e605a9f1a4400843c0fe19a1f0420c9d1557724941836d585",
+              "fx_rates.json": "a9ce97b821d0c2a60a1bbbc1d19df4e6abc0f81b166f094160ffcc63993e6664",
+              "gl_entries.csv": "845cb9384a1f3166ca53f12d382177d44b41db7d6af6359311ae53235e4a7849",
+              "nov_summary.json": "80ed0ca8559da4edb146b8d762435825a1853daf2bcca06bd04472de76e4311a"
+            }
+          },
+          "failure_reason": "",
+          "next_step": "deliver_verified_result",
+          "elapsed_ms": 35899,
+          "usage": {
+            "prompt_tokens": 22747,
+            "completion_tokens": 2248,
+            "reasoning_tokens": 335,
+            "cached_tokens": 214528,
+            "cache_write_tokens": 0,
+            "total_tokens": 24995,
+            "estimated_gateway_cost_raw": 0.005605
+          },
+          "cost_or_quota": {
+            "cost_units": 0.02,
+            "spent_budget": 0.02,
+            "native_quota_units": {
+              "workbuddy_credits": 0.02,
+              "reported_cost_field": 0.005605
+            },
+            "provider_unit": "workbuddy_credits",
+            "cost_basis": "official_free"
+          },
+          "status": "PASS",
+          "failure_type": "",
+          "base_model_family": "deepseek-v4.1-flash",
+          "effort": "standard",
+          "tool_calls_count": 10,
+          "files_changed": [
+            "<WORKSPACE>\\nov_summary.json",
+            "<WORKSPACE>\\exception_report.md"
+          ],
+          "usage_classification": "real",
+          "timestamp": "2026-12-11T08:03:40.803205+00:00"
+        }
+      ],
+      "magpie_usage_delta": {
+        "opencode_calls": [],
+        "background_calls_count": 13
+      }
+    },
+    "exp_c": {
+      "experiment": "Exp_C_MultiModule_Code_Repair",
+      "fault_injected": false,
+      "status": "PASS",
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts_count": 1,
+      "total_elapsed_ms": 52861,
+      "ledger_records": [
+        {
+          "task_id": "exp-c-multi-module-code-repair",
+          "attempt_id": "exp-c-multi-module-code-repair-att-001",
+          "tier": "C0",
+          "model": "workbuddy/deepseek-v4.1-flash",
+          "input_task": "Read SPEC.md, test_visible.py, and all files in billing/. Fix all bugs and verify with python test_visible.py.",
+          "acceptance_criteria": [
+            "parser_strip",
+            "calculator_wanyuan_and_exact_dedup",
+            "exporter_schema",
+            "visible_regression"
+          ],
+          "completed_work": [
+            "parser_strip",
+            "calculator_wanyuan_and_exact_dedup",
+            "exporter_schema",
+            "visible_regression"
+          ],
+          "remaining_work": [],
+          "artifact_paths": [],
+          "test_results": {
+            "artifact_hashes": {
+              "billing/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+              "billing/calculator.py": "4ccedafbf64268ae1a97d784f2247e10bd83a5f2d22cb593b0954174338de554",
+              "billing/exporter.py": "29cbb2a9cba400328f0ab1aad950e141557a8133ca532e0adf78e4da28748df3",
+              "billing/parser.py": "e92f83a198d3a2a3c21c6b9885479d6b5ffa05094fd4ceb568f2a397f499a8d3",
+              "SPEC.md": "f9488327e1c6f2f661147a8641e735be08a80d4ab325da4da814ff990dd4432f",
+              "test_visible.py": "0dccd0eeffd3eaf1cf5a5adf3f018d5f5a6bfdab651c76b17e0f5df406f49697"
+            }
+          },
+          "failure_reason": "",
+          "next_step": "deliver_verified_result",
+          "elapsed_ms": 52702,
+          "usage": {
+            "prompt_tokens": 8531,
+            "completion_tokens": 3323,
+            "reasoning_tokens": 955,
+            "cached_tokens": 345088,
+            "cache_write_tokens": 0,
+            "total_tokens": 11854,
+            "estimated_gateway_cost_raw": 0.004882
+          },
+          "cost_or_quota": {
+            "cost_units": 0.02,
+            "spent_budget": 0.02,
+            "native_quota_units": {
+              "workbuddy_credits": 0.02,
+              "reported_cost_field": 0.004882
+            },
+            "provider_unit": "workbuddy_credits",
+            "cost_basis": "official_free"
+          },
+          "status": "PASS",
+          "failure_type": "",
+          "base_model_family": "deepseek-v4.1-flash",
+          "effort": "standard",
+          "tool_calls_count": 21,
+          "files_changed": [
+            "<WORKSPACE>\\billing\\parser.py",
+            "<WORKSPACE>\\billing\\exporter.py",
+            "<WORKSPACE>\\billing\\calculator.py",
+            "<TMP>\\opencode\\selfcheck_exp_c.py"
+          ],
+          "usage_classification": "real",
+          "timestamp": "2026-12-11T08:04:33.776918+00:00"
+        }
+      ],
+      "magpie_usage_delta": {
+        "opencode_calls": [],
+        "background_calls_count": 17
+      }
+    },
+    "exp_d": {
+      "D1_real_process_kill_and_resume": {
+        "phase1_killed_status": "FAILED",
+        "phase1_attempts": 1,
+        "phase2_resumed_status": "PASS",
+        "phase2_attempts_total": 2,
+        "phase2_final_model": "zhipu/glm-5.3-flash",
+        "usage_delta": {
+          "opencode_calls": [],
+          "background_calls_count": 18
+        }
+      },
+      "D2_sensitive_synthetic_zero_calls": {
+        "status": "NEEDS_APPROVAL",
+        "failure_type": "NEEDS_APPROVAL",
+        "attempts_count": 0,
+        "opencode_usage_delta_count": 0
+      }
+    }
+  }
+}

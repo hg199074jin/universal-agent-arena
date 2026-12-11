@@ -1,0 +1,371 @@
+{
+  "baseline_cycles": false,
+  "post_change_cycles": false,
+  "untouched_groups": [
+    "c2-advanced",
+    "c3-strategic",
+    "classifier-fallback",
+    "deepseek-pool",
+    "experimental",
+    "expert",
+    "reviewer"
+  ],
+  "modified_or_added_groups": {
+    "c0-worker": {
+      "before": {
+        "name": "C0-Worker",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "tokenrhythm/xing4.1-preview",
+          "group/deepseek-pool"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "tokenrhythm/xing4.1-preview",
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      },
+      "after": {
+        "name": "C0-Worker",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "tokenrhythm/xing4.1-preview",
+          "workbuddy/deepseek-v4.1-flash",
+          "zhipu/glm-5.3-flash",
+          "qwenwork/deepseek-flash"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "tokenrhythm/xing4.1-preview",
+          "workbuddy/deepseek-v4.1-flash",
+          "zhipu/glm-5.3-flash",
+          "qwenwork/deepseek-flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      }
+    },
+    "c1-executor": {
+      "before": {
+        "name": "C1-Executor",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "opencode-go/subq-savant-1.4-free",
+          "tokenrhythm/xing4.1-preview:max",
+          "zhipu/glm-5.3-flash:max",
+          "group/deepseek-pool",
+          "stepfun/step-5"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "opencode-go/subq-savant-1.4-free",
+          "tokenrhythm/xing4.1-preview:max",
+          "zhipu/glm-5.3-flash:max",
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "stepfun/step-5"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": [
+          "stepfun/step-5"
+        ]
+      },
+      "after": {
+        "name": "C1-Executor",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "zhipu/glm-5.3-flash:max",
+          "workbuddy/deepseek-v4.1-flash:max",
+          "qwenwork/deepseek-flash:max"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "zhipu/glm-5.3-flash:max",
+          "workbuddy/deepseek-v4.1-flash:max",
+          "qwenwork/deepseek-flash:max"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      }
+    },
+    "cascade-c0": {
+      "before": null,
+      "after": {
+        "name": "cascade-c0",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "tokenrhythm/xing4.1-preview",
+          "workbuddy/deepseek-v4.1-flash",
+          "zhipu/glm-5.3-flash",
+          "qwenwork/deepseek-flash"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "tokenrhythm/xing4.1-preview",
+          "workbuddy/deepseek-v4.1-flash",
+          "zhipu/glm-5.3-flash",
+          "qwenwork/deepseek-flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      }
+    },
+    "cascade-c1": {
+      "before": null,
+      "after": {
+        "name": "cascade-c1",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "zhipu/glm-5.3-flash:max",
+          "workbuddy/deepseek-v4.1-flash:max",
+          "qwenwork/deepseek-flash:max"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "zhipu/glm-5.3-flash:max",
+          "workbuddy/deepseek-v4.1-flash:max",
+          "qwenwork/deepseek-flash:max"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      }
+    },
+    "cascade-canary-inner": {
+      "before": null,
+      "after": {
+        "name": "cascade-canary-inner",
+        "routing": "order",
+        "affinity": null,
+        "direct_members": [
+          "workbuddy/hy4flash"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "workbuddy/hy4flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      }
+    },
+    "cascade-experimental": {
+      "before": null,
+      "after": {
+        "name": "cascade-experimental",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "opencode-go/subq-savant-1.4-free"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "opencode-go/subq-savant-1.4-free"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      }
+    },
+    "free-first": {
+      "before": {
+        "name": "Free-First",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "group/c0-worker",
+          "group/c1-executor",
+          "group/c2-advanced",
+          "group/c3-strategic"
+        ],
+        "rule_uses": [
+          "group/c1-executor",
+          "group/c0-worker",
+          "group/c1-executor",
+          "group/c2-advanced",
+          "group/c3-strategic"
+        ],
+        "classifier": "group/classifier-fallback",
+        "review": null,
+        "recursive_leaf_models": [
+          "tokenrhythm/xing4.1-preview",
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "opencode-go/subq-savant-1.4-free",
+          "tokenrhythm/xing4.1-preview:max",
+          "zhipu/glm-5.3-flash:max",
+          "stepfun/step-5",
+          "zhipu/glm-5.4:high",
+          "[classifier]qwenwork/deepseek-flash",
+          "[classifier]workbuddy/deepseek-v4.1-flash",
+          "[classifier]doubao/deepseek-v4-1-flash",
+          "[classifier]dumate/deepseek-v41-flash",
+          "[classifier]opencode-go/deepseek-v4.1-flash",
+          "[classifier]zhipu/glm-5.3-flash:low"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": [
+          "stepfun/step-5"
+        ]
+      },
+      "after": {
+        "name": "Free-First",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "group/c0-worker",
+          "group/c1-executor",
+          "group/c2-advanced"
+        ],
+        "rule_uses": [
+          "group/c1-executor",
+          "group/c0-worker",
+          "group/c1-executor",
+          "group/c2-advanced"
+        ],
+        "classifier": "group/classifier-fallback",
+        "review": null,
+        "recursive_leaf_models": [
+          "tokenrhythm/xing4.1-preview",
+          "workbuddy/deepseek-v4.1-flash",
+          "zhipu/glm-5.3-flash",
+          "qwenwork/deepseek-flash",
+          "zhipu/glm-5.3-flash:max",
+          "workbuddy/deepseek-v4.1-flash:max",
+          "qwenwork/deepseek-flash:max",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "[classifier]qwenwork/deepseek-flash",
+          "[classifier]workbuddy/deepseek-v4.1-flash",
+          "[classifier]doubao/deepseek-v4-1-flash",
+          "[classifier]dumate/deepseek-v41-flash",
+          "[classifier]opencode-go/deepseek-v4.1-flash",
+          "[classifier]zhipu/glm-5.3-flash:low"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      }
+    },
+    "tad-main": {
+      "before": {
+        "name": "tad-main",
+        "routing": null,
+        "affinity": null,
+        "direct_members": [
+          "group/c1-executor",
+          "dumate/deepseek-v41-flash",
+          "zhipu/glm-5.3-flash"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "opencode-go/subq-savant-1.4-free",
+          "tokenrhythm/xing4.1-preview:max",
+          "zhipu/glm-5.3-flash:max",
+          "qwenwork/deepseek-flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "doubao/deepseek-v4-1-flash",
+          "dumate/deepseek-v41-flash",
+          "opencode-go/deepseek-v4.1-flash",
+          "stepfun/step-5",
+          "zhipu/glm-5.3-flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": [
+          "stepfun/step-5"
+        ]
+      },
+      "after": {
+        "name": "tad-main",
+        "routing": null,
+        "affinity": null,
+        "direct_members": [
+          "group/c1-executor",
+          "dumate/deepseek-v41-flash",
+          "zhipu/glm-5.3-flash"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "zhipu/glm-5.3-flash:max",
+          "workbuddy/deepseek-v4.1-flash:max",
+          "qwenwork/deepseek-flash:max",
+          "dumate/deepseek-v41-flash",
+          "zhipu/glm-5.3-flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      }
+    },
+    "text-free": {
+      "before": null,
+      "after": {
+        "name": "text-free",
+        "routing": "order",
+        "affinity": "turn",
+        "direct_members": [
+          "workbuddy/hy4flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "zhipu/glm-5.3-flash"
+        ],
+        "rule_uses": [],
+        "classifier": null,
+        "review": null,
+        "recursive_leaf_models": [
+          "workbuddy/hy4flash",
+          "workbuddy/deepseek-v4.1-flash",
+          "zhipu/glm-5.3-flash"
+        ],
+        "cycles": [],
+        "warnings": [],
+        "protected_model_leaks": []
+      }
+    }
+  }
+}
