@@ -8,8 +8,57 @@ import sys
 from pathlib import Path
 from typing import Any, Callable
 
+from .executors import build_sanitized_subprocess_env
 from .models import CascadeStatus, CascadeTask, FailureType, VerificationResult, WorkerOutcome
 from .storage import sha256_file, snapshot_tree_hashes
+
+
+def validate_verification_result(
+    res: VerificationResult,
+    *,
+    returncode: int | None = None,
+    raw_passed: Any = None,
+) -> VerificationResult:
+    """Enforce strict boolean type and passed/status consistency to prevent False-PASS."""
+    if raw_passed is not None and type(raw_passed) is not bool:
+        return VerificationResult(
+            passed=False,
+            status=CascadeStatus.FAILED,
+            failure_type=FailureType.VERIFIER_ERROR,
+            remaining_work=list(res.remaining_work),
+            artifact_hashes=dict(res.artifact_hashes),
+            test_results=dict(res.test_results),
+            failure_reason=f"verifier_non_bool_passed:{type(raw_passed).__name__}",
+        )
+    if not res.passed and res.status == CascadeStatus.PASS:
+        return VerificationResult(
+            passed=False,
+            status=CascadeStatus.FAILED,
+            failure_type=FailureType.VERIFIER_ERROR,
+            remaining_work=list(res.remaining_work),
+            artifact_hashes=dict(res.artifact_hashes),
+            test_results=dict(res.test_results),
+            failure_reason="verifier_inconsistent_pass_status:passed=False,status=PASS",
+        )
+    if res.passed and (
+        (returncode is not None and returncode != 0)
+        or res.status != CascadeStatus.PASS
+        or res.failure_type != FailureType.NONE
+        or len(res.remaining_work) > 0
+    ):
+        return VerificationResult(
+            passed=False,
+            status=CascadeStatus.FAILED,
+            failure_type=FailureType.VERIFIER_ERROR,
+            remaining_work=list(res.remaining_work),
+            artifact_hashes=dict(res.artifact_hashes),
+            test_results=dict(res.test_results),
+            failure_reason=(
+                f"verifier_inconsistent_pass_fields:rc={returncode},status={res.status.value},"
+                f"ft={res.failure_type.value},rem={len(res.remaining_work)}"
+            ),
+        )
+    return res
 
 
 class WorkspaceVerifier:
@@ -62,7 +111,7 @@ class ExternalPythonVerifier(WorkspaceVerifier):
             res = self._fn(task, workspace_dir, outcome)
             if not res.artifact_hashes:
                 res.artifact_hashes = snapshot_tree_hashes(workspace_dir)
-            return res
+            return validate_verification_result(res, raw_passed=res.passed)
         except FileNotFoundError as exc:
             return VerificationResult(
                 passed=False,
@@ -110,8 +159,7 @@ class ExternalCommandVerifier(WorkspaceVerifier):
                 failure_reason=f"verifier_script_missing:{self.script_path}",
             )
         try:
-            env = os.environ.copy()
-            env["PYTHONUTF8"] = "1"
+            env = build_sanitized_subprocess_env({"PYTHONUTF8": "1"})
             proc = subprocess.run(
                 [sys.executable, "-I", str(self.script_path), str(workspace_dir.resolve())],
                 capture_output=True,
@@ -150,7 +198,17 @@ class ExternalCommandVerifier(WorkspaceVerifier):
                 failure_reason=f"verifier_invalid_output:rc={proc.returncode}",
             )
 
-        passed = bool(payload.get("passed")) and proc.returncode == 0
+        raw_passed = payload.get("passed")
+        if type(raw_passed) is not bool:
+            return VerificationResult(
+                passed=False,
+                status=CascadeStatus.FAILED,
+                failure_type=FailureType.VERIFIER_ERROR,
+                remaining_work=list(task.acceptance_criteria),
+                test_results={"returncode": proc.returncode, "raw_passed_type": type(raw_passed).__name__},
+                failure_reason=f"verifier_non_bool_passed:{type(raw_passed).__name__}",
+            )
+        passed = raw_passed and proc.returncode == 0
         ft_raw = str(payload.get("failure_type") or (FailureType.NONE.value if passed else FailureType.QUALITY_FAIL.value))
         try:
             ft = FailureType(ft_raw)
@@ -163,9 +221,16 @@ class ExternalCommandVerifier(WorkspaceVerifier):
         try:
             st = CascadeStatus(status_raw)
         except ValueError:
-            st = CascadeStatus.PASS if passed else CascadeStatus.ESCALATE
+            return VerificationResult(
+                passed=False,
+                status=CascadeStatus.FAILED,
+                failure_type=FailureType.VERIFIER_ERROR,
+                remaining_work=list(task.acceptance_criteria),
+                test_results={"returncode": proc.returncode, "invalid_status": status_raw},
+                failure_reason=f"verifier_invalid_status:{status_raw}",
+            )
 
-        return VerificationResult(
+        res = VerificationResult(
             passed=passed,
             status=st,
             failure_type=ft,
@@ -177,3 +242,4 @@ class ExternalCommandVerifier(WorkspaceVerifier):
             test_results=dict(payload.get("test_results") or {}),
             failure_reason=str(payload.get("failure_reason") or ""),
         )
+        return validate_verification_result(res, returncode=proc.returncode, raw_passed=raw_passed)

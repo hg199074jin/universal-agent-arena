@@ -53,15 +53,28 @@ class CascadeStore:
         self.lock_path = self.state_dir / ".cascade.lock"
         self.lock_timeout_s = lock_timeout_s
 
+    @staticmethod
+    def _is_pid_alive(pid: int) -> bool:
+        if pid <= 0 or os.name == "nt":
+            return True
+        try:
+            os.kill(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True
+
     @contextmanager
     def locked(self) -> Iterator[None]:
         deadline = time.monotonic() + self.lock_timeout_s
         acquired = False
+        token = f"{os.getpid()}:{time.monotonic_ns()}"
         while time.monotonic() < deadline:
             try:
                 fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
                 try:
-                    os.write(fd, f"{os.getpid()}".encode("ascii"))
+                    os.write(fd, token.encode("ascii"))
                 finally:
                     os.close(fd)
                 acquired = True
@@ -69,11 +82,22 @@ class CascadeStore:
             except (FileExistsError, PermissionError):
                 # On Windows NTFS, unlink() can leave a file briefly in delete-pending state,
                 # causing O_CREAT|O_EXCL to raise PermissionError(13) instead of FileExistsError.
-                # Stale lock cleanup if older than 60s
+                # Recover stale lock when older than 60s or POSIX owner PID is confirmed dead.
                 try:
-                    if self.lock_path.exists() and (time.time() - self.lock_path.stat().st_mtime) > 60.0:
-                        self.lock_path.unlink(missing_ok=True)
-                        continue
+                    if self.lock_path.exists():
+                        age_stale = (time.time() - self.lock_path.stat().st_mtime) > 60.0
+                        pid_dead = False
+                        if os.name != "nt":
+                            try:
+                                raw = self.lock_path.read_text(encoding="ascii", errors="ignore").strip()
+                                owner_pid = int(raw.split(":", 1)[0]) if raw else 0
+                                if owner_pid > 0 and not self._is_pid_alive(owner_pid):
+                                    pid_dead = True
+                            except (ValueError, OSError):
+                                pass
+                        if age_stale or pid_dead:
+                            self.lock_path.unlink(missing_ok=True)
+                            continue
                 except OSError:
                     pass
                 time.sleep(0.01)
@@ -83,7 +107,10 @@ class CascadeStore:
             yield
         finally:
             try:
-                self.lock_path.unlink(missing_ok=True)
+                if self.lock_path.exists():
+                    current = self.lock_path.read_text(encoding="ascii", errors="ignore").strip()
+                    if current == token:
+                        self.lock_path.unlink(missing_ok=True)
             except OSError:
                 pass
 
@@ -137,10 +164,13 @@ class CascadeStore:
 def reconcile_state_and_ledger(
     state_dir: Path | str,
     workspace_dir: Path | str | None = None,
+    expected_task_spec_hash: str | None = None,
+    allowed_tiers: tuple[str, ...] = ("C0", "C1", "C2", "C3"),
+    tiers: dict[str, list[Any]] | None = None,
 ) -> tuple[dict[str, Any] | None, list[str]]:
     """Reconcile state.json against append-only ledger.jsonl after crash or partial write.
 
-    Also verifies integrity of any previously verified artifacts if workspace_dir is supplied.
+    Also verifies integrity of task spec hash and previously verified artifacts on resume.
     Returns (reconciled_state_or_None, diagnostic_notes).
     """
     store = CascadeStore(state_dir)
@@ -162,6 +192,12 @@ def reconcile_state_and_ledger(
         if not ledger and state is None:
             return None, notes
 
+        # Check task specification hash tampering before trusting resumed state
+        if expected_task_spec_hash and state and state.get("task_spec_hash") and state.get("task_spec_hash") != expected_task_spec_hash:
+            state["tamper_detected"] = "task_spec_mismatch_on_resume"
+            notes.append(state["tamper_detected"])
+            return state, notes
+
         # If ledger has more attempts than state.json or state.json is missing/corrupt, rebuild from ledger!
         state_attempts = int((state or {}).get("attempt_seq") or 0)
         if state is None or state_corrupt or len(ledger) > state_attempts:
@@ -171,13 +207,39 @@ def reconcile_state_and_ledger(
             if not ledger:
                 return None, notes
             last = ledger[-1]
-            rebuilt_spent = sum(float((r.get("cost_or_quota") or {}).get("cost_units") or 0.0) for r in ledger)
+            spent_by_unit: dict[str, float] = {}
+            spent_tokens_total = 0
+            failed_families: set[str] = set()
+            failed_models: set[str] = set()
             artifact_hashes: dict[str, str] = dict((state or {}).get("verified_hashes") or {})
-            # Preserve hashes recorded in last test_results if present
-            if isinstance(last.get("test_results"), dict):
-                ah = last["test_results"].get("artifact_hashes")
-                if isinstance(ah, dict):
-                    artifact_hashes.update(ah)
+            last_tier_seen = ""
+            last_verified_count = 0
+            no_progress_cross_tier_streak = 0
+            for r in ledger:
+                cq = r.get("cost_or_quota") or {}
+                unit = str(cq.get("provider_unit") or "unknown")
+                spent_by_unit[unit] = round(spent_by_unit.get(unit, 0.0) + float(cq.get("cost_units") or 0.0), 6)
+                usage = r.get("usage") or {}
+                spent_tokens_total += int(usage.get("total_tokens") or 0)
+                if r.get("failure_type") == FailureType.QUALITY_FAIL.value:
+                    if r.get("base_model_family"):
+                        failed_families.add(str(r["base_model_family"]))
+                    if r.get("model"):
+                        failed_models.add(str(r["model"]))
+                tr = r.get("test_results")
+                if isinstance(tr, dict) and isinstance(tr.get("artifact_hashes"), dict):
+                    artifact_hashes.update(tr["artifact_hashes"])
+                rtier = str(r.get("tier") or "")
+                v_cnt = len(r.get("completed_work") or [])
+                if last_tier_seen and rtier != last_tier_seen:
+                    if v_cnt <= last_verified_count and r.get("status") != CascadeStatus.PASS.value:
+                        no_progress_cross_tier_streak += 1
+                    else:
+                        no_progress_cross_tier_streak = 0
+                last_tier_seen = rtier
+                last_verified_count = max(last_verified_count, v_cnt)
+
+            rebuilt_spent = sum(spent_by_unit.values()) if len(spent_by_unit) <= 1 else 0.0
             rebuilt_handoff = HandoffPacket(
                 verified_artifacts=list((state or {}).get("handoff", {}).get("verified_artifacts") or []),
                 unverified_artifacts=list((state or {}).get("handoff", {}).get("unverified_artifacts") or []),
@@ -187,21 +249,46 @@ def reconcile_state_and_ledger(
                 last_failure_type=str(last.get("failure_type") or ""),
                 last_failure_reason=str(last.get("failure_reason") or ""),
             ).to_dict()
-            # Infer next tier index from last attempt
-            tiers_order = ["C0", "C1", "C2", "C3"]
-            last_tier = str(last.get("tier") or "C0")
+
+            tiers_order = [t for t in allowed_tiers if (not tiers or t in tiers)] or ["C0", "C1", "C2", "C3"]
+            last_tier = str(last.get("tier") or tiers_order[0])
             tier_idx = tiers_order.index(last_tier) if last_tier in tiers_order else 0
-            if last.get("status") in (CascadeStatus.ESCALATE.value, CascadeStatus.PARTIAL.value):
+            cand_idx = 0
+            if tiers and last_tier in tiers:
+                model_ids = [getattr(c, "model_id", "") for c in tiers[last_tier]]
+                if last.get("model") in model_ids:
+                    cand_idx = model_ids.index(last.get("model"))
+            next_step = str(last.get("next_step") or "")
+            if next_step.startswith("SAME_TIER_NEXT"):
+                cand_idx += 1
+            elif next_step.startswith("ESCALATE_NEXT") or (
+                not next_step and last.get("status") in (CascadeStatus.ESCALATE.value, CascadeStatus.PARTIAL.value)
+            ):
                 tier_idx = min(len(tiers_order) - 1, tier_idx + 1)
+                cand_idx = 0
+            elif last.get("status") in (CascadeStatus.ESCALATE.value, CascadeStatus.PARTIAL.value):
+                tier_idx = min(len(tiers_order) - 1, tier_idx + 1)
+                cand_idx = 0
+
             state = {
                 "task_id": last.get("task_id"),
+                "task_spec_hash": expected_task_spec_hash or (state or {}).get("task_spec_hash") or "",
                 "status": last.get("status"),
                 "failure_type": last.get("failure_type") or "",
                 "tier_idx": tier_idx,
+                "cand_idx": cand_idx,
                 "attempt_seq": len(ledger),
-                "spent_budget": rebuilt_spent,
+                "final_model": last.get("model") or "",
+                "spent_budget": round(rebuilt_spent, 6),
+                "spent_by_unit": spent_by_unit,
+                "spent_tokens_total": spent_tokens_total,
                 "handoff": rebuilt_handoff,
                 "verified_hashes": artifact_hashes,
+                "failed_families": sorted(failed_families),
+                "failed_models": sorted(failed_models),
+                "last_tier_seen": last_tier_seen,
+                "last_verified_count": last_verified_count,
+                "no_progress_cross_tier_streak": no_progress_cross_tier_streak,
                 "reconciled_from_ledger": True,
             }
             store._atomic_write_json(store.state_path, state)

@@ -472,6 +472,8 @@ def run_single_arm(task_spec: dict[str, Any], arm: str, key: str) -> dict[str, A
             acceptance_criteria=list(task_spec["criteria"]),
             workspace_dir=str(ws),
             state_dir=str(st),
+            data_classification="public_synthetic",
+            sensitive_audit=False,
             allowed_tiers=allowed,
             max_tier="C1",
             per_request_timeout_s=90.0,

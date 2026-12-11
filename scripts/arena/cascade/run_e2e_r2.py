@@ -246,6 +246,8 @@ def run_exp_a(key: str) -> dict[str, Any]:
             acceptance_criteria=["cleaned_ledger_csv", "reconciliation_summary_json"],
             workspace_dir=str(ws),
             state_dir=str(st),
+            data_classification="public_synthetic",
+            sensitive_audit=False,
             max_tier="C1",
             max_budget_units=1.0,
         )
@@ -361,6 +363,8 @@ def run_exp_b1_fault_injected(key: str) -> dict[str, Any]:
             acceptance_criteria=["part1_totals", "part2_exceptions"],
             workspace_dir=str(ws),
             state_dir=str(st),
+            data_classification="public_synthetic",
+            sensitive_audit=False,
             max_tier="C1",
             max_budget_units=1.0,
         )
@@ -498,6 +502,8 @@ def run_exp_b2_natural(key: str) -> dict[str, Any]:
             acceptance_criteria=["nov_summary_json", "exception_report_md"],
             workspace_dir=str(ws),
             state_dir=str(st),
+            data_classification="public_synthetic",
+            sensitive_audit=False,
             max_tier="C1",
             max_budget_units=1.0,
         )
@@ -644,6 +650,8 @@ def run_exp_c_code_repair(key: str) -> dict[str, Any]:
             acceptance_criteria=["parser_strip", "calculator_wanyuan_and_exact_dedup", "exporter_schema", "visible_regression"],
             workspace_dir=str(ws),
             state_dir=str(st),
+            data_classification="public_synthetic",
+            sensitive_audit=False,
             max_tier="C1",
             max_budget_units=1.0,
         )
@@ -699,6 +707,8 @@ def run_exp_d_crash_and_security(key: str) -> dict[str, Any]:
             acceptance_criteria=["recovered"],
             workspace_dir=str(ws),
             state_dir=str(st),
+            data_classification="public_synthetic",
+            sensitive_audit=False,
             per_request_timeout_s=0.8,
             max_tier="C1",
             max_attempts=1,  # halt cleanly after killed attempt #1
@@ -712,6 +722,8 @@ def run_exp_d_crash_and_security(key: str) -> dict[str, Any]:
             acceptance_criteria=["recovered"],
             workspace_dir=str(ws),
             state_dir=str(st),
+            data_classification="public_synthetic",
+            sensitive_audit=False,
             per_request_timeout_s=90.0,
             max_tier="C1",
             max_attempts=6,

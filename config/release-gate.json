@@ -1,0 +1,10 @@
+{
+  "production_approved": false,
+  "independent_review_verdict": "PENDING",
+  "approved_commit": null,
+  "required_platforms": [
+    "windows",
+    "macos"
+  ],
+  "notes": "Production activation (--enable-production) is hard-blocked until Round 3 passes independent cross-platform review on a fixed commit."
+}

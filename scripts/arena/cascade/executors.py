@@ -14,6 +14,55 @@ from typing import Any, Callable
 
 from ..process import terminate_process_group
 from .models import CascadeTask, FailureType, HandoffPacket, ModelCandidate, WorkerOutcome
+from .policy import DEFAULT_PROVIDERS_PATH, check_expiry_and_protected
+
+
+SAFE_SUBPROCESS_ENV_KEYS = (
+    "PATH",
+    "HOME",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "TZ",
+    "SYSTEMROOT",
+    "COMSPEC",
+    "USERPROFILE",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PATHEXT",
+    "WINDIR",
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+    "SSL_CERT_FILE",
+    "NODE_EXTRA_CA_CERTS",
+    "XDG_CONFIG_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_DATA_HOME",
+)
+
+
+def build_sanitized_subprocess_env(extra: dict[str, str] | None = None) -> dict[str, str]:
+    """Return a minimal allowlisted subprocess environment free of unrelated host secrets."""
+    env: dict[str, str] = {}
+    for k in SAFE_SUBPROCESS_ENV_KEYS:
+        val = os.environ.get(k)
+        if val is not None:
+            env[k] = val
+    if extra:
+        for k, v in extra.items():
+            env[str(k)] = str(v)
+    return env
 
 
 class BaseCascadeExecutor:
@@ -83,10 +132,12 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
         gateway_key: str,
         gateway_url: str = "http://127.0.0.1:3425/v1",
         opencode_bin: str | None = None,
+        providers_path: Path | None = DEFAULT_PROVIDERS_PATH,
     ) -> None:
         self.gateway_key = gateway_key
         self.gateway_url = gateway_url.rstrip("/")
         self.opencode_bin = resolve_opencode_bin(opencode_bin)
+        self.providers_path = providers_path
         self.worker_helper = Path(__file__).resolve().parents[1] / "opencode_worker.py"
 
     def _model_arg(self, candidate: ModelCandidate) -> str:
@@ -130,6 +181,21 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
         handoff: HandoffPacket | None,
         attempt_seq: int,
     ) -> WorkerOutcome:
+        guard_ok, guard_ft, guard_reason = check_expiry_and_protected(
+            candidate,
+            providers_path=self.providers_path,
+            approval_verified=bool(task.approval_token),
+        )
+        if not guard_ok:
+            return WorkerOutcome(
+                http_status=403,
+                raw_text=guard_reason,
+                error_code=guard_reason,
+                failure_type=guard_ft,
+                cost_units=0.0,
+                cost_estimation_mode="conservative_floor",
+            )
+
         full_prompt = render_cascade_prompt(task, handoff)
         task_file = workspace_dir / ".cascade_task.md"
         task_file.write_text(full_prompt, encoding="utf-8")
@@ -142,10 +208,13 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
         model_spec = self._model_arg(candidate)
         cfg_path, existed, prev_text = self._write_local_opencode_config(workspace_dir, model_spec)
 
-        env = os.environ.copy()
-        env["MAGPIE_CASCADE_KEY"] = self.gateway_key
-        env["PYTHONUTF8"] = "1"
-        env["PWD"] = str(workspace_dir.resolve())
+        env = build_sanitized_subprocess_env(
+            {
+                "MAGPIE_CASCADE_KEY": self.gateway_key,
+                "PYTHONUTF8": "1",
+                "PWD": str(workspace_dir.resolve()),
+            }
+        )
 
         argv = [
             sys.executable,
@@ -283,6 +352,9 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
             "total_tokens": tokens_total["input"] + tokens_total["output"],
             "estimated_gateway_cost_raw": round(cost_sum, 6),
         }
+        real_usd_cost = cost_sum if (has_usage and candidate.provider_unit == "usd" and cost_sum > 0.0) else None
+        effective_cost_units = round(real_usd_cost, 6) if real_usd_cost is not None else candidate.cost_per_call_units
+        cost_mode = "real_usage" if (has_usage and (real_usd_cost is not None or usage_dict["total_tokens"] > 0)) else "conservative_floor"
         return WorkerOutcome(
             http_status=http_status,
             raw_text=raw_text or error_msg,
@@ -291,8 +363,13 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
             elapsed_ms=elapsed_ms,
             usage=usage_dict,
             usage_classification="real" if has_usage else "unknown",
-            native_quota_units={candidate.provider_unit: candidate.cost_per_call_units, "reported_cost_field": round(cost_sum, 6)},
-            cost_units=candidate.cost_per_call_units,
+            native_quota_units={
+                candidate.provider_unit: effective_cost_units,
+                "total_tokens": usage_dict["total_tokens"],
+                "reported_cost_field": round(cost_sum, 6),
+            },
+            cost_units=effective_cost_units,
+            cost_estimation_mode=cost_mode,
             error_code=err_code,
             failure_type=failure_type,
         )
@@ -306,9 +383,16 @@ class _RefuseRedirects(urllib.request.HTTPRedirectHandler):
 class HttpTextExecutor(BaseCascadeExecutor):
     """Lightweight OpenAI-compatible HTTP executor for tool-less text tasks (e.g. text-free)."""
 
-    def __init__(self, *, gateway_key: str, gateway_url: str = "http://127.0.0.1:3425/v1") -> None:
+    def __init__(
+        self,
+        *,
+        gateway_key: str,
+        gateway_url: str = "http://127.0.0.1:3425/v1",
+        providers_path: Path | None = DEFAULT_PROVIDERS_PATH,
+    ) -> None:
         self.gateway_key = gateway_key
         self.endpoint = gateway_url.rstrip("/") + "/chat/completions"
+        self.providers_path = providers_path
 
     def execute(
         self,
@@ -318,6 +402,20 @@ class HttpTextExecutor(BaseCascadeExecutor):
         handoff: HandoffPacket | None,
         attempt_seq: int,
     ) -> WorkerOutcome:
+        guard_ok, guard_ft, guard_reason = check_expiry_and_protected(
+            candidate,
+            providers_path=self.providers_path,
+            approval_verified=bool(task.approval_token),
+        )
+        if not guard_ok:
+            return WorkerOutcome(
+                http_status=403,
+                raw_text=guard_reason,
+                error_code=guard_reason,
+                failure_type=guard_ft,
+                cost_units=0.0,
+                cost_estimation_mode="conservative_floor",
+            )
         prompt = render_cascade_prompt(task, handoff)
         payload = {
             "model": candidate.model_id,
@@ -353,8 +451,12 @@ class HttpTextExecutor(BaseCascadeExecutor):
                 elapsed_ms=ms,
                 usage=usage,
                 usage_classification="real" if usage else "unknown",
-                native_quota_units={candidate.provider_unit: candidate.cost_per_call_units},
+                native_quota_units={
+                    candidate.provider_unit: candidate.cost_per_call_units,
+                    "total_tokens": int(usage.get("total_tokens") or 0),
+                },
                 cost_units=candidate.cost_per_call_units,
+                cost_estimation_mode="real_usage" if usage else "conservative_floor",
             )
         except urllib.error.HTTPError as e:
             ms = round((time.perf_counter() - t0) * 1000)

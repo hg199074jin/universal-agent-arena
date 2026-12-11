@@ -38,29 +38,60 @@ if (-not (Test-Path $CfgFile)) {
     Write-Host "[cascade-install] Preserved existing local config: $CfgFile"
 }
 
+function Ensure-SafeSkillJunction {
+    param(
+        [string]$LinkPath,
+        [string]$TargetPath
+    )
+    $ExpectedSuffix = "docs\round2\zcode-candidate-skill"
+    if (Test-Path $LinkPath) {
+        $item = Get-Item $LinkPath -Force
+        if ($item.LinkType -eq "Junction" -or $item.LinkType -eq "SymbolicLink") {
+            $curTarget = ($item.Target | Select-Object -First 1)
+            if ($curTarget -like "*$ExpectedSuffix" -or $curTarget -like "*adaptive-cascade-runner") {
+                return
+            }
+            throw "Refusing to overwrite unrelated link at $LinkPath -> $curTarget"
+        }
+        throw "Refusing to overwrite existing non-project directory/file at $LinkPath"
+    }
+    New-Item -ItemType Junction -Path $LinkPath -Target $TargetPath | Out-Null
+}
+
 $SkillSrc = Join-Path $RepoRoot "docs\round2\zcode-candidate-skill"
 $CandDir = Join-Path $env:USERPROFILE ".agents\skills-candidates"
 New-Item -ItemType Directory -Force -Path $CandDir | Out-Null
 $CandTarget = Join-Path $CandDir "adaptive-cascade-runner"
-if (-not (Test-Path $CandTarget)) {
-    New-Item -ItemType Junction -Path $CandTarget -Target $SkillSrc | Out-Null
-}
+Ensure-SafeSkillJunction -LinkPath $CandTarget -TargetPath $SkillSrc
 Write-Host "[cascade-install] Staged candidate skill: $CandTarget -> $SkillSrc"
 
 if ($EnableProduction) {
+    $GateFile = Join-Path $RepoRoot "config\release-gate.json"
+    if (-not (Test-Path $GateFile)) {
+        throw "Missing release gate file: $GateFile"
+    }
+    $Gate = Get-Content $GateFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    if (($Gate.production_approved -ne $true) -or ($Gate.independent_review_verdict -ne "GO")) {
+        throw "Production activation blocked by release gate (verdict=$($Gate.independent_review_verdict), production_approved=$($Gate.production_approved))."
+    }
+    $HeadSha = (git -C $RepoRoot rev-parse HEAD).Trim()
+    if ($Gate.approved_commit -ne $HeadSha) {
+        throw "Release gate approved_commit ($($Gate.approved_commit)) != HEAD ($HeadSha)."
+    }
+    $Dirty = (git -C $RepoRoot status --porcelain)
+    if ($Dirty) {
+        throw "Refusing production activation on a dirty git working tree."
+    }
+
     $AgentsSkillDir = Join-Path $env:USERPROFILE ".agents\skills"
     $ZCodeSkillDir = Join-Path $env:USERPROFILE ".zcode\skills"
     New-Item -ItemType Directory -Force -Path $AgentsSkillDir | Out-Null
     New-Item -ItemType Directory -Force -Path $ZCodeSkillDir | Out-Null
     $ProdTarget = Join-Path $AgentsSkillDir "adaptive-cascade-runner"
-    if (-not (Test-Path $ProdTarget)) {
-        New-Item -ItemType Junction -Path $ProdTarget -Target $SkillSrc | Out-Null
-    }
+    Ensure-SafeSkillJunction -LinkPath $ProdTarget -TargetPath $SkillSrc
     $ZCodeTarget = Join-Path $ZCodeSkillDir "adaptive-cascade-runner"
-    if (-not (Test-Path $ZCodeTarget)) {
-        New-Item -ItemType Junction -Path $ZCodeTarget -Target $ProdTarget | Out-Null
-    }
-    Write-Host "[cascade-install] Enabled production skill links (-EnableProduction)."
+    Ensure-SafeSkillJunction -LinkPath $ZCodeTarget -TargetPath $ProdTarget
+    Write-Host "[cascade-install] Enabled production skill links (verified release-gate.json)."
 } else {
     Write-Host "[cascade-install] Production skill NOT auto-enabled (isolated mode)."
 }
@@ -69,6 +100,7 @@ $env:PYTHONPATH = Join-Path $RepoRoot "scripts"
 $env:PYTHONUTF8 = "1"
 python -m unittest `
     (Join-Path $RepoRoot "tests\unit\test_cascade_controller.py") `
-    (Join-Path $RepoRoot "tests\unit\test_cascade_cross_platform.py")
+    (Join-Path $RepoRoot "tests\unit\test_cascade_cross_platform.py") `
+    (Join-Path $RepoRoot "tests\unit\test_cascade_r3_security.py")
 
 Write-Host "[cascade-install] Windows setup complete."

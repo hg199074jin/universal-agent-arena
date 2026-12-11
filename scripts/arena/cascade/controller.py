@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -37,6 +37,8 @@ class CascadeRunResult:
     handoff: dict[str, Any]
     reason: str = ""
     reconciled_notes: list[str] | None = None
+    spent_by_unit: dict[str, float] = field(default_factory=dict)
+    spent_tokens_total: int = 0
 
 
 class CascadeController:
@@ -68,11 +70,14 @@ class CascadeController:
         tier_names = [t for t in task.allowed_tiers if t in self.tiers]
 
         baseline_verifier_hashes = self.verifier.snapshot_immutable_hashes()
+        expected_spec_hash = task.spec_hash()
 
         tier_idx = 0
         cand_idx = 0
         attempt_seq = 0
         spent_budget = 0.0
+        spent_by_unit: dict[str, float] = {}
+        spent_tokens_total = 0
         handoff = HandoffPacket()
         verified_hashes: dict[str, str] = {}
         failed_families: set[str] = set()
@@ -84,7 +89,13 @@ class CascadeController:
         reconcile_notes: list[str] = []
 
         if resume:
-            rec_state, reconcile_notes = reconcile_state_and_ledger(task.state_dir, workspace_dir=ws)
+            rec_state, reconcile_notes = reconcile_state_and_ledger(
+                task.state_dir,
+                workspace_dir=ws,
+                expected_task_spec_hash=expected_spec_hash,
+                allowed_tiers=task.allowed_tiers,
+                tiers=self.tiers,
+            )
             if rec_state:
                 if rec_state.get("tamper_detected"):
                     return CascadeRunResult(
@@ -95,6 +106,8 @@ class CascadeController:
                         final_model="",
                         attempts_count=int(rec_state.get("attempt_seq") or 0),
                         spent_budget=float(rec_state.get("spent_budget") or 0.0),
+                        spent_by_unit=dict(rec_state.get("spent_by_unit") or {}),
+                        spent_tokens_total=int(rec_state.get("spent_tokens_total") or 0),
                         total_elapsed_ms=0,
                         ledger_records=store.read_ledger(),
                         handoff=rec_state.get("handoff") or handoff.to_dict(),
@@ -110,6 +123,8 @@ class CascadeController:
                         final_model=str(rec_state.get("final_model") or ""),
                         attempts_count=int(rec_state.get("attempt_seq") or 0),
                         spent_budget=float(rec_state.get("spent_budget") or 0.0),
+                        spent_by_unit=dict(rec_state.get("spent_by_unit") or {}),
+                        spent_tokens_total=int(rec_state.get("spent_tokens_total") or 0),
                         total_elapsed_ms=0,
                         ledger_records=store.read_ledger(),
                         handoff=rec_state.get("handoff") or handoff.to_dict(),
@@ -120,11 +135,15 @@ class CascadeController:
                 cand_idx = int(rec_state.get("cand_idx") or 0)
                 attempt_seq = int(rec_state.get("attempt_seq") or 0)
                 spent_budget = float(rec_state.get("spent_budget") or 0.0)
+                spent_by_unit = dict(rec_state.get("spent_by_unit") or {})
+                spent_tokens_total = int(rec_state.get("spent_tokens_total") or 0)
                 handoff = HandoffPacket.from_dict(rec_state.get("handoff"))
                 verified_hashes = dict(rec_state.get("verified_hashes") or handoff.artifact_hashes or {})
                 failed_families = set(rec_state.get("failed_families") or [])
                 failed_models = set(rec_state.get("failed_models") or [])
-                last_verified_count = len(handoff.verified_artifacts)
+                last_tier_seen = str(rec_state.get("last_tier_seen") or "")
+                last_verified_count = int(rec_state.get("last_verified_count") or len(handoff.verified_artifacts))
+                no_progress_cross_tier_streak = int(rec_state.get("no_progress_cross_tier_streak") or 0)
 
         t_task_start = time.perf_counter()
         final_status = CascadeStatus.FAILED
@@ -154,6 +173,8 @@ class CascadeController:
                 task,
                 now=self.clock_fn(),
                 spent_budget=spent_budget,
+                spent_by_unit=spent_by_unit,
+                spent_tokens_total=spent_tokens_total,
                 last_failure_type=last_failure_type,
                 failed_model_families=failed_families,
                 failed_model_ids=failed_models,
@@ -169,7 +190,7 @@ class CascadeController:
                     final_status = CascadeStatus.NEEDS_APPROVAL
                     final_failure_type = FailureType.NEEDS_APPROVAL
                     final_reason = block_reason
-                    if block_reason.startswith("tier_above_max") or tier_name == "C3":
+                    if block_reason.startswith("tier_above_max") or tier_name in ("C2", "C3"):
                         break
                     cand_idx += 1
                     continue
@@ -179,10 +200,17 @@ class CascadeController:
                     final_reason = block_reason
                     break
                 if block_ft == FailureType.BLOCKED and block_reason.startswith("sensitive_audit"):
-                    # Keep checking if another candidate in pool is approved; remember block reason if pool empties
+                    # Keep checking if another candidate in pool is approved; halt once no approved channel exists
                     final_status = CascadeStatus.BLOCKED
                     final_failure_type = FailureType.BLOCKED
                     final_reason = block_reason
+                    any_approved_left = any(
+                        c.approved_for_sensitive_audit
+                        for t in tier_names[tier_idx:]
+                        for c in (self.tiers.get(t) or [])
+                    )
+                    if not any_approved_left:
+                        break
                 elif block_ft == FailureType.BLOCKED:
                     final_status = CascadeStatus.BLOCKED
                     final_failure_type = FailureType.BLOCKED
@@ -219,7 +247,14 @@ class CascadeController:
             final_model = cand.model_id
 
             outcome: WorkerOutcome = self.executor.execute(cand, task, ws, handoff, attempt_seq)
-            spent_budget = round(spent_budget + float(outcome.cost_units or 0.0), 6)
+            unit_key = cand.provider_unit or "unknown"
+            unit_delta = float(outcome.cost_units or 0.0)
+            spent_by_unit[unit_key] = round(spent_by_unit.get(unit_key, 0.0) + unit_delta, 6)
+            spent_tokens_total += int((outcome.usage or {}).get("total_tokens") or 0)
+            if len(spent_by_unit) <= 1:
+                spent_budget = spent_by_unit.get(unit_key, 0.0)
+            else:
+                spent_budget = 0.0  # Heterogeneous units must not be summed into one scalar!
 
             # Check immutable external verifier/fixture tampering AFTER worker execution
             tamper_err = self.verifier.check_tampering(baseline_verifier_hashes)
@@ -286,6 +321,7 @@ class CascadeController:
             same_tier_has_more = (cand_idx + 1) < len(candidates)
             next_tier_exists = (tier_idx + 1) < len(tier_names)
             decision = self.policy.decide_after_attempt(
+                passed=v_res.passed,
                 status=v_res.status,
                 failure_type=v_res.failure_type,
                 reason=v_res.failure_reason,
@@ -317,10 +353,13 @@ class CascadeController:
                 usage=outcome.usage,
                 cost_or_quota={
                     "cost_units": outcome.cost_units,
-                    "spent_budget": spent_budget,
+                    "spent_budget_unit": spent_by_unit.get(cand.provider_unit or "unknown", 0.0),
+                    "spent_by_unit": dict(spent_by_unit),
+                    "spent_tokens_total": spent_tokens_total,
                     "native_quota_units": outcome.native_quota_units,
                     "provider_unit": cand.provider_unit,
                     "cost_basis": cand.cost_basis,
+                    "cost_estimation_mode": outcome.cost_estimation_mode,
                 },
                 status=v_res.status.value,
                 failure_type=v_res.failure_type.value,
@@ -329,6 +368,7 @@ class CascadeController:
                 tool_calls_count=outcome.tool_calls_count,
                 files_changed=list(outcome.files_changed),
                 usage_classification=outcome.usage_classification,
+                cost_estimation_mode=outcome.cost_estimation_mode,
             )
             store.append_ledger(rec)
 
@@ -343,6 +383,7 @@ class CascadeController:
 
             state_payload = {
                 "task_id": task.task_id,
+                "task_spec_hash": expected_spec_hash,
                 "status": (decision.terminal_status.value if decision.action == "STOP" and decision.terminal_status else v_res.status.value),
                 "failure_type": (decision.failure_type.value if decision.action == "STOP" else v_res.failure_type.value),
                 "tier_idx": next_tier_idx,
@@ -350,10 +391,15 @@ class CascadeController:
                 "attempt_seq": attempt_seq,
                 "final_model": cand.model_id,
                 "spent_budget": spent_budget,
+                "spent_by_unit": dict(spent_by_unit),
+                "spent_tokens_total": spent_tokens_total,
                 "handoff": handoff.to_dict(),
                 "verified_hashes": verified_hashes,
                 "failed_families": sorted(failed_families),
                 "failed_models": sorted(failed_models),
+                "last_tier_seen": last_tier_seen,
+                "last_verified_count": last_verified_count,
+                "no_progress_cross_tier_streak": no_progress_cross_tier_streak,
             }
             store.save_state(state_payload)
 
@@ -378,6 +424,8 @@ class CascadeController:
             final_model=final_model,
             attempts_count=attempt_seq,
             spent_budget=spent_budget,
+            spent_by_unit=spent_by_unit,
+            spent_tokens_total=spent_tokens_total,
             total_elapsed_ms=total_ms,
             ledger_records=store.read_ledger(),
             handoff=handoff.to_dict(),

@@ -215,6 +215,8 @@ class CascadeCrossPlatformTests(unittest.TestCase):
             acceptance_criteria=["a"],
             workspace_dir=str(self.tmp / "ws"),
             state_dir=str(self.tmp / "st"),
+            data_classification="public_synthetic",
+            sensitive_audit=False,
             max_tier="C1",
         )
         ok_before, _, _ = policy.check_candidate_eligibility(

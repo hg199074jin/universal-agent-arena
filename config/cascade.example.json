@@ -1,9 +1,15 @@
 {
-  "_comment": "Sanitized template for local Cascade override. Copy to config/cascade.local.json or ~/.config/arena-cascade/config.json (never commit secrets).",
+  "_comment": "Sanitized template for local Cascade override. Copy to ~/.config/arena-cascade/config.json (chmod 600). Never store secrets here; Magpie gateway-key 5M/day limit is a coarse backstop only, not real-time cost protection.",
   "gateway_url": "http://127.0.0.1:3425/v1",
   "device_id": "replace-with-device-name",
   "keychain_service": "arena-cascade-mac-key",
   "log_dir": "~/.config/arena-cascade/logs/replace-with-device-name",
+  "default_max_total_tokens": 200000,
+  "default_max_budget_by_unit": {
+    "workbuddy_credits": 1.0,
+    "zhipu_5h_pct": 2.0,
+    "usd": 0.0
+  },
   "tiers": {
     "C0": [
       {
