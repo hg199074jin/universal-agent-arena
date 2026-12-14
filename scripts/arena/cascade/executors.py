@@ -1,4 +1,4 @@
-"""Cascade worker executors reusing Arena's opencode_worker, process tree control, and HTTP safety."""
+"""Cascade worker executors with explicit env allowlists, path-boundary checks, and real usage telemetry."""
 from __future__ import annotations
 
 import json
@@ -13,7 +13,55 @@ from pathlib import Path
 from typing import Any, Callable
 
 from ..process import terminate_process_group
+from .budget import UsageMeasurement, correlate_magpie_usage_jsonl
+from .expiry_guard import strip_variant
 from .models import CascadeTask, FailureType, HandoffPacket, ModelCandidate, WorkerOutcome
+from .storage import resolve_safe_workspace_path
+
+ISOLATED_ENV_ALLOWLIST: tuple[str, ...] = (
+    "PATH",
+    "PATHEXT",
+    "SYSTEMROOT",
+    "WINDIR",
+    "COMSPEC",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "USERPROFILE",
+    "HOME",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "COMMONPROGRAMFILES",
+    "OS",
+    "PROCESSOR_ARCHITECTURE",
+    "NUMBER_OF_PROCESSORS",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TERM",
+    "PYTHONIOENCODING",
+)
+
+
+def build_isolated_worker_env(
+    workspace_dir: Path,
+    gateway_key: str,
+    *,
+    source_env: dict[str, str] | None = None,
+    extra_allow: tuple[str, ...] = (),
+) -> dict[str, str]:
+    """Build strict allowlist subprocess environment stripping host credentials & unrelated secrets (P0-03)."""
+    src = source_env if source_env is not None else os.environ
+    env: dict[str, str] = {}
+    for key in (*ISOLATED_ENV_ALLOWLIST, *extra_allow):
+        if key in src:
+            env[key] = src[key]
+    env["MAGPIE_CASCADE_KEY"] = gateway_key
+    env["PYTHONUTF8"] = "1"
+    env["PWD"] = str(workspace_dir.resolve())
+    return env
 
 
 class BaseCascadeExecutor:
@@ -37,7 +85,12 @@ def render_cascade_prompt(task: CascadeTask, handoff: HandoffPacket | None) -> s
         "ACCEPTANCE CRITERIA (verified independently; self-reports are ignored):",
         *[f"- {c}" for c in task.acceptance_criteria],
     ]
-    if handoff and (handoff.verified_artifacts or handoff.unverified_artifacts or handoff.remaining_work or handoff.last_failure_reason):
+    if handoff and (
+        handoff.verified_artifacts
+        or handoff.unverified_artifacts
+        or handoff.remaining_work
+        or handoff.last_failure_reason
+    ):
         parts.extend(
             [
                 "",
@@ -54,7 +107,7 @@ def render_cascade_prompt(task: CascadeTask, handoff: HandoffPacket | None) -> s
 
 
 class OpenCodeCascadeExecutor(BaseCascadeExecutor):
-    """Runs OpenCode CLI via Arena's opencode_worker.py with an isolated gateway key & timeout."""
+    """Runs OpenCode CLI via Arena's opencode_worker.py with isolated env, concrete model IDs, and real telemetry."""
 
     def __init__(
         self,
@@ -62,14 +115,15 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
         gateway_key: str,
         gateway_url: str = "http://127.0.0.1:3425/v1",
         opencode_bin: str | None = None,
+        usage_jsonl_path: Path | None = None,
     ) -> None:
         self.gateway_key = gateway_key
         self.gateway_url = gateway_url.rstrip("/")
         self.opencode_bin = opencode_bin or (shutil.which("opencode") or "opencode")
         self.worker_helper = Path(__file__).resolve().parents[1] / "opencode_worker.py"
+        self.usage_jsonl_path = usage_jsonl_path
 
     def _model_arg(self, candidate: ModelCandidate) -> str:
-        # Magpie exposes provider/model directly; effort suffixes are handled either on Magpie ID (:max) or variant (#max)
         mid = candidate.model_id
         if not mid.startswith("magpie/"):
             mid = f"magpie/{mid}"
@@ -79,13 +133,17 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
         cfg_path = workspace_dir / "opencode.json"
         existed = cfg_path.exists()
         prev_text = cfg_path.read_text(encoding="utf-8") if existed else None
-        # Strip leading magpie/ for model map metadata if needed; keep settings using env var ONLY
         bare_model = model_spec[len("magpie/"):] if model_spec.startswith("magpie/") else model_spec
         cfg: dict[str, Any] = {
             "$schema": "https://opencode.ai/config.json",
             "model": model_spec,
+            "permission": {
+                "external_directory": "deny",
+            },
             "providers": {
                 "magpie": {
+                    "name": "magpie",
+                    "package": "aisdk:@ai-sdk/openai-compatible",
                     "settings": {
                         "apiKey": "{env:MAGPIE_CASCADE_KEY}",
                         "baseURL": self.gateway_url,
@@ -109,22 +167,24 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
         handoff: HandoffPacket | None,
         attempt_seq: int,
     ) -> WorkerOutcome:
+        if candidate.model_id.startswith("group/") or "*" in candidate.model_id:
+            return WorkerOutcome(
+                http_status=403,
+                raw_text=f"Refused non-concrete target: {candidate.model_id}",
+                error_code="group_or_wildcard_target_forbidden",
+                failure_type=FailureType.ISOLATION_ERROR,
+            )
+
         full_prompt = render_cascade_prompt(task, handoff)
         task_file = workspace_dir / ".cascade_task.md"
         task_file.write_text(full_prompt, encoding="utf-8")
-        # Windows .cmd shims (opencode.cmd) truncate arguments at the first newline or raw quote.
-        # Pass a single-line, metacharacter-safe argv instruction referencing .cascade_task.md.
         cli_prompt = (
             "Read the file .cascade_task.md in the current directory and complete every requirement "
             "and handoff instruction there. Do not modify .cascade_task.md or opencode.json."
         )
         model_spec = self._model_arg(candidate)
         cfg_path, existed, prev_text = self._write_local_opencode_config(workspace_dir, model_spec)
-
-        env = os.environ.copy()
-        env["MAGPIE_CASCADE_KEY"] = self.gateway_key
-        env["PYTHONUTF8"] = "1"
-        env["PWD"] = str(workspace_dir.resolve())
+        env = build_isolated_worker_env(workspace_dir, self.gateway_key)
 
         argv = [
             sys.executable,
@@ -139,37 +199,44 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
             "--opencode-bin",
             self.opencode_bin,
         ]
-        for boot_try in range(2):
-            t0 = time.perf_counter()
-            proc = subprocess.Popen(
-                argv,
-                cwd=str(workspace_dir),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                env=env,
-            )
-            timed_out = False
-            try:
-                stdout, stderr = proc.communicate(timeout=task.per_request_timeout_s)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                terminate_process_group(proc.pid, grace_seconds=3.0)
-                stdout, stderr = proc.communicate()
-            if (
-                boot_try == 0
-                and not timed_out
-                and proc.returncode != 0
-                and "private server failed to start" in (stdout or "")
-            ):
-                time.sleep(1.0)
-                continue
-            break
+        epoch_start = time.time()
+        timed_out = False
+        stdout = ""
+        stderr = ""
+        rc = 1
+        t0 = time.perf_counter()
         try:
-            pass
+            for boot_try in range(2):
+                t0 = time.perf_counter()
+                proc = subprocess.Popen(
+                    argv,
+                    cwd=str(workspace_dir),
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    env=env,
+                )
+                timed_out = False
+                try:
+                    stdout, stderr = proc.communicate(timeout=task.per_request_timeout_s)
+                    rc = proc.returncode
+                except subprocess.TimeoutExpired:
+                    timed_out = True
+                    terminate_process_group(proc.pid, grace_seconds=3.0)
+                    stdout, stderr = proc.communicate()
+                    rc = proc.returncode if proc.returncode is not None else 124
+                if (
+                    boot_try == 0
+                    and not timed_out
+                    and rc != 0
+                    and "private server failed to start" in (stdout or "")
+                ):
+                    time.sleep(1.0)
+                    continue
+                break
         finally:
             try:
                 task_file.unlink(missing_ok=True)
@@ -184,11 +251,15 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
                 pass
 
         elapsed_ms = round((time.perf_counter() - t0) * 1000)
+        epoch_end = time.time()
         texts: list[str] = []
         tool_calls = 0
+        step_requests = 0
         files_changed: list[str] = []
+        outside_paths: list[str] = []
         tokens_total = {"input": 0, "output": 0, "reasoning": 0, "cache_read": 0, "cache_write": 0}
         cost_sum = 0.0
+        has_real_cost = False
         has_usage = False
         error_msg = ""
 
@@ -210,9 +281,13 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
                 inp = (part.get("state") or {}).get("input") or {}
                 if isinstance(inp, dict):
                     fp = inp.get("filePath") or inp.get("path")
-                    if isinstance(fp, str) and tool_name in ("write", "edit", "patch", "bash"):
-                        files_changed.append(fp)
+                    if isinstance(fp, str) and fp.strip():
+                        if resolve_safe_workspace_path(workspace_dir, fp) is None:
+                            outside_paths.append(fp)
+                        elif tool_name in ("write", "edit", "patch", "bash"):
+                            files_changed.append(fp)
             elif etype == "step_finish":
+                step_requests += 1
                 tok = part.get("tokens") or {}
                 if isinstance(tok, dict) and ("input" in tok or "output" in tok):
                     has_usage = True
@@ -223,6 +298,7 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
                     tokens_total["cache_read"] += int(cache.get("read") or 0)
                     tokens_total["cache_write"] += int(cache.get("write") or 0)
                 if isinstance(part.get("cost"), (int, float)):
+                    has_real_cost = True
                     cost_sum += float(part["cost"])
             elif etype == "error":
                 err = ev.get("error") or {}
@@ -234,7 +310,11 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
         err_code = ""
         low_err = f"{error_msg}\n{stderr}".lower()
 
-        if timed_out:
+        if outside_paths:
+            http_status = 403
+            failure_type = FailureType.ISOLATION_ERROR
+            err_code = f"workspace_escape_tool_path:{outside_paths[0]}"
+        elif timed_out:
             http_status = 504
             failure_type = FailureType.MODEL_ERROR
             err_code = "timeout"
@@ -247,11 +327,54 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
             http_status = 403
             failure_type = FailureType.BLOCKED
             err_code = "gateway_key_forbidden_403"
-        elif proc.returncode != 0 or error_msg:
-            http_status = 500 if proc.returncode != 0 else 502
+        elif rc != 0 or error_msg:
+            http_status = 500 if rc != 0 else 502
             failure_type = FailureType.MODEL_ERROR
-            err_code = error_msg or f"exit_{proc.returncode}"
+            err_code = error_msg or f"exit_{rc}"
 
+        magpie_corr = correlate_magpie_usage_jsonl(
+            candidate.model_id, epoch_start, epoch_end, usage_path=self.usage_jsonl_path
+        )
+        effective_reqs = max(step_requests, int(magpie_corr.get("matched_requests") or 0), 1 if has_usage else 0)
+        if not has_usage and magpie_corr.get("matched_requests"):
+            has_usage = True
+            tokens_total["input"] = int(magpie_corr.get("prompt_tokens") or 0)
+            tokens_total["output"] = int(magpie_corr.get("completion_tokens") or 0)
+            tokens_total["cache_read"] = int(magpie_corr.get("cached_tokens") or 0)
+            tokens_total["cache_write"] = int(magpie_corr.get("cache_write_tokens") or 0)
+
+        prov_id = strip_variant(candidate.model_id).split("/", 1)[0]
+        if timed_out or not has_usage:
+            usage_cls = "unknown"
+            measured_amt: float | None = None
+        elif has_real_cost and cost_sum > 0.0:
+            usage_cls = "actual"
+            measured_amt = round(cost_sum, 6)
+        elif candidate.cost_basis == "official_free":
+            usage_cls = "actual"
+            measured_amt = 0.0
+        else:
+            # Tokens/requests are actual; native quota delta without upstream delta field is unknown/estimated
+            usage_cls = "estimated" if candidate.conservative_reserve_units is not None else "unknown"
+            measured_amt = float(candidate.conservative_reserve_units) if candidate.conservative_reserve_units is not None else None
+
+        measurement = UsageMeasurement(
+            provider=prov_id,
+            account_window=candidate.account_window,
+            unit=candidate.provider_unit,
+            amount=measured_amt,
+            basis=usage_cls,
+            requests_count=effective_reqs,
+            prompt_tokens=tokens_total["input"],
+            completion_tokens=tokens_total["output"],
+            reasoning_tokens=tokens_total["reasoning"],
+            cached_tokens=tokens_total["cache_read"],
+            cache_write_tokens=tokens_total["cache_write"],
+            provider_reported_cost=round(cost_sum, 6) if has_real_cost else None,
+            overrun_risk_note=(
+                "timed_out_conservative_unknown" if timed_out else "per_request_correlated_via_opencode_and_magpie_jsonl"
+            ),
+        )
         usage_dict = {
             "prompt_tokens": tokens_total["input"],
             "completion_tokens": tokens_total["output"],
@@ -259,7 +382,9 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
             "cached_tokens": tokens_total["cache_read"],
             "cache_write_tokens": tokens_total["cache_write"],
             "total_tokens": tokens_total["input"] + tokens_total["output"],
-            "estimated_gateway_cost_raw": round(cost_sum, 6),
+            "requests_count": effective_reqs,
+            "estimated_gateway_cost_raw": round(cost_sum, 6) if has_real_cost else None,
+            "magpie_matched_requests": magpie_corr.get("matched_requests", 0),
         }
         return WorkerOutcome(
             http_status=http_status,
@@ -268,9 +393,17 @@ class OpenCodeCascadeExecutor(BaseCascadeExecutor):
             files_changed=list(dict.fromkeys(files_changed)),
             elapsed_ms=elapsed_ms,
             usage=usage_dict,
-            usage_classification="real" if has_usage else "unknown",
-            native_quota_units={candidate.provider_unit: candidate.cost_per_call_units, "reported_cost_field": round(cost_sum, 6)},
-            cost_units=candidate.cost_per_call_units,
+            usage_classification=usage_cls,
+            native_quota_units={
+                "provider": prov_id,
+                "account_window": candidate.account_window,
+                "unit": candidate.provider_unit,
+                "amount": measured_amt,
+                "basis": usage_cls,
+                "reported_cost_field": round(cost_sum, 6) if has_real_cost else None,
+            },
+            cost_units=measured_amt,
+            usage_measurement=measurement.to_dict(),
             error_code=err_code,
             failure_type=failure_type,
         )
@@ -296,6 +429,13 @@ class HttpTextExecutor(BaseCascadeExecutor):
         handoff: HandoffPacket | None,
         attempt_seq: int,
     ) -> WorkerOutcome:
+        if candidate.model_id.startswith("group/") or "*" in candidate.model_id:
+            return WorkerOutcome(
+                http_status=403,
+                raw_text=f"Refused non-concrete target: {candidate.model_id}",
+                error_code="group_or_wildcard_target_forbidden",
+                failure_type=FailureType.ISOLATION_ERROR,
+            )
         prompt = render_cascade_prompt(task, handoff)
         payload = {
             "model": candidate.model_id,
@@ -314,6 +454,7 @@ class HttpTextExecutor(BaseCascadeExecutor):
         )
         opener = urllib.request.build_opener(_RefuseRedirects())
         t0 = time.perf_counter()
+        prov_id = strip_variant(candidate.model_id).split("/", 1)[0]
         try:
             with opener.open(req, timeout=task.per_request_timeout_s) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
@@ -322,17 +463,38 @@ class HttpTextExecutor(BaseCascadeExecutor):
             content = str(msg.get("content") or "")
             usage = data.get("usage") or {}
             if content and task.metadata.get("output_filename"):
-                out_file = workspace_dir / str(task.metadata["output_filename"])
+                out_file = resolve_safe_workspace_path(workspace_dir, str(task.metadata["output_filename"]))
+                if out_file is None:
+                    return WorkerOutcome(
+                        http_status=403,
+                        raw_text=f"Blocked output_filename path traversal: {task.metadata['output_filename']}",
+                        elapsed_ms=ms,
+                        error_code="output_filename_path_traversal",
+                        failure_type=FailureType.ISOLATION_ERROR,
+                    )
                 out_file.parent.mkdir(parents=True, exist_ok=True)
                 out_file.write_text(content, encoding="utf-8")
+            u_cls = "actual" if (usage and candidate.cost_basis == "official_free") else ("estimated" if usage and candidate.conservative_reserve_units is not None else "unknown")
+            amt: float | None = 0.0 if (u_cls == "actual") else (float(candidate.conservative_reserve_units) if u_cls == "estimated" else None)
+            m = UsageMeasurement(
+                provider=prov_id,
+                account_window=candidate.account_window,
+                unit=candidate.provider_unit,
+                amount=amt,
+                basis=u_cls,
+                requests_count=1,
+                prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                completion_tokens=int(usage.get("completion_tokens") or 0),
+            )
             return WorkerOutcome(
                 http_status=200,
                 raw_text=content,
                 elapsed_ms=ms,
-                usage=usage,
-                usage_classification="real" if usage else "unknown",
-                native_quota_units={candidate.provider_unit: candidate.cost_per_call_units},
-                cost_units=candidate.cost_per_call_units,
+                usage={**usage, "requests_count": 1},
+                usage_classification=u_cls,
+                native_quota_units={"provider": prov_id, "account_window": candidate.account_window, "unit": candidate.provider_unit, "amount": amt, "basis": u_cls},
+                cost_units=amt,
+                usage_measurement=m.to_dict(),
             )
         except urllib.error.HTTPError as e:
             ms = round((time.perf_counter() - t0) * 1000)
@@ -341,12 +503,20 @@ class HttpTextExecutor(BaseCascadeExecutor):
                 http_status=e.code,
                 raw_text=e.read().decode("utf-8", errors="replace")[:300],
                 elapsed_ms=ms,
+                usage_classification="unknown",
                 error_code=f"http_{e.code}",
                 failure_type=ft,
             )
         except Exception as e:
             ms = round((time.perf_counter() - t0) * 1000)
-            return WorkerOutcome(http_status=500, raw_text=str(e), elapsed_ms=ms, error_code="http_exception", failure_type=FailureType.MODEL_ERROR)
+            return WorkerOutcome(
+                http_status=500,
+                raw_text=str(e),
+                elapsed_ms=ms,
+                usage_classification="unknown",
+                error_code="http_exception",
+                failure_type=FailureType.MODEL_ERROR,
+            )
 
 
 class MockCascadeExecutor(BaseCascadeExecutor):

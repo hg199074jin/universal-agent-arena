@@ -1,0 +1,60 @@
+{
+  "timestamp": "2026-12-11T17:08:31.763380+08:00",
+  "gateway_key_id": "9a18096a****************",
+  "gateway_key_name": "cascade-r2-test",
+  "gateway_key_models_cli": [
+    "workbuddy/deepseek-v4.1-flash",
+    "workbuddy/deepseek-v4.1-flash:max",
+    "zhipu/glm-5.3-flash",
+    "zhipu/glm-5.3-flash:max",
+    "qwenwork/deepseek-flash",
+    "qwenwork/deepseek-flash:max",
+    "workbuddy/hy4flash"
+  ],
+  "v1_models_exposed_count": 4,
+  "v1_models_exposed_ids": [
+    "workbuddy/hy4flash",
+    "workbuddy/deepseek-v4.1-flash",
+    "zhipu/glm-5.3-flash",
+    "qwenwork/deepseek-flash"
+  ],
+  "blocked_probes": {
+    "group/cascade-c0": {
+      "http_status": 403,
+      "blocked": true,
+      "error": "{\"error\":{\"code\":null,\"message\":\"The gateway key \\\"cascade-r2-test\\\" may not use group/cascade-c0; it may use workbuddy/deepseek-v4.1-flash, workbuddy/deepseek-v4.1-flash:max, zhipu/glm-5.3-flash, zhipu/glm-5.3-flash:max, qwenwork/deepseek-flash, qwenwork/deepseek-flash:max, workbuddy/hy4flash. Chan"
+    },
+    "group/cascade-c1": {
+      "http_status": 403,
+      "blocked": true,
+      "error": "{\"error\":{\"code\":null,\"message\":\"The gateway key \\\"cascade-r2-test\\\" may not use group/cascade-c1; it may use workbuddy/deepseek-v4.1-flash, workbuddy/deepseek-v4.1-flash:max, zhipu/glm-5.3-flash, zhipu/glm-5.3-flash:max, qwenwork/deepseek-flash, qwenwork/deepseek-flash:max, workbuddy/hy4flash. Chan"
+    },
+    "tokenrhythm/xing4.1-preview": {
+      "http_status": 403,
+      "blocked": true,
+      "error": "{\"error\":{\"code\":null,\"message\":\"The gateway key \\\"cascade-r2-test\\\" may not use tokenrhythm/xing4.1-preview; it may use workbuddy/deepseek-v4.1-flash, workbuddy/deepseek-v4.1-flash:max, zhipu/glm-5.3-flash, zhipu/glm-5.3-flash:max, qwenwork/deepseek-flash, qwenwork/deepseek-flash:max, workbuddy/hy4"
+    },
+    "tokenrhythm/xing4.1-preview:max": {
+      "http_status": 403,
+      "blocked": true,
+      "error": "{\"error\":{\"code\":null,\"message\":\"The gateway key \\\"cascade-r2-test\\\" may not use tokenrhythm/xing4.1-preview; it may use workbuddy/deepseek-v4.1-flash, workbuddy/deepseek-v4.1-flash:max, zhipu/glm-5.3-flash, zhipu/glm-5.3-flash:max, qwenwork/deepseek-flash, qwenwork/deepseek-flash:max, workbuddy/hy4"
+    },
+    "stepfun/step-5": {
+      "http_status": 403,
+      "blocked": true,
+      "error": "{\"error\":{\"code\":null,\"message\":\"The gateway key \\\"cascade-r2-test\\\" may not use stepfun/step-5; it may use workbuddy/deepseek-v4.1-flash, workbuddy/deepseek-v4.1-flash:max, zhipu/glm-5.3-flash, zhipu/glm-5.3-flash:max, qwenwork/deepseek-flash, qwenwork/deepseek-flash:max, workbuddy/hy4flash. Change"
+    },
+    "zhipu/glm-5.4": {
+      "http_status": 403,
+      "blocked": true,
+      "error": "{\"error\":{\"code\":null,\"message\":\"The gateway key \\\"cascade-r2-test\\\" may not use zhipu/glm-5.4; it may use workbuddy/deepseek-v4.1-flash, workbuddy/deepseek-v4.1-flash:max, zhipu/glm-5.3-flash, zhipu/glm-5.3-flash:max, qwenwork/deepseek-flash, qwenwork/deepseek-flash:max, workbuddy/hy4flash. Change "
+    },
+    "opencode-go/deepseek-v4.1-flash": {
+      "http_status": 403,
+      "blocked": true,
+      "error": "{\"error\":{\"code\":null,\"message\":\"The gateway key \\\"cascade-r2-test\\\" may not use opencode-go/deepseek-v4.1-flash; it may use workbuddy/deepseek-v4.1-flash, workbuddy/deepseek-v4.1-flash:max, zhipu/glm-5.3-flash, zhipu/glm-5.3-flash:max, qwenwork/deepseek-flash, qwenwork/deepseek-flash:max, workbuddy"
+    }
+  },
+  "post_hardening_group_findings": [],
+  "post_hardening_gateway_key_findings": []
+}

@@ -1,0 +1,223 @@
+{
+  "timestamp": "2026-12-14T15:50:56.122251+08:00",
+  "zcode_rc": 0,
+  "e2e_elapsed_ms": 50592,
+  "zcode_primary_model": "magpie/zhipu/glm-5.3-flash (observed in ZCode log & Magpie usage.jsonl; 125,891 tokens)",
+  "zcode_session_usage": {
+    "source": "provider",
+    "modelRequestCount": 6,
+    "inputTokens": 123515,
+    "outputTokens": 2376,
+    "totalTokens": 125891,
+    "cacheReadTokens": 84864,
+    "cacheWriteTokens": 0,
+    "reasoningTokens": 1329,
+    "webFetchRequests": 0,
+    "webSearchRequests": 0
+  },
+  "zcode_projection": {
+    "status": "idle",
+    "turnCount": 1,
+    "totalTokenCount": 125891,
+    "contextUsed": 23005,
+    "contextWindow": 200000
+  },
+  "zcode_response_preview": "核对完成，Cascade 自动校验流程一次通过。结果如下：\n\n## Cascade 校验结果（仅引用实际观测字段）\n\n| 字段 | 值 |\n|---|---|\n| `status` | **PASS**（`reason: verified_pass`，无阻塞） |\n| `final_tier` | C0 |\n| `final_model` | workbuddy/deepseek-v4.1-flash |\n| `attempts_count` | 1 |\n| 用时 | 9.7 秒 |\n\n**预算账本（`budget_ledger`）**\n- 窗口：`workbuddy:credits`（单位 `workbuddy_credits`），实际/预估/预留金额均为 0.0，无未知事件\n- 请求：5 次；tokens 合计 6,690（prompt 5,921 / completion 684 / reasoning 85；缓存命中 21,632）\n\n## 已验证交付物\n\n`reconcile_summary.json`（哈希已登记于 `artifact_hashes`）：\n\n- **台账总额**：6,539.75\n- **银行回单总额**：5,440.75\n- **差异交易**：`TX-102`（台账 3,500.00 vs 银行 3,400.00，差 100.00）、`TX-104`（",
+  "cascade_status": "PASS",
+  "cascade_final_model": "workbuddy/deepseek-v4.1-flash",
+  "cascade_attempts": 1,
+  "cascade_budget_ledger": {
+    "total_requests": 5,
+    "total_tokens": 6690,
+    "has_unknown": false,
+    "distinct_units": [
+      "workbuddy_credits"
+    ],
+    "windows": {
+      "workbuddy:credits": {
+        "provider": "workbuddy",
+        "account_window": "credits",
+        "unit": "workbuddy_credits",
+        "actual_amount": 0.0,
+        "estimated_amount": 0.0,
+        "reserved_amount": 0.0,
+        "unknown_events": 0,
+        "requests_count": 5,
+        "prompt_tokens": 5921,
+        "completion_tokens": 684,
+        "reasoning_tokens": 85,
+        "cached_tokens": 21632,
+        "cache_write_tokens": 0,
+        "known_committed_amount": 0.0,
+        "total_tokens": 6690
+      }
+    }
+  },
+  "deliverable_reconcile_summary": {
+    "ledger_total": 6539.75,
+    "bank_total": 5440.75,
+    "mismatched_or_missing_tx_ids": [
+      "TX-102",
+      "TX-104"
+    ]
+  },
+  "magpie_usage_rows_observed": [
+    {
+      "t": "2026-12-14T15:50:12.8175694+08:00",
+      "agent": "local-noauth",
+      "provider": "zhipu",
+      "model": "glm-5.3-flash",
+      "req": "zhipu/glm-5.3-flash",
+      "in": 18875,
+      "out": 111,
+      "cache_read": 0,
+      "ms": 2346,
+      "status": 200,
+      "callerKeyName": null
+    },
+    {
+      "t": "2026-12-14T15:50:15.3002455+08:00",
+      "agent": "local-noauth",
+      "provider": "zhipu",
+      "model": "glm-5.3-flash",
+      "req": "zhipu/glm-5.3-flash",
+      "in": 16687,
+      "out": 387,
+      "cache_read": 2688,
+      "ms": 4284,
+      "status": 200,
+      "callerKeyName": null
+    },
+    {
+      "t": "2026-12-14T15:50:21.1891767+08:00",
+      "agent": "local-noauth",
+      "provider": "zhipu",
+      "model": "glm-5.3-flash",
+      "req": "zhipu/glm-5.3-flash",
+      "in": 729,
+      "out": 545,
+      "cache_read": 19328,
+      "ms": 5228,
+      "status": 200,
+      "callerKeyName": null
+    },
+    {
+      "t": "2026-12-14T15:50:26.9837024+08:00",
+      "agent": "local-noauth",
+      "provider": "zhipu",
+      "model": "glm-5.3-flash",
+      "req": "zhipu/glm-5.3-flash",
+      "in": 909,
+      "out": 376,
+      "cache_read": 20032,
+      "ms": 4582,
+      "status": 200,
+      "callerKeyName": null
+    },
+    {
+      "t": "2026-12-14T15:50:34.4849316+08:00",
+      "agent": "opencode",
+      "provider": "workbuddy",
+      "model": "deepseek-v4.1-flash",
+      "req": "workbuddy/deepseek-v4.1-flash",
+      "in": 500,
+      "out": 136,
+      "cache_read": 0,
+      "ms": 1206,
+      "status": 200,
+      "callerKeyName": "cascade-r2-test"
+    },
+    {
+      "t": "2026-12-14T15:50:34.4968086+08:00",
+      "agent": "opencode",
+      "provider": "workbuddy",
+      "model": "deepseek-v4.1-flash",
+      "req": "workbuddy/deepseek-v4.1-flash",
+      "in": 4678,
+      "out": 62,
+      "cache_read": 256,
+      "ms": 1547,
+      "status": 200,
+      "callerKeyName": "cascade-r2-test"
+    },
+    {
+      "t": "2026-12-14T15:50:36.1771049+08:00",
+      "agent": "opencode",
+      "provider": "workbuddy",
+      "model": "deepseek-v4.1-flash",
+      "req": "workbuddy/deepseek-v4.1-flash",
+      "in": 342,
+      "out": 103,
+      "cache_read": 4864,
+      "ms": 1297,
+      "status": 200,
+      "callerKeyName": "cascade-r2-test"
+    },
+    {
+      "t": "2026-12-14T15:50:37.5265366+08:00",
+      "agent": "opencode",
+      "provider": "workbuddy",
+      "model": "deepseek-v4.1-flash",
+      "req": "workbuddy/deepseek-v4.1-flash",
+      "in": 379,
+      "out": 335,
+      "cache_read": 5120,
+      "ms": 1542,
+      "status": 200,
+      "callerKeyName": "cascade-r2-test"
+    },
+    {
+      "t": "2026-12-14T15:50:40.03737+08:00",
+      "agent": "opencode",
+      "provider": "workbuddy",
+      "model": "deepseek-v4.1-flash",
+      "req": "workbuddy/deepseek-v4.1-flash",
+      "in": 235,
+      "out": 56,
+      "cache_read": 5632,
+      "ms": 1146,
+      "status": 200,
+      "callerKeyName": "cascade-r2-test"
+    },
+    {
+      "t": "2026-12-14T15:50:41.22771+08:00",
+      "agent": "opencode",
+      "provider": "workbuddy",
+      "model": "deepseek-v4.1-flash",
+      "req": "workbuddy/deepseek-v4.1-flash",
+      "in": 287,
+      "out": 213,
+      "cache_read": 5760,
+      "ms": 1517,
+      "status": 200,
+      "callerKeyName": "cascade-r2-test"
+    },
+    {
+      "t": "2026-12-14T15:50:43.0000498+08:00",
+      "agent": "local-noauth",
+      "provider": "zhipu",
+      "model": "glm-5.3-flash",
+      "req": "zhipu/glm-5.3-flash",
+      "in": 1021,
+      "out": 270,
+      "cache_read": 20928,
+      "ms": 3953,
+      "status": 200,
+      "callerKeyName": null
+    },
+    {
+      "t": "2026-12-14T15:50:47.3769452+08:00",
+      "agent": "local-noauth",
+      "provider": "zhipu",
+      "model": "glm-5.3-flash",
+      "req": "zhipu/glm-5.3-flash",
+      "in": 430,
+      "out": 687,
+      "cache_read": 21888,
+      "ms": 7144,
+      "status": 200,
+      "callerKeyName": null
+    }
+  ],
+  "prohibited_calls_observed": []
+}

@@ -1,0 +1,283 @@
+{
+  "timestamp": "2026-12-14T15:56:57.061483+08:00",
+  "zhipu_5h_remaining_before_pct": 95.0,
+  "zhipu_5h_remaining_after_pct": 95.0,
+  "prohibited_provider_calls_delta": {},
+  "natural_stats": {
+    "count": 4,
+    "passed": 4,
+    "natural_c0_completions": 4,
+    "natural_escalations": 0
+  },
+  "fault_injected_stats": {
+    "count": 1,
+    "passed": 1,
+    "c0_to_c1_handoff_passed": 1
+  },
+  "scenarios": [
+    {
+      "scenario": "T1_fund_flow",
+      "fault_injected": false,
+      "status": "PASS",
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts": 1,
+      "elapsed_ms": 37658,
+      "budget_ledger": {
+        "total_requests": 9,
+        "total_tokens": 42941,
+        "has_unknown": false,
+        "distinct_units": [
+          "workbuddy_credits"
+        ],
+        "windows": {
+          "workbuddy:credits": {
+            "provider": "workbuddy",
+            "account_window": "credits",
+            "unit": "workbuddy_credits",
+            "actual_amount": 0.007916,
+            "estimated_amount": 0.0,
+            "reserved_amount": 0.0,
+            "unknown_events": 0,
+            "requests_count": 9,
+            "prompt_tokens": 41490,
+            "completion_tokens": 860,
+            "reasoning_tokens": 591,
+            "cached_tokens": 273920,
+            "cache_write_tokens": 0,
+            "known_committed_amount": 0.007916,
+            "total_tokens": 42941
+          }
+        }
+      },
+      "reason": "verified_pass"
+    },
+    {
+      "scenario": "T2_audit_findings",
+      "fault_injected": false,
+      "status": "PASS",
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts": 1,
+      "elapsed_ms": 23830,
+      "recall": 1.0,
+      "precision": 1.0,
+      "critical_miss_rate": 0.0,
+      "confusion": {
+        "tp": 5,
+        "fp": 0,
+        "fn": 0,
+        "critical_missed": [],
+        "decoys_flagged": []
+      },
+      "budget_ledger": {
+        "total_requests": 6,
+        "total_tokens": 41207,
+        "has_unknown": false,
+        "distinct_units": [
+          "workbuddy_credits"
+        ],
+        "windows": {
+          "workbuddy:credits": {
+            "provider": "workbuddy",
+            "account_window": "credits",
+            "unit": "workbuddy_credits",
+            "actual_amount": 0.007402,
+            "estimated_amount": 0.0,
+            "reserved_amount": 0.0,
+            "unknown_events": 0,
+            "requests_count": 6,
+            "prompt_tokens": 39558,
+            "completion_tokens": 1104,
+            "reasoning_tokens": 545,
+            "cached_tokens": 159488,
+            "cache_write_tokens": 0,
+            "known_committed_amount": 0.007402,
+            "total_tokens": 41207
+          }
+        }
+      }
+    },
+    {
+      "scenario": "T3_multi_module_python_bugs",
+      "fault_injected": false,
+      "status": "PASS",
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts": 1,
+      "elapsed_ms": 69456,
+      "budget_ledger": {
+        "total_requests": 18,
+        "total_tokens": 49470,
+        "has_unknown": false,
+        "distinct_units": [
+          "workbuddy_credits"
+        ],
+        "windows": {
+          "workbuddy:credits": {
+            "provider": "workbuddy",
+            "account_window": "credits",
+            "unit": "workbuddy_credits",
+            "actual_amount": 0.010332,
+            "estimated_amount": 0.0,
+            "reserved_amount": 0.0,
+            "unknown_events": 0,
+            "requests_count": 18,
+            "prompt_tokens": 45196,
+            "completion_tokens": 2475,
+            "reasoning_tokens": 1799,
+            "cached_tokens": 329472,
+            "cache_write_tokens": 0,
+            "known_committed_amount": 0.010332,
+            "total_tokens": 49470
+          }
+        }
+      },
+      "reason": "verified_pass"
+    },
+    {
+      "scenario": "T4_natural_handoff",
+      "fault_injected": false,
+      "status": "PASS",
+      "final_tier": "C0",
+      "final_model": "workbuddy/deepseek-v4.1-flash",
+      "attempts": 1,
+      "elapsed_ms": 32925,
+      "budget_ledger": {
+        "total_requests": 13,
+        "total_tokens": 42791,
+        "has_unknown": false,
+        "distinct_units": [
+          "workbuddy_credits"
+        ],
+        "windows": {
+          "workbuddy:credits": {
+            "provider": "workbuddy",
+            "account_window": "credits",
+            "unit": "workbuddy_credits",
+            "actual_amount": 0.007638,
+            "estimated_amount": 0.0,
+            "reserved_amount": 0.0,
+            "unknown_events": 0,
+            "requests_count": 13,
+            "prompt_tokens": 41380,
+            "completion_tokens": 1352,
+            "reasoning_tokens": 59,
+            "cached_tokens": 194816,
+            "cache_write_tokens": 0,
+            "known_committed_amount": 0.007638,
+            "total_tokens": 42791
+          }
+        }
+      }
+    },
+    {
+      "scenario": "T4_fault_injected_c0_to_c1_correction",
+      "fault_injected": true,
+      "status": "PASS",
+      "final_tier": "C1",
+      "final_model": "zhipu/glm-5.3-flash:max",
+      "attempts": 2,
+      "part1_preserved_unchanged": true,
+      "elapsed_ms": 47910,
+      "budget_ledger": {
+        "total_requests": 8,
+        "total_tokens": 42301,
+        "has_unknown": false,
+        "distinct_units": [
+          "workbuddy_credits",
+          "zhipu_5h_pct"
+        ],
+        "windows": {
+          "workbuddy:credits": {
+            "provider": "workbuddy",
+            "account_window": "credits",
+            "unit": "workbuddy_credits",
+            "actual_amount": 0.0,
+            "estimated_amount": 0.0,
+            "reserved_amount": 0.0,
+            "unknown_events": 0,
+            "requests_count": 1,
+            "prompt_tokens": 0,
+            "completion_tokens": 0,
+            "reasoning_tokens": 0,
+            "cached_tokens": 0,
+            "cache_write_tokens": 0,
+            "known_committed_amount": 0.0,
+            "total_tokens": 0
+          },
+          "zhipu:5h": {
+            "provider": "zhipu",
+            "account_window": "5h",
+            "unit": "zhipu_5h_pct",
+            "actual_amount": 0.0,
+            "estimated_amount": 1.0,
+            "reserved_amount": 0.0,
+            "unknown_events": 0,
+            "requests_count": 7,
+            "prompt_tokens": 40138,
+            "completion_tokens": 684,
+            "reasoning_tokens": 1479,
+            "cached_tokens": 231680,
+            "cache_write_tokens": 0,
+            "known_committed_amount": 1.0,
+            "total_tokens": 42301
+          }
+        }
+      }
+    },
+    {
+      "scenario": "T5_control_guardrails_and_rollback",
+      "verifier_error_halts_at_c0": true,
+      "blocked_halts_at_c0": true,
+      "c2_sim_to_c3_needs_approval_zero_calls": true,
+      "magpie_group_rollback_verified": true
+    }
+  ],
+  "shared_budget_snapshot": {
+    "total_requests": 54,
+    "total_tokens": 218710,
+    "has_unknown": false,
+    "distinct_units": [
+      "workbuddy_credits",
+      "zhipu_5h_pct"
+    ],
+    "windows": {
+      "workbuddy:credits": {
+        "provider": "workbuddy",
+        "account_window": "credits",
+        "unit": "workbuddy_credits",
+        "actual_amount": 0.033288,
+        "estimated_amount": 0.0,
+        "reserved_amount": 0.0,
+        "unknown_events": 0,
+        "requests_count": 47,
+        "prompt_tokens": 167624,
+        "completion_tokens": 5791,
+        "reasoning_tokens": 2994,
+        "cached_tokens": 957696,
+        "cache_write_tokens": 0,
+        "known_committed_amount": 0.033288,
+        "total_tokens": 176409
+      },
+      "zhipu:5h": {
+        "provider": "zhipu",
+        "account_window": "5h",
+        "unit": "zhipu_5h_pct",
+        "actual_amount": 0.0,
+        "estimated_amount": 1.0,
+        "reserved_amount": 0.0,
+        "unknown_events": 0,
+        "requests_count": 7,
+        "prompt_tokens": 40138,
+        "completion_tokens": 684,
+        "reasoning_tokens": 1479,
+        "cached_tokens": 231680,
+        "cache_write_tokens": 0,
+        "known_committed_amount": 1.0,
+        "total_tokens": 42301
+      }
+    },
+    "inflight": {}
+  }
+}

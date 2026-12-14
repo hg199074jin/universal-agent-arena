@@ -1,0 +1,98 @@
+{
+  "schema": "magpie-r3-sanitized-template-v1.0",
+  "note": "Sanitized group and gateway-key policy template; NO real keys, tokens, or account identifiers.",
+  "conservative_expiry_cutoffs": {
+    "tokenrhythm/xing4.1-preview": "2026-12-15T00:00:00+08:00",
+    "qwenwork/deepseek-flash": "2027-01-08T07:47:43+08:00"
+  },
+  "groups": {
+    "c0-worker": {
+      "routing": "order",
+      "stays": "turn",
+      "members": [
+        "workbuddy/deepseek-v4.1-flash",
+        "zhipu/glm-5.3-flash",
+        "qwenwork/deepseek-flash"
+      ],
+      "removed_in_r3": [
+        "tokenrhythm/xing4.1-preview"
+      ]
+    },
+    "cascade-c0": {
+      "routing": "order",
+      "stays": "turn",
+      "members": [
+        "workbuddy/deepseek-v4.1-flash",
+        "zhipu/glm-5.3-flash",
+        "qwenwork/deepseek-flash"
+      ],
+      "removed_in_r3": [
+        "tokenrhythm/xing4.1-preview"
+      ]
+    },
+    "c1-executor": {
+      "routing": "order",
+      "stays": "turn",
+      "members": [
+        "zhipu/glm-5.3-flash:max",
+        "workbuddy/deepseek-v4.1-flash:max",
+        "qwenwork/deepseek-flash:max"
+      ]
+    },
+    "cascade-c1": {
+      "routing": "order",
+      "stays": "turn",
+      "members": [
+        "zhipu/glm-5.3-flash:max",
+        "workbuddy/deepseek-v4.1-flash:max",
+        "qwenwork/deepseek-flash:max"
+      ]
+    },
+    "text-free": {
+      "routing": "order",
+      "stays": "turn",
+      "members": [
+        "workbuddy/hy4flash",
+        "workbuddy/deepseek-v4.1-flash",
+        "zhipu/glm-5.3-flash"
+      ]
+    }
+  },
+  "gateway_key_policy": {
+    "key_name": "cascade-r2-test",
+    "key_id_redacted": "9a18096a****************",
+    "concrete_models_allowlist_only": [
+      "workbuddy/deepseek-v4.1-flash",
+      "workbuddy/deepseek-v4.1-flash:max",
+      "zhipu/glm-5.3-flash",
+      "zhipu/glm-5.3-flash:max",
+      "qwenwork/deepseek-flash",
+      "qwenwork/deepseek-flash:max",
+      "workbuddy/hy4flash"
+    ],
+    "group_wildcards_forbidden": [
+      "group/*",
+      "*"
+    ],
+    "blocked_models_verified_403": [
+      "group/cascade-c0",
+      "group/cascade-c1",
+      "tokenrhythm/xing4.1-preview",
+      "tokenrhythm/xing4.1-preview:max",
+      "stepfun/step-5",
+      "zhipu/glm-5.4",
+      "opencode-go/deepseek-v4.1-flash"
+    ]
+  },
+  "paused_or_isolated_channels": {
+    "opencode-go/*": "Paused in Cascade while Month remaining < 15%",
+    "dumate/deepseek-v41-flash": "Paused pending 429 lift and re-verification",
+    "tokenrhythm/xing4.1-preview": "Pre-removed before 2026-12-15T00:00:00+08:00 cutoff",
+    "c3_models": [
+      "stepfun/step-5",
+      "grok/grok-4.7",
+      "yundu/gpt-6.2-sol",
+      "aihubmix/coding-glm-5.4"
+    ]
+  }
+}

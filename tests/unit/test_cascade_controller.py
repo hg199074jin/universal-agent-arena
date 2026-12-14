@@ -122,6 +122,7 @@ class CascadeControllerUnitTests(unittest.TestCase):
             acceptance_criteria=["part1", "part2"],
             workspace_dir=str(self.ws),
             state_dir=str(self.state),
+            data_classification="synthetic",
             max_tier="C3",
             max_budget_units=5.0,
         )
