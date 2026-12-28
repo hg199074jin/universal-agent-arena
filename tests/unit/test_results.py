@@ -3,8 +3,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from arena.config import AgentConfig, default_config
 from arena.manifest import create_run
-from arena.results import ParsedResult, determine_quorum, parse_worker_result
+from arena.results import ParsedResult, determine_quorum, finalize_results, parse_worker_result
+from arena.runtime.model_evidence import verify_model_evidence
 
 
 def valid_result():
@@ -70,7 +72,65 @@ class ResultParsingTests(unittest.TestCase):
         (self.snapshot / "report.md").write_text("A completely different claim.\n")
         parsed = self.parse("")
         self.assertTrue(parsed.report_conflict)
+        self.assertIn("original report preserved", parsed.report_warning)
         self.assertEqual(parsed.result["summary"], "A supported finding.")
+
+    def test_missing_report_is_marked_not_replaced_by_summary(self):
+        (self.snapshot / "result.json").write_text(json.dumps(valid_result()))
+        parsed = self.parse("")
+        self.assertTrue(parsed.schema_valid)
+        self.assertFalse(parsed.report_present)
+        self.assertEqual(parsed.report_warning, "report_missing")
+
+    def test_finalize_preserves_original_report_on_low_overlap(self):
+        (self.snapshot / "result.json").write_text(json.dumps(valid_result()))
+        original = "A completely different claim with detailed audit procedures.\n"
+        (self.snapshot / "report.md").write_text(original)
+        worker = self.run.manifest["workers"]["claude"]
+        worker.update({"status": "SUCCESS", "cleanup_verified": True})
+        finalize_results(self.run, Path("."))
+        published = self.run.run_dir / "workers/claude/result.md"
+        self.assertEqual(published.read_text(encoding="utf-8"), original)
+        self.assertTrue(worker["report_conflict"])
+        self.assertIn("original report preserved", worker["report_warning"])
+
+    def test_mixed_verified_efforts_are_not_strictly_ranked(self):
+        config = default_config()
+        config.agents = {
+            "claude": AgentConfig(enabled=True, model="zhipu/glm-5.4", effort="low"),
+            "codex": AgentConfig(enabled=True, model="zhipu/glm-5.4", effort="high"),
+        }
+        run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document", config=config)
+        run.manifest["model_evidence"] = {}
+        for worker_id, effort in (("claude", "low"), ("codex", "high")):
+            snapshot = run.run_dir / "workers" / worker_id / "snapshot"
+            snapshot.mkdir(parents=True)
+            (snapshot / "result.json").write_text(json.dumps(valid_result()), encoding="utf-8")
+            (snapshot / "report.md").write_text("A supported finding.\n", encoding="utf-8")
+            worker = run.manifest["workers"][worker_id]
+            worker.update({"status": "SUCCESS", "cleanup_verified": True})
+            requested = {"model": "zhipu/glm-5.4", "effort": effort}
+            observed = {"model": "zhipu/glm-5.4", "effort": effort}
+            worker["model_evidence"] = {
+                "requested": requested,
+                "observed": observed,
+                "verification": verify_model_evidence(requested, observed),
+            }
+        quorum = finalize_results(run, Path("."))
+        self.assertEqual(quorum["valid_count"], 2)
+        self.assertFalse(quorum["ranking_allowed"])
+
+    def test_paraphrased_abstract_in_detailed_report_is_not_a_conflict(self):
+        (self.snapshot / "result.json").write_text(json.dumps({
+            **valid_result(),
+            "summary": "A supported finding is described in the report with additional detail.",
+        }))
+        (self.snapshot / "report.md").write_text(
+            "Detailed report. A supported finding is described in this report with considerably more additional detail and context for the reader.\n"
+        )
+        parsed = self.parse("")
+        self.assertTrue(parsed.schema_valid)
+        self.assertFalse(parsed.report_conflict)
 
     def test_build_result_requires_changed_files_and_tests(self):
         self.run.manifest["workspace_type"] = "Build"

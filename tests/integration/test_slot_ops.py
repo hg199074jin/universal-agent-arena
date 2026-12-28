@@ -7,12 +7,13 @@ import unittest
 from pathlib import Path
 
 from arena.config import AgentConfig, default_config
-from arena.runner import cancel_run, cancel_slot, load_run, replay_slot, start_run, wait_run
+from arena.runner import SlotError, cancel_run, cancel_slot, load_run, replay_slot, start_run, wait_run
 
 
 ROOT = Path(__file__).resolve().parents[2]
 FAKE_AGENT = ROOT / "tests" / "fixtures" / "fake-cli" / "fake_agent.py"
 TOGGLE_AGENT = ROOT / "tests" / "fixtures" / "fake-cli" / "fake_agent_toggle.py"
+REASONING_AGENT = ROOT / "tests" / "fixtures" / "fake-cli" / "fake_reasoning_agent.py"
 
 
 class SlotOperationTests(unittest.TestCase):
@@ -38,6 +39,7 @@ class SlotOperationTests(unittest.TestCase):
         os.environ.pop("FAKE_MODE", None)
         os.environ.pop("FAKE_SLEEP_SECONDS", None)
         os.environ.pop("FAKE_CLAUDE_SLEEP_SECONDS", None)
+        os.environ.pop("FAKE_REASONING_FAIL", None)
         self.tmp.cleanup()
 
     def start(self):
@@ -58,7 +60,7 @@ class SlotOperationTests(unittest.TestCase):
         run = load_run(self.root, run_id)
         while time.time() < deadline:
             run = load_run(self.root, run_id)
-            if run.manifest["workers"]["codex"]["status"] in {"SUCCESS", "FAILED"}:
+            if run.manifest["workers"]["codex"]["status"] in {"SUCCESS", "FAILED"} and "reason" in run.manifest["workers"]["codex"]:
                 break
             time.sleep(0.1)
         self.assertIn(run.manifest["workers"]["codex"]["status"], {"SUCCESS", "FAILED"})
@@ -92,6 +94,94 @@ class SlotOperationTests(unittest.TestCase):
         with self.assertRaises(Exception) as ctx:
             replay_slot(self.root, run_id, slot)
         self.assertIn("not replayable", str(ctx.exception))
+
+    def test_authorized_effort_downgrade_replay_preserves_original_attempt(self):
+        self.config.agents["codex"].model = "zhipu/glm-5.4"
+        self.config.agents["codex"].effort = "high"
+        self.config.agents["codex"].command = str(REASONING_AGENT)
+        self.config.effort_downgrade = {
+            "mode": "business",
+            "authorized": True,
+            "authorization_ref": "synthetic-issue-9",
+            "max_auto_downgrades": 1,
+            "allowed_reason_codes": ["reasoning_timeout"],
+        }
+        os.environ["FAKE_REASONING_FAIL"] = "1"
+        os.environ["FAKE_CLAUDE_SLEEP_SECONDS"] = "30"
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        slot = self.slot_of(run_id, "codex")
+        deadline = time.time() + 15
+        run = load_run(self.root, run_id)
+        while time.time() < deadline:
+            run = load_run(self.root, run_id)
+            if run.manifest["workers"]["codex"]["status"] in {"SUCCESS", "FAILED"} and "reason" in run.manifest["workers"]["codex"]:
+                break
+            time.sleep(0.1)
+        old_attempt = run.manifest["workers"]["codex"].get("current_attempt_id")
+        old_attempt_dir = run.run_dir / "attempts" / old_attempt
+        (old_attempt_dir / "stdout.raw").write_text(
+            "reasoning_timeout: synthetic reasoning token cap\n",
+            encoding="utf-8",
+        )
+        (old_attempt_dir / "model-evidence.json").write_text(json.dumps({
+            "observed": {"model": "glm-5.4", "effort": "high", "source": "magpie_usage_log"},
+            "magpie_correlation": {"status": "matched", "served_efforts": ["high"]},
+        }), encoding="utf-8")
+        os.environ.pop("FAKE_REASONING_FAIL", None)
+        os.environ.pop("FAKE_CLAUDE_SLEEP_SECONDS", None)
+        with self.assertRaises(SlotError):
+            replay_slot(
+                self.root,
+                run_id,
+                slot,
+                effort_override="low",
+                downgrade_context={
+                    "reason_code": "reasoning_timeout",
+                    "authorization_ref": "synthetic-issue-9",
+                    "evidence": {"attempt_id": "wrong-attempt"},
+                },
+            )
+        with self.assertRaises(SlotError):
+            replay_slot(
+                self.root,
+                run_id,
+                slot,
+                effort_override="low",
+                downgrade_context={
+                    "reason_code": "reasoning_timeout",
+                    "authorization_ref": "synthetic-issue-9",
+                    "evidence": {
+                        "attempt_id": old_attempt,
+                        "reason_code": "reasoning_timeout",
+                        "log_ref": "model-evidence.json",
+                        "log_excerpt": "reasoning_timeout",
+                    },
+                },
+            )
+        result = replay_slot(
+            self.root,
+            run_id,
+            slot,
+            effort_override="low",
+            downgrade_context={
+                    "reason_code": "reasoning_timeout",
+                    "authorization_ref": "synthetic-issue-9",
+                    "evidence": {
+                        "attempt_id": old_attempt,
+                        "reason_code": "reasoning_timeout",
+                        "log_ref": "stdout.raw",
+                        "log_excerpt": "reasoning_timeout: synthetic reasoning token cap",
+                    },
+                },
+        )
+        self.assertEqual(result["attempt_no"], 2)
+        run = load_run(self.root, run_id)
+        worker = run.manifest["workers"]["codex"]
+        self.assertTrue(worker["downgraded"])
+        self.assertEqual(worker["model_evidence"]["requested"]["effort"], "low")
+        self.assertFalse(worker["model_evidence"]["verification"]["strict_rank_eligible"])
+        self.assertTrue((run.run_dir / "attempts" / old_attempt).exists())
+        cancel_run(self.root, run_id)
 
     def test_replay_after_verdict_freeze_is_refused(self):
         from arena.judge_packet import freeze_verdict

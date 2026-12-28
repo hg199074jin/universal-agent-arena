@@ -53,6 +53,9 @@ class Envelope:
     usage: dict[str, Any] | None = None
     model: str | None = None
     provider: str | None = None
+    effort: str | None = None
+    request_id: str | None = None
+    session_id: str | None = None
     structured_output: Any = None
     denied_actions: list[Any] = field(default_factory=list)
 

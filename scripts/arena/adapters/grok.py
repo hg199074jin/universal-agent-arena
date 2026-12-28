@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from ..config import ArenaConfig
@@ -33,6 +34,16 @@ class GrokAdapter(BaseAdapter):
         }
         return capability
 
+    def build_env(self, workspace: Path, config: ArenaConfig) -> dict[str, str]:
+        env = super().build_env(workspace, config)
+        # Grok's headless mode otherwise aborts a long high-effort task after
+        # 300s without model output, even when Arena's own worker timeout has
+        # not expired.  That internal retry deadline killed a real high-effort
+        # run while it was still producing a valid long answer.  Keep the
+        # external Arena timeout as the single deadline for this worker.
+        env["GROK_HEADLESS_RETRY_DEADLINE_SECS"] = "0"
+        return env
+
     def build_argv(self, workspace: Path, config: ArenaConfig, workspace_type: str) -> list[str]:
         argv = [
             self.command_for(config),
@@ -64,8 +75,11 @@ class GrokAdapter(BaseAdapter):
                 reason="" if text else "no_final_message",
             )
         raw_status = str(data.get("status") or data.get("success") or "").upper()
+        event_type = str(data.get("type") or "").lower()
         text = str(data.get("text") or data.get("response") or "")
         error_text = str(data.get("error") or "")
+        if event_type == "error" and not error_text:
+            error_text = str(data.get("message") or "grok_error")
         denied = data.get("denied_actions") or []
         auth_signal = " ".join((text, error_text)).lower()
         if any(
@@ -80,9 +94,15 @@ class GrokAdapter(BaseAdapter):
         ):
             status = "BLOCKED"
             reason = "authentication_required"
-        elif error_text:
-            status = "BLOCKED"
-            reason = error_text[:200]
+        elif error_text or event_type == "error":
+            status = "BLOCKED" if any(
+                word in error_text.lower()
+                for word in ("permission denied", "approval required", "not allowed")
+            ) else "FAILED"
+            cause = re.search(r'"error_kind"\s*:\s*"([^"]+)"', error_text)
+            reason = (f"{cause.group(1)}: {error_text}" if cause else error_text)[:240]
+            if not text:
+                text = error_text
         elif denied:
             # Mirrors the opencode/agy adapters: a denied tool call does not
             # invalidate delivered work when the agent still reports success.

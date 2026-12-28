@@ -2588,15 +2588,16 @@ A run that failed/was cancelled/tombstoned is never reported completed
 
     def _deliver_impl(self, root, run_id: str, body: dict):
         mode = body.get("mode")
-        strategy = body.get("delivery_strategy", "winner")
+        strategy = body.get("delivery_strategy")
         if mode not in {"plan", "preview", "execute"}:
             raise ApiError(422, "UNSUPPORTED_FORMAT", "mode must be plan, preview or execute")
-        if strategy not in {"winner", "fusion"}:
-            raise ApiError(422, "UNSUPPORTED_FORMAT", "delivery_strategy must be winner or fusion")
-        from ..delivery.synthesis import assemble_delivery, build_delivery
+        from ..delivery.synthesis import assemble_delivery, build_delivery, default_delivery_strategy
         from ..delivery.version import RunContext, delivery_version_record, validate_delivery_id
 
         run_dir = Path(root) / "runs" / run_id
+        strategy = strategy or default_delivery_strategy(run_dir)
+        if strategy not in {"winner", "fusion"}:
+            raise ApiError(422, "UNSUPPORTED_FORMAT", "delivery_strategy must be winner or fusion")
         delivery_id = body.get("delivery_id") or run_id
         # Shared simple-name gate BEFORE RunContext()/build_delivery build any
         # path from it (the /exports sibling defect, fixed once for every writer).

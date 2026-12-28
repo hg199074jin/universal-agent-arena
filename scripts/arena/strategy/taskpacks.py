@@ -64,7 +64,7 @@ def _scan_for_oracle_leak(view: dict[str, Any]) -> list[str]:
 def resolve_pack(root: Path, pack_ref: str) -> tuple[Path, dict]:
     """Resolve '<pack_id>[@<version>]' against runtime (<root>/packs) then
     built-in (<repo>/packs) packs; validate + freeze its hash."""
-    from ..taskpacks.loader import PackError, compute_pack_hash, validate_pack
+    from ..taskpacks.loader import PackError, compute_pack_hash, load_acceptance_refs, validate_pack
 
     # R14: hard DISABLE switch — unvalidated packs never enter runs unless
     # the operator explicitly lifts it (fail-closed default off).
@@ -107,6 +107,10 @@ def resolve_pack(root: Path, pack_ref: str) -> tuple[Path, dict]:
         except (PackError, ValueError, OSError) as exc:
             raise PackInjectionError(f"pack {pack_ref} is not usable: {exc}") from exc
         doc["pack_hash"] = compute_pack_hash(candidate)
+        try:
+            doc["acceptance"] = load_acceptance_refs(candidate, doc.get("acceptance_refs"))
+        except PackError as exc:
+            raise PackInjectionError(f"pack {pack_ref} acceptance is not usable: {exc}") from exc
         doc["source"] = source
         if source == "runtime":
             # S21: a registered pack is hash-verified on read. Tampered content

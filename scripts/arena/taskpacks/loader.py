@@ -271,6 +271,69 @@ def validate_pack(
     return doc
 
 
+def load_acceptance_refs(pack_dir: Path, refs: Any) -> dict[str, Any]:
+    """Read host-only acceptance criteria and freeze their content hashes.
+
+    Acceptance files are never part of ``pack_worker_files``. Paths use the
+    same fail-closed rules as imported pack entries, and sealed oracle /
+    golden-case directories are rejected explicitly.
+    """
+    if refs is None:
+        return {"hash": None, "files": []}
+    if not isinstance(refs, list) or not all(isinstance(item, str) for item in refs):
+        raise PackError("acceptance_refs must be a list of strings")
+    pack_dir = Path(pack_dir)
+    rows: list[dict[str, Any]] = []
+    for ref in refs:
+        name = _check_entry_name(ref)
+        if any(part.casefold() in SEALED_DIRS for part in _path_parts(name)):
+            raise PackError(f"acceptance_refs may not expose sealed content: {name!r}")
+        path = pack_dir.joinpath(*_path_parts(name))
+        if not path.resolve().is_relative_to(pack_dir.resolve()):
+            raise PackError(f"acceptance_ref escapes the pack: {name!r}")
+        if not path.is_file():
+            raise PackError(f"acceptance_ref is missing: {name!r}")
+        raw = path.read_bytes()
+        if len(raw) > MAX_FILE_BYTES:
+            raise PackError(f"acceptance_ref is too large: {name!r}")
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise PackError(f"acceptance_ref is not UTF-8: {name!r}") from exc
+        rows.append({
+            "path": name,
+            "content": content,
+            "bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(),
+        })
+    rows.sort(key=lambda row: _path_parts(row["path"]))
+    digest = hashlib.sha256(json.dumps(
+        [[row["path"], row["sha256"]] for row in rows], sort_keys=True
+    ).encode("utf-8")).hexdigest()
+    return {"hash": digest, "files": rows}
+
+
+def _validate_acceptance_files(files: list[tuple[str, bytes]], refs: Any) -> None:
+    if refs is None:
+        return
+    if not isinstance(refs, list) or not all(isinstance(item, str) for item in refs):
+        raise PackError("acceptance_refs must be a list of strings")
+    by_name = {name: raw for name, raw in files}
+    for ref in refs:
+        name = _check_entry_name(ref)
+        if any(part.casefold() in SEALED_DIRS for part in _path_parts(name)):
+            raise PackError(f"acceptance_refs may not expose sealed content: {name!r}")
+        if name not in by_name:
+            raise PackError(f"acceptance_ref is missing: {name!r}")
+        raw = by_name[name]
+        if len(raw) > MAX_FILE_BYTES:
+            raise PackError(f"acceptance_ref is too large: {name!r}")
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise PackError(f"acceptance_ref is not UTF-8: {name!r}") from exc
+
+
 # --------------------------------------------------------------------------- #
 # Payload normalization (the preview contract)
 # --------------------------------------------------------------------------- #
@@ -455,6 +518,7 @@ def preview_pack(
     files = _decode_payload(pack_bytes)
     manifest = _normalized_manifest(files)
     doc = _pack_doc(files, authorization_ref=authorization_ref)
+    _validate_acceptance_files(files, doc.get("acceptance_refs"))
     if pack_id is not None and doc["id"] != pack_id:
         raise PackError("pack.yaml id does not match the requested pack_id")
     if version is not None and doc["version"] != version:
@@ -636,6 +700,7 @@ def import_pack(
     files = _decode_payload(pack_bytes)
     manifest = _normalized_manifest(files)
     doc = _pack_doc(files, authorization_ref=authorization_ref)
+    _validate_acceptance_files(files, doc.get("acceptance_refs"))
     if doc["id"] != pack_id or doc["version"] != version:
         raise PackError("pack.yaml id/version do not match the request")
     pack_hash = _manifest_digest([(row["path"], row["sha256"]) for row in manifest])
@@ -768,6 +833,7 @@ def confirm_pack(
         raise PackError("confirm payload differs from the previewed payload")
     files = _decode_payload(pack_bytes)
     doc = _pack_doc(files, authorization_ref=record.get("authorization_ref") or "bound-token")
+    _validate_acceptance_files(files, doc.get("acceptance_refs"))
     if doc["id"] != record.get("pack_id") or doc["version"] != record.get("version"):
         raise PackError("confirm payload pack.yaml differs from the preview")
 

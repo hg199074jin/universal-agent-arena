@@ -67,9 +67,9 @@ class CodexAdapter(BaseAdapter):
                 messages.append(str(item.get("text") or ""))
             if event_type == "item.completed" and item.get("type") == "error":
                 text = str(item.get("message") or "")
+                reason = text or reason
                 if any(word in text.lower() for word in ("auth", "permission", "approval", "login")):
                     blocked = True
-                    reason = text
             if event_type == "turn.completed":
                 usage = event.get("usage")
         status = "BLOCKED" if blocked else ("SUCCESS" if messages else "FAILED")

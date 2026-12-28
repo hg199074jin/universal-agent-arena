@@ -1,4 +1,4 @@
-"""Delivery validation: decision -> claim -> check -> evidence -> artifact traceability."""
+"""Delivery validation: structural traceability, content review, fact checks."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,7 @@ from typing import Any
 
 
 def validate_delivery(context, delivery: dict[str, Any]) -> dict[str, Any]:
-    """Every included claim traces to a decision AND to resolving evidence.
+    """Every included claim traces to a decision or verified_fusion inclusion.
 
     F16: the docstring promised the claim's evidence resolves in the frozen
     snapshot, but the code only re-read the decision's ``source_hashes`` — so a
@@ -40,6 +40,7 @@ def validate_delivery(context, delivery: dict[str, Any]) -> dict[str, Any]:
     report: list[str] = []
     problems: list[str] = []
     unresolved: list[str] = []
+    content_review: dict[str, dict[str, Any]] = {}
     for claim in delivery.get("claims", []):
         claim_id = claim.get("claim_id")
         if claim.get("status") == "unresolved":
@@ -52,7 +53,11 @@ def validate_delivery(context, delivery: dict[str, Any]) -> dict[str, Any]:
             report.append(f"{claim_id}: {claim.get('status')} (not part of the report body)")
             continue
         decision = claim.get("decision") or {}
-        if not decision.get("decision_id"):
+        verified_fusion = claim.get("strategy_basis") == "verified_fusion"
+        if decision.get("decision_type") == "reject":
+            problems.append(f"{claim_id}: rejected claim cannot be included in the body")
+            continue
+        if not decision.get("decision_id") and not verified_fusion:
             problems.append(f"{claim_id}: no decision record")
             continue
         anchors_referenced = [
@@ -65,13 +70,66 @@ def validate_delivery(context, delivery: dict[str, Any]) -> dict[str, Any]:
                 problems.append(f"{claim_id}: artifact {artifact} not in the frozen manifest")
         for problem in _evidence_problems(claim_id, claim.get("evidence_refs"), anchors):
             problems.append(problem)
-        report.append(f"{claim_id}: traced decision {decision['decision_id']}")
+        from ..review.support import SupportError, load_support, statement_hash
+
+        try:
+            support = load_support(run_dir, claim_id, str(delivery.get("snapshot_sha256") or ""))
+        except SupportError:
+            support = None
+        if support is None:
+            problems.append(f"{claim_id}: no frozen L3/L4 support record")
+        elif support.get("statement_hash") != statement_hash(str(claim.get("statement") or "")):
+            problems.append(f"{claim_id}: L3/L4 record is bound to different claim text")
+        elif support.get("support_status") != "supported" or support.get("sufficiency_status") != "sufficient":
+            problems.append(f"{claim_id}: L3/L4 did not accept the claim")
+        content_review[str(claim_id)] = {
+            "support_status": (support or {}).get("support_status"),
+            "sufficiency_status": (support or {}).get("sufficiency_status"),
+            "support_hash": (support or {}).get("support_hash"),
+            "evaluator_source": (support or {}).get("evaluator_source"),
+        }
+        if verified_fusion:
+            report.append(f"{claim_id}: verified_fusion inclusion; no operator decision invented")
+        else:
+            report.append(f"{claim_id}: traced decision {decision['decision_id']}")
+
+    fact_checks = _pack_fact_checks(run_dir)
 
     return {
         "valid": not problems,
+        "acceptance_status": fact_checks["status"],
         "problems": problems,
         "unresolved": unresolved,
         "trace_report": report,
+        "structural": {"valid": not problems, "problems": problems},
+        "content_review": content_review,
+        "fact_checks": fact_checks,
+    }
+
+
+def _pack_fact_checks(run_dir: Path) -> dict[str, Any]:
+    """Expose frozen host-only Task Pack criteria without claiming they passed."""
+    try:
+        manifest = json.loads((Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = {}
+    pack = (manifest or {}).get("pack") if isinstance(manifest, dict) else {}
+    acceptance = (pack or {}).get("acceptance") if isinstance(pack, dict) else {}
+    files = (acceptance or {}).get("files") if isinstance(acceptance, dict) else []
+    criteria = []
+    for entry in files or []:
+        if not isinstance(entry, dict):
+            continue
+        text = str(entry.get("content") or "")
+        for line in text.splitlines():
+            criterion = line.strip().lstrip("-* ").strip()
+            if criterion and not criterion.startswith("#"):
+                criteria.append({"criterion": criterion, "source": entry.get("path"), "status": "pending"})
+    return {
+        "status": "pending" if criteria else "not_configured",
+        "acceptance_hash": (acceptance or {}).get("hash"),
+        "criteria": criteria,
+        "note": "Task Pack criteria are host-side review requirements, not machine-verified facts",
     }
 
 

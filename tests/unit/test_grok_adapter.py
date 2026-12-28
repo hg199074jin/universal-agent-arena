@@ -18,9 +18,9 @@ class GrokAdapterTests(unittest.TestCase):
 
     def test_argv_headless_is_json_with_explicit_model_and_cwd(self):
         adapter = GrokAdapter()
-        self.config.agents = {"grok": AgentConfig(command=r"C:\Users\jin_z\.grok\bin\grok.exe", model="magpie/grok/grok-4.7")}
+        self.config.agents = {"grok": AgentConfig(command="grok.exe", model="magpie/grok/grok-4.7")}
         argv = adapter.build_argv(self.workspace, self.config, "Document")
-        self.assertEqual(argv[0], r"C:\Users\jin_z\.grok\bin\grok.exe")
+        self.assertEqual(argv[0], "grok.exe")
         self.assertIn("-p", argv)
         self.assertIn("--output-format", argv)
         self.assertIn("json", argv)
@@ -86,6 +86,21 @@ class GrokAdapterTests(unittest.TestCase):
         envelope = adapter.parse_output("")
         self.assertEqual(envelope.status, "FAILED")
         self.assertEqual(envelope.reason, "no_final_message")
+
+    def test_headless_retry_deadline_is_disabled_only_for_worker(self):
+        env = GrokAdapter().build_env(self.workspace, self.config)
+        self.assertEqual(env["GROK_HEADLESS_RETRY_DEADLINE_SECS"], "0")
+        self.assertEqual(env["PWD"], str(self.workspace))
+
+    def test_parse_error_envelope_reports_retry_deadline_not_success(self):
+        envelope = GrokAdapter().parse_output(json.dumps({
+            "type": "error",
+            "message": 'Internal error: {"message": "The model did not answer within 300s, the headless retry deadline.", "error_kind": "retry_deadline"}',
+            "text": "partial progress only",
+        }))
+        self.assertEqual(envelope.status, "FAILED")
+        self.assertTrue(envelope.reason.startswith("retry_deadline:"))
+        self.assertIn("partial progress", envelope.final_message)
 
 
 if __name__ == "__main__":

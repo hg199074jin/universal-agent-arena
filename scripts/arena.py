@@ -100,7 +100,7 @@ def build_parser() -> argparse.ArgumentParser:
     deliver = subparsers.add_parser("deliver", help="Plan/preview or execute a delivery version")
     deliver.add_argument("run_id")
     deliver.add_argument("--mode", choices=["plan", "preview", "execute"], required=True)
-    deliver.add_argument("--delivery-strategy", choices=["winner", "fusion"], default="winner")
+    deliver.add_argument("--delivery-strategy", choices=["winner", "fusion"], default=None)
     deliver.add_argument("--delivery-id", default=None)
     deliver.add_argument("--root", default=".")
 
@@ -270,6 +270,10 @@ def build_parser() -> argparse.ArgumentParser:
     replay.add_argument("run_id")
     replay.add_argument("--slot", required=True)
     replay.add_argument("--root", default=".")
+    replay.add_argument("--effort", dest="effort_override")
+    replay.add_argument("--reason-code")
+    replay.add_argument("--authorization-ref")
+    replay.add_argument("--evidence")
 
     web = subparsers.add_parser("web", help="Start the local loopback Web workbench")
     web.add_argument("--root", default=".")
@@ -486,7 +490,20 @@ def main(argv=None) -> int:
         from arena.runner import SlotError, replay_slot
 
         try:
-            print(json.dumps(replay_slot(args.root, args.run_id, args.slot), ensure_ascii=False))
+            context = None
+            if args.effort_override:
+                context = {
+                    "reason_code": args.reason_code,
+                    "authorization_ref": args.authorization_ref,
+                    "evidence": args.evidence,
+                }
+            print(json.dumps(replay_slot(
+                args.root,
+                args.run_id,
+                args.slot,
+                effort_override=args.effort_override,
+                downgrade_context=context,
+            ), ensure_ascii=False))
         except SlotError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
@@ -556,12 +573,14 @@ def main(argv=None) -> int:
             return 2
         return 0
     if args.command == "preflight":
-        from arena.preflight import preflight_passed
+        from arena.preflight import preflight_passed, run_contract_preflight
 
         resolved = resolve_config(args.config, root=args.root)
         config = resolved.config
         try:
+            contract_report = run_contract_preflight(config)
             report = run_model_preflight(config, repair=args.repair)
+            report = {**contract_report, **report}
         except PreflightError as exc:
             print(json.dumps(exc.report, ensure_ascii=False, indent=2))
             return 2
@@ -635,7 +654,7 @@ def main(argv=None) -> int:
         print(json.dumps(verify_evidence(args.root, args.run_id, args.slot, args.finding), ensure_ascii=False))
         return 0
     if args.command == "deliver":
-        from arena.delivery.synthesis import assemble_delivery, build_delivery
+        from arena.delivery.synthesis import assemble_delivery, build_delivery, default_delivery_strategy
         from arena.delivery.version import RunContext, delivery_version_record, validate_delivery_id
 
         try:
@@ -646,6 +665,7 @@ def main(argv=None) -> int:
 
         run_dir = Path(args.root) / "runs" / args.run_id
         context = RunContext(run_dir)
+        strategy = args.delivery_strategy or default_delivery_strategy(run_dir)
         if args.mode in {"plan", "preview"}:
             # Same assembler as execute: a real preview of the body, resolved
             # evidence and validation — never a decisions-file sketch. No
@@ -654,7 +674,7 @@ def main(argv=None) -> int:
                 doc, markdown, validation = assemble_delivery(
                     context,
                     delivery_id=args.delivery_id or args.run_id,
-                    delivery_strategy=args.delivery_strategy,
+                    delivery_strategy=strategy,
                 )
             except RuntimeError as exc:
                 print(json.dumps({"error": str(exc)}, ensure_ascii=False))
@@ -663,7 +683,7 @@ def main(argv=None) -> int:
                 json.dumps(
                     {
                         "mode": args.mode,
-                        "delivery_strategy": args.delivery_strategy,
+                        "delivery_strategy": strategy,
                         "body_claims": doc.get("body_claims") or [],
                         "unresolved_claims": doc.get("unresolved_claims") or [],
                         "strategy_report": doc.get("strategy_report"),
@@ -680,7 +700,7 @@ def main(argv=None) -> int:
             doc = build_delivery(
                 context,
                 delivery_id=args.delivery_id or args.run_id,
-                delivery_strategy=args.delivery_strategy,
+                delivery_strategy=strategy,
             )
         except RuntimeError as exc:
             # A refused delivery (no frozen winner, a scorecard that matches no

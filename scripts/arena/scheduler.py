@@ -62,6 +62,8 @@ class WorkerResult:
     stdout_bytes: int = 0
     stderr_bytes: int = 0
     elapsed_seconds: float = 0.0
+    started_at: float | None = None
+    finished_at: float | None = None
     cleanup_verified: bool = True
     attempts: int = 1
     observed_concurrency: int = 1
@@ -153,6 +155,7 @@ class Scheduler:
             stdout_file.close()
             stderr_file.close()
         started = time.monotonic()
+        started_at = time.time()
         status = "FAILED"
         reason = ""
         returncode = None
@@ -240,6 +243,8 @@ class Scheduler:
                 stdout_bytes=original_stdout_bytes,
                 stderr_bytes=original_stderr_bytes,
                 elapsed_seconds=round(time.monotonic() - started, 3),
+                started_at=started_at,
+                finished_at=time.time(),
                 cleanup_verified=cleanup_verified,
                 envelope=envelope,
                 log_paths={"stdout": str(stdout_path), "stderr": str(stderr_path)},
