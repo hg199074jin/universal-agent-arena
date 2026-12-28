@@ -137,8 +137,21 @@ def _workspace_type(run_dir: Path) -> str:
 
 
 def default_delivery_strategy(run_dir: Path) -> str:
-    """Document defaults to fusion; Build keeps the original winner rule."""
-    return "fusion" if _workspace_type(run_dir) == "Document" else "winner"
+    """Explicit strategy wins; discovery work opts into fusion, else winner."""
+    if _workspace_type(run_dir) == "Build":
+        return "winner"
+    try:
+        manifest = json.loads((Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = {}
+    explicit = manifest.get("delivery_strategy") if isinstance(manifest, dict) else None
+    if explicit in {"winner", "fusion"}:
+        return explicit
+    pack = manifest.get("pack") if isinstance(manifest, dict) else None
+    pack_strategy = pack.get("delivery_strategy") if isinstance(pack, dict) else None
+    if pack_strategy in {"winner", "fusion"}:
+        return pack_strategy
+    return "winner"
 
 
 def _claim_provenance(run_dir: Path, claim: dict, support: dict | None = None) -> dict[str, Any]:

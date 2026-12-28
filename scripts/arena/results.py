@@ -276,6 +276,11 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
             workspace_type=run.manifest.get("workspace_type"),
             postrun_verification=worker.get("postrun_verification"),
         )
+        if worker.get("downgraded"):
+            evidence = (worker.get("model_evidence") or {}).get("verification") or {}
+            if evidence.get("business_usable") is not True:
+                eligibility["eligible"] = False
+                eligibility["reasons"].append("DOWNGRADE_EVIDENCE_UNQUALIFIED")
         worker["eligible"] = eligibility["eligible"]
         worker["eligibility"] = eligibility
         active_attempt = worker.get("status") in {"PENDING", "STARTING", "RUNNING"}

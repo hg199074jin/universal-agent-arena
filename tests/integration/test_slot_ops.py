@@ -4,6 +4,7 @@ import os
 import tempfile
 import time
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
 
 from arena.config import AgentConfig, default_config
@@ -40,6 +41,8 @@ class SlotOperationTests(unittest.TestCase):
         os.environ.pop("FAKE_SLEEP_SECONDS", None)
         os.environ.pop("FAKE_CLAUDE_SLEEP_SECONDS", None)
         os.environ.pop("FAKE_REASONING_FAIL", None)
+        os.environ.pop("FAKE_REASONING_REASON", None)
+        os.environ.pop("MAGPIE_USAGE_PATH", None)
         self.tmp.cleanup()
 
     def start(self):
@@ -49,6 +52,80 @@ class SlotOperationTests(unittest.TestCase):
     def slot_of(self, run_id, worker_id):
         run = load_run(self.root, run_id)
         return next(slot for slot, worker in run.slot_to_worker.items() if worker == worker_id)
+
+    def configure_auto_downgrade(self):
+        self.config.agents = {
+            "codex": AgentConfig(
+                command=str(REASONING_AGENT),
+                enabled=True,
+                model="zhipu/glm-5.4",
+                effort="high",
+            )
+        }
+        self.config.max_concurrency = 1
+        self.config.effort_downgrade = {
+            "mode": "business",
+            "authorized": True,
+            "authorization_ref": "synthetic-auto-downgrade",
+            "max_auto_downgrades": 1,
+            "allowed_reason_codes": ["reasoning_timeout"],
+        }
+        usage = self.root / "magpie-usage.jsonl"
+        now = datetime.now(timezone.utc).isoformat()
+        rows = [
+            {"t": now, "session": "synthetic-reasoning-high", "asked_effort": "high", "effort": "high", "served": "glm-5.4", "in": 10, "out": 2},
+            {"t": now, "session": "synthetic-reasoning-low", "asked_effort": "low", "effort": "low", "served": "glm-5.4", "in": 10, "out": 2},
+        ]
+        usage.write_text("\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8")
+        os.environ["MAGPIE_USAGE_PATH"] = str(usage)
+
+    def event_kinds(self, run_id):
+        from arena.runtime.events import replay
+
+        run = load_run(self.root, run_id)
+        return [record.event["kind"] for record in replay(run.run_dir / "events.jsonl")]
+
+    def test_auto_downgrade_runs_once_and_freezes_new_attempt(self):
+        self.configure_auto_downgrade()
+        os.environ["FAKE_REASONING_FAIL"] = "1"
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        final = wait_run(self.root, run_id, timeout=30)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        run = load_run(self.root, run_id)
+        worker = run.manifest["workers"]["codex"]
+        self.assertTrue(worker["downgraded"])
+        self.assertEqual(worker["model_evidence"]["requested"]["effort"], "low")
+        self.assertTrue(worker["model_evidence"]["verification"]["business_usable"])
+        self.assertTrue(worker["current_attempt_id"].endswith("-2"))
+        old_attempt = worker["current_attempt_id"].rsplit("-", 1)[0] + "-1"
+        self.assertTrue((run.run_dir / "attempts" / old_attempt).exists())
+        kinds = self.event_kinds(run_id)
+        self.assertIn("AUTO_DOWNGRADE_COMPLETED", kinds)
+        self.assertNotIn("AUTO_DOWNGRADE_SKIPPED", kinds)
+        self.assertTrue((run.run_dir / "judge" / "packet" / "candidate-A" / "result.json").is_file())
+
+    def test_auto_downgrade_does_not_trigger_for_auth_failure(self):
+        self.configure_auto_downgrade()
+        os.environ["FAKE_REASONING_FAIL"] = "1"
+        os.environ["FAKE_REASONING_REASON"] = "authentication failed"
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        wait_run(self.root, run_id, timeout=30)
+        run = load_run(self.root, run_id)
+        self.assertFalse(run.manifest["workers"]["codex"].get("downgraded", False))
+        self.assertTrue(run.manifest["workers"]["codex"]["current_attempt_id"].endswith("-1"))
+        self.assertNotIn("AUTO_DOWNGRADE_COMPLETED", self.event_kinds(run_id))
+
+    def test_auto_downgrade_skips_when_budget_cannot_start_replay(self):
+        self.configure_auto_downgrade()
+        self.config.strategy_budget["race"]["logical_calls"] = 1
+        self.config.strategy_budget["race"]["hard_cap"] = 1
+        os.environ["FAKE_REASONING_FAIL"] = "1"
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        wait_run(self.root, run_id, timeout=30)
+        run = load_run(self.root, run_id)
+        self.assertFalse(run.manifest["workers"]["codex"].get("downgraded", False))
+        self.assertTrue(run.manifest["workers"]["codex"]["current_attempt_id"].endswith("-1"))
+        self.assertIn("AUTO_DOWNGRADE_SKIPPED", self.event_kinds(run_id))
 
     def test_replay_one_slot_creates_new_attempt_and_preserves_old(self):
         # A10: replay is allowed while the run is RUNNING, before CANDIDATES_FROZEN.

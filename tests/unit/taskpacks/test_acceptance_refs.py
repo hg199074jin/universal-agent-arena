@@ -21,6 +21,7 @@ class AcceptanceRefsTests(unittest.TestCase):
             "workspace_type": "Document",
             "roles": ["worker"],
             "rubric": "evidence first",
+            "delivery_strategy": "fusion",
             "acceptance_refs": ["acceptance/checklist.md"],
         }), encoding="utf-8")
         (self.pack / "acceptance" / "checklist.md").write_text(
@@ -69,6 +70,7 @@ class AcceptanceRefsTests(unittest.TestCase):
             "workspace_type": "Document",
             "roles": ["worker"],
             "rubric": "evidence first",
+            "delivery_strategy": "fusion",
             "acceptance_refs": ["acceptance/checklist.md"],
         }), encoding="utf-8")
         import shutil
@@ -76,6 +78,7 @@ class AcceptanceRefsTests(unittest.TestCase):
         pack_dir, doc = resolve_pack(root, "p-acceptance@1.0.0")
         self.assertEqual(pack_dir, target)
         self.assertTrue(doc["acceptance"]["hash"])
+        self.assertEqual(doc["delivery_strategy"], "fusion")
         self.assertNotIn("acceptance/checklist.md", pack_worker_files(pack_dir))
 
     def test_resolve_pack_wraps_missing_acceptance_error(self):

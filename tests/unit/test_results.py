@@ -120,6 +120,26 @@ class ResultParsingTests(unittest.TestCase):
         self.assertEqual(quorum["valid_count"], 2)
         self.assertFalse(quorum["ranking_allowed"])
 
+    def test_unqualified_downgraded_worker_is_excluded_from_judge_candidates(self):
+        config = default_config()
+        config.agents = {"claude": AgentConfig(enabled=True, model="zhipu/glm-5.4", effort="low")}
+        run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document", config=config)
+        snapshot = run.run_dir / "workers" / "claude" / "snapshot"
+        snapshot.mkdir(parents=True)
+        (snapshot / "result.json").write_text(json.dumps(valid_result()), encoding="utf-8")
+        (snapshot / "report.md").write_text("A supported finding.\n", encoding="utf-8")
+        worker = run.manifest["workers"]["claude"]
+        worker.update({
+            "status": "SUCCESS",
+            "cleanup_verified": True,
+            "downgraded": True,
+            "model_evidence": {"verification": {"business_usable": False, "strict_rank_eligible": False}},
+        })
+        quorum = finalize_results(run, Path("."))
+        self.assertEqual(quorum["valid_count"], 0)
+        self.assertFalse(worker["eligible"])
+        self.assertIn("DOWNGRADE_EVIDENCE_UNQUALIFIED", worker["eligibility"]["reasons"])
+
     def test_paraphrased_abstract_in_detailed_report_is_not_a_conflict(self):
         (self.snapshot / "result.json").write_text(json.dumps({
             **valid_result(),

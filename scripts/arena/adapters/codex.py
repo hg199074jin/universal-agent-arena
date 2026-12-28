@@ -54,6 +54,7 @@ class CodexAdapter(BaseAdapter):
         usage: dict[str, Any] | None = None
         blocked = False
         reason = ""
+        session_id = None
         for line in stdout.splitlines():
             if not line.strip():
                 continue
@@ -62,6 +63,8 @@ class CodexAdapter(BaseAdapter):
             except json.JSONDecodeError:
                 continue
             event_type = event.get("type")
+            if event_type in {"session", "thread.started"}:
+                session_id = event.get("id") or event.get("thread_id") or session_id
             item = event.get("item") or {}
             if event_type == "item.completed" and item.get("type") == "agent_message":
                 messages.append(str(item.get("text") or ""))
@@ -78,4 +81,5 @@ class CodexAdapter(BaseAdapter):
             final_message=messages[-1] if messages else "",
             reason=reason or ("" if messages else "no_final_message"),
             usage=usage,
+            session_id=session_id,
         )

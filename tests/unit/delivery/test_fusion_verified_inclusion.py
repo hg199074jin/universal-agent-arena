@@ -193,8 +193,12 @@ class VerifiedFusionTests(unittest.TestCase):
         self.freeze_scorecard(near_tie=near_tie)
         return snapshot
 
-    def test_document_default_fusion_keeps_verified_low_score_unique_claim(self):
+    def test_document_explicit_fusion_keeps_verified_low_score_unique_claim(self):
         snapshot = self.build_fixture()
+        manifest_path = self.run.run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["delivery_strategy"] = "fusion"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         progress = json.loads((self.run.run_dir / "progress-map.json").read_text(encoding="utf-8"))
         a_slot = next(slot for slot, worker in progress.items() if worker == "claude")
         b_slot = next(slot for slot, worker in progress.items() if worker == "codex")
@@ -233,6 +237,26 @@ class VerifiedFusionTests(unittest.TestCase):
         schema = json.loads((Path(__file__).resolve().parents[3] / "schemas" / "delivery.schema.json").read_text(encoding="utf-8"))
         _validate(doc, schema, "$")
         self.assertTrue(snapshot["snapshot_sha256"])
+
+    def test_document_without_explicit_strategy_defaults_to_winner(self):
+        self.build_fixture()
+        self.assertEqual(default_delivery_strategy(self.run.run_dir), "winner")
+
+    def test_explicit_winner_is_preserved_for_document(self):
+        self.build_fixture()
+        manifest_path = self.run.run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["delivery_strategy"] = "winner"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual(default_delivery_strategy(self.run.run_dir), "winner")
+
+    def test_task_pack_can_opt_discovery_document_into_fusion(self):
+        self.build_fixture()
+        manifest_path = self.run.run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["pack"] = {"delivery_strategy": "fusion"}
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual(default_delivery_strategy(self.run.run_dir), "fusion")
 
     def test_build_default_remains_winner(self):
         self.build_fixture()
@@ -282,6 +306,10 @@ class VerifiedFusionTests(unittest.TestCase):
 
     def test_pack_acceptance_is_exposed_as_pending_fact_checks(self):
         self.build_fixture()
+        manifest_path = self.run.run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["delivery_strategy"] = "fusion"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
         progress = json.loads((self.run.run_dir / "progress-map.json").read_text(encoding="utf-8"))
         b_slot = next(slot for slot, worker in progress.items() if worker == "codex")
         manifest_path = self.run.run_dir / "manifest.json"

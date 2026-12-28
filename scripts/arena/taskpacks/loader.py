@@ -67,6 +67,7 @@ PACK_DOC_KEYS = {
     "id", "version", "min_core_version", "workspace_type", "roles", "rubric",
     "evidence_rules", "assertions", "permissions", "acceptance_refs", "license",
     "title", "description", "tags", "limits",
+    "delivery_strategy",
 }
 PERMISSION_KEYS = {"network", "shell"}
 LIMIT_KEYS = {"max_files", "max_file_bytes", "max_total_bytes", "timeout_seconds"}
@@ -235,6 +236,8 @@ def validate_pack(
         raise PackError(f"pack requires core >= {doc['min_core_version']} (unsupported/unknown version)")
     if doc["workspace_type"] not in {"Document", "Build"}:
         raise PackError("workspace_type must be Document or Build")
+    if doc.get("delivery_strategy") not in {None, "winner", "fusion"}:
+        raise PackError("delivery_strategy must be winner or fusion")
     roles = doc["roles"]
     if not roles or not isinstance(roles, list):
         raise PackError("roles must be a non-empty list")

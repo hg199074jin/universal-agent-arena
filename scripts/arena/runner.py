@@ -25,7 +25,7 @@ from .adapters.stepcode import StepCodeAdapter
 from .config import ArenaConfig, ConfigError, config_from_dict, default_config, load_config, select_workers
 from .manifest import Run, create_run, update_public_status, update_worker_status
 from .process import cancel_process, pid_start_token
-from .scheduler import Scheduler, WorkerSpec
+from .scheduler import Scheduler, WorkerResult, WorkerSpec
 from .workspaces import (
     PreparedWorkspace,
     freeze_workspace,
@@ -166,6 +166,7 @@ def start_run(
         review_depth=review_depth,
     )
     run.manifest["config_source"] = config_source or {"source": "caller", "path": None}
+    run.manifest["delivery_strategy"] = run_config.delivery_strategy
     run.manifest["model_contract_preflight"] = contract_preflight
     if quick:
         rotation_record = {
@@ -313,6 +314,7 @@ def start_run(
             "version": pack_doc.get("version"),
             "pack_hash": pack_doc.get("pack_hash"),
             "source": pack_doc.get("source"),
+            "delivery_strategy": pack_doc.get("delivery_strategy"),
             "acceptance": pack_doc.get("acceptance") or {"hash": None, "files": []},
         }
         for workspace in workspaces.values():
@@ -1141,6 +1143,7 @@ def replay_slot(
     *,
     effort_override: str | None = None,
     downgrade_context: dict | None = None,
+    finalize: bool = True,
 ) -> dict[str, Any]:
     """Re-run one slot as a NEW attempt on the same baseline (T17).
 
@@ -1504,6 +1507,16 @@ def replay_slot(
         worker["verification"] = {"status": "INTEGRITY_FAILED", "reason": str(exc)}
         run.manifest["integrity_events"].append({"worker": worker_id, "type": "REPLAY_FREEZE_FAILED", "detail": str(exc)})
     run.save_manifest()
+    if not finalize:
+        run.save_public_status()
+        return {
+            "run_id": run.manifest["run_id"],
+            "slot": slot,
+            "attempt_id": attempt_id,
+            "attempt_no": attempt_no,
+            "quorum": None,
+            "worker_state": worker.get("status"),
+        }
     from .results import finalize_results
 
     quorum = finalize_results(run, root)
@@ -1524,6 +1537,137 @@ def replay_slot(
         "quorum": quorum,
         "worker_state": worker.get("status"),
     }
+
+
+def _auto_downgrade_once(run: Run, root: str | Path, config: ArenaConfig, results: list[WorkerResult]) -> None:
+    """Authorized business-only, evidence-gated one-step effort downgrade."""
+    policy = config.effort_downgrade
+    if policy.get("mode") != "business" or policy.get("authorized") is not True:
+        return
+    if policy.get("max_auto_downgrades", 0) < 1:
+        return
+    from .runtime import lifecycle
+    from .runtime.events import replay as replay_events
+    from .strategy.effort_policy import plan_effort_downgrade
+
+    root = Path(root).resolve()
+    slot_by_worker = {worker: slot for slot, worker in run.slot_to_worker.items()}
+    events = replay_events(run.run_dir / "events.jsonl") if lifecycle.has_event_stream(run) else []
+    finished = {
+        record.payload.get("attempt_id")
+        for record in events
+        if record.event["kind"] == "WORKER_FINISHED"
+    }
+    for result in results:
+        worker_id = result.worker_id
+        worker = run.manifest["workers"][worker_id]
+        if worker.get("status") not in {"FAILED", "TIMEOUT"} or worker.get("downgraded"):
+            continue
+        reason_code = _normalized_failure_reason(worker.get("reason"))
+        if reason_code not in policy.get("allowed_reason_codes", []):
+            continue
+        attempt_id = worker.get("current_attempt_id")
+        attempt_dir = run.run_dir / "attempts" / str(attempt_id)
+        try:
+            attempt_evidence = json.loads((attempt_dir / "model-evidence.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        correlation = attempt_evidence.get("magpie_correlation") if isinstance(attempt_evidence, dict) else None
+        observed = attempt_evidence.get("observed") if isinstance(attempt_evidence, dict) else None
+        if (
+            not isinstance(correlation, dict)
+            or correlation.get("status") != "matched"
+            or correlation.get("served_efforts") != ["high"]
+            or not isinstance(observed, dict)
+            or observed.get("source") != "magpie_usage_log"
+            or observed.get("effort") != "high"
+        ):
+            continue
+        prior = sum(
+            1
+            for record in events
+            if record.event["kind"] == "REPLAY_REQUESTED"
+            and record.payload.get("slot") == slot_by_worker.get(worker_id)
+            and record.payload.get("to_effort")
+            and record.payload.get("attempt_id") in finished
+        )
+        plan = plan_effort_downgrade(
+            config.agents[worker_id].model or "",
+            "high",
+            reason_code,
+            {"attempt_id": attempt_id},
+            prior,
+            True,
+            True,
+        )
+        if plan["status"] != "planned":
+            continue
+        log_ref = None
+        log_excerpt = None
+        for candidate in ("stdout.raw", "stderr.log"):
+            path = attempt_dir / candidate
+            if not path.is_file():
+                continue
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                excerpt = line.strip()
+                if reason_code in excerpt and len(excerpt) >= 8:
+                    log_ref, log_excerpt = candidate, excerpt
+                    break
+            if log_ref:
+                break
+        if not log_ref:
+            continue
+        try:
+            replay_slot(
+                root,
+                run.manifest["run_id"],
+                slot_by_worker[worker_id],
+                effort_override=plan["to_effort"],
+                downgrade_context={
+                    "reason_code": reason_code,
+                    "authorization_ref": policy.get("authorization_ref"),
+                    "evidence": {
+                        "attempt_id": attempt_id,
+                        "reason_code": reason_code,
+                        "log_ref": log_ref,
+                        "log_excerpt": log_excerpt,
+                    },
+                },
+                finalize=False,
+            )
+        except Exception as exc:
+            lifecycle.append_run_event(
+                run,
+                "AUTO_DOWNGRADE_SKIPPED",
+                {
+                    "worker_id": worker_id,
+                    "attempt_id": attempt_id,
+                    "reason_code": reason_code,
+                    "detail": str(exc),
+                },
+                key=f"auto-downgrade-skipped:{attempt_id}",
+                slot=slot_by_worker.get(worker_id),
+                attempt_id=str(attempt_id),
+            )
+            run.save_manifest()
+            break
+        fresh = load_run(root, run.manifest["run_id"])
+        run.manifest = fresh.manifest
+        run.slot_to_worker = fresh.slot_to_worker
+        lifecycle.append_run_event(
+            run,
+            "AUTO_DOWNGRADE_COMPLETED",
+            {
+                "worker_id": worker_id,
+                "from_attempt": attempt_id,
+                "to_effort": plan["to_effort"],
+                "reason_code": reason_code,
+            },
+            key=f"auto-downgrade-completed:{attempt_id}",
+            slot=slot_by_worker.get(worker_id),
+            attempt_id=str(attempt_id),
+        )
+        run.save_manifest()
 
 
 def _cleanup_worker_groups(run: Run) -> None:
@@ -1997,6 +2141,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 usage={"returncode": result.returncode},
                 error_class=(result.reason or result.status or None),
             )
+    _auto_downgrade_once(run, root, config, results)
     if telemetry is not None:
         telemetry.close()
         record_summary(

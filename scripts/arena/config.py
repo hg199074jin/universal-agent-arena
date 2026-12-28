@@ -85,6 +85,7 @@ class ArenaConfig:
     race_type: str = "Mission"
     workspace_type: str = "Document"
     review_depth: str = "Standard"
+    delivery_strategy: str | None = None
     # BA03: review strategy (race keeps Gate A semantics; review adds the
     # Rule + Evidence/Domainjudge precondition before verdict freeze, R11a).
     strategy: str = "race"
@@ -206,6 +207,8 @@ class ArenaConfig:
             raise ConfigError("workspace_type must be Document or Build")
         if self.review_depth not in {"Standard", "Deep"}:
             raise ConfigError("review_depth must be Standard or Deep")
+        if self.delivery_strategy not in {None, "winner", "fusion"}:
+            raise ConfigError("delivery_strategy must be winner, fusion, or null")
         if self.review_depth == "Deep" and self.strategy not in {"review", "debate"}:
             raise ConfigError(
                 "Deep review requires strategy=review or debate; team/hybrid Deep has "
@@ -352,6 +355,7 @@ class ArenaConfig:
             "race_type": self.race_type,
             "workspace_type": self.workspace_type,
             "review_depth": self.review_depth,
+            "delivery_strategy": self.delivery_strategy,
             "strategy": self.strategy,
             "review": self.review,
             "deep": self.deep,
