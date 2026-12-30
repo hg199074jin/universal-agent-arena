@@ -2,13 +2,17 @@
 
 ## 日常入口
 
-在 ZCode 中直接说：
+在支持该 Skill 的调用方 Agent/Host（如 DSH、ZCode、Claude Code、Codex 等）中直接说：
 
 - “启动赛马，分析这个目录：`<input>`”
-- “让 Claude Code、Codex、Antigravity、OpenCode 独立完成同一个开发任务”
-- “对这份合同做四 Agent 匿名评审，并核验证据”
+- “让多个已配置的 CLI Agent 独立完成同一个开发任务”
+- “对这份合同做多 Agent 匿名评审，并核验证据”
 
 Skill 会确认任务、输入、Document/Build 类型和评审深度，然后自动完成启动、等待、匿名评审、证据核验、裁决冻结和揭盲。
+
+## 代码根与数据根
+
+下面命令中的 `ARENA_CODE_ROOT` 是包含 `SKILL.md`、`scripts/arena.py`、`schemas/`、`packs/` 的完整代码目录；`ARENA_DATA_ROOT` 是独立私有可写数据目录，保存 `runs/`、catalog、备份及本地 `config/agents.local.json`。请先在 shell 中设置变量并创建数据根；不要把运行状态写入代码目录或 CC Switch 管理的 Skill 目录。
 
 ## 命令行等价流程
 
@@ -19,12 +23,12 @@ Skill 会确认任务、输入、Document/Build 类型和评审深度，然后�
 ### 2. 启动
 
 ```bash
-python3 scripts/arena.py start \
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" start \
   --task /path/to/TASK.md \
   --input /path/to/input-or-repo \
   --workspace-type Document \
   --review-depth Standard \
-  --root /path/to/universal-agent-arena
+  --root "$ARENA_DATA_ROOT"
 ```
 
 Build 模式使用 `--workspace-type Build`。输入仓库必须干净；只有用户明确选择时才传 `--allow-dirty`。Quick 模式加 `--quick`。
@@ -34,14 +38,14 @@ Build 模式使用 `--workspace-type Build`。输入仓库必须干净；只有�
 ### 3. 等待与排障
 
 ```bash
-python3 scripts/arena.py status <run_id> --root /path/to/universal-agent-arena
-python3 scripts/arena.py wait <run_id> --timeout 900 --root /path/to/universal-agent-arena
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" status <run_id> --root "$ARENA_DATA_ROOT"
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" wait <run_id> --timeout 900 --root "$ARENA_DATA_ROOT"
 ```
 
 `wait` 超时不取消任务。需要停止时：
 
 ```bash
-python3 scripts/arena.py cancel <run_id> --root /path/to/universal-agent-arena
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" cancel <run_id> --root "$ARENA_DATA_ROOT"
 ```
 
 ### 4. 匿名评审
@@ -51,9 +55,9 @@ python3 scripts/arena.py cancel <run_id> --root /path/to/universal-agent-arena
 核验关键发现：
 
 ```bash
-python3 scripts/arena.py verify <run_id> \
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" verify <run_id> \
   --slot A --finding F-1 \
-  --root /path/to/universal-agent-arena
+  --root "$ARENA_DATA_ROOT"
 ```
 
 ### 5. 冻结与揭盲
@@ -61,19 +65,19 @@ python3 scripts/arena.py verify <run_id> \
 写入 `judge/verdict.md` 和 `judge/scorecard.json` 后：
 
 ```bash
-python3 scripts/arena.py freeze <run_id> \
-  --verdict runs/<run_id>/judge/verdict.md \
-  --scorecard runs/<run_id>/judge/scorecard.json \
-  --root /path/to/universal-agent-arena
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" freeze <run_id> \
+  --verdict "$ARENA_DATA_ROOT/runs/<run_id>/judge/verdict.md" \
+  --scorecard "$ARENA_DATA_ROOT/runs/<run_id>/judge/scorecard.json" \
+  --root "$ARENA_DATA_ROOT"
 
-python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" reveal <run_id> --root "$ARENA_DATA_ROOT"
 ```
 
 未冻结时 `reveal` 必须失败。
 
 ## 配置
 
-复制并编辑 `config/agents.example.json`：
+从 `<ARENA_CODE_ROOT>/config/agents.example.json` 复制为 `$ARENA_DATA_ROOT/config/agents.local.json` 后编辑：
 
 - 默认四个 Worker，`max_concurrency=4`；
 - `model_policy=inherit`，不写模型 ID；
@@ -81,25 +85,25 @@ python3 scripts/arena.py reveal <run_id> --root /path/to/universal-agent-arena
 - `permission_profile=restricted-unattended`；
 - 分阶段超时、轮数、预算、输入限额和环境策略均可配置；
 - `workspace_root` 可选：指定 Worker 工作区根目录。Antigravity 的 `accept-edits` 只允许写入其 `settings.json` 中已信任的工作区，因此四 CLI 无人值守运行须把 `workspace_root` 指向已信任目录（例如 `/Users/<user>` 下的专用目录）；未设置时使用系统临时目录；
-- 不在仓库配置中保存密钥、Token 或密码。
+- 不在仓库或数据根配置中保存密钥、Token 或密码；只使用环境变量名/本机已授权配置。
 
 ### 模型与思考强度（可选）
 
-两层机制，全部只在本地配置（`config/agents.local.json`，已 gitignore）中声明，仓库不固定模型 ID：
+两层机制，全部只在本地配置（`$ARENA_DATA_ROOT/config/agents.local.json`）中声明，仓库不固定模型 ID：
 
 - **`agents.<name>.model` / `agents.<name>.effort`**：运行时显式传参，每场比赛的模型确定不受日常默认漂移影响。各 CLI 的传参形式：claude `--model X --effort Y`；codex `--model X -c model_reasoning_effort="Y"`；agy `--model X`（强度编码在模型 ID 后缀）；opencode `-m provider/model#Y`（变体，需在 opencode.json 的 provider models 中定义对应 `variants`，preflight 会自动补齐）。
-- **`model_expectations`**：`start` 前**只读校验**各 CLI 持久化默认值并报告差异——codex 检查 `~/.codex/config.toml` 的 `model`/`model_reasoning_effort`；agy 检查 `~/.gemini/antigravity-cli/settings.json` 的 `model`；claude 检查 `~/.claude/settings.json` 的 `model`；opencode 检查 `~/.config/opencode/opencode.json`（不存在时回退 `opencode.jsonc`，支持注释与尾逗号）的 `model` 及 effort 变体定义。默认**不写任何全局文件**；差异会使 `start` 以退出码 2 阻断。只有用户明确授权后才运行 `python3 scripts/arena.py preflight --repair --config <config>`：加锁、时间戳备份（`*.bak-preflight-*`，0600）、原子写、回读校验；只改期望中的键，绝不修改 Magpie。`.jsonc` 被修复重写时以规范 JSON 保存、不保留注释，原文件在备份中。
+- **`model_expectations`**：`start` 前**只读校验**各 CLI 持久化默认值并报告差异——codex 检查 `~/.codex/config.toml` 的 `model`/`model_reasoning_effort`；agy 检查 `~/.gemini/antigravity-cli/settings.json` 的 `model`；claude 检查 `~/.claude/settings.json` 的 `model`；opencode 检查 `~/.config/opencode/opencode.json`（不存在时回退 `opencode.jsonc`，支持注释与尾逗号）的 `model` 及 effort 变体定义。默认**不写任何全局文件**；差异会使 `start` 以退出码 2 阻断。只有用户明确授权后才运行 `python3 "$ARENA_CODE_ROOT/scripts/arena.py" preflight --repair --config <config>`：加锁、时间戳备份（`*.bak-preflight-*`，0600）、原子写、回读校验；只改期望中的键，绝不修改 Magpie。`.jsonc` 被修复重写时以规范 JSON 保存、不保留注释，原文件在备份中。
 
-单独检查不跑赛：`python3 scripts/arena.py preflight --config <config>`（只读；Windows 用 `python`）。路径支持环境变量覆盖：`CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`OPENCODE_CONFIG_DIR`。
+单独检查不跑赛：`python3 "$ARENA_CODE_ROOT/scripts/arena.py" preflight --config <config>`（只读；Windows 用 `python`）。路径支持环境变量覆盖：`CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`OPENCODE_CONFIG_DIR`。
 
 ### 配置优先级
 
-显式 `--config`/已授权 config_ref > 环境变量 `ARENA_CONFIG` > `config/agents.local.json` > 安全默认。实际来源记录在 run 的 `config_source`；显式配置无效时直接报错，不静默回退。
+显式 `--config`/已授权 config_ref > 环境变量 `ARENA_CONFIG` > `$ARENA_DATA_ROOT/config/agents.local.json` > 安全默认。实际来源记录在 run 的 `config_source`；显式配置无效时直接报错，不静默回退。
 
 ## Web 工作台（本地、loopback）
 
 ```bash
-python3 scripts/arena.py web --root /path/to/universal-agent-arena
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" web --root "$ARENA_DATA_ROOT"
 ```
 
 命令输出形如 `http://127.0.0.1:<port>/#code=<一次性码>`。浏览器打开后前端清除 fragment，用一次性码（60 秒、单次）换取 HttpOnly + SameSite=Strict 会话；之后可用七个页面（任务/评审/证据/交付/选手/Task Pack/历史）：
@@ -113,8 +117,8 @@ python3 scripts/arena.py web --root /path/to/universal-agent-arena
 ## 单槽取消与重跑
 
 ```bash
-python3 scripts/arena.py cancel <run_id> --slot D --root .   # 只停 D，其他槽继续
-python3 scripts/arena.py replay <run_id> --slot D --root .   # 仅 D 新 attempt，同 task/input/config 基准
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" cancel <run_id> --slot D --root "$ARENA_DATA_ROOT"   # 只停 D，其他槽继续
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" replay <run_id> --slot D --root "$ARENA_DATA_ROOT"   # 仅 D 新 attempt，同 task/input/config 基准
 ```
 
 取消只终止该槽进程树并核对 PID+启动身份；清理不确定标 INTERRUPTED/cleanup_uncertain，不能作为有效候选。重跑保留旧 attempt（`runs/<run_id>/attempts/<attempt_id>/`），冻结裁决后拒绝重跑；输入/源码基线变化时拒绝。
@@ -122,9 +126,9 @@ python3 scripts/arena.py replay <run_id> --slot D --root .   # 仅 D 新 attempt
 ## 诊断、索引与恢复
 
 ```bash
-python3 scripts/arena.py doctor --root .                       # 只读：注册 run、未注册残留、catalog、索引状态
-python3 scripts/arena.py doctor --rebuild-index --root .       # 明确重建派生 SQLite 索引
-python3 scripts/arena.py doctor --recover-run <run_id> --root . # 明确恢复 torn tail（备份+截断+RECOVERY_RECORDED）
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" doctor --root "$ARENA_DATA_ROOT"                       # 只读：注册 run、未注册残留、catalog、索引状态
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" doctor --rebuild-index --root "$ARENA_DATA_ROOT"       # 明确重建派生 SQLite 索引
+python3 "$ARENA_CODE_ROOT/scripts/arena.py" doctor --recover-run <run_id> --root "$ARENA_DATA_ROOT" # 明确恢复 torn tail（备份+截断+RECOVERY_RECORDED）
 ```
 
 权威真相是 append-only `runs/<run_id>/events.jsonl` 与不可变 artifact；SQLite 仅为可重建派生索引，索引缺失/重建中会明确显示而不是当作空历史。完整行损坏或断链 fail-closed；只有尾部残片可显式恢复。
