@@ -79,13 +79,57 @@ class SixStrategyE2ETests(unittest.TestCase):
         self.assertEqual(list((self.root / "runs").glob("*")) if (self.root / "runs").exists() else [], [])
 
     def test_hybrid_standard_runs_with_same_baseline(self):
+        # PR #2 strict ranking gate: candidates WITHOUT verified fixed-effort
+        # model evidence are never ranked — the fake CLI emits no observed
+        # model/effort, so the same-baseline hybrid run must NOT allow ranking.
         config = _config("hybrid", ("claude", "codex"))
         run_id = start_run(self.root, self.task, self.source, config)
         final = wait_run(self.root, run_id, timeout=60)
         self.assertEqual(final["state"], "AWAITING_JUDGE")
         manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
         quorum = manifest.get("quorum") or {}
-        self.assertTrue(quorum.get("ranking_allowed"))
+        self.assertEqual(quorum.get("status"), "READY_FOR_JUDGE")
+        self.assertFalse(quorum.get("ranking_allowed"))
+        self.assertEqual(quorum.get("strict_rank_candidate_count"), 0)
+        self.assertEqual(quorum.get("ranking_scope"), "verified_fixed_effort_only")
+
+    def test_hybrid_allows_ranking_with_verified_fixed_effort_evidence(self):
+        # CR-002: hybrid still allows ranking when the same-baseline candidates
+        # DO carry verified fixed-effort model evidence. The verified evidence
+        # is built with the real verify_model_evidence gate and re-frozen via
+        # the real finalize_results path (no production weakening).
+        config = _config("hybrid", ("claude", "codex"))
+        for agent in config.agents.values():
+            agent.model = "magpie/zhipu/glm-5.4"
+            agent.effort = "low"
+        run_id = start_run(self.root, self.task, self.source, config)
+        final = wait_run(self.root, run_id, timeout=60)
+        self.assertEqual(final["state"], "AWAITING_JUDGE")
+        run_dir = self.root / "runs" / run_id
+        manifest = json.loads((run_dir / "manifest.json").read_text())
+        self.assertFalse((manifest.get("quorum") or {}).get("ranking_allowed"))
+
+        from arena.results import finalize_results
+        from arena.runner import load_run
+        from arena.runtime.model_evidence import verify_model_evidence
+
+        run = load_run(self.root, run_id)
+        self.assertEqual(len(run.slot_to_worker), 2)
+        for worker_id, worker in run.manifest["workers"].items():
+            if not worker.get("eligible"):
+                continue
+            observed = {"model": "zhipu/glm-5.4", "effort": "low", "source": "magpie_usage_log"}
+            verification = verify_model_evidence(
+                {"model": "magpie/zhipu/glm-5.4", "effort": "low"}, observed, downgraded=False,
+            )
+            self.assertEqual(verification["status"], "verified")
+            self.assertTrue(verification["strict_rank_eligible"])
+            worker["model_evidence"]["observed"] = observed
+            worker["model_evidence"]["verification"] = verification
+        quorum = finalize_results(run, self.root)
+        self.assertEqual(quorum["status"], "READY_FOR_JUDGE")
+        self.assertTrue(quorum["ranking_allowed"])
+        self.assertEqual(quorum["strict_rank_candidate_count"], 2)
 
     def test_debate_accepts_deep_and_freezes(self):
         # debate reuses the Deep chain; two workers cross-examine, then the

@@ -749,10 +749,27 @@ def run_review(
     }
     review_dir = run_dir / "review"
     review_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    (review_dir / "report.json").write_text(
-        json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
-    )
-    (review_dir / "report.json").chmod(0o600)
+    # CR-030: write atomically (unique temp file -> chmod 0600 -> replace) so
+    # a crash mid-write can never leave a torn report.json that freeze_verdict
+    # would refuse, and the report is never briefly world-readable.
+    import os
+    import tempfile
+
+    report_path = review_dir / "report.json"
+    fd, tmp_name = tempfile.mkstemp(dir=str(review_dir), prefix="report.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, report_path)
+    finally:
+        if os.path.exists(tmp_name):
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
     return report
 
 
@@ -836,6 +853,12 @@ def finalize_deep_review(run_dir: Path, deep_report: Any) -> dict[str, Any]:
             continue
         deterministic_claim = by_claim.get(claim_id)
         if not verdict.get("supporting_refs"):
+            unsupported.append(claim_id)
+            continue
+        # CR-027: match the Standard run_review() gate — a verdict whose own
+        # anchor references were REJECTED (unresolvable) is not support, even
+        # when other refs resolve. Deep used to skip this check.
+        if verdict.get("rejected_refs"):
             unsupported.append(claim_id)
             continue
         if deterministic_claim is None:

@@ -26,14 +26,35 @@ class ExportError(RuntimeError):
     pass
 
 
-def _sanitize(text: str) -> str:
-    # No cell may begin with a formula character (formula injection refusal).
-    stripped = (text or "").lstrip()
+#: A signed numeric literal ("-5000.00", "+12%", "+1,200.50 CNY") is legitimate
+#: business content in every format; anything else beginning with a formula
+#: character stays refused. ``=``/``@`` and formula-like shapes ("+cmd|",
+#: "+1+1") never match this pattern.
+_SIGNED_NUMBER_RE = re.compile(r"[+-]\d[\d,]*(?:\.\d+)?(?:\s*[A-Za-z%]+)?")
+
+
+def _sanitize(text: str, *, spreadsheet: bool = False) -> str:
+    """Refuse content no exported cell/paragraph may carry.
+
+    CR-016: ``\\r\\n``/``\\r`` are normalized to ``\\n`` BEFORE the control-
+    character check (a Windows line ending is prose, not an attack), and a
+    signed numeric literal passes in every format. Spreadsheet cells keep the
+    strict refusal for any OTHER ``=``/``+``/``-``/``@`` lead — Excel and
+    LibreOffice still interpret those as formulas. Word/PDF prose has no
+    formula interpreter, so only the ``=``/``@`` triggers are refused there and
+    benign ``- `` bullets or signed prose pass.
+    """
+    value = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    stripped = value.lstrip()
     if stripped.startswith(("=", "+", "-", "@")):
+        if _SIGNED_NUMBER_RE.fullmatch(stripped):
+            return value
+        if not spreadsheet and not stripped.startswith(("=", "@")):
+            return value
         raise ExportError(f"formula injection refused: {(text or '')[:40]!r}")
-    if "\x00" in text or any(ord(char) < 32 and char not in "\n\t" for char in text):
+    if "\x00" in value or any(ord(char) < 32 and char not in "\n\t" for char in value):
         raise ExportError("control characters are refused")
-    return text
+    return value
 
 
 def _check_ratio(source_bytes: int, exported_bytes: int) -> None:
@@ -184,7 +205,7 @@ def body_claims(delivery_doc: dict) -> list[dict]:
     ]
 
 
-def _claim_cells(claim: dict) -> tuple[str, str, str, str]:
+def _claim_cells(claim: dict, *, spreadsheet: bool = False) -> tuple[str, str, str, str]:
     """The single source of truth for claim columns (same across formats).
 
     Columns: claim_id | status | statement | amount+unit. The amount falls back
@@ -192,19 +213,21 @@ def _claim_cells(claim: dict) -> tuple[str, str, str, str]:
     whose content comes from ClaimSnapshot — renders its actual money value
     instead of an empty cell.
     """
-    claim_id = _sanitize(str(claim.get("claim_id", "")))
-    status = _sanitize(str(claim.get("status", "")))
-    statement = _sanitize(str(claim.get("statement", "")))
+    claim_id = _sanitize(str(claim.get("claim_id", "")), spreadsheet=spreadsheet)
+    status = _sanitize(str(claim.get("status", "")), spreadsheet=spreadsheet)
+    statement = _sanitize(str(claim.get("statement", "")), spreadsheet=spreadsheet)
     amount_value = claim.get("amount")
     if amount_value in (None, ""):
         amount_value = claim.get("amount_decimal")
-    amount = _sanitize(str(amount_value if amount_value is not None else ""))
+    amount = _sanitize(
+        str(amount_value if amount_value is not None else ""), spreadsheet=spreadsheet
+    )
     if claim.get("unit"):
-        amount += _sanitize(str(claim.get("unit")))
+        amount += _sanitize(str(claim.get("unit")), spreadsheet=spreadsheet)
     return claim_id, status, statement, amount
 
 
-def _claim_evidence_text(claim: dict) -> str:
+def _claim_evidence_text(claim: dict, *, spreadsheet: bool = False) -> str:
     """Evidence column: the anchors, their locators and the grounding excerpt.
 
     10 §5 requires the report to carry "证据及定位" — an anchor id alone is not
@@ -229,10 +252,10 @@ def _claim_evidence_text(claim: dict) -> str:
         if excerpt:
             piece += f" 「{excerpt}」"
         parts.append(piece)
-    return _sanitize("; ".join(parts))
+    return _sanitize("; ".join(parts), spreadsheet=spreadsheet)
 
 
-def _claim_note_text(claim: dict) -> str:
+def _claim_note_text(claim: dict, *, spreadsheet: bool = False) -> str:
     """Limitations / recommendation / review note — never the statement."""
     parts: list[str] = []
     for item in claim.get("limitations") or []:
@@ -249,7 +272,7 @@ def _claim_note_text(claim: dict) -> str:
     decision = claim.get("decision") or {}
     if isinstance(decision, dict) and decision.get("reason"):
         parts.append(f"复核理由: {decision['reason']}")
-    return _sanitize("; ".join(parts))
+    return _sanitize("; ".join(parts), spreadsheet=spreadsheet)
 
 
 def _zip_bytes(entries: list[tuple[str, bytes | str]]) -> bytes:
@@ -349,13 +372,16 @@ def _render_xlsx(doc: dict) -> bytes:
     sheet_data = ET.SubElement(worksheet, f"{{{NS}}}sheetData")
     rows = [("claim_id", "status", "statement", "amount", "evidence", "limitations_recommendation")]
     for claim in body_claims(doc):
-        rows.append(_claim_cells(claim) + (_claim_evidence_text(claim), _claim_note_text(claim)))
+        rows.append(_claim_cells(claim, spreadsheet=True) + (
+            _claim_evidence_text(claim, spreadsheet=True),
+            _claim_note_text(claim, spreadsheet=True),
+        ))
     for index, row_values in enumerate(rows, start=1):
         row = ET.SubElement(sheet_data, f"{{{NS}}}row", {"r": str(index)})
         for column, value in zip(("A", "B", "C", "D", "E", "F"), row_values):
             cell = ET.SubElement(row, f"{{{NS}}}c", {"r": f"{column}{index}", "t": "inlineStr"})
             is_node = ET.SubElement(cell, f"{{{NS}}}is")
-            ET.SubElement(is_node, f"{{{NS}}}t").text = _sanitize(value)
+            ET.SubElement(is_node, f"{{{NS}}}t").text = _sanitize(value, spreadsheet=True)
     data = ET.tostring(worksheet, encoding="utf-8")
     content_types = (
         '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
@@ -480,14 +506,24 @@ def _render_pdf(doc: dict) -> bytes:
     tounicode_number = font_number + 3
     descriptor_number = font_number + 2
     cid_number = font_number + 1
+    # CR-027: the PDF spec caps ONE beginbfchar block at 100 entries; a
+    # delivery citing more distinct characters wrote a single oversized block
+    # that strict CMap parsers reject. Emit chunks of at most 100.
+    bfchar_blocks: list[str] = []
+    for start in range(0, len(chars), 100):
+        chunk = chars[start:start + 100]
+        bfchar_blocks.append(
+            f"{len(chunk)} beginbfchar\n"
+            + "".join(f"<{code:04X}> <{code:04X}>\n" for code in chunk)
+            + "endbfchar\n"
+        )
     tounicode = (
         "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
         "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
         "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
         "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
-        f"{len(chars)} beginbfchar\n"
-        + "".join(f"<{code:04X}> <{code:04X}>\n" for code in chars)
-        + "endbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+        + "".join(bfchar_blocks)
+        + "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
     ).encode("utf-8")
     objects.append(
         f"<< /Type /Font /Subtype /Type0 /BaseFont /{PDF_FONT} "

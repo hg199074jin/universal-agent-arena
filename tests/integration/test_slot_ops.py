@@ -194,8 +194,13 @@ class SlotOperationTests(unittest.TestCase):
         result = replay_slot(self.root, run_id, slot)
         self.assertEqual(result["attempt_no"], 2)
         self.assertEqual(result["worker_state"], "SUCCESS")
+        # CR-015: the sibling claude is still RUNNING, so finalize is deferred
+        # — no premature quorum behind a live worker; eligibility is computed
+        # by the normal run finalization instead.
+        self.assertTrue(result.get("finalize_deferred"))
+        self.assertIsNone(result["quorum"])
         run = load_run(self.root, run_id)
-        self.assertTrue(run.manifest["workers"]["codex"]["eligible"])
+        self.assertIsNone(run.manifest["workers"]["codex"]["eligible"])
         self.assertEqual(run.manifest["workers"]["codex"]["current_attempt_id"], result["attempt_id"])
         self.assertNotEqual(result["attempt_id"], old_attempt)
         # Old attempt is preserved (previous view copy or original attempt dir).
@@ -206,7 +211,10 @@ class SlotOperationTests(unittest.TestCase):
 
         kinds = [record.event["kind"] for record in replay_events(run.run_dir / "events.jsonl")]
         self.assertIn("REPLAY_REQUESTED", kinds)
-        self.assertIn("RESULT_FROZEN", kinds)
+        # CR-015: with the sibling still RUNNING the finalize is deferred — no
+        # premature RESULT_FROZEN behind a live worker (it is emitted by the
+        # normal run finalization once every attempt is terminal).
+        self.assertNotIn("RESULT_FROZEN", kinds)
         cancel_run(self.root, run_id)
 
     def test_replay_is_refused_after_candidates_frozen(self):

@@ -13,19 +13,38 @@ from ..config import ArenaConfig
 TASK_PROMPT = "Read TASK.md in the current directory and complete it exactly."
 
 
+def _env_key(name: str) -> str:
+    """Normalize an env-var name for comparison (CR-021).
+
+    Windows environment variables are CASE-INSENSITIVE: ``openai_api_key``,
+    ``OpenAI_Api_Key`` and ``OPENAI_API_KEY`` name the same variable. On
+    ``os.name == "nt"`` every denylist / http_api / allowlist comparison is
+    therefore made on the upper-cased name; on POSIX the exact case is kept.
+    """
+    return name.upper() if os.name == "nt" else name
+
+
 def build_workspace_env(config: ArenaConfig, workspace: Path) -> dict[str, str]:
     env = os.environ.copy()
-    for name in config.environment_denylist:
-        env.pop(name, None)
+    denylist = {_env_key(name) for name in config.environment_denylist}
     # P0-1: http_api credential/endpoint env vars are stripped unconditionally,
     # regardless of environment_policy or the denylist contents.
     http_api = getattr(config, "http_api", None) or {}
-    for name in (http_api.get("api_key_env"), http_api.get("endpoint_env")):
-        if name:
-            env.pop(name, None)
+    stripped = {
+        _env_key(name)
+        for name in (http_api.get("api_key_env"), http_api.get("endpoint_env"))
+        if name
+    }
+    allowed: set[str] | None = None
     if config.environment_policy == "strict_allowlist":
-        allowed = set(config.environment_allowlist or []) | {"PWD", "PATH"}
-        env = {key: value for key, value in env.items() if key in allowed}
+        allowed = {_env_key(name) for name in (config.environment_allowlist or [])} | {"PWD", "PATH"}
+    env = {
+        key: value
+        for key, value in env.items()
+        if _env_key(key) not in denylist
+        and _env_key(key) not in stripped
+        and (allowed is None or _env_key(key) in allowed)
+    }
     env["PWD"] = str(workspace)
     return env
 

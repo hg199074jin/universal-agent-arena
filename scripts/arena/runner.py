@@ -111,10 +111,6 @@ def _set_run_state(run: Run, state: str, *, reason: str | None = None) -> None:
     run.save_public_status()
 
 
-def _adapter(worker_id: str) -> BaseAdapter:
-    return ADAPTERS[worker_id]()
-
-
 def start_run(
     root: str | Path,
     task_path: str | Path,
@@ -140,8 +136,9 @@ def start_run(
     if review_depth is not None:
         config.review_depth = review_depth
     config.validate()
-    if config.review_depth == "Deep" and config.strategy not in {"review", "debate", "team", "hybrid"}:
-        raise ConfigError("Deep review requires strategy=review, debate, team or hybrid (config gate)")
+    # CR-030: the former "Deep requires review/debate/team/hybrid" guard here
+    # was dead — config.validate() one line above already refuses team/hybrid
+    # Deep with the stricter frozen set {review, debate}.
     if config.review_depth == "Standard" and config.strategy == "debate":
         raise ConfigError("debate strategy requires review_depth=Deep")
     from .preflight import run_contract_preflight
@@ -155,6 +152,15 @@ def start_run(
     task_text = Path(task_path).read_text(encoding="utf-8")
     workspace_type = workspace_type or config.workspace_type
     selected = select_workers(config, quick=quick, rotation=rotation)
+    # CR-026: an enabled agent with no registered adapter must be refused
+    # BEFORE create_run() — otherwise the run directory is created and then
+    # _adapter(worker_id) crashes with a bare KeyError, leaking a half-built
+    # run the recovery paths then have to explain.
+    unknown = [name for name in selected if name not in ADAPTERS]
+    if unknown:
+        raise ConfigError(
+            "enabled agent(s) have no registered adapter: " + ", ".join(sorted(unknown))
+        )
     for name, agent in config.agents.items():
         agent.enabled = name in selected
     run_config = config
@@ -167,6 +173,9 @@ def start_run(
     )
     run.manifest["config_source"] = config_source or {"source": "caller", "path": None}
     run.manifest["delivery_strategy"] = run_config.delivery_strategy
+    # CR-015: a replay must honor the same dirty-Build authorization the
+    # original run was started with.
+    run.manifest["allow_dirty"] = bool(allow_dirty)
     run.manifest["model_contract_preflight"] = contract_preflight
     if quick:
         rotation_record = {
@@ -429,7 +438,17 @@ def _read_json_view(path: Path, timeout: float = 2.0) -> Any:
 
 def load_run(root: str | Path, run_id: str) -> Run:
     root = Path(root)
+    # CR-009: run_id is a caller-supplied path segment; a traversal id must
+    # never resolve outside the runs root.
+    from .storage.catalog import RegistrationError, validate_run_id
+
+    try:
+        validate_run_id(run_id)
+    except RegistrationError as exc:
+        raise RunRecoveryError(str(exc)) from exc
     run_dir = root / "runs" / run_id
+    if not run_dir.resolve().is_relative_to((root / "runs").resolve()):
+        raise RunRecoveryError(f"run path escapes the runs root: {run_id!r}")
     manifest = _read_json_view(run_dir / "manifest.json")
     slot_to_worker = _read_json_view(run_dir / "progress-map.json")
     return Run(
@@ -1120,14 +1139,21 @@ def cancel_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
             slot=slot,
             attempt_id=attempt_id,
         )
-    try:
-        cleaned = (
-            cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", "")))
-            if entry
-            else False  # unknown cleanup is never eligible
-        )
-    except Exception:  # fault-injection or OS error: cleanup uncertain
-        cleaned = False
+    if worker.get("status") == "PENDING" and not entry:
+        # CR-026: a PENDING slot never spawned a process — there is nothing to
+        # clean, so the cancel is trivially verified. Falling through to
+        # cleaned=False produced INTERRUPTED, and PENDING->INTERRUPTED is not
+        # a legal attempt edge, so every pending-slot cancel raised StateError.
+        cleaned = True
+    else:
+        try:
+            cleaned = (
+                cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", "")))
+                if entry
+                else False  # unknown cleanup is never eligible
+            )
+        except Exception:  # fault-injection or OS error: cleanup uncertain
+            cleaned = False
     _validate_attempt_outcome(
         worker.get("status") or "RUNNING", "CANCELLED" if cleaned else "INTERRUPTED"
     )
@@ -1153,6 +1179,132 @@ def _normalized_failure_reason(value: Any) -> str | None:
         if re.search(rf"(?<![a-z_]){code}(?![a-z_])", text):
             return code
     return None
+
+
+def _discard_replay_workspaces(attempt_root: Path, workspaces: dict | None, workspace_type: str) -> None:
+    """CR-015: remove a refused/failed replay's freshly created workspaces.
+
+    Without this the abandoned workspace root (Document temp copy or Build
+    git worktree) and the empty attempt archive leak on disk for every
+    baseline-mismatch or setup failure. Prepared workspaces hold read-only
+    files/directories (TASK.md, input/, pack/, evidence/), so permissions are
+    relaxed before removal instead of silently skipping them.
+    """
+    import shutil
+
+    def _force_remove(path: Path) -> None:
+        try:
+            if not path.exists():
+                return
+            for current_root, dir_names, file_names in os.walk(path):
+                for name in dir_names:
+                    try:
+                        (Path(current_root) / name).chmod(0o755)
+                    except OSError:
+                        pass
+                for name in file_names:
+                    try:
+                        (Path(current_root) / name).chmod(0o644)
+                    except OSError:
+                        pass
+            shutil.rmtree(path, ignore_errors=True)
+        except OSError:
+            pass
+
+    seen_roots: set[Path] = set()
+    for workspace in (workspaces or {}).values():
+        cwd = Path(workspace.cwd)
+        if workspace_type == "Build":
+            try:
+                from .workspaces import _git
+
+                source_root = Path(workspace.source_root)
+                _git(source_root, "worktree", "remove", "--force", str(cwd), check=False)
+                _git(source_root, "worktree", "prune", check=False)
+            except Exception:
+                pass  # the directory removal below still bounds the leak
+        workspace_root = cwd.parent
+        try:
+            resolved_root = workspace_root.resolve()
+            if (
+                workspace_root.exists()
+                and resolved_root != Path(attempt_root).resolve()
+                and resolved_root not in seen_roots
+            ):
+                seen_roots.add(resolved_root)
+                _force_remove(workspace_root)
+        except OSError:
+            pass
+    _force_remove(attempt_root)
+
+
+def _inject_frozen_pack(run, root: Path, workspace, original_cwd: Path | None) -> None:
+    """CR-015: restore the frozen worker-visible pack into a replay workspace.
+
+    start_run injected ``pack/`` into every prepared workspace AFTER prepare
+    and BEFORE the worker launched; a replay that skipped this ran on
+    different inputs than the frozen run. Fail-closed: when neither the pack
+    registry nor the original workspace can supply the files, the replay is
+    refused instead of silently running unpacked.
+    """
+    pack_meta = run.manifest.get("pack")
+    if not isinstance(pack_meta, dict) or not pack_meta.get("pack_id"):
+        return
+    pack_ref = str(pack_meta["pack_id"])
+    if pack_meta.get("version"):
+        pack_ref = f"{pack_ref}@{pack_meta['version']}"
+    try:
+        from .strategy.taskpacks import inject_pack_into_workspace, pack_worker_files, resolve_pack
+
+        pack_dir, _doc = resolve_pack(Path(root), pack_ref)
+        inject_pack_into_workspace(workspace.cwd, pack_worker_files(pack_dir))
+        return
+    except Exception:
+        pass
+    import shutil
+
+    original_pack = Path(original_cwd or Path()) / "pack"
+    if original_cwd and original_pack.is_dir():
+        target = Path(workspace.cwd) / "pack"
+        try:
+            if target.exists():
+                shutil.rmtree(target)
+            shutil.copytree(original_pack, target)
+            return
+        except OSError:
+            pass
+    raise SlotError(
+        f"frozen task pack {pack_ref!r} could not be restored for the replay workspace"
+    )
+
+
+def _place_frozen_evidence(run, workspace) -> None:
+    """CR-015: re-place the frozen evidence snapshot into a replay workspace.
+
+    Mirrors start_run: evidence/ + EVIDENCE.md land in the workspace and the
+    Document prepared hashes are refreshed so the freeze still verifies.
+    """
+    evidence_meta = run.manifest.get("evidence")
+    evidence_dir = run.run_dir / "evidence"
+    if not isinstance(evidence_meta, dict):
+        return
+    if not (evidence_dir / "manifest-summary.json").is_file():
+        return
+    from .evidence.ingest import EvidenceSnapshot
+    from .evidence.workspace_evidence import place_evidence
+
+    snapshot = EvidenceSnapshot(
+        run_dir=run.run_dir,
+        input_snapshot_id=str(evidence_meta.get("input_snapshot_id") or ""),
+        snapshot_hash=str(evidence_meta.get("snapshot_hash") or ""),
+        extractor_version=str(evidence_meta.get("extractor_version") or ""),
+        manifest={},
+        anchors={},
+        summary_path=evidence_dir / "manifest-summary.json",
+        anchors_path=evidence_dir / "anchors.json",
+        view_dir=evidence_dir / "view",
+    )
+    place_evidence(workspace, snapshot)
 
 
 def replay_slot(
@@ -1255,6 +1407,9 @@ def replay_slot(
             raise SlotError("failed attempt model evidence is missing or unreadable")
         correlation = attempt_evidence.get("magpie_correlation") if isinstance(attempt_evidence, dict) else None
         previous_observed = attempt_evidence.get("observed") if isinstance(attempt_evidence, dict) else None
+        # CR-030: the effective model the adapter would launch (agent override
+        # -> policy override), not the raw agent config field.
+        effective_model = _adapter(worker_id).selected_model(frozen_config)
         if (
             not isinstance(correlation, dict)
             or correlation.get("status") != "matched"
@@ -1263,17 +1418,17 @@ def replay_slot(
             or correlation.get("served_efforts") != ["high"]
             or not isinstance(correlation.get("models"), list)
             or len(correlation.get("models", [])) != 1
-            or not models_match(frozen_config.agents[worker_id].model, correlation["models"][0])
+            or not models_match(effective_model, correlation["models"][0])
             or not isinstance(previous_observed, dict)
             or previous_observed.get("source") != "magpie_usage_log"
             or previous_observed.get("effort") != "high"
-            or not models_match(frozen_config.agents[worker_id].model, previous_observed.get("model"))
+            or not models_match(effective_model, previous_observed.get("model"))
         ):
             raise SlotError("failed attempt actual high effort/model is not proven by Magpie evidence")
         current_effort = previous_observed["effort"]
         planned_from_effort = current_effort
         plan = plan_effort_downgrade(
-            frozen_config.agents[worker_id].model or "",
+            effective_model or "",
             current_effort or "",
             reason_code or "",
             evidence,
@@ -1305,15 +1460,40 @@ def replay_slot(
         raise SlotError("worker runtime record missing")
     task_text = (run.run_dir / "task.md").read_text(encoding="utf-8")
     attempt_root = run.run_dir / "attempts" / attempt_id
-    if run.manifest["workspace_type"] == "Document":
-        workspaces = prepare_document_workspaces(attempt_root, Path(run.manifest["source_root"]), config, task_text)
-        baseline_ok = workspaces[worker_id].source_snapshot == run.manifest.get("input_manifest")
-    else:
-        workspaces = prepare_build_workspaces(attempt_root, Path(run.manifest["source_root"]), config, task_text)
-        baseline_ok = workspaces[worker_id].source_head == item.get("source_head")
-    if not baseline_ok:
-        raise SlotError("task/input baseline changed; replay refused")
-    workspace = workspaces[worker_id]
+    workspace_type = run.manifest["workspace_type"]
+    # CR-015: prepare exactly ONE workspace — the full multi-agent config made
+    # prepare_*_workspaces create one workspace (or git worktree) per enabled
+    # agent and leak every unused one under the attempt directory.
+    replay_config = copy.deepcopy(config)
+    for name, agent in replay_config.agents.items():
+        agent.enabled = (name == worker_id)
+    # CR-015: honor the dirty-Build authorization the original run froze.
+    allow_dirty = bool(run.manifest.get("allow_dirty"))
+    if workspace_type != "Document":
+        recorded_manifest = run.manifest.get("input_manifest")
+        if isinstance(recorded_manifest, dict) and recorded_manifest.get("clean") is False:
+            allow_dirty = True
+    workspaces: dict = {}
+    try:
+        if workspace_type == "Document":
+            workspaces = prepare_document_workspaces(attempt_root, Path(run.manifest["source_root"]), replay_config, task_text)
+            baseline_ok = workspaces[worker_id].source_snapshot == run.manifest.get("input_manifest")
+        else:
+            workspaces = prepare_build_workspaces(attempt_root, Path(run.manifest["source_root"]), replay_config, task_text, allow_dirty=allow_dirty)
+            baseline_ok = workspaces[worker_id].source_head == item.get("source_head")
+        if not baseline_ok:
+            raise SlotError("task/input baseline changed; replay refused")
+        workspace = workspaces[worker_id]
+        # CR-015: the replay must run on the SAME prepared inputs as the
+        # original attempt — frozen pack/ and evidence/ are re-injected here,
+        # and Document prepared hashes are refreshed by evidence placement.
+        _inject_frozen_pack(run, root, workspace, item.get("cwd"))
+        _place_frozen_evidence(run, workspace)
+    except BaseException:
+        # CR-015: a refused or failed replay must not leak the freshly created
+        # workspace/worktree or the empty attempt archive.
+        _discard_replay_workspaces(attempt_root, workspaces, workspace_type)
+        raise
     adapter = _adapter(worker_id)
     # F-R05a: a replay is a NEW real CLI launch and must reserve its own
     # CLI/logical quota before Popen, exactly like the initial launch.
@@ -1547,6 +1727,26 @@ def replay_slot(
             "quorum": None,
             "worker_state": worker.get("status"),
         }
+    # CR-015: a sibling attempt may still be in flight. Finalizing now would
+    # freeze a premature quorum (without the sibling) and flip the run to
+    # AWAITING_JUDGE/FAILED behind a running worker — leave aggregation open
+    # for the normal run finalization instead.
+    active_siblings = [
+        other_id
+        for other_id, other in run.manifest["workers"].items()
+        if other_id != worker_id and other.get("status") in {"PENDING", "STARTING", "RUNNING"}
+    ]
+    if active_siblings:
+        run.save_public_status()
+        return {
+            "run_id": run.manifest["run_id"],
+            "slot": slot,
+            "attempt_id": attempt_id,
+            "attempt_no": attempt_no,
+            "quorum": None,
+            "worker_state": worker.get("status"),
+            "finalize_deferred": True,
+        }
     from .results import finalize_results
 
     quorum = finalize_results(run, root)
@@ -1615,11 +1815,13 @@ def _auto_downgrade_once(run: Run, root: str | Path, config: ArenaConfig, result
             or correlation.get("served_efforts") != ["high"]
             or not isinstance(correlation.get("models"), list)
             or len(correlation.get("models", [])) != 1
-            or not models_match(config.agents[worker_id].model, correlation["models"][0])
+            # CR-030: compare the EFFECTIVE model (agent override -> policy
+            # override), not the raw agent config field.
+            or not models_match(_adapter(worker_id).selected_model(config), correlation["models"][0])
             or not isinstance(observed, dict)
             or observed.get("source") != "magpie_usage_log"
             or observed.get("effort") != "high"
-            or not models_match(config.agents[worker_id].model, observed.get("model"))
+            or not models_match(_adapter(worker_id).selected_model(config), observed.get("model"))
         ):
             continue
         prior = sum(
@@ -1689,7 +1891,9 @@ def _auto_downgrade_once(run: Run, root: str | Path, config: ArenaConfig, result
                 attempt_id=str(attempt_id),
             )
             run.save_manifest()
-            break
+            # CR-030: one worker's refused replay must not abort the loop —
+            # the remaining eligible workers still get their downgrade.
+            continue
         fresh = load_run(root, run.manifest["run_id"])
         run.manifest = fresh.manifest
         run.slot_to_worker = fresh.slot_to_worker
@@ -1860,7 +2064,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             )
         )
 
-    def _slot_cancel_committed_on_disk(worker_id: str) -> bool:
+    def _slot_cancel_committed_on_disk(worker_id: str) -> tuple[bool, bool | None]:
         # cancel_slot() runs in ANOTHER process. Its CANCELLED manifest write can
         # race this runner's own write, so the durable CANCEL_REQUESTED event is
         # the authority: once it exists the slot is cancelled for good.
@@ -1868,11 +2072,13 @@ def run_existing(root: str | Path, run_id: str) -> None:
             disk = load_run(root, run_id)
             worker_state = (disk.manifest["workers"].get(worker_id) or {}).get("status")
             if worker_state == "CANCELLED":
-                return True
+                return True, True
             events_path = disk.run_dir / "events.jsonl"
             if not events_path.exists():
-                return False
+                return False, None
             attempt_id = (disk.manifest["workers"].get(worker_id) or {}).get("current_attempt_id") or f"{disk.manifest['run_id']}-{worker_id}-1"
+            requested = False
+            cancelled_verified = None
             for line in events_path.read_text(encoding="utf-8").splitlines():
                 try:
                     event = json.loads(line)
@@ -1880,18 +2086,36 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     continue
                 payload = event.get("payload") or {}
                 if event.get("kind") == "CANCEL_REQUESTED" and payload.get("attempt_id") == attempt_id:
-                    return True
-            return False
+                    requested = True
+                elif (
+                    event.get("kind") == "ATTEMPT_CANCELLED"
+                    and payload.get("attempt_id") == attempt_id
+                ):
+                    # CR-026: the committed event is the cleanup fact — never
+                    # infer cleanup_verified=True from CANCEL_REQUESTED alone.
+                    cancelled_verified = bool(payload.get("cleanup_verified"))
+            if cancelled_verified is not None:
+                return True, cancelled_verified
+            return requested, None
         except Exception:
-            return False
+            return False, None
 
     def on_update(worker_id: str, status: str) -> None:
         if status in {"CANCELLED", "INTERRUPTED"}:
             update_worker_status(run, worker_id, status=status)
             return
-        if _slot_cancel_committed_on_disk(worker_id) or run.manifest["workers"][worker_id].get("status") == "CANCELLED":
+        committed, cancel_verified = _slot_cancel_committed_on_disk(worker_id)
+        if committed or run.manifest["workers"][worker_id].get("status") == "CANCELLED":
+            # CR-026: cleanup_verified comes from the committed ATTEMPT_CANCELLED
+            # event. While only CANCEL_REQUESTED exists the cancel is still in
+            # flight: the slot leaves the pool as INTERRUPTED with unverified
+            # cleanup instead of a fabricated verified CANCELLED.
             run.manifest["workers"][worker_id].update(
-                {"status": "CANCELLED", "cleanup_verified": True, "eligible": False}
+                {
+                    "status": "CANCELLED" if cancel_verified else "INTERRUPTED",
+                    "cleanup_verified": bool(cancel_verified),
+                    "eligible": False,
+                }
             )
             run.save_manifest()
             update_public_status(run)
@@ -1911,11 +2135,15 @@ def run_existing(root: str | Path, run_id: str) -> None:
     def on_update_with_telemetry(worker_id: str, status: str) -> None:
         on_update(worker_id, status)
         if telemetry is not None:
+            slot = slot_by_worker.get(worker_id, "?")
             telemetry.record(
-                slot=slot_by_worker.get(worker_id, "?"),
+                slot=slot,
                 kind="WORKER_STATUS",
                 summary=status,
-                attempt_id=f"{run.manifest['run_id']}-{worker_id}-1",
+                # CR-004: telemetry is replayed to public SSE subscribers. The
+                # attempt id must stay anonymous until blind reveal — the raw
+                # worker_id would disclose which agent sits behind each slot.
+                attempt_id=f"{run.manifest['run_id']}-slot-{slot}-1",
             )
 
     attempt_ids: dict[str, str] = {}
@@ -2034,8 +2262,11 @@ def run_existing(root: str | Path, run_id: str) -> None:
                         return item.get("status")
                     return getattr(item, "status", None)
 
+                # CR-014: only SUCCESS propagates. TIMEOUT/BLOCKED/CANCELLED/
+                # INTERRUPTED are failures for downstream dependency purposes —
+                # a half-done upstream node must not unlock its descendants.
                 return {
-                    "ok": all(_status_of(w) != "FAILED" for w in wave_outcomes),
+                    "ok": bool(wave_outcomes) and all(_status_of(w) == "SUCCESS" for w in wave_outcomes),
                     "status": "READY",
                 }
 
@@ -2045,10 +2276,14 @@ def run_existing(root: str | Path, run_id: str) -> None:
             results = all_results
             if any(not wave.get("ok") for wave in wave_results.values()):
                 failed_nodes = [node_id for node_id, wave in wave_results.items() if not wave.get("ok")]
+                # CR-014: record the failure but DO NOT return early — every
+                # launched worker must still settle its spawn ticket, emit
+                # WORKER_FINISHED, freeze its workspace, record usage and close
+                # telemetry. The run-scoped integrity event vetoes eligibility
+                # in finalize_results, so the run still ends FAILED.
                 run.manifest["integrity_events"].append({"type": "DAG_WAVE_FAILED", "detail": failed_nodes})
                 run.save_manifest()
                 _set_run_state(run, "FAILED", reason="dag_wave_failed")
-                return
         else:
             results = Scheduler(config.max_concurrency).run(
                 specs, on_update=on_update_with_telemetry, on_result=on_result
@@ -2105,8 +2340,11 @@ def run_existing(root: str | Path, run_id: str) -> None:
         _validate_attempt_outcome("RUNNING", result.status)
         # A slot cancel can commit while this worker is being killed; the dead
         # process then reports FAILED, which must not undo the operator's
-        # CANCELLED. The durable CANCEL_REQUESTED is the authority.
-        if _slot_cancel_committed_on_disk(result.worker_id):
+        # cancel. The durable ATTEMPT_CANCELLED event is the authority for the
+        # cleanup fact — CANCEL_REQUESTED alone proves intent, not cleanup
+        # (CR-026: never fabricate cleanup_verified=True from intent).
+        cancelled, cancel_verified = _slot_cancel_committed_on_disk(result.worker_id)
+        if cancelled and cancel_verified:
             result.status = "CANCELLED"
             worker.update(
                 {
@@ -2115,6 +2353,21 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     "reason": "slot_cancel",
                     "elapsed_seconds": result.elapsed_seconds,
                     "cleanup_verified": True,
+                    "eligible": False,
+                    "logs": result.log_paths,
+                }
+            )
+        elif cancelled:
+            # CANCEL_REQUESTED seen but the cancel outcome is not committed
+            # (or reported unverified cleanup): keep the operator's cancel,
+            # record the process fact honestly.
+            worker.update(
+                {
+                    "status": result.status,
+                    "returncode": result.returncode,
+                    "reason": result.reason or "slot_cancel",
+                    "elapsed_seconds": result.elapsed_seconds,
+                    "cleanup_verified": bool(cancel_verified),
                     "eligible": False,
                     "logs": result.log_paths,
                 }
@@ -2631,13 +2884,42 @@ def _observed_cli_invocations(run) -> int:
     return len(run.manifest.get("workers") or {})
 
 
+def _worker_attempt_usage_records(run) -> int:
+    """CR-002: number of per-attempt usage records already on disk.
+
+    Finalization must not write a second ``cli_invocations`` record when every
+    observed CLI launch already has its own ``scope="worker_attempt"`` record —
+    that double-counts launches in usage.jsonl (one launch, two rows).
+    """
+    usage_path = Path(run.run_dir) / "usage.jsonl"
+    count = 0
+    try:
+        with usage_path.open(encoding="utf-8") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(record, dict) and record.get("scope") == "worker_attempt":
+                    count += 1
+    except OSError:
+        return 0
+    return count
+
+
 def _record_run_usage(run, root, strategy: str) -> None:
     """C-T07: one usage record per run finalization (observed facts only).
 
     F-R05a: finalization NEVER charges workers again — each worker already
     reserved its CLI/logical quota before launch, and the shared ledger is the
     authority. This function only reads that ledger, reports whether a cap was
-    reached, and records the observed CLI count.
+    reached, and records the observed CLI count — except when every observed
+    launch already has its own per-attempt record (CR-002): then a finalize
+    row would duplicate the identical ``cli_invocations`` total, so no second
+    record is written.
     """
     try:
         from .runtime.usage import record_usage
@@ -2667,6 +2949,10 @@ def _record_run_usage(run, root, strategy: str) -> None:
                 stream_id=run.manifest["run_id"],
                 run_id=run.manifest["run_id"],
             )
+        if observed_calls > 0 and _worker_attempt_usage_records(run) >= observed_calls:
+            # CR-002: each launch already has its per-attempt usage row; a
+            # finalize row would repeat the same cli_invocations total.
+            return
         record_usage(
             run.run_dir,
             run_id=run.manifest["run_id"],

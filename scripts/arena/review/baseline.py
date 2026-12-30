@@ -36,6 +36,7 @@ two views that could diverge.
 from __future__ import annotations
 
 import hashlib
+import csv
 import json
 import math
 import os
@@ -222,7 +223,15 @@ def _derive_payments(
         id_column = _column(columns, _ID_COLUMNS)
         status_column = _column(columns, _STATUS_COLUMNS)
         for anchor in anchors_by_path.get(relative_path, []):
-            cells = str(anchor.get("excerpt_or_value") or "").split(",")
+            # CR-027: anchors are serialized with csv.writer — parse them back
+            # with csv.reader, not a naive split(","). A quoted cell that
+            # contains a comma split at the wrong positions and every such
+            # row was silently skipped as "width mismatch".
+            excerpt = str(anchor.get("excerpt_or_value") or "")
+            try:
+                cells = next(csv.reader([excerpt])) if excerpt else []
+            except (csv.Error, StopIteration):
+                cells = []
             if len(cells) != len(columns):
                 limitations.append(f"{relative_path}: a row did not match the header width and was skipped")
                 continue
@@ -805,11 +814,42 @@ def _generic_inputs(
     return inputs, facts, coverage, limitations
 
 
-def _build_acceptance_results(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def _slot_by_worker(run_dir: Path | None) -> dict[str, str]:
+    """Invert progress-map.json (slot -> worker) into worker -> public slot."""
+    if run_dir is None:
+        return {}
+    mapping = _load_json(Path(run_dir) / "progress-map.json")
+    if not isinstance(mapping, dict):
+        return {}
+    inverted: dict[str, str] = {}
+    for slot, worker_id in mapping.items():
+        if isinstance(slot, str) and slot and isinstance(worker_id, str) and worker_id:
+            inverted[worker_id] = slot
+    return inverted
+
+
+def _anonymous_acceptance_ref(worker_id: str) -> str:
+    """Deterministic opaque ref for a worker with no public slot mapping."""
+    import hashlib as _hashlib
+
+    return "attempt-" + _hashlib.sha256(worker_id.encode("utf-8")).hexdigest()[:12]
+
+
+def _build_acceptance_results(
+    manifest: dict[str, Any], run_dir: Path | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Post-run acceptance results, keyed by ANONYMOUS identity (CR-004).
+
+    The raw ``worker_id`` is blind candidate identity: it never keys content a
+    judge sees. The public slot from ``progress-map.json`` is used when
+    available; otherwise a deterministic opaque ref keeps the entry listable
+    without disclosing which agent it belongs to.
+    """
     results: dict[str, dict[str, Any]] = {}
     workers = manifest.get("workers")
     if not isinstance(workers, dict):
         return results
+    slots = _slot_by_worker(run_dir)
     for worker_id in sorted(workers):
         worker = workers[worker_id]
         if not isinstance(worker, dict):
@@ -817,7 +857,8 @@ def _build_acceptance_results(manifest: dict[str, Any]) -> dict[str, dict[str, A
         verification = worker.get("postrun_verification")
         if not isinstance(verification, dict):
             continue
-        results[worker_id] = {
+        key = slots.get(worker_id) or _anonymous_acceptance_ref(worker_id)
+        results[key] = {
             "status": verification.get("status"),
             "passed": verification.get("passed"),
             "returncode": verification.get("returncode"),
@@ -828,7 +869,9 @@ def _build_acceptance_results(manifest: dict[str, Any]) -> dict[str, dict[str, A
     return results
 
 
-def _generic_build(manifest: dict[str, Any], task_hash: str) -> dict[str, Any]:
+def _generic_build(
+    manifest: dict[str, Any], task_hash: str, run_dir: Path | None = None,
+) -> dict[str, Any]:
     """The Build baseline: frozen spec + source HEAD + acceptance plan/results.
 
     A Build task has no invoices or contracts.  Its evidence is the immutable
@@ -847,7 +890,7 @@ def _generic_build(manifest: dict[str, Any], task_hash: str) -> dict[str, Any]:
     if not isinstance(acceptance_argv, list) or not acceptance_argv:
         acceptance_argv = []
     acceptance_argv = [str(part) for part in acceptance_argv]
-    results = _build_acceptance_results(manifest)
+    results = _build_acceptance_results(manifest, run_dir)
     clean = input_manifest.get("clean")
     checks = [
         {
@@ -944,7 +987,7 @@ def _generic_baseline(
         "coverage_limitations": list(limitations),
     }
     if workspace_type == "Build":
-        generic["build"] = _generic_build(manifest, effective_task_hash)
+        generic["build"] = _generic_build(manifest, effective_task_hash, run_dir)
     return generic
 
 
@@ -1189,8 +1232,21 @@ def baseline_content_hash(content: dict[str, Any]) -> str:
     non-semantic timestamp and the second is the CANDIDATE identity, which by
     09 §C must not change the shared baseline's identity. Everything else —
     including ``proposed_facts``/``ai_baseline``, which are content — counts.
+
+    CR-004: the Build ``generic_baseline.build.acceptance_results`` map is also
+    excluded. Those are POST-RUN candidate outcomes — per-candidate data, keyed
+    anonymously — so letting them move the baseline hash would break the F-R02
+    input-only invariance (two candidates on identical inputs must freeze the
+    same baseline identity).
     """
-    return _sha256_hex(_canonical({k: v for k, v in content.items() if k not in _BASELINE_HASH_EXCLUDED}))[:32]
+    payload = {k: v for k, v in content.items() if k not in _BASELINE_HASH_EXCLUDED}
+    generic = payload.get("generic_baseline")
+    if isinstance(generic, dict):
+        build = generic.get("build")
+        if isinstance(build, dict) and "acceptance_results" in build:
+            trimmed_build = {k: v for k, v in build.items() if k != "acceptance_results"}
+            payload["generic_baseline"] = {**generic, "build": trimmed_build}
+    return _sha256_hex(_canonical(payload))[:32]
 
 
 def freeze_baseline(

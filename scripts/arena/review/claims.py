@@ -554,10 +554,15 @@ def load_snapshot(run_dir: Path | str, *, version: int) -> dict | None:
         return None
     try:
         snapshot = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return None
+    except (OSError, ValueError, RecursionError) as exc:
+        # CR-027: an EXISTING but unparseable snapshot is a broken frozen
+        # record, not an absent one. Returning None let latest_snapshot()
+        # silently fall back v2 -> v1 and review superseded claims.
+        raise ClaimSnapshotError(
+            f"snapshot v{version} exists but is unreadable: {exc}"
+        ) from exc
     if not isinstance(snapshot, dict):
-        return None
+        raise ClaimSnapshotError(f"snapshot v{version} is not a JSON object")
     stored = snapshot.get("snapshot_sha256")
     if not stored:
         return None

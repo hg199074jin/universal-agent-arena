@@ -69,6 +69,13 @@
         "hybrid"
       ]
     },
+    "role_plan": {
+      "type": "object"
+    },
+    "role_plan_hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "execution_plan": {
       "type": "object",
       "required": [
@@ -87,6 +94,16 @@
             "string",
             "null"
           ]
+        },
+        "pack_hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "role_plan_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
         }
       }
     },
@@ -217,6 +234,12 @@
       "type": "string"
     },
     "pack_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pack_hash": {
       "type": [
         "string",
         "null"

@@ -248,7 +248,12 @@ class BuildBaselineTests(unittest.TestCase):
         self.assertEqual(build["spec_sha256"], spec_hash)
         self.assertEqual(build["source_head"], head)
         self.assertEqual(build["acceptance_argv"], [sys.executable, "-m", "unittest", "discover"])
-        self.assertEqual(build["acceptance_results"]["claude"]["status"], "PASSED")
+        # CR-004: acceptance results are keyed anonymously (public slot or a
+        # deterministic opaque ref) — never by the raw worker id.
+        results = build["acceptance_results"]
+        self.assertEqual(len(results), 1)
+        self.assertNotIn("claude", results)
+        self.assertEqual(next(iter(results.values()))["status"], "PASSED")
         self.assertTrue(build["acceptance_required"])
         self.assertTrue(content["generic_baseline"]["task"]["requirements"])
 

@@ -96,6 +96,46 @@ def _read_tail(path: Path, limit: int) -> str:
         return ""
 
 
+class _LogCapWatcher:
+    """CR-026: enforce the log cap WHILE the worker runs, not only after it.
+
+    The post-run ``_enforce_log_limit`` bounds the archived log, but a runaway
+    child (e.g. a CLI that never stops logging) writes straight to its open
+    file descriptor for up to ``timeout`` seconds (900s) — the disk fills long
+    before the run ends. A daemon poller re-truncates both logs every couple
+    of seconds, so the sustained size stays at the cap. A child writing after
+    a truncation can still jump the size to its old offset once (append mode
+    keeps its position); the next poll re-truncates it, which bounds total
+    growth instead of preventing every transient overshoot.
+    """
+
+    def __init__(self, paths: tuple[Path, ...], limit: int, interval: float = 2.0):
+        self._paths = paths
+        self._limit = limit
+        self._interval = interval
+        self._stop = threading.Event()
+        self.truncated = False
+        self._thread: threading.Thread | None = None
+
+    def start(self) -> None:
+        self._thread = threading.Thread(target=self._watch, name="arena-log-cap", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+
+    def _watch(self) -> None:
+        while not self._stop.wait(self._interval):
+            for path in self._paths:
+                try:
+                    if _enforce_log_limit(path, self._limit):
+                        self.truncated = True
+                except OSError:
+                    continue  # a transient stat/rewrite failure must not kill the watcher
+
+
 class Scheduler:
     def __init__(self, max_concurrency: int):
         if not 1 <= max_concurrency <= 4:
@@ -143,6 +183,24 @@ class Scheduler:
         with self._lock:
             self._active += 1
             self._peak = max(self._peak, self._active)
+        try:
+            return self._run_one_inner(spec)
+        except Exception as exc:  # noqa: BLE001 - CR-026: one crashing worker
+            # must not lose its siblings: record the failure as the slot's
+            # FAILED result instead of propagating out of the thread pool.
+            return WorkerResult(
+                worker_id=spec.worker_id,
+                returncode=None,
+                status="FAILED",
+                reason=f"scheduler_error: {exc.__class__.__name__}: {exc}",
+                elapsed_seconds=0.0,
+                cleanup_verified=False,
+            )
+        finally:
+            with self._lock:
+                self._active -= 1
+
+    def _run_one_inner(self, spec: WorkerSpec) -> WorkerResult:
         if spec.log_dir:
             spec.log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             stdout_path = spec.log_dir / "stdout.raw"
@@ -160,99 +218,101 @@ class Scheduler:
         reason = ""
         returncode = None
         cleanup_verified = True
-        try:
-            if spec.on_launch is not None:
+        if spec.on_launch is not None:
+            try:
+                spec.on_launch()
+            except Exception as exc:  # noqa: BLE001 - refusal is the contract
+                # A refused launch starts no process, so nothing else will
+                # ever write this log; record why the slot failed instead
+                # of leaving an empty stderr next to a FAILED worker.
                 try:
-                    spec.on_launch()
-                except Exception as exc:  # noqa: BLE001 - refusal is the contract
-                    # A refused launch starts no process, so nothing else will
-                    # ever write this log; record why the slot failed instead
-                    # of leaving an empty stderr next to a FAILED worker.
-                    try:
-                        stderr_path.write_text(
-                            "launch_refused: %s\n" % (exc,), encoding="utf-8"
-                        )
-                    except OSError:
-                        pass
-                    return WorkerResult(
-                        worker_id=spec.worker_id,
-                        returncode=None,
-                        status="FAILED",
-                        reason=f"launch_refused: {exc}",
-                        elapsed_seconds=round(time.monotonic() - started, 3),
-                        cleanup_verified=True,
-                        log_paths={"stdout": str(stdout_path), "stderr": str(stderr_path)},
-                        launch_refused=True,
+                    stderr_path.write_text(
+                        "launch_refused: %s\n" % (exc,), encoding="utf-8"
                     )
-            with stdout_path.open("wb") as stdout_handle, stderr_path.open("wb") as stderr_handle:
-                popen_kwargs = dict(
-                    cwd=spec.cwd,
-                    env=spec.env,
-                    stdin=subprocess.DEVNULL,
-                    stdout=stdout_handle,
-                    stderr=stderr_handle,
-                    start_new_session=True,
+                except OSError:
+                    pass
+                return WorkerResult(
+                    worker_id=spec.worker_id,
+                    returncode=None,
+                    status="FAILED",
+                    reason=f"launch_refused: {exc}",
+                    elapsed_seconds=round(time.monotonic() - started, 3),
+                    cleanup_verified=True,
+                    log_paths={"stdout": str(stdout_path), "stderr": str(stderr_path)},
+                    launch_refused=True,
                 )
-                try:
-                    process = subprocess.Popen(spec.argv, **popen_kwargs)
-                except OSError as exc:
-                    # Windows cannot execute Python scripts (shebang-less) directly; rerun them under this interpreter.
-                    fallback = _script_fallback_argv(spec.argv)
-                    if os.name == "nt" and getattr(exc, "winerror", None) == 193 and fallback is not None:
-                        process = subprocess.Popen(fallback, **popen_kwargs)
-                    else:
-                        raise
-                start_token = pid_start_token(process.pid)
-                if spec.pid_file is not None:
-                    self._record_pid(spec.pid_file, spec.worker_id, process.pid, start_token)
-                timed_out = False
-                try:
-                    returncode = process.wait(timeout=spec.timeout)
-                except subprocess.TimeoutExpired:
-                    timed_out = True
-                    cleanup_verified = terminate_process_group(process.pid, reap=lambda: process.wait(timeout=1))
-                    returncode = process.poll()
-            original_stdout_bytes = stdout_path.stat().st_size if stdout_path.exists() else 0
-            original_stderr_bytes = stderr_path.stat().st_size if stderr_path.exists() else 0
-            truncated = _enforce_log_limit(stdout_path, spec.log_limit_bytes)
-            truncated = _enforce_log_limit(stderr_path, spec.log_limit_bytes) or truncated
-            stdout_text = _read_tail(stdout_path, spec.log_limit_bytes)
-            stderr_text = _read_tail(stderr_path, spec.log_limit_bytes)
-            envelope = None
-            if spec.adapter is not None:
-                envelope = spec.adapter.parse_output(stdout_text)
-                status, reason = spec.adapter.classify_exit(returncode if returncode is not None else -1, envelope)
-            else:
-                if timed_out:
-                    status, reason = "TIMEOUT", "timeout"
-                elif returncode != 0:
-                    status, reason = "FAILED", f"exit_{returncode}"
-                elif "WAITING" in stdout_text:
-                    status, reason = "BLOCKED", "waiting"
+        with stdout_path.open("wb") as stdout_handle, stderr_path.open("wb") as stderr_handle:
+            popen_kwargs = dict(
+                cwd=spec.cwd,
+                env=spec.env,
+                stdin=subprocess.DEVNULL,
+                stdout=stdout_handle,
+                stderr=stderr_handle,
+                start_new_session=True,
+            )
+            try:
+                process = subprocess.Popen(spec.argv, **popen_kwargs)
+            except OSError as exc:
+                # Windows cannot execute Python scripts (shebang-less) directly; rerun them under this interpreter.
+                fallback = _script_fallback_argv(spec.argv)
+                if os.name == "nt" and getattr(exc, "winerror", None) == 193 and fallback is not None:
+                    process = subprocess.Popen(fallback, **popen_kwargs)
                 else:
-                    status, reason = "SUCCESS", ""
+                    raise
+            start_token = pid_start_token(process.pid)
+            if spec.pid_file is not None:
+                self._record_pid(spec.pid_file, spec.worker_id, process.pid, start_token)
+            # CR-026: cap the logs live while the child runs.
+            watcher = _LogCapWatcher((stdout_path, stderr_path), spec.log_limit_bytes)
+            watcher.start()
+            timed_out = False
+            try:
+                returncode = process.wait(timeout=spec.timeout)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                cleanup_verified = terminate_process_group(process.pid, reap=lambda: process.wait(timeout=1))
+                returncode = process.poll()
+            finally:
+                watcher.stop()
+        original_stdout_bytes = stdout_path.stat().st_size if stdout_path.exists() else 0
+        original_stderr_bytes = stderr_path.stat().st_size if stderr_path.exists() else 0
+        truncated = watcher.truncated
+        truncated = _enforce_log_limit(stdout_path, spec.log_limit_bytes) or truncated
+        truncated = _enforce_log_limit(stderr_path, spec.log_limit_bytes) or truncated
+        stdout_text = _read_tail(stdout_path, spec.log_limit_bytes)
+        stderr_text = _read_tail(stderr_path, spec.log_limit_bytes)
+        envelope = None
+        if spec.adapter is not None:
+            envelope = spec.adapter.parse_output(stdout_text)
+            status, reason = spec.adapter.classify_exit(returncode if returncode is not None else -1, envelope)
+        else:
             if timed_out:
                 status, reason = "TIMEOUT", "timeout"
-            return WorkerResult(
-                worker_id=spec.worker_id,
-                returncode=returncode,
-                status=status,
-                reason=reason,
-                stdout_tail=stdout_text[-spec.log_tail_bytes:],
-                stderr_tail=stderr_text[-spec.log_tail_bytes:],
-                stdout_bytes=original_stdout_bytes,
-                stderr_bytes=original_stderr_bytes,
-                elapsed_seconds=round(time.monotonic() - started, 3),
-                started_at=started_at,
-                finished_at=time.time(),
-                cleanup_verified=cleanup_verified,
-                envelope=envelope,
-                log_paths={"stdout": str(stdout_path), "stderr": str(stderr_path)},
-                log_truncated=truncated,
-            )
-        finally:
-            with self._lock:
-                self._active -= 1
+            elif returncode != 0:
+                status, reason = "FAILED", f"exit_{returncode}"
+            elif "WAITING" in stdout_text:
+                status, reason = "BLOCKED", "waiting"
+            else:
+                status, reason = "SUCCESS", ""
+        if timed_out:
+            status, reason = "TIMEOUT", "timeout"
+        return WorkerResult(
+            worker_id=spec.worker_id,
+            returncode=returncode,
+            status=status,
+            reason=reason,
+            stdout_tail=stdout_text[-spec.log_tail_bytes:],
+            stderr_tail=stderr_text[-spec.log_tail_bytes:],
+            stdout_bytes=original_stdout_bytes,
+            stderr_bytes=original_stderr_bytes,
+            elapsed_seconds=round(time.monotonic() - started, 3),
+            started_at=started_at,
+            finished_at=time.time(),
+            cleanup_verified=cleanup_verified,
+            envelope=envelope,
+            log_paths={"stdout": str(stdout_path), "stderr": str(stderr_path)},
+            log_truncated=truncated,
+        )
 
 
 def run_node_waves(
@@ -265,6 +325,9 @@ def run_node_waves(
     (no second Runner). `nodes` carry node_id + dependencies; run_node(node)
     -> {"ok": bool}. Upstream failure marks descendants
     SKIPPED_DEPENDENCY_FAILED (failure propagation, no silent continuation).
+
+    CR-014: independent ready nodes in one wave run CONCURRENTLY (bounded by
+    max_concurrency) instead of being serialized node by node.
     """
     if not 1 <= max_concurrency <= 4:
         raise ValueError("max_concurrency must be between 1 and 4")
@@ -279,39 +342,43 @@ def run_node_waves(
         if not ready:
             raise ValueError(f"unresolvable node set (cycle or missing dep): {sorted(remaining)}")
         failed = {node_id for node_id, item in results.items() if not item.get("ok")}
-        wave_results = {}
+        skipped: list[dict] = []
+        runnable: list[dict] = []
         for node in ready:
-            node_id = str(node["node_id"])
             if any(str(dep) in failed for dep in (node.get("dependencies") or [])):
-                # Dependency failed in an earlier wave: skip honestly.
-                results[node_id] = {"ok": False, "status": "SKIPPED_DEPENDENCY_FAILED"}
-                del remaining[node_id]
-                continue
-            if run_node is None:
-                results[node_id] = {"ok": True, "status": "READY"}
+                skipped.append(node)
             else:
-                outcome = run_node(node)
-                results[node_id] = {"ok": bool(outcome.get("ok", True)), "status": outcome.get("status", "READY")}
+                runnable.append(node)
+        for node in skipped:
+            node_id = str(node["node_id"])
+            # Dependency failed in an earlier wave: skip honestly.
+            results[node_id] = {"ok": False, "status": "SKIPPED_DEPENDENCY_FAILED"}
             del remaining[node_id]
-        # concurrent variants submit the ready wave to Scheduler when run_node is
-        # provided; sequential fallback is deterministic for tests.
-        if run_node is not None and len(ready) > 1:
-            from .review.budget import BudgetLedger  # noqa: F401  (future budget slice)
-
-            scheduler = Scheduler(max_concurrency)
-            specs = []
-            for node in ready:
+        if not runnable:
+            continue
+        if run_node is None:
+            for node in runnable:
                 node_id = str(node["node_id"])
-                if node_id in results:
-                    continue
-                if any(str(dep) in failed for dep in (node.get("dependencies") or [])):
-                    results[node_id] = {"ok": False, "status": "SKIPPED_DEPENDENCY_FAILED"}
+                results[node_id] = {"ok": True, "status": "READY"}
+                del remaining[node_id]
+        elif len(runnable) == 1:
+            node_id = str(runnable[0]["node_id"])
+            outcome = run_node(runnable[0])
+            results[node_id] = {"ok": bool(outcome.get("ok", True)), "status": outcome.get("status", "READY")}
+            del remaining[node_id]
+        else:
+            # CR-014: the whole ready wave executes concurrently — the previous
+            # sequential loop serialized independent nodes.
+            workers = min(max_concurrency, len(runnable))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(run_node, node): node for node in runnable}
+                for future in as_completed(futures):
+                    node = futures[future]
+                    node_id = str(node["node_id"])
+                    try:
+                        outcome = future.result()
+                    except Exception as exc:  # a crashing node must not lose the wave
+                        outcome = {"ok": False, "status": "FAILED", "reason": f"wave_execution_error: {exc}"}
+                    results[node_id] = {"ok": bool(outcome.get("ok", True)), "status": outcome.get("status", "READY")}
                     del remaining[node_id]
-                    continue
-                specs.append(node)
-            for node in specs:
-                pass  # specs executed sequentially above; Scheduler handles
-                # concurrency for worker specs via WorkerSpec in run().
-        if not ready:
-            break
     return results

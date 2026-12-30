@@ -168,8 +168,6 @@ class ResultParsingTests(unittest.TestCase):
         self.assertFalse(determine_quorum(4, 4)["partial_quorum"])
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class BuildSnapshotParsingTests(unittest.TestCase):
@@ -192,6 +190,37 @@ class BuildSnapshotParsingTests(unittest.TestCase):
         parsed = parse_worker_result(self.run, "claude", Path("schemas/worker-result.schema.json"))
         self.assertTrue(parsed.schema_valid, parsed.errors)
         self.assertEqual(parsed.parse_status, "file")
+
+    def test_build_report_under_output_is_found_and_copied_utf8(self):
+        # CR-012: a Build report written to output/report.md must count as
+        # present and be copied verbatim (UTF-8, LF) into workers/<id>/result.md.
+        result = valid_result()
+        result["changed_files"] = []
+        result["tests"] = {"summary": "unit tests", "commands": ["python3 -m unittest"], "self_reported": True}
+        (self.snapshot / "output").mkdir()
+        (self.snapshot / "output/result.json").write_text(json.dumps(result))
+        report_text = "审计发现：付款审批缺失 #1\n金额 165.00 与账簿不一致。\n"
+        (self.snapshot / "output/report.md").write_text(report_text, encoding="utf-8")
+        parsed = parse_worker_result(self.run, "claude", Path("schemas/worker-result.schema.json"))
+        self.assertTrue(parsed.schema_valid, parsed.errors)
+        self.assertTrue(parsed.report_present, parsed.report_warning)
+        finalize_results(self.run, self.root)
+        copied = (self.run.run_dir / "workers/claude/result.md").read_bytes()
+        self.assertEqual(copied.decode("utf-8"), report_text)
+        self.assertNotIn(b"\r\n", copied)
+
+    def test_build_report_at_snapshot_root_still_found(self):
+        result = valid_result()
+        result["changed_files"] = []
+        result["tests"] = {"summary": "unit tests", "commands": ["python3 -m unittest"], "self_reported": True}
+        (self.snapshot / "output").mkdir()
+        (self.snapshot / "output/result.json").write_text(json.dumps(result))
+        (self.snapshot / "report.md").write_text("legacy snapshot-root report\n")
+        parsed = parse_worker_result(self.run, "claude", Path("schemas/worker-result.schema.json"))
+        self.assertTrue(parsed.report_present)
+        finalize_results(self.run, self.root)
+        copied = (self.run.run_dir / "workers/claude/result.md").read_text(encoding="utf-8")
+        self.assertEqual(copied, "legacy snapshot-root report\n")
 
 
 class ResultLimitTests(unittest.TestCase):
@@ -233,3 +262,7 @@ class ResultLimitTests(unittest.TestCase):
             parsed = parse_worker_result(self.run, "claude", Path("schemas/worker-result.schema.json"))
         self.assertFalse(parsed.schema_valid)
         self.assertTrue(any("json_too_deep" in error for error in parsed.errors))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -246,7 +246,17 @@ def create_trial(
 
 
 def link_trial_run(root: Path, *, track_id: str, version: str, trial: dict, run_id: str) -> None:
-    """TRIAL_LINKED in BOTH streams: run stream (back-link) and catalog (discovery)."""
+    """TRIAL_LINKED in BOTH streams: run stream (back-link) and catalog (discovery).
+
+    CR-009: run_id is a caller-supplied path segment; it is validated and the
+    resolved run directory must stay inside <root>/runs.
+    """
+    from ..storage.catalog import validate_run_id
+
+    validate_run_id(run_id)
+    run_dir = (Path(root) / "runs" / run_id).resolve()
+    if not run_dir.is_relative_to((Path(root) / "runs").resolve()):
+        raise ValueError(f"run path escapes the runs root: {run_id!r}")
     append_event(
         data_root(root) / "tracks-catalog.jsonl",
         "TRIAL_LINKED",
@@ -257,7 +267,7 @@ def link_trial_run(root: Path, *, track_id: str, version: str, trial: dict, run_
         visibility="private",
     )
     # P0-6: the back-link ALSO lands in the RUN event stream (D-T09 recompute).
-    run_events = Path(root) / "runs" / run_id / "events.jsonl"
+    run_events = run_dir / "events.jsonl"
     run_events.parent.mkdir(parents=True, exist_ok=True)
     append_event(
         run_events,
@@ -268,7 +278,7 @@ def link_trial_run(root: Path, *, track_id: str, version: str, trial: dict, run_
         run_id=run_id,
         visibility="private",
     )
-    run_manifest_path = Path(root) / "runs" / run_id / "manifest.json"
+    run_manifest_path = run_dir / "manifest.json"
     if run_manifest_path.is_file():
         manifest = json.loads(run_manifest_path.read_text(encoding="utf-8"))
         manifest.setdefault("trial_ref", {"track_id": track_id, "version": version, "trial_id": trial["trial_id"]})
@@ -334,22 +344,29 @@ def regression_gate(
     if drifted:
         raise TrackConflict(f"regression refuses oracle/input drift on existing cases: {drifted}")
     # D-T05: trials must SURVIVE version bumps — failed trials are never dropped.
-    paired: dict[str, list[dict]] = {}
-    for version_key, track_ref in (("old", old_track), ("new", new_track)):
-        trials_dir = data_root(root) / "tracks" / track_id / version_key.replace("old", old_version).replace("new", new_version) / "trials"
+    # CR-027: build the version directory from the ACTUAL version string — the
+    # old ``version_key.replace("old", ...)`` chain re-replaced any version
+    # literal that itself contained "old"/"new". Counts are tracked PER
+    # VERSION: the previous total-count check passed a case that had three
+    # trials in the old version and none in the new one.
+    paired: dict[str, dict[str, int]] = {}
+    for actual_version in (old_version, new_version):
+        trials_dir = data_root(root) / "tracks" / track_id / str(actual_version) / "trials"
         if not trials_dir.is_dir():
             continue
         for path in sorted(trials_dir.glob("*.json")):
             trial = json.loads(path.read_text(encoding="utf-8"))
-            paired.setdefault(trial.get("case_id", "?"), []).append(trial)
+            per_version = paired.setdefault(str(trial.get("case_id") or "?"), {})
+            per_version[str(actual_version)] = per_version.get(str(actual_version), 0) + 1
     dropped_trials = []
-    for case_id, trials in paired.items():
-        statuses = {t.get("status") for t in trials}
-        if len(trials) < 2:
+    for case_id, counts in paired.items():
+        if counts.get(str(old_version), 0) < 1 or counts.get(str(new_version), 0) < 1:
             dropped_trials.append(case_id)
     return {
         "track_id": track_id, "old_version": old_version, "new_version": new_version,
         "covered": len(old_cases), "dropped": dropped, "drifted": drifted,
         "trial_cases": len(paired), "dropped_trials": sorted(set(dropped_trials)),
-        "passed": not (dropped or drifted),
+        # CR-027: trials lost across the bump fail the gate, not just
+        # dropped cases and oracle drift.
+        "passed": not (dropped or drifted or dropped_trials),
     }

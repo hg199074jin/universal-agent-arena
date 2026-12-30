@@ -51,6 +51,17 @@ def record_usage(
         raise ValueError(f"invalid tokens_status: {tokens_status}")
     if cost_status not in {"actual", "estimated", "unknown"}:
         raise ValueError(f"invalid cost_status: {cost_status}")
+    # CR-026: the status label must agree with the numbers it describes — a
+    # record claiming "actual" without an actual value would fabricate
+    # observability exactly like a coerced 0 would.
+    if tokens_status == "actual" and tokens_actual is None:
+        raise ValueError("tokens_status='actual' requires tokens_actual")
+    if tokens_status == "estimated" and tokens_estimated is None:
+        raise ValueError("tokens_status='estimated' requires tokens_estimated")
+    if cost_status == "actual" and cost_actual_usd is None:
+        raise ValueError("cost_status='actual' requires cost_actual_usd")
+    if cost_status == "estimated" and cost_estimate_usd is None:
+        raise ValueError("cost_status='estimated' requires cost_estimate_usd")
     record = {
         "schema_version": USAGE_SCHEMA_VERSION,
         "recorded_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -79,8 +90,13 @@ def record_usage(
         record["extra"] = extra
     path = Path(run_dir) / "usage.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n")
+    # CR-026: serialize the append under the stream's companion lock so two
+    # concurrent recorders cannot interleave half-written lines.
+    from .locks import StreamWriteLock
+
+    with StreamWriteLock(path):
+        with path.open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n")
     _emit_usage(run_dir, record)
     return record
 
@@ -108,7 +124,13 @@ def load_usage(run_dir: Path) -> list[dict[str, Any]]:
     if not path.exists():
         return []
     records = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if line.strip():
+    # CR-026: split on "\n" only and skip a crash-torn tail line instead of
+    # crashing every later reader of the ledger.
+    for line in path.read_text(encoding="utf-8").split("\n"):
+        if not line.strip():
+            continue
+        try:
             records.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
     return records

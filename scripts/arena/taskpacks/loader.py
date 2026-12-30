@@ -37,8 +37,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from ..version import __version__
+
 PACK_SCHEMA_VERSION = "arena.taskpacks/1.0"
-MIN_CORE_VERSION = "1.5.0"
+# CR-023: the minimum core version a pack may require is the CURRENT core
+# version — a pack that demands a newer core than this build must fail closed
+# here, not against a stale hardcoded floor.
+MIN_CORE_VERSION = __version__
 SIMPLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 # Hard caps. The Web body cap is 1 MiB (base64 inflates by ~4/3), so the pack
@@ -130,10 +135,20 @@ def compute_pack_hash(pack_dir: Path) -> str:
     payload names that always use ``/``, so a directory walk on Windows must
     normalize its ``\\`` separators or the published hash can never match the
     preview hash.
+
+    CR-008: symlinks are refused and every walked path is containment-checked,
+    so a link planted inside a published pack can neither redirect the hash
+    input nor smuggle out-of-pack content into it.
     """
+    pack_dir = Path(pack_dir)
+    resolved_root = pack_dir.resolve()
     rows: list[tuple[str, str]] = []
-    for path in sorted(Path(pack_dir).rglob("*")):
+    for path in sorted(pack_dir.rglob("*")):
+        if path.is_symlink():
+            raise PackError(f"symlink inside pack is not allowed: {path}")
         if path.is_file():
+            if not path.resolve().is_relative_to(resolved_root):
+                raise PackError(f"pack path escapes the pack directory: {path}")
             rows.append((path.relative_to(pack_dir).as_posix(),
                          hashlib.sha256(path.read_bytes()).hexdigest()))
     return _manifest_digest(rows)
@@ -176,7 +191,11 @@ def _check_permissions(permitted: Any, *, source: str) -> dict[str, bool]:
         if not isinstance(value, bool):
             raise PackError(f"permission {key!r} must be boolean")
         clean[key] = value
-    if source == "external":
+    if source in {"external", "runtime"}:
+        # CR-008: the ban covers BOTH sources. Runtime packs are imported via
+        # the external path, but a hand-copied pack.yaml with network/shell
+        # granted would otherwise slip past the import gate at read time
+        # (validate_pack is called with source="runtime" by resolve_pack).
         granted = [key for key, value in clean.items() if value]
         if granted:
             # An authorization_ref is an audit reference, never a grant.
@@ -890,14 +909,25 @@ def pack_registry(root: Path) -> dict[tuple[str, str], dict[str, Any]]:
 
 
 def registration_state(root: Path, pack_dir: Path) -> dict[str, Any]:
-    """Read-time verification: a registered pack must still match its hash."""
+    """Read-time verification: a registered pack must still match its hash.
+
+    CR-008: the document is parsed with ``parse_pack_yaml`` (duplicate keys /
+    non-JSON rejected) and the declared id/version must equal the DIRECTORY
+    identity (``<packs>/<id>/<version>``) — a pack.yaml that claims another
+    pack's identity must never be verified against (or published as) that
+    registration.
+    """
     pack_dir = Path(pack_dir)
     try:
-        doc = json.loads((pack_dir / "pack.yaml").read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        doc = parse_pack_yaml((pack_dir / "pack.yaml").read_text(encoding="utf-8"))
+    except (OSError, PackError) as exc:
         return {"registration": "invalid", "verified": False,
                 "issue": f"pack.yaml unreadable: {exc}"}
     key = (str(doc.get("id")), str(doc.get("version")))
+    if key != (pack_dir.parent.name, pack_dir.name):
+        return {"registration": "invalid", "verified": False,
+                "declared": {"id": key[0], "version": key[1]},
+                "issue": "pack.yaml id/version do not match the pack directory"}
     registered = pack_registry(root).get(key)
     if registered is None:
         return {"registration": "unregistered", "verified": None,

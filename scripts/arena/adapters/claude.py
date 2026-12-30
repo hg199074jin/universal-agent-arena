@@ -55,6 +55,10 @@ class ClaudeAdapter(BaseAdapter):
             data = json.loads(stdout)
         except json.JSONDecodeError:
             return Envelope(status="FAILED", reason="invalid_json")
+        if not isinstance(data, dict):
+            # CR-026: a valid JSON non-object (null/list/number) must fail
+            # closed like invalid JSON, not crash the worker thread.
+            return Envelope(status="FAILED", reason="invalid_json")
         model = None
         provider = None
         for metadata in (data.get("modelUsage") or {}).values():

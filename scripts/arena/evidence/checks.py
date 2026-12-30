@@ -13,6 +13,7 @@ unresolved.
 from __future__ import annotations
 
 import hashlib
+import csv
 import json
 import re
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
@@ -223,9 +224,31 @@ def check_decimal_total(
         )
     if quantize:
         total = total.quantize(_QUANTUM, rounding=ROUND_HALF_UP)
-        claimed_decimal = Decimal(str(claimed)).quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+        try:
+            claimed_decimal = Decimal(str(claimed)).quantize(_QUANTUM, rounding=ROUND_HALF_UP)
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            return _check(
+                claim_id=claim_id,
+                layer="L2",
+                status=STATUS_UNSUPPORTED,
+                inputs={"values": list(values), "claimed": str(claimed), "unit": unit},
+                expected="decimal amount",
+                actual=f"unparseable claimed total: {exc}",
+                reason="the claimed total is not decimal-representable",
+            )
     else:
-        claimed_decimal = Decimal(str(claimed))
+        try:
+            claimed_decimal = Decimal(str(claimed))
+        except (InvalidOperation, TypeError, ValueError) as exc:
+            return _check(
+                claim_id=claim_id,
+                layer="L2",
+                status=STATUS_UNSUPPORTED,
+                inputs={"values": list(values), "claimed": str(claimed), "unit": unit},
+                expected="decimal amount",
+                actual=f"unparseable claimed total: {exc}",
+                reason="the claimed total is not decimal-representable",
+            )
     if expected_unit is not None and unit != expected_unit:
         return _check(
             claim_id=claim_id,
@@ -333,7 +356,13 @@ def check_row_amount(*, claim_id: str, row_text: str, column_index: int, expecte
             actual=f"unparseable expected amount: {exc}",
             reason="the attributed amount is not decimal-representable",
         )
-    cells = row_text.split(",")
+    # CR-027: the anchor row was serialized with csv.writer — parse it back
+    # with csv.reader so a quoted cell containing a comma keeps its position
+    # instead of shifting every later cell by one.
+    try:
+        cells = next(csv.reader([row_text]))
+    except (csv.Error, StopIteration):
+        cells = []
     inputs = {"row_text": row_text, "column_index": column_index, "cell": None}
     if column_index < 0 or column_index >= len(cells):
         return _check(
@@ -419,6 +448,15 @@ def check_duplicates(*, claim_id: str, records: Iterable[dict], amount_key: str 
     keys: list[tuple] = []
     for record in records:
         key = tuple(record.get(field) for field in identity_fields)
+        if not all(
+            isinstance(item, str) and item.strip()
+            or isinstance(item, (int, float)) and not isinstance(item, bool)
+            for item in key
+        ):
+            # CR-027: a record missing/empty identity fields has NO
+            # transaction identity — every such record used to collide on the
+            # shared (None, None, None) key and falsely report duplicates.
+            continue
         if key in keys:
             status = STATUS_REJECTED
             reason = "identical transaction identity repeated (duplicate payment)"

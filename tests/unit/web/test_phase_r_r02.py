@@ -151,7 +151,10 @@ class R02AtomicVersionTests(unittest.TestCase):
                 return
             for status, body in results:
                 self.assertNotEqual(
-                    body.get("code"), "STATE_CONFLICT",
+                    # CR-029: the API error body carries error_code (not code);
+                    # the old key never matched, so a terminal run silently
+                    # passed the "race observed" assertion.
+                    body.get("error_code"), "STATE_CONFLICT",
                     f"the run went terminal before the race could be observed: {results}",
                 )
         self.fail(f"never observed a won CAS in 20 attempts: {attempts}")

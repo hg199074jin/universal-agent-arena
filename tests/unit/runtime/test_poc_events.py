@@ -145,6 +145,82 @@ class ChainTests(unittest.TestCase):
         self.assertEqual(record.seq, 3)
         self.assertEqual(records[1].payload["tail_bytes"], len(b'{"seq":2,"partial"'))
 
+    def test_truncate_is_in_place_and_preserves_committed_bytes(self):
+        # CR-006: recovery must truncate IN PLACE (same inode, committed prefix
+        # byte-identical) — open("wb") destroyed the stream before rewriting it.
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
+        committed = self.stream.read_bytes()
+        inode_before = self.stream.stat().st_ino
+        with self.stream.open("ab") as handle:
+            handle.write(b'{"torn":')
+        events._truncate_to(self.stream, committed)
+        self.assertEqual(self.stream.stat().st_ino, inode_before)
+        self.assertEqual(self.stream.read_bytes(), committed)
+        self.assertEqual([r.event["kind"] for r in replay(self.stream)], ["RUN_CREATED"])
+
+    def test_truncate_to_empty_keeps_the_same_inode(self):
+        # A torn tail with NO committed lines truncates to zero bytes in place.
+        self.stream.write_bytes(b'{"torn":')
+        inode_before = self.stream.stat().st_ino
+        events._truncate_to(self.stream, b"")
+        self.assertEqual(self.stream.stat().st_ino, inode_before)
+        self.assertEqual(self.stream.read_bytes(), b"")
+        self.assertEqual(replay(self.stream), [])
+
+    def test_recover_never_rewrites_the_committed_prefix(self):
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
+        committed = self.stream.read_bytes()
+        with self.stream.open("ab") as handle:
+            handle.write(b'{"seq":2,"partial"')
+        recover(self.stream)
+        data = self.stream.read_bytes()
+        self.assertTrue(data.startswith(committed))
+        self.assertEqual([r.event["kind"] for r in replay(self.stream)], ["RUN_CREATED", "RECOVERY_RECORDED"])
+
+    def test_concurrent_recovery_and_replay_stay_consistent(self):
+        # CR-006: replay's bounded read happens under the SAME companion lock
+        # as recovery, so a concurrent truncate can never be observed
+        # mid-flight (the old unlocked read could catch a half-written stream).
+        append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
+        errors: list = []
+        stop = threading.Event()
+
+        def torn_tail_writer():
+            while not stop.is_set():
+                try:
+                    with self.stream.open("ab") as handle:
+                        handle.write(b'{"torn":')
+                    recover(self.stream)
+                except Exception as exc:  # noqa: BLE001 - collected below
+                    errors.append(("recover", repr(exc)))
+                time.sleep(0.001)
+
+        def reader():
+            while not stop.is_set():
+                try:
+                    records = replay(self.stream)
+                    kinds = [r.event["kind"] for r in records]
+                    if kinds and kinds[0] != "RUN_CREATED":
+                        errors.append(("order", kinds[:2]))
+                    for record in records:
+                        calc = events._line_sha256(
+                            events.canonical({k: v for k, v in record.event.items() if k != "sha256"})
+                        )
+                        if record.event["sha256"] != calc:
+                            errors.append(("hash", record.seq))
+                except CorruptStream as exc:
+                    errors.append(("replay", str(exc)))
+                time.sleep(0.001)
+
+        threads = [threading.Thread(target=torn_tail_writer), threading.Thread(target=reader)]
+        for thread in threads:
+            thread.start()
+        time.sleep(0.5)
+        stop.set()
+        for thread in threads:
+            thread.join(timeout=5)
+        self.assertEqual(errors, [])
+
     def test_duplicate_json_keys_rejected(self):
         append(self.stream, "RUN_CREATED", {"n": 1}, idempotency_key="k1")
         line = self.stream.read_text().rstrip("\n")

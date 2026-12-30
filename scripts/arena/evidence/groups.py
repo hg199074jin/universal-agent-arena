@@ -75,33 +75,40 @@ def build_claim_groups(
     groups: list[dict] = []
     for key, members in buckets.items():
         members = sorted(members, key=lambda item: str(item.get("claim_id", "")))
-        open_group: list[dict] = []
+        # CR-030: a member is matched against ALL open groups, not only the
+        # single most recent one. The old sequential form closed the open
+        # group on the first non-match, so a claim similar to a NON-lead
+        # member (but not the lead) was split away from the group it belongs
+        # to. Every group stays open until the bucket ends; matching stays
+        # deterministic (first group whose lead satisfies the thresholds).
+        open_groups: list[list[dict]] = []
         for member in members:
-            if not open_group:
-                open_group = [member]
-                continue
-            lead = open_group[0]
-            group_anchors: set = set()
-            for claim in open_group:
-                group_anchors.update(claim.get("anchor_ids") or [])
             member_anchors = set(member.get("anchor_ids") or [])
-            sim = similarity(lead.get("statement", ""), member.get("statement", ""))
-            if group_anchors and member_anchors:
-                overlap = len(group_anchors & member_anchors) / len(group_anchors | member_anchors)
+            target: list[dict] | None = None
+            for group in open_groups:
+                lead = group[0]
+                group_anchors: set = set()
+                for claim in group:
+                    group_anchors.update(claim.get("anchor_ids") or [])
+                sim = similarity(lead.get("statement", ""), member.get("statement", ""))
+                if group_anchors and member_anchors:
+                    overlap = len(group_anchors & member_anchors) / len(group_anchors | member_anchors)
+                else:
+                    overlap = 0.0
+                amount_conflict = (
+                    lead.get("amount") is not None
+                    and member.get("amount") is not None
+                    and lead.get("amount") != member.get("amount")
+                )
+                if sim >= similarity_threshold and overlap >= overlap_threshold and not amount_conflict:
+                    target = group
+                    break
+            if target is not None:
+                target.append(member)
             else:
-                overlap = 0.0
-            amount_conflict = (
-                lead.get("amount") is not None
-                and member.get("amount") is not None
-                and lead.get("amount") != member.get("amount")
-            )
-            if sim >= similarity_threshold and overlap >= overlap_threshold and not amount_conflict:
-                open_group.append(member)
-            else:
-                groups.append(_finalize_group(key, open_group))
-                open_group = [member]
-        if open_group:
-            groups.append(_finalize_group(key, open_group))
+                open_groups.append([member])
+        for group in open_groups:
+            groups.append(_finalize_group(key, group))
     groups.sort(key=lambda item: item["group_id"])
     return groups
 

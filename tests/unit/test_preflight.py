@@ -46,21 +46,27 @@ class TomlScalarTests(unittest.TestCase):
         self.assertIsNone(_read_toml_scalar(head, "ANTHROPIC_MODEL"))
 
     def test_write_replaces_value_and_keeps_comments_and_sections(self):
+        import tomllib
+
         head, tail = _toml_top_level_head(CODEX_SAMPLE)
-        merged = _write_toml_scalar(head, tail, "model", "gpt-6.1-terra")
+        merged = _write_toml_scalar(head, "model", "gpt-6.1-terra") + tail
         self.assertIn('model = "gpt-6.1-terra"', merged)
         self.assertNotIn('"gpt-5.5"', merged)
         self.assertIn("# a comment that must survive", merged)
         self.assertIn("[projects.'e:\\somewhere']", merged)
         self.assertIn('ANTHROPIC_MODEL = "mimo-v2.5-pro"', merged)
         self.assertIn('model_reasoning_effort = "high"', merged)
+        tomllib.loads(merged)  # CR-005: the merged text must stay valid TOML
         head2, tail2 = _toml_top_level_head(merged)
         self.assertEqual(_read_toml_scalar(head2, "model"), "gpt-6.1-terra")
 
     def test_write_inserts_missing_key_before_first_section(self):
+        import tomllib
+
         text = 'service_tier = "default"\n\n[projects.x]\ntrust_level = "trusted"\n'
         head, tail = _toml_top_level_head(text)
-        merged = _write_toml_scalar(head, tail, "model", "gpt-6.1-terra")
+        merged = _write_toml_scalar(head, "model", "gpt-6.1-terra") + tail
+        tomllib.loads(merged)
         head2, _ = _toml_top_level_head(merged)
         self.assertEqual(_read_toml_scalar(head2, "model"), "gpt-6.1-terra")
         self.assertLess(merged.index('model = "gpt-6.1-terra"'), merged.index("[projects.x]"))
@@ -68,8 +74,57 @@ class TomlScalarTests(unittest.TestCase):
     def test_write_appends_when_no_sections(self):
         text = 'service_tier = "default"\n'
         head, tail = _toml_top_level_head(text)
-        merged = _write_toml_scalar(head, tail, "reasoning_effort", "medium")
+        merged = _write_toml_scalar(head, "reasoning_effort", "medium") + tail
         self.assertIn('reasoning_effort = "medium"', merged)
+
+    def test_write_escapes_quotes_and_backslashes_toml_safely(self):
+        # CR-005: values with quotes/backslashes must not produce invalid TOML.
+        import tomllib
+
+        text = 'model = "old"\n'
+        head, tail = _toml_top_level_head(text)
+        merged = _write_toml_scalar(head, "model", 'we"ird\\path') + tail
+        self.assertEqual(tomllib.loads(merged)["model"], 'we"ird\\path')
+
+
+class CodexRepairDuplicationTests(unittest.TestCase):
+    """CR-005: multi-key repair must not duplicate [section] bodies and must
+    leave a file tomllib can parse."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.path = Path(self.tmp.name) / "config.toml"
+        self.path.write_text(CODEX_SAMPLE + '\n[mcp_servers.foo]\ncommand = "npx"\n', encoding="utf-8")
+        patcher = patch("arena.preflight.codex_config_path", return_value=self.path)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_multi_key_repair_keeps_single_sections_and_valid_toml(self):
+        import tomllib
+
+        report = _check_codex({"model": "gpt-6.1-terra", "reasoning_effort": "low"}, repair=True)
+        self.assertEqual(report["status"], "fixed")
+        text = self.path.read_text(encoding="utf-8")
+        data = tomllib.loads(text)
+        self.assertEqual(data["model"], "gpt-6.1-terra")
+        self.assertEqual(data["model_reasoning_effort"], "low")
+        self.assertEqual(data["mcp_servers"]["foo"]["command"], "npx")
+        self.assertEqual(data["projects"]["e:\\somewhere"]["trust_level"], "trusted")
+        self.assertEqual(text.count("[mcp_servers.foo]"), 1)
+        self.assertEqual(text.count("[projects.'e:\\somewhere']"), 1)
+        self.assertIn("# a comment that must survive", text)
+
+    def test_repair_readback_parses_with_tomllib(self):
+        # A repair that produced invalid TOML is reported as an error, so the
+        # fixed path here proves the read-back validation ran and passed.
+        report = _check_codex({"model": "next/model-x"}, repair=True)
+        self.assertEqual(report["status"], "fixed")
+        import tomllib
+
+        tomllib.loads(self.path.read_text(encoding="utf-8"))
 
 
 class CodexCheckTests(unittest.TestCase):
@@ -174,6 +229,27 @@ class RunPreflightTests(unittest.TestCase):
                     run_model_preflight(config)
         self.assertEqual(ctx.exception.report["codex"]["status"], "error")
 
+    def test_unsupported_agent_expectation_is_clean_error_not_keyerror(self):
+        # CR-005: grok has no preflight handler; an expectation for it must
+        # surface as a reported PreflightError, never a KeyError.
+        config = default_config()
+        config.agents = {"grok": AgentConfig(enabled=True)}
+        config.model_expectations = {"grok": {"model": "x", "effort": "high"}}
+        with self.assertRaises(PreflightError) as ctx:
+            run_model_preflight(config)
+        self.assertEqual(ctx.exception.report["grok"]["status"], "error")
+        self.assertIn("no preflight handler", ctx.exception.report["grok"]["detail"])
+
+    def test_config_rejects_expectations_without_preflight_handler(self):
+        # CR-005: EXPECTED_KEYS is aligned with _CHECKERS — grok/pi/stepcode
+        # are refused at config load with a clear ConfigError.
+        with self.assertRaises(ConfigError) as ctx:
+            config_from_dict({
+                "agents": {"grok": {"enabled": True}},
+                "model_expectations": {"grok": {"model": "x"}},
+            })
+        self.assertIn("no preflight handler", str(ctx.exception))
+
     def test_run_default_check_only_blocks_and_repair_opt_in_fixes(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "config.toml"
@@ -219,6 +295,21 @@ class ClaudeCheckTests(unittest.TestCase):
     def test_missing_file_is_error(self):
         self.path.unlink()
         self.assertEqual(_check_claude({"model": "x"})["status"], "error")
+
+    def test_effort_expectation_is_reported_unsupported_not_ignored(self):
+        # CR-005: a claude effort expectation must be an explicit error, never
+        # a silently ignored key that fabricates a verified contract.
+        report = _check_claude({"model": "stepfun/step-5[1m]", "effort": "high"})
+        self.assertEqual(report["status"], "error")
+        self.assertIn("effort", report["detail"])
+
+    def test_missing_model_expectation_never_writes_null(self):
+        # CR-005: repairing against an expectation without a model must not
+        # erase the configured model (model: null was written before).
+        report = _check_claude({}, repair=True)
+        self.assertEqual(report["status"], "error")
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        self.assertEqual(data["model"], "stepfun/step-5[1m]")
 
 
 class OpenCodeCheckTests(unittest.TestCase):
@@ -272,6 +363,28 @@ class OpenCodeCheckTests(unittest.TestCase):
         report = _check_opencode(self.expectation(), repair=True)
         self.assertIn("model", report["changed"])
         self.assertEqual(json.loads(self.path.read_text(encoding="utf-8"))["model"], "magpie/group/deepseek-pool")
+
+    def test_effort_only_expectation_uses_current_model_and_verifies_variant(self):
+        # CR-005: effort-only expectations resolve against the CURRENT model
+        # (they were silently skipped before) and the repair read-back must
+        # verify the variant's reasoning_effort.
+        report = _check_opencode({"effort": "low"}, repair=True)
+        self.assertEqual(report["status"], "fixed")
+        self.assertIn("variant#low", report["changed"])
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        variants = data["providers"]["magpie"]["models"]["group/deepseek-pool"]["variants"]
+        self.assertTrue(any(
+            v.get("id") == "low" and v.get("body", {}).get("reasoning_effort") == "low"
+            for v in variants
+        ))
+
+    def test_effort_only_with_unqualified_model_is_an_error(self):
+        data = json.loads(self.path.read_text(encoding="utf-8"))
+        data["model"] = "no-provider-segment"
+        self.path.write_text(json.dumps(data), encoding="utf-8")
+        report = _check_opencode({"effort": "high"}, repair=True)
+        self.assertEqual(report["status"], "error")
+        self.assertIn("provider-qualified", report["detail"])
 
     def _check_opencode(self, expectation):
         return _check_opencode(expectation, repair=True)

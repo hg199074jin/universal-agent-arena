@@ -80,7 +80,12 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
     if not blind_map:
         blind_map = {chr(ord("A") + index): worker_id for index, worker_id in enumerate(sorted(eligible))}
     _atomic_write(run.run_dir / "blind-map.json", json.dumps(blind_map, indent=2, sort_keys=True) + "\n")
-    identities = list(run.manifest["workers"]) + ["Claude Code", "Codex", "Antigravity", "OpenCode"]
+    # CR-030: every registered adapter's display/product name must be in the
+    # redaction list — a packet built for a grok/pi/stepcode run leaked those
+    # names because only the four launch adapters were listed.
+    identities = list(run.manifest["workers"]) + [
+        "Claude Code", "Codex", "Antigravity", "OpenCode", "Grok CLI", "Pi", "StepCode",
+    ]
     paths = [str(run.run_dir), str(run.manifest.get("source_root") or "")]
     try:
         runtime = json.loads((run.run_dir / "worker-runtime.json").read_text(encoding="utf-8"))
@@ -183,9 +188,11 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
     judge_reviews_hash = _judge_reviews_hash(run)
     if run.manifest.get("review_depth") == "Deep" and strategy in {"review", "debate"}:
         # R11b binds the hashes the Deep review chain PRODUCES (baseline,
-        # arbitration, judge reviews). Team/Hybrid Deep runs freeze with their
-        # own bounds (strategy-aware quorum + gate.py) — binding hashes they
-        # never produce would deadlock their freeze.
+        # arbitration, judge reviews). CR-030 (stale comment removed): team/
+        # hybrid + Deep is REFUSED at config validation since RC09/CR-013, so
+        # this branch only ever executes for review|debate — the old note
+        # about Team/Hybrid freezing "with their own bounds" described a
+        # configuration that can no longer exist.
         if not (baseline_hash and arbitration_hash and judge_reviews_hash):
             raise JudgePacketError("HASH_BINDING_INCOMPLETE: Deep verdict must bind baseline/arbitration/judge_review hashes")
     if strategy in {"review", "debate"}:
@@ -394,7 +401,19 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
         relative = str(evidence.get("relative_path") or "")
         locator = evidence.get("locator")
         excerpt = str(evidence.get("excerpt_or_value") or "")
-        if not relative or relative.startswith("/") or ".." in Path(relative).parts:
+        # CR-009: evidence paths must be plain POSIX relatives. A Windows path
+        # (``\\``, a drive letter like ``C:/``) would traverse on a Windows
+        # host even though POSIX ``Path`` treats it as one name here.
+        from pathlib import PureWindowsPath
+
+        if (
+            not relative
+            or relative.startswith("/")
+            or relative.startswith("\\")
+            or "\\" in relative
+            or ".." in Path(relative).parts
+            or PureWindowsPath(relative).drive
+        ):
             checks.append({"relative_path": relative, "status": "rejected", "reason": "path_not_relative"})
             overall = "rejected"
             continue
@@ -415,9 +434,17 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
                 overall = "rejected"
                 continue
         else:
-            source = run.run_dir / "workers" / worker_id / "snapshot" / relative
+            # CR-009: the Build snapshot is the only allowed root — the
+            # resolved source must stay inside it even after symlink/`..`
+            # games the simple parts check cannot see.
+            snapshot_root = run.run_dir / "workers" / worker_id / "snapshot"
+            source = snapshot_root / relative
             if not source.exists() or source.is_symlink():
                 checks.append({"relative_path": relative, "status": "rejected", "reason": "file_missing_or_symlink"})
+                overall = "rejected"
+                continue
+            if not source.resolve().is_relative_to(snapshot_root.resolve()):
+                checks.append({"relative_path": relative, "status": "rejected", "reason": "path_escapes_snapshot"})
                 overall = "rejected"
                 continue
         text = source.read_text(errors="replace", encoding="utf-8")

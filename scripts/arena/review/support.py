@@ -313,10 +313,15 @@ def _excess_rule(claim: dict, anchors: dict[str, Any], files: list[dict]) -> dic
     rows = _rows(claim, anchors, files)
     contract_match = _CONTRACT_ID_RE.search(statement)
     wanted_contract = f"C{contract_match.group(1)}" if contract_match else None
+    # CR-027: match _duplicate_rule's hygiene — a row whose status says the
+    # money did NOT stay paid (refund/void/cancelled) must not count toward
+    # the paid total; and contract ids are compared normalized (_identity),
+    # so C-01 == C01 == c_1 instead of an exact-string miss.
     paid_rows = [
         row for row in rows
         if _money(row.get("amount")) is not None
-        and (wanted_contract is None or str(row.get("contract") or "") == wanted_contract)
+        and str(row.get("status") or "").lower() not in {"refund", "refunded", "void", "cancel", "cancelled"}
+        and (wanted_contract is None or _identity(row.get("contract")) == _identity(wanted_contract))
     ]
     paid = sum((_money(row.get("amount")) for row in paid_rows), Decimal("0")) if paid_rows else None
     cap = None
@@ -385,16 +390,10 @@ def _approval_rule(claim: dict, anchors: dict[str, Any], files: list[dict] | Non
     statement = str(claim.get("statement") or "")
     if not any(marker in statement.lower() for marker in _APPROVAL_MARKERS):
         return None
-    if any(marker in statement for marker in _APPROVAL_HEDGE_MARKERS):
-        # "No record in the supplied set" is a limitation, not proof of absence.
-        return {
-            "support_status": SUPPORTED,
-            "sufficiency_status": SUFFICIENT,
-            "reason": "the claim is limited to the supplied material (documentation gap), not an assertion of fact",
-            "rule": "approval_documentation_gap",
-            "refs": [],
-            "decisive": True,
-        }
+    # CR-018: a cited approval record ALWAYS wins — it is checked BEFORE any
+    # hedge handling, so a hedged "C01 无审批记录，资料未见，不足以认定" that cites
+    # an anchor saying "C01 审批通过" is CONTRADICTED and can never be promoted
+    # to SUPPORTED by the documentation-gap branch below.
     match = _CONTRACT_ID_RE.search(statement)
     contract = f"C{match.group(1)}" if match else None
     texts = _anchor_texts(claim, anchors)
@@ -407,6 +406,13 @@ def _approval_rule(claim: dict, anchors: dict[str, Any], files: list[dict] | Non
             "refs": [],
             "decisive": True,
         }
+    if any(marker in statement for marker in _APPROVAL_HEDGE_MARKERS):
+        # "No record in the supplied set" is a limitation, not proof of absence.
+        # CR-018: it must NOT be auto-promoted to decisive SUPPORTED/SUFFICIENT
+        # by keyword match alone — that would bypass the evaluator's scrutiny.
+        # Returning None leaves the verdict to the independent Evidence/Domain
+        # evaluator (and to the non-hedged absence cap below when unhedged).
+        return None
     return {
         "support_status": UNRESOLVED,
         "sufficiency_status": INSUFFICIENT,

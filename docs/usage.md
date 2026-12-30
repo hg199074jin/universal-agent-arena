@@ -164,7 +164,7 @@ python3 "$ARENA_CODE_ROOT/scripts/arena.py" doctor --recover-run <run_id> --root
 
 - **任务页**：创建 run（策略/工作区/配置选择，计划哈希预览与 Web 同源）；Pack 预览/确认后可直接选版本建任务。
 - **评审页**：盲评候选、逐槽验证、冻结裁决。
-- **证据页**：ClaimSnapshot v1/v2 主张列表、点击定位真实原件/行上下文、L1–L4 检查/反证、授权改判（accept/reject/amend/withdraw）与新版本；SSE 事件流只读，CLI `arena replay` 等价。
+- **证据页**：ClaimSnapshot v1/v2 主张列表、点击定位真实原件/行上下文、L1–L4 检查/反证、授权改判（accept/reject/amend/override）与新版本；SSE 事件流只读（CLI 没有只读等价命令——`arena replay` 是把某个匿名槽位作为新 attempt 重跑，不是只读 SSE）。
 - **交付页**：verdict/scorecard + 交付预览（正文主张/validation/markdown）；有写权限的完整会话可执行 READY 版本、查看 DRAFT/READY/SUPERSEDED/TAMPERED 清单、导出并下载 Word/Excel/PDF/Markdown/JSON；旧版本导出由服务端拒绝。
 - **选手页**：`requested / configured / observed` 三个独立事实、生效配置来源、验证状态、能力/限制；不暴露命令/凭据/私有路径。
 - **Task Pack 页**：本地 pack 预览（manifest/hash/权限/警告）→确认→原子注册→任务页使用；未注册/被篡改 pack 不标 verified。
@@ -189,7 +189,7 @@ node run_workbench.mjs    # 七页真实 Chromium 流程；失败自动清理；
 - `arena golden approve --case-id ID --version V --redaction-confirmed --authorization-ref REF --reason "..." --oracle-reviewed-hash <由 show 推导>`：人工确认（两步门禁第二步；仅 TTY 通道，actor 由通道推导；oracle_reviewed_hash 必须匹配冻结内容）。
 - `arena golden tombstone --case-id ID --version V --authorization-ref REF --reason "..."`：删除（append-only；空/未知版本拒绝；被 Track 引用 → 409 GOLDEN_REFERENCED）。
 - `arena tracks`：Track 只读列表（无子命令）；Track/Trial 创建在 Python 模块入口（`arena.benchmark.track`），Web 侧保持最小面。
-- `arena history --cohort production|track [--out FILE]`：de-identified cohort 报告（metric_definition_version 1.0；legacy V1 隔离；未知如实 N/A）。
+- `arena history --cohort production|track [--out FILE]`：de-identified cohort 报告（metric_definition_version 1.3；legacy V1 隔离；未知如实 N/A）。
 - `arena backup --backup-dir DIR [--restore]`：备份权威流 + 哈希 manifest；`--restore` 从校验过的备份恢复（备份后发生的 tombstone 会被拒绝，绝不复活删除）。
 
 - CLI 策略选择：`arena start ... --strategy direct|review|race|debate|team|hybrid`（默认 race）；`--review-depth Standard|Deep`；`--pack <pack_id>` 使用已注册 Task Pack。

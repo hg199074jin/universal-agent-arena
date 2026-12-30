@@ -1,4 +1,53 @@
-# Universal Agent Arena v3.0.0
+# Universal Agent Arena v3.1.1
+
+Release date: 2026-12-31
+Version: `3.1.1` (`scripts/arena/version.py`)
+
+## Summary
+
+- **Full security & reliability audit remediation (`CR-001`–`CR-030`)**: closed
+  the P0 Document `output` symlink/FIFO escape, pre-reveal blind-identity leaks
+  (SSE telemetry, `/usage`, `/agents`, Judge prompts, Build baseline), Web
+  handle kind-confusion and negative `Content-Length` handling, Codex
+  `preflight --repair` TOML table duplication, `events.jsonl` in-place torn-tail
+  recovery, `http_api` proxy egress bypass, Task Pack hash/permission/symlink
+  checks, path-traversal guards, DAG ticket settlement & concurrency,
+  `replay_slot` baseline/cleanup integrity, Build `output/report.md` handling,
+  export sanitization for signed amounts/CRLF, bounded streaming DOCX/XLSX ZIP
+  loading, approval contradiction precedence, Git submodule/mode tracking,
+  non-ASCII `ls-files -z`, Windows env-var case normalization, escalation
+  locking/terminal gating, schema alignment, and Judge `system`/`user` prompt
+  isolation.
+- **Test suite restoration & CI**: restored all main-branch regressions and
+  added `.github/workflows/ci.yml` (`compileall` + `unittest discover`, 1,379
+  tests green).
+- **Open-source licensing**: added the [MIT `LICENSE`](LICENSE).
+- **Repository cleanup**: archived heavy historical V3 validation artifacts
+  (`docs/validation/`, 354 files / ~10 MB) out of `main`; they remain
+  permanently accessible at tags `v3.0.0` and `v3.1.0` (see
+  [`docs/validation/README.md`](docs/validation/README.md)).
+
+## v3.1.0 (historical)
+
+Release date: 2026-12
+Version: `3.1.0` (`scripts/arena/version.py`)
+
+## What this release is
+
+v3.1.0 packages the runtime as a distributable root Skill (see the repository
+`SKILL.md` and `skills/`), adds the Task Pack import/confirm/registry flow
+(hard-disabled by default via `ARENA_DISABLE_UNVALIDATED_PACKS`), and hardens
+storage, review, delivery and the Web workbench. CLI contract notes:
+
+- `arena start` takes the input at `--input /path/to/clone` for BOTH workspace
+  types; for code work pass `--workspace-type Build` (the legacy `--repo`
+  start flag no longer exists; `--repo` remains an `arena apply` flag).
+- Delivery decisions are `accept/reject/amend/override`
+  (`arena decision --decision-type …`).
+- The seven-page Web workbench and CLI share the same frozen plan hash; the
+  Skill entry drives the same Python API.
+
+## v3.0.0 (historical)
 
 Release date: 2026-12-06
 Platform claim: **macOS real, stable** (Mac-first); Windows V3 **not certified**.
@@ -22,8 +71,8 @@ restore/rollback, and the natural-language Skill entry.
 | Round-1 handoff | `8513b7844b87739e0df4bb4df9dc0e5293ff5d71` |
 | Version | `3.0.0` (`scripts/arena/version.py`) |
 | Independent review | **GO, 0 P0 / 0 P1**, 10 non-blocking P2 |
-| Review report | [`docs/validation/v3-release-closure/round2-independent-review-RC15.md`](docs/validation/v3-release-closure/round2-independent-review-RC15.md) |
-| Release checklist | [`docs/validation/v3-release-closure/release-checklist.md`](docs/validation/v3-release-closure/release-checklist.md) |
+| Review report | [`docs/validation/v3-release-closure/round2-independent-review-RC15.md`](https://github.com/hg199074jin/universal-agent-arena/blob/v3.0.0/docs/validation/v3-release-closure/round2-independent-review-RC15.md) |
+| Release checklist | [`docs/validation/v3-release-closure/release-checklist.md`](https://github.com/hg199074jin/universal-agent-arena/blob/v3.0.0/docs/validation/v3-release-closure/release-checklist.md) |
 
 All commits after the runtime code SHA are documentation/evidence only. The
 independent reviewer verified that the final tree has no non-`docs/` change
@@ -91,7 +140,7 @@ python3 scripts/arena.py start --task TASK.md --input ./input \
 Build:
 
 ```bash
-python3 scripts/arena.py start --task TASK.md --repo /path/to/clone \
+python3 scripts/arena.py start --task TASK.md --input /path/to/clone \
   --workspace-type Build --strategy direct --review-depth Standard \
   --config config/agents.local.json --root .
 # Review the frozen diff, approve the exact plan hash, then apply/verify.

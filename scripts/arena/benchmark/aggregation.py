@@ -267,7 +267,7 @@ def _frozen_verdict(run_dir: Path) -> dict | None:
     quorum = scorecard.get("quorum") or {}
     return {
         "verified": True,
-        "winner_slot": scorecard.get("winner"),
+        "winner_slot": scorecard.get("winner_slot") or scorecard.get("winner"),
         "scores": scorecard.get("scores") or {},
         "ranking_allowed": bool(quorum.get("ranking_allowed")),
         "partial_quorum": bool(quorum.get("partial_quorum")),
@@ -1067,8 +1067,8 @@ def _profile_row(
         strategy=strategy,
         race_type=race_type,
         rankable=any(
-            ((facts_by_run.get(unit["run_id"]) or {}).get("frozen_verdict") or {}).get("ranking_allowed")
-            for unit in units
+            (fact.get("frozen_verdict") or {}).get("ranking_allowed")
+            for fact in run_facts
         ),
         outcomes=[
             {"decided": True, "outcome": outcome["outcome"], "race_type": race_type,
@@ -1298,6 +1298,7 @@ def build_trends(
                 "duration_seconds": 0.0,
                 "tokens": 0,
                 "cost_statuses": set(),
+                "unknown_cost_runs": 0,
                 "wins": 0,
                 "ties": 0,
                 "decided": 0,
@@ -1317,7 +1318,13 @@ def build_trends(
         tokens = worker_fact.get("tokens")
         if isinstance(tokens, int) and not isinstance(tokens, bool):
             bucket["tokens"] += tokens
-        bucket["cost_statuses"].add(str((fact or {}).get("cost_status") or "unknown"))
+        cost_status_value = str((fact or {}).get("cost_status") or "unknown")
+        bucket["cost_statuses"].add(cost_status_value)
+        # CR-027: count unknown-cost RUNS with an integer counter — counting
+        # the set reported at most 1 for a bucket of any size (a set holds
+        # one "unknown" no matter how many runs were unknown).
+        if cost_status_value == "unknown":
+            bucket["unknown_cost_runs"] += 1
         outcome, _reason = _outcome_for_candidate(unit["candidate"], fact)
         if outcome:
             bucket["decided"] += 1
@@ -1358,7 +1365,7 @@ def build_trends(
                 "duration_seconds": bucket["duration_seconds"] or None,
                 "tokens": bucket["tokens"] or None,
                 "cost_status": cost_status,
-                "unknown_cost_runs": sum(1 for status in cost_statuses if status == "unknown"),
+                "unknown_cost_runs": bucket["unknown_cost_runs"],
             },
             "formal": {
                 "decided": bucket["decided"],

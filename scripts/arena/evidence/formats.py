@@ -104,9 +104,13 @@ def read_text(path: Path | str, *, line_start: int | None = None, line_end: int 
             "char_end": char_start + len(excerpt),
             "section": None,
         }
-        if len(lines) > MAX_READ_LINES:
-            locator_payload["line_end"] = start + MAX_READ_LINES - 1
-            truncated = True
+        # CR-027: truncation means the REQUESTED range extended past the
+        # capped end — not merely that the FILE is large. A bounded read of
+        # lines 2-4 inside a huge file is complete: recompute truncation for
+        # the served range instead of inheriting the whole-file flag.
+        truncated = (line_end or len(lines)) > end
+        if truncated:
+            locator_payload["line_end"] = end
         return ParsedRange(
             ok=True,
             text=excerpt,
@@ -204,12 +208,16 @@ def csv_reader(
         row = rows[index]
     else:
         header = rows[0]
-        for row_number, row in enumerate(rows[1:], start=1):
-            if column_name in row:
-                index = row_number
-                break
-        if index is None:
+        # CR-027: a column-only lookup resolves against the HEADER. The old
+        # code scanned DATA rows for any row whose cells contained the name
+        # and reported that arbitrary row — business prose containing the
+        # column name silently shadowed the real column.
+        if column_name not in header:
             return _fail(f"column not found: {column_name}")
+        if len(rows) < 2:
+            return _fail("csv has no data rows")
+        index = 1
+        row = rows[1]
     excerpt = ",".join(row)
     locator_payload = {
         "path": str(path),
@@ -297,47 +305,92 @@ def read_xlsx(
     )
 
 
+def load_bounded_zip_members(
+    path: Path,
+    *,
+    max_members: int,
+    max_member: int,
+    max_total: int,
+    max_ratio: int,
+    label: str = "zip",
+) -> tuple[dict[str, bytes], str | None]:
+    """CR-017: one bounded streaming loader shared by the DOCX and XLSX readers.
+
+    Every cap is enforced on archive METADATA before a member is opened: member
+    count, the encryption flag, header-declared member size, compression ratio,
+    and the header-declared total. Each member is then opened with
+    ``archive.open`` and read through a bounded read of at most
+    ``min(max_member, remaining_total) + 1`` bytes, and the ACTUAL decompressed
+    byte count is accumulated against ``max_total`` — so a spoofed small
+    ``info.file_size`` can never smuggle more bytes than the total budget and a
+    zip bomb is never materialised before the caps refuse it. Corrupt archives
+    (``BadZipFile``, ``zlib.error``, OS/zipfile runtime failures) return a
+    failure reason instead of crashing the caller.
+
+    Returns ``(members, None)`` on success, ``({}, reason)`` on refusal.
+    """
+    try:
+        if path.stat().st_size > max_total:
+            return {}, f"{label} input exceeds the {max_total}-byte cap"
+        archive = zipfile.ZipFile(path)
+    except (zipfile.BadZipFile, OSError, RuntimeError, zlib.error) as exc:
+        return {}, f"{label} is not a readable zip archive: {exc}"
+    try:
+        with archive:
+            infos = archive.infolist()
+            if len(infos) > max_members:
+                return {}, f"{label} member count {len(infos)} exceeds cap {max_members}"
+            for info in infos:
+                name = info.filename
+                if info.flag_bits & 0x1:
+                    return {}, f"{label} member {name} is encrypted"
+                if info.file_size > max_member:
+                    return {}, f"{label} member {name} exceeds {max_member} bytes"
+                if info.compress_size > 0 and info.file_size > max_ratio * info.compress_size:
+                    return {}, f"{label} member {name} compression ratio exceeds {max_ratio}:1"
+            if sum(info.file_size for info in infos) > max_total:
+                return {}, f"{label} total decompressed size exceeds {max_total} bytes"
+            members: dict[str, bytes] = {}
+            total = 0
+            for info in infos:
+                budget = min(max_member, max_total - total)
+                if budget <= 0:
+                    return {}, f"{label} total decompressed size exceeds {max_total} bytes"
+                try:
+                    with archive.open(info) as handle:
+                        raw = handle.read(budget + 1)
+                except (zipfile.BadZipFile, OSError, RuntimeError, zlib.error) as exc:
+                    return {}, f"{label} member unreadable: {info.filename}: {exc}"
+                total += len(raw)
+                if total > max_total:
+                    return {}, f"{label} total decompressed size exceeds {max_total} bytes"
+                if len(raw) > max_member:
+                    return {}, f"{label} member {info.filename} exceeds {max_member} bytes"
+                if raw:
+                    members[info.filename] = raw
+    except (zipfile.BadZipFile, OSError, RuntimeError, zlib.error) as exc:
+        return {}, f"{label} is not a readable zip archive: {exc}"
+    return members, None
+
+
 def _load_xlsx_members(path: Path) -> tuple[dict[str, bytes], ParsedRange | None]:
     """Bound every archive member BEFORE reading/decompressing it.
 
-    RC06: ``ZipFile.read`` used to decompress first and compare afterwards, so
-    a zip bomb was fully materialised before the cap refused it. Metadata
-    (uncompressed size, ratio, encryption, count, total) is checked first; each
-    member is then read through a bounded stream of at most cap+1 bytes.
+    RC06/CR-017: metadata (uncompressed size, ratio, encryption, count, total)
+    is checked first; each member is then read through the shared bounded
+    streaming loader, so a zip bomb is never decompressed before the cap
+    refuses it.
     """
-    try:
-        if path.stat().st_size > XLSX_MAX_TOTAL_BYTES:
-            return {}, _fail(f"xlsx input exceeds the {XLSX_MAX_TOTAL_BYTES}-byte cap")
-        archive = zipfile.ZipFile(path)
-    except (zipfile.BadZipFile, OSError) as exc:
-        return {}, _fail(f"xlsx is not a readable zip archive: {exc}")
-    with archive:
-        infos = archive.infolist()
-        if len(infos) > XLSX_MAX_MEMBERS:
-            return {}, _fail(f"xlsx member count {len(infos)} exceeds cap {XLSX_MAX_MEMBERS}")
-        total = 0
-        for info in infos:
-            name = info.filename
-            if info.flag_bits & 0x1:
-                return {}, _fail(f"xlsx member {name} is encrypted")
-            if info.file_size > XLSX_MAX_MEMBER_BYTES:
-                return {}, _fail(f"xlsx member {name} exceeds {XLSX_MAX_MEMBER_BYTES} bytes")
-            if info.compress_size > 0 and info.file_size > XLSX_MAX_RATIO * info.compress_size:
-                return {}, _fail(f"xlsx member {name} compression ratio exceeds {XLSX_MAX_RATIO}:1")
-            total += info.file_size
-            if total > XLSX_MAX_TOTAL_BYTES:
-                return {}, _fail(f"xlsx total decompressed size exceeds {XLSX_MAX_TOTAL_BYTES} bytes")
-        members: dict[str, bytes] = {}
-        for info in infos:
-            try:
-                with archive.open(info) as handle:
-                    raw = handle.read(XLSX_MAX_MEMBER_BYTES + 1)
-            except (zipfile.BadZipFile, OSError, RuntimeError) as exc:
-                return {}, _fail(f"xlsx member unreadable: {info.filename}: {exc}")
-            if len(raw) > XLSX_MAX_MEMBER_BYTES:
-                return {}, _fail(f"xlsx member {info.filename} exceeds {XLSX_MAX_MEMBER_BYTES} bytes")
-            if raw:
-                members[info.filename] = raw
+    members, reason = load_bounded_zip_members(
+        path,
+        max_members=XLSX_MAX_MEMBERS,
+        max_member=XLSX_MAX_MEMBER_BYTES,
+        max_total=XLSX_MAX_TOTAL_BYTES,
+        max_ratio=XLSX_MAX_RATIO,
+        label="xlsx",
+    )
+    if reason is not None:
+        return {}, _fail(reason)
     return members, None
 
 

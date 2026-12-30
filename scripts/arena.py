@@ -25,6 +25,30 @@ from arena.runner import RunRecoveryError, cancel_run, run_existing, start_run, 
 from arena.version import __version__
 
 
+def _validate_run_id(run_id: str) -> str:
+    """CR-009: every CLI run_id is a path segment under <root>/runs.
+
+    Validation uses the catalog's strict rule and is repeated here so no
+    handler can build a path from an unvalidated segment.
+    """
+    from arena.storage.catalog import RegistrationError, validate_run_id as _validate
+
+    try:
+        return _validate(run_id)
+    except RegistrationError as exc:
+        raise RunRecoveryError(str(exc)) from exc
+
+
+def _run_dir(args) -> Path:
+    """The validated <root>/runs/<run_id> directory for a CLI handler."""
+    root = Path(args.root)
+    run_id = _validate_run_id(args.run_id)
+    run_dir = (root / "runs" / run_id).resolve()
+    if not run_dir.is_relative_to((root / "runs").resolve()):
+        raise RunRecoveryError(f"run path escapes the runs root: {run_id!r}")
+    return run_dir
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="arena", description="Universal Agent Arena local runner")
     parser.add_argument("--version", action="version", version=__version__)
@@ -34,9 +58,12 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--task", required=True)
     start.add_argument("--input", required=True)
     start.add_argument("--config")
-    start.add_argument("--workspace-type", choices=["Document", "Build"], default="Document")
-    start.add_argument("--review-depth", choices=["Standard", "Deep"], default="Standard")
-    start.add_argument("--strategy", choices=["direct", "review", "race", "debate", "team", "hybrid"], default="race")
+    # CR-013: defaults are None — a config file's workspace_type/review_depth/
+    # strategy must survive `arena start` without repeating flags; an explicit
+    # flag overrides the config, absence never overwrites it.
+    start.add_argument("--workspace-type", choices=["Document", "Build"], default=None)
+    start.add_argument("--review-depth", choices=["Standard", "Deep"], default=None)
+    start.add_argument("--strategy", choices=["direct", "review", "race", "debate", "team", "hybrid"], default=None)
     start.add_argument("--plan-hash", default=None)
     start.add_argument("--pack", default=None, help="task pack <id>[@<version>]")
     start.add_argument("--quick", action="store_true")
@@ -388,18 +415,38 @@ def _emit_apply_event(run_dir: Path, kind: str, payload: dict, key: str) -> None
     )
 
 
+def apply_start_overrides(config, args) -> str:
+    """CR-013: an explicit CLI flag overrides the resolved config; absence
+    never overwrites it.
+
+    With sentinel argparse defaults ("Standard"/"race"/"Document") a config
+    that set debate/Deep/Build was silently clobbered unless every flag was
+    repeated. Returns the EFFECTIVE workspace_type for this start.
+    """
+    if getattr(args, "review_depth", None) is not None:
+        config.review_depth = args.review_depth
+    if getattr(args, "strategy", None) is not None:
+        config.strategy = args.strategy
+    workspace_type = getattr(args, "workspace_type", None) or config.workspace_type
+    return workspace_type
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "start":
-        resolved = resolve_config(args.config, root=args.root)
+        try:
+            resolved = resolve_config(args.config, root=args.root)
+        except (ConfigError, PreflightError) as exc:
+            # CR-026: a bad config file is an operator-facing outcome, not a
+            # traceback — same {"error": …}/exit 2 contract as every other
+            # start failure.
+            print(json.dumps({"error": "CONFIG_INVALID", "detail": str(exc)}, ensure_ascii=False))
+            return 2
         config = resolved.config
         # Phase C: CLI overrides land on the resolved config BEFORE start_run
         # validates it (a debate config + --review-depth Deep must start).
-        if args.review_depth != "Standard":
-            config.review_depth = args.review_depth
-        # Phase C: strategy override from the CLI (validated by argparse choices).
-        if args.strategy != "race":
-            config.strategy = args.strategy
+        # CR-013: absent flags keep the config's own values.
+        workspace_type = apply_start_overrides(config, args)
         preflight_report = None
         if config.model_expectations:
             try:
@@ -425,10 +472,10 @@ def main(argv=None) -> int:
             try:
                 expected = _planner.build_execution_plan(
                     task_text=Path(args.task).read_text(encoding="utf-8"),
-                    input_hash=_workspaces.content_input_hash(Path(args.input), workspace_type=args.workspace_type),
-                    workspace_type=args.workspace_type,
+                    input_hash=_workspaces.content_input_hash(Path(args.input), workspace_type=workspace_type),
+                    workspace_type=workspace_type,
                     race_type=config.race_type,
-                    review_depth=args.review_depth,
+                    review_depth=config.review_depth,
                     strategy=config.strategy,
                     permissions={},
                     limits={},
@@ -449,8 +496,8 @@ def main(argv=None) -> int:
                 args.task,
                 args.input,
                 config=config,
-                workspace_type=args.workspace_type,
-                review_depth=args.review_depth,
+                workspace_type=workspace_type,
+                review_depth=config.review_depth,
                 quick=args.quick,
                 rotation=args.rotation,
                 allow_dirty=args.allow_dirty,
@@ -458,9 +505,9 @@ def main(argv=None) -> int:
                 config_source={"source": resolved.source, "path": resolved.path},
                 pack_ref=pack_ref,
             )
-        except ConfigError as exc:
-            # An illegal strategy/depth combination is actionable, not a
-            # traceback: exit 2 with the frozen-compatibility reason.
+        except (ConfigError, PreflightError) as exc:
+            # An illegal strategy/depth combination (or a refused preflight) is
+            # actionable, not a traceback: exit 2 with the frozen-compatibility reason.
             print(json.dumps({"error": "CONFIG_INVALID", "detail": str(exc)}, ensure_ascii=False))
             return 2
         result = {"run_id": run_id, "status": status_run(args.root, run_id)}
@@ -533,6 +580,7 @@ def main(argv=None) -> int:
                     for item in handles.list_handles(Path(args.root).resolve())
                 ]
             if args.recover_run:
+                _validate_run_id(args.recover_run)
                 payload["recovery"] = recovery.recover_run(runs_root, args.recover_run)
             if args.rebuild_index:
                 payload["rebuild"] = projection.rebuild_index(runs_root, db_path)
@@ -588,13 +636,22 @@ def main(argv=None) -> int:
         return 0 if preflight_passed(report) else 2
     if args.command == "reveal":
         from arena.judge_packet import reveal
+        try:
+            _validate_run_id(args.run_id)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         print(json.dumps(reveal(args.root, args.run_id), ensure_ascii=False))
         return 0
     if args.command == "verify":
         if args.anchor or args.claim:
             from arena.evidence.checks import check_accuracy, check_existence, record_check, resolve_evidence_root
 
-            run_dir = Path(args.root) / "runs" / args.run_id
+            try:
+                run_dir = _run_dir(args)
+            except RunRecoveryError as exc:
+                print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+                return 2
             anchors_path = run_dir / "evidence" / "anchors.json"
             if not anchors_path.exists():
                 print(json.dumps({"error": "no frozen evidence snapshot for this run"}))
@@ -651,6 +708,11 @@ def main(argv=None) -> int:
             print(json.dumps({"error": "verify requires --slot/--finding or --anchor/--claim"}))
             return 2
         from arena.judge_packet import verify_evidence
+        try:
+            _validate_run_id(args.run_id)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         print(json.dumps(verify_evidence(args.root, args.run_id, args.slot, args.finding), ensure_ascii=False))
         return 0
     if args.command == "deliver":
@@ -663,7 +725,11 @@ def main(argv=None) -> int:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
 
-        run_dir = Path(args.root) / "runs" / args.run_id
+        try:
+            run_dir = _run_dir(args)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         context = RunContext(run_dir)
         try:
             strategy = resolve_delivery_strategy(run_dir, args.delivery_strategy)
@@ -774,24 +840,54 @@ def main(argv=None) -> int:
     if args.command == "packs":
         from arena.taskpacks.loader import compute_pack_hash
 
-        repo_root = Path(__file__).resolve().parents[1]
-        packs = []
-        for pack_dir in sorted((repo_root / "packs").iterdir()):
-            for version_dir in sorted(pack_dir.iterdir()):
-                doc_path = version_dir / "pack.yaml"
-                if doc_path.is_file():
-                    packs.append({
-                        "pack_id": json.loads(doc_path.read_text(encoding="utf-8")).get("id"),
-                        "version": json.loads(doc_path.read_text(encoding="utf-8")).get("version"),
+        def _collect_packs(base: Path, seen: set[tuple[str, str, str]]) -> list[dict]:
+            # CR-023: skip non-directory entries and dotfiles (e.g.
+            # .import-tokens/, events.jsonl, .staging-*) so runtime pack roots
+            # never crash or pollute the listing.
+            rows = []
+            if not base.is_dir():
+                return rows
+            for pack_dir in sorted(base.iterdir()):
+                if not pack_dir.is_dir() or pack_dir.name.startswith("."):
+                    continue
+                for version_dir in sorted(pack_dir.iterdir()):
+                    if not version_dir.is_dir() or version_dir.name.startswith("."):
+                        continue
+                    doc_path = version_dir / "pack.yaml"
+                    if not doc_path.is_file():
+                        continue
+                    try:
+                        doc = json.loads(doc_path.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    key = (str(doc.get("id")), str(doc.get("version")), str(version_dir))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    rows.append({
+                        "pack_id": doc.get("id"),
+                        "version": doc.get("version"),
                         "pack_hash": compute_pack_hash(version_dir),
                     })
+            return rows
+
+        repo_root = Path(__file__).resolve().parents[1]
+        seen: set[tuple[str, str, str]] = set()
+        packs = _collect_packs(repo_root / "packs", seen)
+        # CR-023: also list runtime packs registered under <root>/packs.
+        packs += _collect_packs(Path(args.root) / "packs", seen)
         print(json.dumps({"packs": packs}, ensure_ascii=False))
         return 0
 
     if args.command == "escalate":
         from arena.strategy.escalation import EscalationError, record_escalation
 
-        manifest_path = Path(args.root) / "runs" / args.run_id / "manifest.json"
+        try:
+            run_dir = _run_dir(args)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        manifest_path = run_dir / "manifest.json"
         manifest = {}
         if manifest_path.exists():
             try:
@@ -800,11 +896,12 @@ def main(argv=None) -> int:
                 manifest = {}
         try:
             record = record_escalation(
-                Path(args.root) / "runs" / args.run_id,
+                run_dir,
                 run_id=args.run_id,
                 reason=args.reason,
                 trigger=args.trigger,
                 run_state=manifest.get("run_state"),
+                runs_root=Path(args.root) / "runs",
             )
         except EscalationError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
@@ -1068,7 +1165,11 @@ def main(argv=None) -> int:
         import arena.runner as _runner
         import arena.runtime.lifecycle as _lifecycle
 
-        run = _runner.load_run(args.root, args.run_id)
+        try:
+            run = _runner.load_run(args.root, args.run_id)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         if run.manifest.get("strategy") != "team":
             print(json.dumps({"error": "integration decision applies to team runs only"}, ensure_ascii=False))
             return 2
@@ -1103,7 +1204,12 @@ def main(argv=None) -> int:
     if args.command == "decision":
         from arena.delivery.version import DecisionError, RunContext, create_decision
 
-        context = RunContext(Path(args.root) / "runs" / args.run_id)
+        try:
+            run_dir = _run_dir(args)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        context = RunContext(run_dir)
         try:
             decision = create_decision(
                 context,
@@ -1129,7 +1235,11 @@ def main(argv=None) -> int:
         )
 
         repo = Path(args.repo)
-        run_dir = Path(args.root) / "runs" / args.run_id
+        try:
+            run_dir = _run_dir(args)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         patches = {}
         for pair in args.patch:
             path, _, content = pair.partition("=")
@@ -1275,7 +1385,11 @@ def main(argv=None) -> int:
     if args.command == "freeze":
         from arena.judge_packet import freeze_verdict
         from arena.runner import load_run
-        run = load_run(args.root, args.run_id)
+        try:
+            run = load_run(args.root, args.run_id)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         scorecard = json.loads(Path(args.scorecard).read_text(encoding="utf-8"))
         freeze_verdict(run, Path(args.verdict).read_text(encoding="utf-8"), scorecard)
         print(json.dumps({"run_id": args.run_id, "frozen": True}))

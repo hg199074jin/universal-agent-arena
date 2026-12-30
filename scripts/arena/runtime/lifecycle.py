@@ -102,9 +102,14 @@ def transition_run(run, to_state: str, *, reason: str | None = None, key: str | 
             )
     else:
         # Legacy run without an event stream: the manifest is the only view.
+        # CR-026: a mismatched from_expected is a real conflict — silently
+        # returning the current state hid races from callers that use
+        # from_expected as a guard.
         from_state = run.manifest.get("run_state") or "CREATED"
         if from_expected is not None and from_state != from_expected:
-            return from_state
+            raise StateConflict(
+                f"state is {from_state!r}, not the expected {from_expected!r}"
+            )
         state.validate_run_transition(from_state, to_state)
         record = None
     run.manifest["run_state"] = to_state
@@ -135,41 +140,102 @@ def create_initial_event(run, *, task_sha256: str, workspace_type: str, race_typ
 
 
 def freeze_inputs(run, *, task_sha256: str, input_manifest_ref: str = "input-manifest.json", acceptance_hash: str | None = None, evidence_snapshot_hash: str | None = None) -> None:
-    from_state = canonical_state(run)
-    state.validate_run_transition(from_state, "INPUT_FROZEN")
-    if evidence_snapshot_hash:
+    # CR-026: the state read, edge validation and all three event appends are
+    # ONE StreamWriteLock transaction. The old read-validate-then-append
+    # sequence let a concurrent writer move the run between the validation
+    # and the INPUT_FROZEN append, freezing a run that had already left
+    # CREATED (or double-appending the state change against a different
+    # from-state).
+    from .events import append_locked, read_recover_locked
+    from .locks import StreamWriteLock
+
+    stream = run_stream(run)
+    run_id = run.manifest["run_id"]
+    if stream.exists():
+        with StreamWriteLock(stream):
+            view = read_recover_locked(stream, stream_id=run_id, run_id=run_id)
+            from_state = None
+            for record in view.records:
+                kind = record.event.get("kind")
+                if kind == "RUN_CREATED":
+                    from_state = "CREATED"
+                elif kind == "RUN_STATE_CHANGED":
+                    target = (record.event.get("payload") or {}).get("to")
+                    if target:
+                        from_state = target
+            if from_state is None:
+                from_state = run.manifest.get("run_state") or "CREATED"
+            state.validate_run_transition(from_state, "INPUT_FROZEN")
+            if evidence_snapshot_hash:
+                append_locked(
+                    view,
+                    "INGEST_FROZEN",
+                    {
+                        "input_snapshot_id": run.manifest.get("evidence", {}).get("input_snapshot_id"),
+                        "snapshot_hash": evidence_snapshot_hash,
+                        "extractor_version": run.manifest.get("evidence", {}).get("extractor_version"),
+                        "file_count": run.manifest.get("evidence", {}).get("file_count"),
+                        "anchor_count": run.manifest.get("evidence", {}).get("anchor_count"),
+                    },
+                    idempotency_key=f"ingest-frozen:{run_id}",
+                    visibility="public",
+                )
+            append_locked(
+                view,
+                "INPUT_FROZEN",
+                {
+                    "input_manifest_ref": input_manifest_ref,
+                    "task_hash": task_sha256,
+                    "baseline_acceptance_hash": acceptance_hash,
+                    "workspace_type": run.manifest.get("workspace_type"),
+                    "evidence_snapshot_hash": evidence_snapshot_hash,
+                },
+                idempotency_key=f"input-frozen:{run_id}",
+            )
+            append_locked(
+                view,
+                "RUN_STATE_CHANGED",
+                {"from": from_state, "to": "INPUT_FROZEN", "reason": "input_frozen"},
+                idempotency_key=f"state:{run_id}:INPUT_FROZEN",
+                visibility="public",
+            )
+    else:
+        # Legacy run without an event stream: the manifest is the only view.
+        from_state = run.manifest.get("run_state") or "CREATED"
+        state.validate_run_transition(from_state, "INPUT_FROZEN")
+        if evidence_snapshot_hash:
+            append_run_event(
+                run,
+                "INGEST_FROZEN",
+                {
+                    "input_snapshot_id": run.manifest.get("evidence", {}).get("input_snapshot_id"),
+                    "snapshot_hash": evidence_snapshot_hash,
+                    "extractor_version": run.manifest.get("evidence", {}).get("extractor_version"),
+                    "file_count": run.manifest.get("evidence", {}).get("file_count"),
+                    "anchor_count": run.manifest.get("evidence", {}).get("anchor_count"),
+                },
+                key=f"ingest-frozen:{run_id}",
+                visibility="public",
+            )
         append_run_event(
             run,
-            "INGEST_FROZEN",
+            "INPUT_FROZEN",
             {
-                "input_snapshot_id": run.manifest.get("evidence", {}).get("input_snapshot_id"),
-                "snapshot_hash": evidence_snapshot_hash,
-                "extractor_version": run.manifest.get("evidence", {}).get("extractor_version"),
-                "file_count": run.manifest.get("evidence", {}).get("file_count"),
-                "anchor_count": run.manifest.get("evidence", {}).get("anchor_count"),
+                "input_manifest_ref": input_manifest_ref,
+                "task_hash": task_sha256,
+                "baseline_acceptance_hash": acceptance_hash,
+                "workspace_type": run.manifest.get("workspace_type"),
+                "evidence_snapshot_hash": evidence_snapshot_hash,
             },
-            key=f"ingest-frozen:{run.manifest['run_id']}",
+            key=f"input-frozen:{run_id}",
+        )
+        append_run_event(
+            run,
+            "RUN_STATE_CHANGED",
+            {"from": from_state, "to": "INPUT_FROZEN", "reason": "input_frozen"},
+            key=f"state:{run_id}:INPUT_FROZEN",
             visibility="public",
         )
-    append_run_event(
-        run,
-        "INPUT_FROZEN",
-        {
-            "input_manifest_ref": input_manifest_ref,
-            "task_hash": task_sha256,
-            "baseline_acceptance_hash": acceptance_hash,
-            "workspace_type": run.manifest.get("workspace_type"),
-            "evidence_snapshot_hash": evidence_snapshot_hash,
-        },
-        key=f"input-frozen:{run.manifest['run_id']}",
-    )
-    append_run_event(
-        run,
-        "RUN_STATE_CHANGED",
-        {"from": from_state, "to": "INPUT_FROZEN", "reason": "input_frozen"},
-        key=f"state:{run.manifest['run_id']}:INPUT_FROZEN",
-        visibility="public",
-    )
     run.manifest["run_state"] = "INPUT_FROZEN"
     run.save_manifest()
     run.save_public_status()

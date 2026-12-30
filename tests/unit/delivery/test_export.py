@@ -265,5 +265,123 @@ class ExportRoundTripTests(unittest.TestCase):
         self.assertFalse((self.out / "d6-v1.pdf").exists())
 
 
+class ExportSanitizeTests(unittest.TestCase):
+    """CR-016: signed amounts / bullets / CRLF prose export; formula triggers
+    stay refused in XLSX cells and ``=``/``@`` stay refused in prose formats."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.out = Path(self.tmp.name) / "out"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _ready_doc(self, delivery_id: str, claim: dict) -> dict:
+        doc = {"delivery_id": delivery_id, "version": 1, "claims": [claim]}
+        make_ready(self.out, doc)
+        return doc
+
+    def test_negative_amount_and_percent_export_in_every_format(self):
+        claim = {
+            "claim_id": "c-neg",
+            "status": "included",
+            "statement": "本期调减 -5000.00 元",
+            "amount": "-5000.00",
+            "unit": "CNY",
+        }
+        doc = self._ready_doc("neg-amount", claim)
+        for fmt in ("word", "excel", "pdf"):
+            record = export_delivery(doc, output_dir=self.out, fmt=fmt)
+            if fmt == "pdf":
+                text = pdf_text_layer(self.out / record["path"])
+            else:
+                with zipfile.ZipFile(self.out / record["path"]) as archive:
+                    text = "".join(
+                        archive.read(name).decode()
+                        for name in sorted(archive.namelist())
+                        if name.endswith(".xml")
+                    )
+            self.assertIn("-5000.00", text, f"{fmt} lost the signed amount")
+
+    def test_percent_and_bullet_prose_export_in_word_and_pdf(self):
+        claim = {
+            "claim_id": "c-bullet",
+            "status": "included",
+            "statement": "+12% 增长\n- bullet line",
+            "amount": "1",
+        }
+        doc = self._ready_doc("bullet-prose", claim)
+        for fmt in ("word", "pdf"):
+            record = export_delivery(doc, output_dir=self.out, fmt=fmt)
+            if fmt == "pdf":
+                text = pdf_text_layer(self.out / record["path"])
+            else:
+                with zipfile.ZipFile(self.out / record["path"]) as archive:
+                    text = archive.read("word/document.xml").decode()
+            self.assertIn("+12%", text, f"{fmt} lost signed prose")
+            self.assertIn("- bullet line", text, f"{fmt} lost the bullet line")
+
+    def test_crlf_prose_is_normalized_not_refused(self):
+        claim = {"claim_id": "c-crlf", "status": "included", "statement": "line1\r\nline2\rline3"}
+        doc = self._ready_doc("crlf-prose", claim)
+        for fmt in ("word", "excel", "pdf"):
+            record = export_delivery(doc, output_dir=self.out, fmt=fmt)
+            if fmt == "pdf":
+                text = pdf_text_layer(self.out / record["path"])
+            elif fmt == "word":
+                with zipfile.ZipFile(self.out / record["path"]) as archive:
+                    text = archive.read("word/document.xml").decode()
+            else:
+                with zipfile.ZipFile(self.out / record["path"]) as archive:
+                    text = archive.read("xl/worksheets/sheet1.xml").decode()
+            self.assertIn("line1", text)
+            self.assertIn("line3", text)
+        from arena.delivery.export import _sanitize
+
+        self.assertEqual(_sanitize("line1\r\nline2"), "line1\nline2")
+
+    def test_negative_amount_reaches_xlsx_cells(self):
+        from arena.delivery.export import _claim_cells
+
+        claim = {"claim_id": "c1", "status": "included", "amount": "-5000.00", "unit": "元"}
+        cells = _claim_cells(claim, spreadsheet=True)
+        self.assertEqual(cells[3], "-5000.00元")
+        self.assertEqual(_claim_cells({"claim_id": "c2", "amount": "+12%"}, spreadsheet=True)[3], "+12%")
+
+    def test_formula_triggers_are_still_refused_in_xlsx_cells(self):
+        from arena.delivery.export import _claim_cells
+
+        for value in ("=CMD|'!A0", "=1+1", "@SUM(A1)", "+cmd|'!A0", "-cmd|'!A0", "+1+1"):
+            claim = {"claim_id": "c1", "status": "included", "statement": value}
+            with self.assertRaises(ExportError, msg=value):
+                _claim_cells(claim, spreadsheet=True)
+
+    def test_equals_and_at_triggers_stay_refused_in_prose_formats(self):
+        from arena.delivery.export import _sanitize
+
+        for value in ("=CMD|'!A0", "=1+1", "@SUM(A1)"):
+            with self.assertRaises(ExportError, msg=value):
+                _sanitize(value)
+            with self.assertRaises(ExportError, msg=value):
+                _sanitize(value, spreadsheet=True)
+        # control characters and NUL stay refused in both modes
+        for value in ("bad\x00null", "bad\x01bell"):
+            with self.assertRaises(ExportError, msg=value):
+                _sanitize(value)
+            with self.assertRaises(ExportError, msg=value):
+                _sanitize(value, spreadsheet=True)
+
+    def test_signed_prose_is_refused_in_xlsx_but_allowed_in_word(self):
+        from arena.delivery.export import _sanitize
+
+        # A non-numeric "-..." string is a formula risk in a CELL (refused) and
+        # harmless in prose (allowed).
+        self.assertEqual(_sanitize("- bullet line"), "- bullet line")
+        with self.assertRaises(ExportError):
+            _sanitize("- bullet line", spreadsheet=True)
+        with self.assertRaises(ExportError):
+            _sanitize("+cmd|'!A0", spreadsheet=True)
+
+
 if __name__ == "__main__":
     unittest.main()

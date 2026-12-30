@@ -5,11 +5,13 @@ parsed (pandoc/openpyxl/pdftotext), structurally validated (officecli), and
 rendered (Quick Look for docx/xlsx, pdftoppm for PDF). It is synthetic; actual
 enterprise documents and a real Office installation are not required.
 
-Artifacts are copied to docs/validation/phase-r-followup/office-v11/ so the
-reviewer can inspect the exact files this run produced.
+When ``ARENA_S27_EVIDENCE_DIR`` is set, artifacts are copied there; otherwise
+they are written to a temporary directory under the test root so running the
+test never dirties the repository tree.
 """
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -19,8 +21,6 @@ from pathlib import Path
 
 from arena.delivery.export import export_delivery
 
-REPO = Path(__file__).resolve().parents[2]
-EVIDENCE = REPO / "docs" / "validation" / "phase-r-followup" / "office-v11"
 LONG_TAIL = "长段落结束标记已核对"
 
 
@@ -266,18 +266,23 @@ class LongOfficeBundleTests(unittest.TestCase):
         self.assertEqual(len(pages), 2)
         self.assertTrue(all(page.stat().st_size > 5_000 for page in pages))
 
-        # Persist the generated artifacts and renders as reviewable evidence.
-        EVIDENCE.mkdir(parents=True, exist_ok=True)
+        # Persist generated artifacts to an explicit evidence dir or temp dir.
+        evidence_dir = (
+            Path(os.environ["ARENA_S27_EVIDENCE_DIR"])
+            if os.environ.get("ARENA_S27_EVIDENCE_DIR")
+            else self.root / "office-v11"
+        )
+        evidence_dir.mkdir(parents=True, exist_ok=True)
         for fmt, name in (("word", "s27-long.docx"), ("excel", "s27-long.xlsx"), ("pdf", "s27-long.pdf")):
-            shutil.copy2(self._path(fmt), EVIDENCE / name)
+            shutil.copy2(self._path(fmt), evidence_dir / name)
         for produced, name in (
             (rendered["word"], "word-preview.png"),
             (rendered["excel"], "excel-preview.png"),
             (pages[0], "pdf-page-1.png"),
             (pages[1], "pdf-page-2.png"),
         ):
-            shutil.copy2(produced, EVIDENCE / name)
-        (EVIDENCE / "render-status.json").write_text(json.dumps({
+            shutil.copy2(produced, evidence_dir / name)
+        (evidence_dir / "render-status.json").write_text(json.dumps({
             "word": f"{renderer.kind}_rendered",
             "excel": f"{renderer.kind}_rendered",
             "pdf": "pdftoppm_rendered",

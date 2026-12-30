@@ -92,9 +92,17 @@ class TelemetryStore:
         if not self.path.exists():
             return []
         records = []
-        for raw in self.path.read_text(errors="replace", encoding="utf-8").splitlines():
-            if raw.strip():
+        # CR-026: split on "\n" ONLY. str.splitlines() also breaks on Unicode
+        # line separators (\u2028/\u0085 ...) that a summary may legitimately
+        # contain, silently splitting one record into two corrupt halves; and
+        # a crash-torn tail line is skipped instead of raising.
+        for raw in self.path.read_text(errors="replace", encoding="utf-8").split("\n"):
+            if not raw.strip():
+                continue
+            try:
                 records.append(json.loads(raw))
+            except json.JSONDecodeError:
+                continue  # torn tail: telemetry is non-authoritative by design
         return records
 
 

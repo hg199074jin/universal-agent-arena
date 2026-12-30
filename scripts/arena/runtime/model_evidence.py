@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-EFFORT_ORDER = ("off", "minimal", "low", "medium", "high", "xhigh", "max")
-
 # Explicit, evidence-backed capability declarations. Unknown models stay unknown;
 # callers must not infer support from the requested value.
 MODEL_EFFORTS: dict[str, tuple[str, ...]] = {
@@ -15,7 +13,9 @@ MODEL_EFFORTS: dict[str, tuple[str, ...]] = {
 def normalize_model(model: str | None) -> str | None:
     if not model:
         return None
-    lowered = model.lower().replace("_", "-")
+    # CR-030: surrounding whitespace made an otherwise exact model name miss
+    # its capability declaration.
+    lowered = model.strip().lower().replace("_", "-")
     return lowered[7:] if lowered.startswith("magpie/") else lowered
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import secrets
 import shutil
@@ -107,6 +108,37 @@ def _is_excluded_input(path: Path) -> bool:
     )
 
 
+def _reject_symlink_root(path: Path, *, what: str) -> None:
+    """CR-001: a symlinked CONTAINER is never walked, never copied.
+
+    ``os.walk(source, followlinks=False)`` still follows ``source`` itself when
+    source is a symlink to a directory, so an untrusted sandboxed worker could
+    point ``workspace/output`` at an arbitrary host directory and have the
+    runner copy (exfiltrate) it into the frozen snapshot. lstat (never stat)
+    the final component before any walk.
+    """
+    if path.is_symlink():
+        raise IntegrityError(f"{what} must not be a symlink: {path}")
+
+
+def _reject_special_entry(path: Path, *, context: str) -> int:
+    """lstat one walk entry and refuse symlinks and non-regular/non-dir files.
+
+    A FIFO (or socket/device) inside the tree would otherwise hang ``cp``/``open``
+    forever during freeze or hashing (CR-001); a symlink swapped in after the
+    walk listed it must not be dereferenced.
+    """
+    try:
+        st = path.lstat()
+    except FileNotFoundError:
+        raise IntegrityError(f"{context} entry disappeared during walk: {path}") from None
+    if stat.S_ISLNK(st.st_mode):
+        raise IntegrityError(f"symlink in {context}: {path}")
+    if not (stat.S_ISREG(st.st_mode) or stat.S_ISDIR(st.st_mode)):
+        raise IntegrityError(f"special file in {context}: {path}")
+    return st.st_mode
+
+
 def document_manifest(source: Path) -> dict[str, Any]:
     if not source.is_dir():
         raise IntegrityError(f"input source is not a directory: {source}")
@@ -161,19 +193,21 @@ def _copy_tree(
     exclude_suffixes = exclude_suffixes or set()
     exclude_relative = exclude_relative or set()
     hashes: dict[str, str] = {}
+    _reject_symlink_root(source, what="snapshot source")
+    if source.exists() or source.is_symlink():
+        if not stat.S_ISDIR(source.lstat().st_mode):
+            raise IntegrityError(f"snapshot source is not a directory: {source}")
     for root, dirs, files in os.walk(source, followlinks=False):
         root_path = Path(root)
         at_root = root_path == source
         for dirname in list(dirs):
             path = root_path / dirname
-            if path.is_symlink():
-                raise IntegrityError(f"symlink in candidate snapshot: {path}")
+            _reject_special_entry(path, context="candidate snapshot")
             if dirname in exclude:
                 dirs.remove(dirname)
         for filename in files:
             path = root_path / filename
-            if path.is_symlink():
-                raise IntegrityError(f"symlink in candidate snapshot: {path}")
+            _reject_special_entry(path, context="candidate snapshot")
             if filename in exclude or (at_root and filename in exclude_root):
                 continue
             if path.suffix.lower() in exclude_suffixes:
@@ -207,11 +241,19 @@ def _hash_prepared(workspace: Path) -> dict[str, str]:
     hashes: dict[str, str] = {}
     for root, dirs, files in os.walk(workspace, followlinks=False):
         rel_root = Path(root).relative_to(workspace)
+        at_root = not rel_root.parts
         if rel_root.parts and rel_root.parts[0] == "output":
             dirs[:] = []
             continue
+        for dirname in list(dirs):
+            # CR-001: hash via lstat only — a FIFO or symlink planted where a
+            # prepared file was must fail closed, never hang the runner.
+            _reject_special_entry(Path(root) / dirname, context="prepared workspace")
+            if at_root and dirname == "output":
+                dirs.remove(dirname)
         for filename in files:
             path = Path(root) / filename
+            _reject_special_entry(path, context="prepared workspace")
             hashes[path.relative_to(workspace).as_posix()] = _sha256(path)
     return hashes
 
@@ -400,7 +442,12 @@ def _source_fingerprint(repo: Path) -> str:
         _git(repo, "diff", "--binary").stdout,
         _git(repo, "diff", "--cached", "--binary").stdout,
     ]
-    for relative in _git(repo, "ls-files", "--others").stdout.splitlines():
+    # CR-020: ``-z`` + NUL splitting — without it git quotes non-ASCII paths
+    # (\"\\346\\226\\260...\") and both the fingerprint and the sensitive-suffix
+    # check see a mangled name instead of the real one.
+    for relative in _git(repo, "ls-files", "--others", "-z").stdout.split("\x00"):
+        if not relative:
+            continue
         path = repo / relative
         if path.is_file() and not path.is_symlink():
             parts.append(f"{relative}:{_sha256(path)}")
@@ -508,7 +555,15 @@ def freeze_workspace(workspace: PreparedWorkspace) -> PreparedWorkspace:
         current = document_manifest(workspace.source_root)
         if current != workspace.source_snapshot:
             raise IntegrityError("Document source changed during run")
+        # CR-001: the workspace and its output container are never allowed to
+        # be symlinks — os.walk would follow the symlinked ROOT itself and copy
+        # an arbitrary host directory into the frozen snapshot.
+        _reject_symlink_root(workspace.cwd, what="workspace")
         source = workspace.cwd / "output"
+        _reject_symlink_root(source, what="workspace output")
+        if source.exists() or source.is_symlink():
+            if not stat.S_ISDIR(source.lstat().st_mode):
+                raise IntegrityError(f"workspace output is not a directory: {source}")
         if not source.exists():
             source.mkdir()
         snapshot_dir = workspace.archive_dir / "snapshot"
@@ -529,7 +584,14 @@ def freeze_workspace(workspace: PreparedWorkspace) -> PreparedWorkspace:
         for output_file in (workspace.cwd / "output").glob("**/*"):
             if output_file.is_file() and output_file.relative_to(workspace.cwd / "output").as_posix() not in OUTPUT_ALLOWED_FILES:
                 raise IntegrityError(f"unexpected file in output/: {output_file.name}")
-        raw_untracked = _git(workspace.cwd, "ls-files", "--others").stdout.splitlines()
+        # CR-020: ``-z`` + NUL splitting so non-ASCII (e.g. Chinese) untracked
+        # names keep their real path — the quoted form bypassed the
+        # SENSITIVE_SUFFIXES screen and broke the diff/snapshot path matching.
+        raw_untracked = [
+            relative
+            for relative in _git(workspace.cwd, "ls-files", "--others", "-z").stdout.split("\x00")
+            if relative
+        ]
         workspace.untracked_files = [
             relative
             for relative in raw_untracked
@@ -635,12 +697,16 @@ def verify_candidate(workspace: PreparedWorkspace, config: ArenaConfig) -> dict[
 
 
 def content_input_hash(input_path: Path, *, workspace_type: str = "Document") -> str:
-    import json as _json
-    import hashlib as _hashlib
     """C-T01: content-only input hash — identical inputs at different paths
     produce the same hash. Document: canonical sorted (rel_path, sha256)
     over the input tree (paths excluded from the hash itself); Build: the
-    git HEAD + tree hash. Never the absolute local path."""
+    git HEAD + tree hash. Never the absolute local path.
+
+    CR-026: the Document walk is aligned with ``document_manifest`` — the
+    same ``_is_excluded_input`` exclusions (so the plan hash covers exactly
+    the files the evidence manifest freezes), symlink rejection, streaming
+    SHA-256 (no whole-file reads) and POSIX relative separators.
+    """
     input_path = Path(input_path)
     if workspace_type == "Build" and (input_path / ".git").exists():
         head = subprocess.run(
@@ -651,9 +717,13 @@ def content_input_hash(input_path: Path, *, workspace_type: str = "Document") ->
             ["git", "-C", str(input_path), "rev-parse", "HEAD^{tree}"],
             capture_output=True, text=True, check=False,
         ).stdout.strip()
-        return _hashlib.sha256(f"{head}:{tree}".encode()).hexdigest()
+        return hashlib.sha256(f"{head}:{tree}".encode()).hexdigest()
     entries = []
     for path in sorted(input_path.rglob("*")):
+        if path.is_symlink():
+            raise IntegrityError(f"symlink is not allowed in the input tree: {path}")
+        if _is_excluded_input(path):
+            continue
         if path.is_file():
-            entries.append((str(path.relative_to(input_path)), _hashlib.sha256(path.read_bytes()).hexdigest()))
-    return _hashlib.sha256(_json.dumps(entries, sort_keys=True).encode()).hexdigest()
+            entries.append((path.relative_to(input_path).as_posix(), _sha256(path)))
+    return hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()

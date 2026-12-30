@@ -62,6 +62,10 @@ class CodexAdapter(BaseAdapter):
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(event, dict):
+                # CR-026: a non-object JSON line (number/string) carries no
+                # protocol event — skip it instead of crashing on .get().
+                continue
             event_type = event.get("type")
             if event_type in {"session", "thread.started"}:
                 session_id = event.get("id") or event.get("thread_id") or session_id

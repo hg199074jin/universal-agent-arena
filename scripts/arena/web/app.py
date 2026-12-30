@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import secrets
+import socket
 import threading
 import time
 import uuid
@@ -30,6 +31,11 @@ from .handles import HandleError, list_handles, resolve_handle
 MAX_BODY_BYTES = 1024 * 1024
 SSE_POLL_SECONDS = 0.5
 SSE_MAX_SECONDS = 60
+# CR-010: each stream pins a handler thread plus file reads for up to
+# SSE_MAX_SECONDS; loopback single-operator UIs open one or two streams, so a
+# small bound turns saturation into an explicit 429 instead of unbounded
+# thread/memory growth.
+SSE_MAX_CONCURRENT_STREAMS = 8
 
 
 class ApiError(Exception):
@@ -306,6 +312,8 @@ class ArenaApp:
         self._lock = threading.Lock()
         self._create_locks: dict[str, threading.Lock] = {}
         self._mutation_locks: dict[str, threading.Lock] = {}
+        # CR-010: bounded SSE concurrency (429 TOO_MANY_STREAMS when full).
+        self.sse_stream_slots = threading.BoundedSemaphore(SSE_MAX_CONCURRENT_STREAMS)
         # R13/ADR-R01: an explicitly authorized CLI run may be pre-granted to
         # the first Web session (scoped one-shot — never blanket access).
         self.scoped_run = scoped_run
@@ -421,16 +429,19 @@ class ArenaApp:
         if not input_handle:
             raise ApiError(422, "MISSING_INPUT", "input_handle is required")
         try:
-            input_entry = resolve_handle(self.root, input_handle)
+            input_entry = resolve_handle(self.root, input_handle, expected_kind="input")
             input_path = Path(input_entry["path"])
         except HandleError as exc:
             raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
         task_text = body.get("task_text")
         if task_text is None and body.get("task_handle"):
             try:
-                task_path = Path(resolve_handle(self.root, body["task_handle"])["path"])
+                task_path = Path(resolve_handle(self.root, body["task_handle"], expected_kind="input")["path"])
             except HandleError as exc:
                 raise ApiError(422, "INVALID_TASK", str(exc))
+            # CR-003: a directory handle must never reach read_text() as a 500.
+            if not task_path.is_file():
+                raise ApiError(422, "INVALID_TASK", "task_handle must reference a regular file")
             task_text = task_path.read_text(encoding="utf-8")
         if not isinstance(task_text, str) or not task_text.strip():
             raise ApiError(422, "MISSING_TASK", "task_text or task_handle is required")
@@ -438,7 +449,7 @@ class ArenaApp:
         config_path = None
         if body.get("config_ref"):
             try:
-                config_path = Path(resolve_handle(self.root, body["config_ref"])["path"])
+                config_path = Path(resolve_handle(self.root, body["config_ref"], expected_kind="config")["path"])
             except HandleError as exc:
                 raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
         resolved = resolve_config(config_path, root=self.root)
@@ -580,6 +591,10 @@ class ArenaApp:
 class ArenaRequestHandler(BaseHTTPRequestHandler):
     server_version = "arena"
     sys_version = ""
+    # CR-010: bound stalled readers/writers. The socket timeout applies per
+    # operation; SSE streams stay healthy because they write a heartbeat every
+    # SSE_POLL_SECONDS and never block on a read while streaming.
+    timeout = 30
 
     def log_message(self, fmt, *args):  # no logs with identity/path leakage
         return
@@ -594,9 +609,15 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
     def _check_host(self) -> None:
         host = self.headers.get("Host", "")
-        expected = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        port = self.server.server_port
+        expected = {f"127.0.0.1:{port}", f"localhost:{port}"}
         if self.app.host == "127.0.0.1":
-            expected.add(f"127.0.0.1:{self.server.server_port}")
+            expected.add(f"127.0.0.1:{port}")
+        if self.app.host == "::1":
+            # CR-028: the server is bound to the IPv6 loopback only, so only
+            # the bracketed IPv6 Host header is legitimate (a Host header
+            # never resolves to both families).
+            expected = {f"[::1]:{port}"}
         if host not in expected:
             raise ApiError(403, "HOST_DENIED", "host not allowed")
 
@@ -658,7 +679,26 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 )
 
     def _read_json(self) -> dict:
-        length = int(self.headers.get("Content-Length") or 0)
+        # CR-010: the body length is untrusted input. A negative value used to
+        # bypass the size cap and read(-1) blocked/reader-unbounded memory; a
+        # non-integer crashed into a 500. Fail closed with 400 instead.
+        transfer_encoding = (self.headers.get("Transfer-Encoding") or "").strip().lower()
+        if transfer_encoding and transfer_encoding != "identity":
+            raise ApiError(
+                400, "INVALID_CONTENT_LENGTH", "chunked transfer encoding is not supported",
+            )
+        length_headers = self.headers.get_all("Content-Length") or []
+        if len({value.strip() for value in length_headers}) > 1:
+            raise ApiError(400, "INVALID_CONTENT_LENGTH", "conflicting Content-Length headers")
+        if not length_headers or not length_headers[0].strip():
+            length = 0
+        else:
+            try:
+                length = int(length_headers[0].strip())
+            except ValueError:
+                raise ApiError(400, "INVALID_CONTENT_LENGTH", "Content-Length must be an integer")
+            if length < 0:
+                raise ApiError(400, "INVALID_CONTENT_LENGTH", "Content-Length must not be negative")
         if length > MAX_BODY_BYTES:
             raise ApiError(413, "BODY_TOO_LARGE", "request body too large")
         raw = self.rfile.read(length) if length else b""
@@ -1072,8 +1112,8 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 return
             match = re.fullmatch(r"/api/v1/agents", path)
             if method == "GET" and match:
-                self._session()
-                self._send_json(200, self._agents_impl())
+                session = self._session()
+                self._send_json(200, self._agents_impl(session))
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/escalate", path)
             if method == "POST" and match:
@@ -1596,6 +1636,12 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         record["download_url"] = f"/api/v1/runs/{run_id}/exports/{record['export_id']}"
         return 201, record
 
+    #: CR-004: identity-bearing fields a pre-reveal usage payload must omit.
+    _USAGE_IDENTITY_KEYS = frozenset({
+        "worker_id", "attempt_id", "requested", "observed", "request_id",
+        "session_id", "magpie_correlation", "raw_usage",
+    })
+
     def _usage_payload(self, root, run_id: str) -> dict:
         """Run usage (actual/estimated/unknown honestly visible, C-T11)."""
         from ..runtime.usage import load_usage
@@ -1603,10 +1649,40 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         run_dir = Path(root) / "runs" / run_id
         records = load_usage(run_dir)
         unknown_cost = [r for r in records if r.get("cost_status") == "unknown"]
+        # CR-004: until the blind reveal, usage records must stay anonymous —
+        # attempt ids (and any embedded worker id) disclose which agent sits
+        # behind each slot. Aggregate token/cost/duration/status stay intact.
+        if _run_manifest(root, run_id).get("blind_state") == "REVEALED":
+            return {
+                "records": records,
+                "unknown_cost_records": len(unknown_cost),
+                "identity_redacted": False,
+                "note": "unknown costs are visible as null + warnings — never recorded as 0",
+            }
+        redacted: list[dict] = []
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            item = {
+                key: value for key, value in record.items()
+                if key not in self._USAGE_IDENTITY_KEYS
+            }
+            extra = item.get("extra")
+            if isinstance(extra, dict):
+                item["extra"] = {
+                    key: value for key, value in extra.items()
+                    if key not in self._USAGE_IDENTITY_KEYS
+                }
+            item["identity_redacted"] = True
+            redacted.append(item)
         return {
-            "records": records,
+            "records": redacted,
             "unknown_cost_records": len(unknown_cost),
-            "note": "unknown costs are visible as null + warnings — never recorded as 0",
+            "identity_redacted": True,
+            "note": (
+                "unknown costs are visible as null + warnings — never recorded as 0; "
+                "attempt/worker identity is omitted until the blind reveal"
+            ),
         }
 
     def _plans_impl(self, root, body: dict):
@@ -1619,7 +1695,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         if not input_hash and body.get("input_handle"):
             # Content hash computed server-side from the authorized handle.
             try:
-                entry = resolve_handle(root, body["input_handle"])
+                entry = resolve_handle(root, body["input_handle"], expected_kind="input")
                 from ..workspaces import content_input_hash
 
                 input_hash = content_input_hash(Path(entry["path"]), workspace_type=workspace_type)
@@ -1631,7 +1707,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         config_path = None
         if isinstance(body.get("config_ref"), str) and body["config_ref"].strip():
             try:
-                config_path = Path(resolve_handle(root, body["config_ref"])["path"])
+                config_path = Path(resolve_handle(root, body["config_ref"], expected_kind="config")["path"])
             except HandleError as exc:
                 raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
         resolved = resolve_config(config_path, root=root)
@@ -1943,7 +2019,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
             raise ApiError(422, "GOLDEN_TOMBSTONE_REFUSED", str(exc))
         return record
 
-    def _agents_impl(self) -> dict:
+    def _agents_impl(self, session=None) -> dict:
         """GET /agents: effective, safe capability/config view.
 
         Three facts stay separate (T04), exactly as the runner records them per
@@ -1955,9 +2031,16 @@ A run that failed/was cancelled/tombstoned is never reported completed
 
         Never returns credentials, commands or private paths: only booleans and
         the effective model/effort strings the operator already configured.
+
+        CR-004/RC05: evidence aggregation is session-scoped — a SCOPED_READ_ONLY
+        session never sees model evidence from a run outside its explicit
+        grant, and no session sees ``observed`` evidence from a run whose blind
+        identity is not yet revealed (the slot→agent mapping is still sealed).
         """
         from ..config import default_config, resolve_config
 
+        scoped = bool(getattr(session, "scoped_readonly", False))
+        granted = set(getattr(session, "run_ids", set()) or set()) if scoped else None
         config_source = "default"
         config_error = None
         expectations: dict = {}
@@ -1981,10 +2064,15 @@ A run that failed/was cancelled/tombstoned is never reported completed
             runs_root.glob("*/manifest.json"), key=lambda path: path.stat().st_mtime, reverse=True
         ) if runs_root.is_dir() else []
         for manifest_path in candidates:
+            run_id = manifest_path.parent.name
+            if scoped and run_id not in granted:
+                continue  # RC05: a scoped session never aggregates foreign runs
             try:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
+            if manifest.get("blind_state") != "REVEALED":
+                continue  # CR-004: observed evidence is identity until reveal
             # Attempt-scoped evidence lives on the worker record (observed may
             # differ per attempt); the manifest-level copy is the run-start
             # snapshot. Prefer the worker's current record, fall back to the
@@ -2002,7 +2090,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
             for agent_id, record in evidence.items():
                 if agent_id in latest or not isinstance(record, dict):
                     continue
-                latest[agent_id] = {"run_id": manifest_path.parent.name, **record}
+                latest[agent_id] = {"run_id": run_id, **record}
             if len(latest) >= len(agents_config):
                 break
 
@@ -2067,7 +2155,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
 
     def _escalate_impl(self, root, run_id: str, body: dict):
         """POST /runs/{id}/escalate: versioned escalation inside VERIFYING/JUDGING."""
-        from ..strategy.escalation import EscalationError, record_escalation
+        from ..strategy.escalation import ESCALATION_REFUSED_STATES, EscalationError, record_escalation
 
         manifest_path = Path(root) / "runs" / run_id / "manifest.json"
         if not manifest_path.exists():
@@ -2077,7 +2165,10 @@ A run that failed/was cancelled/tombstoned is never reported completed
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ApiError(409, "STREAM_CORRUPT", f"run manifest unreadable: {exc}")
-        if manifest.get("run_state") in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED", "INTEGRATION_REJECTED"}:
+        # CR-022: BLOCKED/INTERRUPTED are terminal too; the authoritative
+        # (event-stream derived) check runs inside record_escalation — this
+        # manifest pre-check only produces the earlier STATE_CONFLICT shape.
+        if manifest.get("run_state") in ESCALATION_REFUSED_STATES:
             raise ApiError(409, "STATE_CONFLICT", "escalation refused: run is terminal")
         try:
             record = record_escalation(
@@ -2090,6 +2181,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 model_combination_diff=body.get("model_combination_diff"),
                 substitute_not_equivalent=bool(body.get("substitute_not_equivalent")),
                 run_state=manifest.get("run_state"),
+                runs_root=Path(root) / "runs",
             )
         except EscalationError as exc:
             from ..runtime.events import append as append_event
@@ -2111,10 +2203,10 @@ A run that failed/was cancelled/tombstoned is never reported completed
         return 201, {"version": record["version"], "trigger": record["trigger"]}
 
     def _apply_impl(self, root, run_id: str, body: dict):
+        # CR-030: approve/apply are CLI-only (the handler 403s them), so only
+        # the plan/preview/verify callables are imported here.
         from ..delivery.build_apply import (
             ApplyError,
-            apply_plan,
-            approve_apply,
             plan_apply,
             verify_apply,
         )
@@ -2260,17 +2352,12 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 return 200, {"mode": "preview", "plan_hash": plan_hash, "note": "preview records no writes"}
             approvals_dir = run_dir / "apply" / "approvals"
             approval_path = approvals_dir / f"{plan['plan_hash']}.json"
-            if mode == "approve":
-                payload = approve_apply(plan, reason=str(body.get("approve", {}).get("reason", "operator")))
-                self._persist_json(approval_path, payload)
-                self._emit_apply_event(run_dir, payload, "APPROVED")
-                return 202, payload
+            # CR-030: the former approve/apply bodies here were UNREACHABLE —
+            # the CLI_ONLY 403 above already refuses both modes before any
+            # plan bookkeeping (ADR-R03).
             if not approval_path.exists():
                 raise ApplyError("unapproved: no persisted approval for this plan")
             approval = json.loads(approval_path.read_text(encoding="utf-8"))
-            if mode == "apply":
-                payload = apply_plan(repo, plan, approval, run_dir=run_dir)
-                return 202, payload
             acceptance_argv = (manifest.get("config") or {}).get("acceptance_argv")
             if not (isinstance(acceptance_argv, list) and acceptance_argv):
                 acceptance_argv = None
@@ -2755,6 +2842,24 @@ A run that failed/was cancelled/tombstoned is never reported completed
         self.app.sessions.logout(session.session_token)
         self._send_json(204, {})
 
+    def _stream_session_alive(self) -> bool:
+        """CR-010: re-validate the session INSIDE the stream loop.
+
+        Logout or TTL expiry must close an open stream immediately instead of
+        keeping an authorized feed alive for SSE_MAX_SECONDS.
+        """
+        cookie = self.headers.get("Cookie", "")
+        name = cookie_name(self.app.instance_id)
+        for part in cookie.split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == name and value:
+                try:
+                    self.app.sessions.session_by_token(value)
+                    return True
+                except ExchangeError:
+                    return False
+        return False
+
     def _stream_events(self, run_id: str) -> None:
         run_dir = self.app.root / "runs" / run_id
         if not (run_dir / "events.jsonl").exists():
@@ -2766,39 +2871,84 @@ A run that failed/was cancelled/tombstoned is never reported completed
             raise ApiError(422, "INVALID_CURSOR", "invalid Last-Event-ID")
         stream = run_dir / "events.jsonl"
         telemetry_path = run_dir / "telemetry.jsonl"
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        deadline = time.monotonic() + SSE_MAX_SECONDS
-        telemetry_seen = 0
+        # CR-004: before the blind reveal, telemetry must not carry identity.
+        # The runner now emits slot-based attempt ids, but older/foreign
+        # telemetry lines are sanitized here as well (defense in depth).
+        blind = _run_manifest(self.app.root, run_id).get("blind_state") != "REVEALED"
+        # CR-010: bounded SSE concurrency — refuse with 429 before any stream
+        # headers when the semaphore is exhausted.
+        if not self.app.sse_stream_slots.acquire(blocking=False):
+            raise ApiError(429, "TOO_MANY_STREAMS", "too many concurrent event streams")
         try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            deadline = time.monotonic() + SSE_MAX_SECONDS
+            # CR-010: incremental tailing. events.jsonl grew a full re-parse
+            # (replay_events re-verifies the whole hash chain) and telemetry a
+            # full re-read every SSE_POLL_SECONDS — O(size × polls) per
+            # client. Both files are now read from byte offsets, parsing only
+            # newly appended complete lines.
+            events_offset = 0
+            telemetry_offset = 0
+
+            def _read_complete_lines(path, offset):
+                """Return (new_offset, [complete lines appended since offset])."""
+                try:
+                    with path.open("rb") as handle:
+                        handle.seek(offset)
+                        chunk = handle.read()
+                except OSError:
+                    return offset, []
+                newline = chunk.rfind(b"\n")
+                if newline == -1:
+                    return offset, []  # partial line: wait for the rest
+                lines = chunk[: newline + 1].splitlines()
+                return offset + newline + 1, lines
+
             while time.monotonic() < deadline:
-                for record in replay_events(stream):
-                    if record.seq <= cursor:
+                if not self._stream_session_alive():
+                    return
+                events_offset, event_lines = _read_complete_lines(stream, events_offset)
+                for line in event_lines:
+                    if not line.strip():
                         continue
-                    if record.event.get("visibility") != "public":
+                    try:
+                        event = json.loads(line.decode("utf-8", errors="replace"))
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(event, dict):
+                        continue
+                    seq = event.get("seq")
+                    if not isinstance(seq, int) or seq <= cursor:
+                        continue
+                    if event.get("visibility") != "public":
                         continue
                     data = json.dumps(
-                        {"seq": record.seq, "kind": record.event["kind"], "run_id": run_id,
-                         "slot": record.event.get("public_slot"), "payload": record.payload},
+                        {"seq": seq, "kind": event.get("kind"), "run_id": run_id,
+                         "slot": event.get("public_slot"), "payload": event.get("payload")},
                         ensure_ascii=False,
                     )
-                    self.wfile.write(f"id: {record.seq}\nevent: public_state\ndata: {data}\n\n".encode())
+                    self.wfile.write(f"id: {seq}\nevent: public_state\ndata: {data}\n\n".encode())
                     self.wfile.flush()
-                    cursor = record.seq
-                if telemetry_path.exists():
-                    lines = telemetry_path.read_text(errors="replace", encoding="utf-8").splitlines()
-                    for line in lines[telemetry_seen:]:
-                        telemetry_seen += 1
-                        try:
-                            entry = json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
-                        self.wfile.write(
-                            f"event: telemetry\ndata: {json.dumps(entry, ensure_ascii=False)}\n\n".encode()
-                        )
-                        self.wfile.flush()
+                    cursor = seq
+                telemetry_offset, telemetry_lines = _read_complete_lines(telemetry_path, telemetry_offset)
+                for line in telemetry_lines:
+                    try:
+                        entry = json.loads(line.decode("utf-8", errors="replace"))
+                    except json.JSONDecodeError:
+                        continue
+                    if blind and isinstance(entry, dict):
+                        entry.pop("worker_id", None)
+                        if entry.get("attempt_id"):
+                            entry["attempt_id"] = (
+                                f"{run_id}-slot-{entry.get('slot', '?')}-1"
+                            )
+                    self.wfile.write(
+                        f"event: telemetry\ndata: {json.dumps(entry, ensure_ascii=False)}\n\n".encode()
+                    )
+                    self.wfile.flush()
                 self.wfile.write(b": heartbeat\n\n")
                 self.wfile.flush()
                 manifest = _run_manifest(self.app.root, run_id)
@@ -2807,6 +2957,8 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 time.sleep(SSE_POLL_SECONDS)
         except (BrokenPipeError, ConnectionResetError):
             return
+        finally:
+            self.app.sse_stream_slots.release()
 
     def do_GET(self):
         self._route("GET")
@@ -2821,11 +2973,23 @@ A run that failed/was cancelled/tombstoned is never reported completed
         self._error(ApiError(405, "METHOD_NOT_ALLOWED", "method not allowed"))
 
 
+class _ThreadingHTTPServerV6(ThreadingHTTPServer):
+    """CR-028: AF_INET6 twin so ``--host ::1`` binds the IPv6 loopback.
+
+    The default ThreadingHTTPServer is AF_INET; passing the IPv6 literal
+    raised socket.gaierror before this subclass existed, so the documented
+    ``::1`` entry of the loopback allowlist was unusable.
+    """
+
+    address_family = socket.AF_INET6
+
+
 def create_server(root: str | Path, host: str = "127.0.0.1", port: int = 0, scoped_run: str | None = None) -> ThreadingHTTPServer:
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("web is loopback-only; refusing non-loopback host")
     app = ArenaApp(root, host=host, port=port, scoped_run=scoped_run)
-    server = ThreadingHTTPServer((host, port), ArenaRequestHandler)
+    server_class = _ThreadingHTTPServerV6 if host == "::1" else ThreadingHTTPServer
+    server = server_class((host, port), ArenaRequestHandler)
     server.app = app  # type: ignore[attr-defined]
     server.daemon_threads = True
     return server
@@ -2834,4 +2998,7 @@ def create_server(root: str | Path, host: str = "127.0.0.1", port: int = 0, scop
 def issue_startup_url(server: ThreadingHTTPServer) -> str:
     app: ArenaApp = server.app  # type: ignore[attr-defined]
     port = server.server_port
-    return f"http://127.0.0.1:{port}/#code={app.startup_code}"
+    # CR-028: an IPv6 literal must be bracketed in a URL, or the startup link
+    # (and its origin checks) point at a malformed address.
+    host_display = "[::1]" if app.host == "::1" else "127.0.0.1"
+    return f"http://{host_display}:{port}/#code={app.startup_code}"

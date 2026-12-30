@@ -138,19 +138,25 @@ def arbitrate(
             for path in arbitration_dir.glob(f"{dispute_id}-v*.json")
             if path.stem.rsplit("-v", 1)[-1].isdigit()
         ]
-        version = (max(known) + 1) if known else 1
-        bound["version"] = version
         latest = arbitration_dir / f"{dispute_id}-v{max(known)}.json" if known else None
-        if latest is not None and latest.exists():
+        if known and latest is not None and latest.exists():
             # The identical verdict is already the newest record: reuse it
             # rather than writing a duplicate version of the same decision.
             try:
                 existing = json.loads(latest.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 existing = None
-            candidate_hash = hashlib.sha256(json.dumps(bound, sort_keys=True).encode()).hexdigest()[:32]
+            # CR-027: the idempotency candidate must be the verdict AS THE
+            # LATEST RECORD SAW IT — same version (max(known)) — not the next
+            # version this call allocates. Comparing after the bump made the
+            # hashes permanently unequal, so every identical re-verdict wrote
+            # a duplicate version instead of reusing the frozen record.
+            candidate = {**bound, "version": max(known)}
+            candidate_hash = hashlib.sha256(json.dumps(candidate, sort_keys=True).encode()).hexdigest()[:32]
             if isinstance(existing, dict) and existing.get("arbitration_hash") == candidate_hash:
                 return existing
+        version = (max(known) + 1) if known else 1
+        bound["version"] = version
     record = {
         **bound,
         "arbitration_hash": hashlib.sha256(
