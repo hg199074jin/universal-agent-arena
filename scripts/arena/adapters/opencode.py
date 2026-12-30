@@ -64,6 +64,9 @@ class OpenCodeAdapter(BaseAdapter):
                 event = json.loads(line)
             except json.JSONDecodeError:
                 continue
+            if not isinstance(event, dict):
+                # CR-026: a non-object JSON line carries no protocol event.
+                continue
             if event.get("type") == "text":
                 messages.append(str((event.get("part") or {}).get("text") or ""))
             if event.get("type") == "error":

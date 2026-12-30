@@ -434,7 +434,14 @@ def apply_start_overrides(config, args) -> str:
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "start":
-        resolved = resolve_config(args.config, root=args.root)
+        try:
+            resolved = resolve_config(args.config, root=args.root)
+        except (ConfigError, PreflightError) as exc:
+            # CR-026: a bad config file is an operator-facing outcome, not a
+            # traceback — same {"error": …}/exit 2 contract as every other
+            # start failure.
+            print(json.dumps({"error": "CONFIG_INVALID", "detail": str(exc)}, ensure_ascii=False))
+            return 2
         config = resolved.config
         # Phase C: CLI overrides land on the resolved config BEFORE start_run
         # validates it (a debate config + --review-depth Deep must start).
@@ -498,9 +505,9 @@ def main(argv=None) -> int:
                 config_source={"source": resolved.source, "path": resolved.path},
                 pack_ref=pack_ref,
             )
-        except ConfigError as exc:
-            # An illegal strategy/depth combination is actionable, not a
-            # traceback: exit 2 with the frozen-compatibility reason.
+        except (ConfigError, PreflightError) as exc:
+            # An illegal strategy/depth combination (or a refused preflight) is
+            # actionable, not a traceback: exit 2 with the frozen-compatibility reason.
             print(json.dumps({"error": "CONFIG_INVALID", "detail": str(exc)}, ensure_ascii=False))
             return 2
         result = {"run_id": run_id, "status": status_run(args.root, run_id)}
@@ -833,17 +840,42 @@ def main(argv=None) -> int:
     if args.command == "packs":
         from arena.taskpacks.loader import compute_pack_hash
 
-        repo_root = Path(__file__).resolve().parents[1]
-        packs = []
-        for pack_dir in sorted((repo_root / "packs").iterdir()):
-            for version_dir in sorted(pack_dir.iterdir()):
-                doc_path = version_dir / "pack.yaml"
-                if doc_path.is_file():
-                    packs.append({
-                        "pack_id": json.loads(doc_path.read_text(encoding="utf-8")).get("id"),
-                        "version": json.loads(doc_path.read_text(encoding="utf-8")).get("version"),
+        def _collect_packs(base: Path, seen: set[tuple[str, str, str]]) -> list[dict]:
+            # CR-023: skip non-directory entries and dotfiles (e.g.
+            # .import-tokens/, events.jsonl, .staging-*) so runtime pack roots
+            # never crash or pollute the listing.
+            rows = []
+            if not base.is_dir():
+                return rows
+            for pack_dir in sorted(base.iterdir()):
+                if not pack_dir.is_dir() or pack_dir.name.startswith("."):
+                    continue
+                for version_dir in sorted(pack_dir.iterdir()):
+                    if not version_dir.is_dir() or version_dir.name.startswith("."):
+                        continue
+                    doc_path = version_dir / "pack.yaml"
+                    if not doc_path.is_file():
+                        continue
+                    try:
+                        doc = json.loads(doc_path.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    key = (str(doc.get("id")), str(doc.get("version")), str(version_dir))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    rows.append({
+                        "pack_id": doc.get("id"),
+                        "version": doc.get("version"),
                         "pack_hash": compute_pack_hash(version_dir),
                     })
+            return rows
+
+        repo_root = Path(__file__).resolve().parents[1]
+        seen: set[tuple[str, str, str]] = set()
+        packs = _collect_packs(repo_root / "packs", seen)
+        # CR-023: also list runtime packs registered under <root>/packs.
+        packs += _collect_packs(Path(args.root) / "packs", seen)
         print(json.dumps({"packs": packs}, ensure_ascii=False))
         return 0
 

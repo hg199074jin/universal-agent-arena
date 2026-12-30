@@ -730,9 +730,6 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
                     continue
                 current_bytes = current.read_bytes()
                 backup_bytes = backup.read_bytes()
-                if not backup_bytes.startswith(current_bytes):
-                    diverged.append(stream_name)
-                    continue
                 backup_tombstone_refs = {
                     ((r.event.get("payload") or {}).get("case_id", ""),
                      (r.event.get("payload") or {}).get("version", ""))
@@ -741,7 +738,16 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
                 }
                 # The current stream's append lock is held by this restore;
                 # parse its stable bytes without re-acquiring the lock.
-                for record in _parse_records(current.read_bytes()):
+                # CR-027: the tombstone check runs BEFORE the divergence
+                # guard — corrupt `current` bytes must not skip it, or a
+                # restore could resurrect a tombstone hiding in the corrupt
+                # stream that the backup predates.
+                try:
+                    current_records = _parse_records(current_bytes)
+                except Exception:
+                    diverged.append(stream_name)
+                    continue
+                for record in current_records:
                     event = record.event
                     payload = event.get("payload") or {}
                     if not event.get("kind", "").endswith("TOMBSTONED"):
@@ -749,6 +755,9 @@ def restore_backup(root: Path, *, backup_dir: Path) -> dict:
                     ref = (payload.get("case_id", ""), payload.get("version", ""))
                     if ref not in backup_tombstone_refs:
                         blocked.append(f"{stream_name}:{ref[0]}@{ref[1]}")
+                if not backup_bytes.startswith(current_bytes):
+                    diverged.append(stream_name)
+                    continue
             if blocked:
                 raise BackupError(
                     "restore would resurrect tombstones recorded after the backup: "

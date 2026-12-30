@@ -22,9 +22,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "../..");
 const PYTHON = process.env.PYTHON || "python3";
 const FIXTURE = path.join(HERE, "fixture.py");
+// CR-029: default the artifacts to a fresh temp directory — writing into the
+// tracked docs/validation/ tree polluted the repository on every run. Set
+// ARENA_BROWSER_ARTIFACTS to keep them somewhere specific.
 const ARTIFACTS = process.env.ARENA_BROWSER_ARTIFACTS
   ? path.resolve(process.env.ARENA_BROWSER_ARTIFACTS)
-  : path.join(REPO, "docs", "validation", "phase-r-followup", "browser-v10");
+  : fs.mkdtempSync(path.join(os.tmpdir(), "arena-browser-"));
 const KEEP = process.env.ARENA_BROWSER_KEEP === "1";
 
 function log(step, data = {}) {
@@ -278,7 +281,6 @@ async function main() {
     await page.fill("#evidence-run-id", runId);
     await page.click("#evidence-load");
     await page.waitForSelector("#claims-list button.claim-item");
-    const streamBefore = evidenceStreamRequests.length;
     await page.locator("#claims-list button.claim-item").first().click();
     await page.waitForFunction(
       () => (document.querySelector("#preview-text")?.textContent || "").includes("P001"),

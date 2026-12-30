@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import io
 import json
 import os
 import stat
@@ -284,7 +285,13 @@ def _extract_csv_anchors(path: Path, record: dict, sources: list[dict], limits: 
         )
     text = "\n".join([",".join(header)] + [",".join(row) for row in rows])
     for index, row in enumerate(rows, start=1):
-        row_text = ",".join(row)
+        # CR-027: serialize the anchor row with csv.writer, not a naive join —
+        # a cell containing a comma must be quoted, or every downstream
+        # csv.reader parse (baseline payment mapping, L2 row checks) splits at
+        # the wrong positions and misaligns the columns.
+        row_buffer = io.StringIO()
+        csv.writer(row_buffer).writerow(row)
+        row_text = row_buffer.getvalue().rstrip("\r\n")
         sources.append(
             {
                 "file_id": record["file_id"],
@@ -451,8 +458,16 @@ def ingest_snapshot(
 
     files: dict[str, dict] = {}
     sources: list[dict] = []
+    per_root_files: list[set[str]] = []
     for root in roots:
+        # CR-030: track each root's file SET — the per-file hash check below
+        # only catches a file present in SEVERAL roots; a root with an extra
+        # or missing file used to be silently unioned into the manifest while
+        # the run's workspaces actually disagreed.
+        seen_this_root: set[str] = set()
+        per_root_files.append(seen_this_root)
         for relative, path in _walk_prepared(root):
+            seen_this_root.add(relative)
             stat_result = path.stat()
             if not stat.S_ISREG(stat_result.st_mode):
                 raise IngestError(f"special file inside prepared copy: {relative}")
@@ -476,6 +491,17 @@ def ingest_snapshot(
             }
             if len(files) > limits["max_files"]:
                 raise IngestError(f"evidence manifest exceeds file limit {limits['max_files']}")
+
+    if len(per_root_files) > 1:
+        first_set = per_root_files[0]
+        for root, seen in zip(roots[1:], per_root_files[1:]):
+            if seen != first_set:
+                only_here = sorted(seen - first_set)[:5]
+                only_first = sorted(first_set - seen)[:5]
+                raise IngestError(
+                    "prepared copies diverge on file set "
+                    f"({root.name}: extra={only_here} missing={only_first})"
+                )
 
     for relative, record in sorted(files.items()):
         path = roots[0] / relative

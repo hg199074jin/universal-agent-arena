@@ -73,6 +73,9 @@ class GrokAdapter(BaseAdapter):
                 final_message=text,
                 reason="" if text else "no_final_message",
             )
+        if not isinstance(data, dict):
+            # CR-026: a valid JSON non-object must fail closed, not crash.
+            return Envelope(status="FAILED", reason="invalid_json")
         raw_status = str(data.get("status") or data.get("success") or "").upper()
         event_type = str(data.get("type") or "").lower()
         text = str(data.get("text") or data.get("response") or "")
@@ -80,8 +83,17 @@ class GrokAdapter(BaseAdapter):
         if event_type == "error" and not error_text:
             error_text = str(data.get("message") or "grok_error")
         denied = data.get("denied_actions") or []
-        auth_signal = " ".join((text, error_text)).lower()
-        if any(
+        # CR-026: auth keywords are scanned only when the answer is NOT a clean
+        # success (non-success status, a non-empty error or an error event).
+        # Normal successful business prose — even when it QUOTES "authentication
+        # required" — must never block the run.
+        auth_gate = (
+            raw_status not in {"SUCCESS", "TRUE", "OK"}
+            or bool(error_text)
+            or event_type == "error"
+        )
+        auth_signal = " ".join((text, error_text)).lower() if auth_gate else ""
+        if auth_gate and any(
             word in auth_signal
             for word in (
                 "authentication required",

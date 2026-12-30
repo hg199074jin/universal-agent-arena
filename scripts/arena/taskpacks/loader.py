@@ -37,8 +37,13 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterator
 
+from ..version import __version__
+
 PACK_SCHEMA_VERSION = "arena.taskpacks/1.0"
-MIN_CORE_VERSION = "1.5.0"
+# CR-023: the minimum core version a pack may require is the CURRENT core
+# version — a pack that demands a newer core than this build must fail closed
+# here, not against a stale hardcoded floor.
+MIN_CORE_VERSION = __version__
 SIMPLE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\Z")
 
 # Hard caps. The Web body cap is 1 MiB (base64 inflates by ~4/3), so the pack

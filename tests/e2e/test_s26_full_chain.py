@@ -293,6 +293,15 @@ class FullChainAuditTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def _browser_delivery(self, run_id: str) -> dict:
+        # CI (CR-025): the browser leg needs tests/browser/node_modules
+        # (Playwright Chromium — see tests/browser/README.md). CI sets
+        # ARENA_SKIP_BROWSER_LEG=1 and exercises the HTTP/Python surface
+        # instead; locally the leg still runs whenever the dependencies exist.
+        if os.environ.get("ARENA_SKIP_BROWSER_LEG") == "1":
+            self.skipTest(
+                "ARENA_SKIP_BROWSER_LEG=1: S26 browser leg requires tests/browser "
+                "Playwright Chromium (npm ci in tests/browser)"
+            )
         node = shutil.which("node")
         self.assertIsNotNone(node, "node is required for the S26 browser leg")
         self.assertTrue(

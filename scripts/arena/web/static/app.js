@@ -277,7 +277,14 @@ async function renderReview(app, runId) {
     // (operator identity stays operator-only; nothing here leaks paths).
     try {
       const status = await api(`/api/v1/runs/${target}`);
-      const version = status.version;
+      let version = status.version;
+      // CR-028: mutations move the run's seq. Using the version captured at
+      // page load made every SECOND mutation fail its expected_version check.
+      const refreshVersion = async () => {
+        try {
+          version = (await api(`/api/v1/runs/${target}`)).version;
+        } catch (_) { /* keep the last known version */ }
+      };
       const evidence = await api(`/api/v1/runs/${target}/evidence`);
       const panel = el("section", undefined, { class: "card" });
       panel.appendChild(el("h3", "证据锚点（匿名，可复核）"));
@@ -297,6 +304,7 @@ async function renderReview(app, runId) {
                 method: "POST",
                 body: JSON.stringify({ expected_version: version, anchor_id: item.anchor_id }),
               });
+              await refreshVersion();
               row.textContent = `${item.anchor_id}：${(result.results || []).map((check) => `L${check.layer} ${check.status}`).join("，") || "无检查结果"}`;
             } catch (err) {
               row.textContent = `${item.anchor_id}：复核失败：${err.message}`;
@@ -338,10 +346,26 @@ async function renderReview(app, runId) {
           const claim = claimInput.value.trim();
           if (!claim) { alert("请填写主张 ID"); return; }
           try {
+            // CR-028: bind the decision to the snapshot the operator reviewed
+            // and make the submission idempotent — the same contract the
+            // claims page already follows.
+            let snapshotSha;
+            try {
+              const claims = await api(`/api/v1/runs/${target}/claims`);
+              snapshotSha = claims.snapshot ? claims.snapshot.snapshot_sha256 : undefined;
+            } catch (_) { /* legacy run without a snapshot */ }
             const decision = await api(`/api/v1/runs/${target}/decisions`, {
               method: "POST",
-              body: JSON.stringify({ expected_version: version, claim_id: claim, decision_type: "accept", reason: reasonInput.value || "operator decision" }),
+              body: JSON.stringify({
+                expected_version: version,
+                claim_id: claim,
+                decision_type: "accept",
+                reason: reasonInput.value || "operator decision",
+                snapshot_sha256: snapshotSha,
+                idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+              }),
             });
+            await refreshVersion();
             alert(`已记录裁定 ${decision.decision_id}（版本 ${decision.version}）`);
           } catch (err) { alert(err.message); }
         };
@@ -1063,7 +1087,10 @@ async function renderDelivery(app) {
       exportButton.disabled = state.readonly;
       await refreshInventory();
       setStatus(`已加载 ${runId}（seq ${runVersion}）${state.readonly ? " · 只读会话" : ""}`, "success");
-      await previewDelivery();
+      // CR-028: the auto-preview is a POST /deliver — a read-only session is
+      // refused by the server, so skip it instead of surfacing an error for
+      // an action the operator never asked for.
+      if (!state.readonly) await previewDelivery();
     } catch (err) {
       previewPanel.hidden = true;
       readyPanel.hidden = true;

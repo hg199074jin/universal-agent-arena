@@ -1,12 +1,19 @@
 """C01: six-strategy gate — legal states/roles/bounds per frozen matrix.
 
 direct: single execution + deterministic verification (no peer/panel review)
-review: 1+1 with R11a/R11b
+review: 1+1 with R11a/R11b (Standard panel; Deep is the four-agent chain)
 race: independent multi-worker
 debate: reuses Deep (run_review + run_deep_review + arbitration)
 team: heterogeneous subtasks, never ranked, integration acceptance first
 hybrid: same-(task_ref, baseline_group) sub-races only
 Missing necessary review is REFUSED, never fabricated (C-T02).
+
+CR-029 drift note: ``max_candidates``/``min_candidates`` are NODE bounds, and
+``review``/``debate`` are the only strategies with a Deep plan (RC09) — but
+``requires_deep_review`` is DEPTH-INDEPENDENT by contract (it answers "which
+strategies have a Deep review chain"), so a review run at Standard depth does
+not require the Deep chain. The bounds table below is the authority the unit
+tests pin; do not widen it here.
 """
 from __future__ import annotations
 

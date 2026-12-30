@@ -77,17 +77,24 @@ class AgyAdapter(BaseAdapter):
             data = json.loads(stdout)
         except json.JSONDecodeError:
             return Envelope(status="FAILED", reason="invalid_json")
+        if not isinstance(data, dict):
+            # CR-026: a valid JSON non-object must fail closed, not crash.
+            return Envelope(status="FAILED", reason="invalid_json")
         raw_status = str(data.get("status") or "").upper()
         response = str(data.get("response") or "")
         error_text = str(data.get("error") or "")
         finished = str(data.get("finished_reason") or "")
         denied = data.get("denied_actions") or []
-        # Auth failures arrive in the "error" field; the "response" field stays empty.
-        auth_signal = " ".join((response, error_text, finished)).lower()
+        # CR-026: auth keywords are scanned only when the answer is NOT a clean
+        # success (non-SUCCESS status, a non-empty error or finished_reason).
+        # Normal successful business prose — even when it QUOTES "authentication
+        # required" — must never block the run.
+        auth_gate = raw_status != "SUCCESS" or bool(error_text) or bool(finished)
+        auth_signal = " ".join((response, error_text, finished)).lower() if auth_gate else ""
         if raw_status == "WAITING" or "waiting" in raw_status.lower():
             status = "BLOCKED"
             reason = "waiting"
-        elif any(
+        elif auth_gate and any(
             word in auth_signal
             for word in (
                 "authentication required",

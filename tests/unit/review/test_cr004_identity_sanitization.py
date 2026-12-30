@@ -67,7 +67,12 @@ class JudgePromptIdentityTests(unittest.TestCase):
         adapter = _CapturingAdapter()
         evaluator = HttpJudgeEvaluator(adapter, run=run)
         evaluator(kind="judge", run_dir=self.run_dir, **payload)
-        return adapter.messages[0]["content"]
+        # CR-024: the untrusted payload travels in the user message; identity
+        # must be absent from EVERY message, trusted or not.
+        for message in adapter.messages:
+            self.assertNotIn(WORKER, message["content"])
+            self.assertNotIn(ATTEMPT, message["content"])
+        return next(m["content"] for m in adapter.messages if m["role"] == "user")
 
     def test_claim_lineage_source_attempt_id_never_reaches_the_prompt(self):
         claims = [{

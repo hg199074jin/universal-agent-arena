@@ -100,44 +100,56 @@ def rebuild_index(runs_root: Path, db_path: Path) -> dict:
     """
     marker = _marker(db_path)
     marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(json.dumps({"pid": os.getpid(), "started_at": time.time()}), encoding="utf-8", newline="\n")
     temp_db = db_path.with_name(db_path.name + ".tmp-" + uuid.uuid4().hex[:8])
     try:
         with _index_lock(db_path, timeout=_REBUILD_LOCK_TIMEOUT):
-            connection = _connect(temp_db)
+            # CR-026: the marker lives entirely inside the lock window. A
+            # marker written before acquiring the lock would (a) report
+            # INDEX_REBUILDING for a waiter that may never get the lock and
+            # (b) be unlinked by that waiter's cleanup while the real holder
+            # is still rebuilding. Write it after the lock is held and remove
+            # it in an inner finally BEFORE the lock is released.
+            marker.write_text(json.dumps({"pid": os.getpid(), "started_at": time.time()}), encoding="utf-8", newline="\n")
             try:
-                catalog = catalog_path(runs_root)
+                connection = _connect(temp_db)
                 try:
-                    catalog_records = replay(catalog)
-                except CorruptStream as exc:
-                    raise IndexRebuildError(f"catalog unreadable during rebuild: {exc}") from exc
-                for record in catalog_records:
-                    if record.event["kind"] == "RUN_REGISTERED":
-                        relative = record.payload["controlled_relative_path"]
-                        run_dir = runs_root / relative
-                        state, workspace_type, last_seq = _stream_run_state(run_dir)
-                        connection.execute(
-                            "INSERT OR REPLACE INTO runs VALUES (?,?,0,?,?)",
-                            (record.payload["run_id"], state, workspace_type, last_seq),
-                        )
-                    elif record.event["kind"] == "RUN_TOMBSTONED":
-                        connection.execute(
-                            "INSERT OR REPLACE INTO tombstones VALUES (?,?,?)",
-                            (record.payload["run_id"], record.seq, record.payload["reason"]),
-                        )
-                        connection.execute(
-                            "UPDATE runs SET tombstoned=1 WHERE run_id=?",
-                            (record.payload["run_id"],),
-                        )
-                connection.execute(
-                    "INSERT OR REPLACE INTO index_meta VALUES ('index_schema_version', ?)",
-                    (str(INDEX_SCHEMA_VERSION),),
-                )
-                connection.commit()
+                    catalog = catalog_path(runs_root)
+                    try:
+                        catalog_records = replay(catalog)
+                    except CorruptStream as exc:
+                        raise IndexRebuildError(f"catalog unreadable during rebuild: {exc}") from exc
+                    for record in catalog_records:
+                        if record.event["kind"] == "RUN_REGISTERED":
+                            relative = record.payload["controlled_relative_path"]
+                            run_dir = runs_root / relative
+                            state, workspace_type, last_seq = _stream_run_state(run_dir)
+                            connection.execute(
+                                "INSERT OR REPLACE INTO runs VALUES (?,?,0,?,?)",
+                                (record.payload["run_id"], state, workspace_type, last_seq),
+                            )
+                        elif record.event["kind"] == "RUN_TOMBSTONED":
+                            connection.execute(
+                                "INSERT OR REPLACE INTO tombstones VALUES (?,?,?)",
+                                (record.payload["run_id"], record.seq, record.payload["reason"]),
+                            )
+                            connection.execute(
+                                "UPDATE runs SET tombstoned=1 WHERE run_id=?",
+                                (record.payload["run_id"],),
+                            )
+                    connection.execute(
+                        "INSERT OR REPLACE INTO index_meta VALUES ('index_schema_version', ?)",
+                        (str(INDEX_SCHEMA_VERSION),),
+                    )
+                    connection.commit()
+                finally:
+                    connection.close()
+                _checkpoint_and_clear_sidecars(db_path)
+                os.replace(temp_db, db_path)
             finally:
-                connection.close()
-            _checkpoint_and_clear_sidecars(db_path)
-            os.replace(temp_db, db_path)
+                try:
+                    marker.unlink()
+                except FileNotFoundError:
+                    pass
     finally:
         for leftover in (temp_db, Path(str(temp_db) + "-wal"), Path(str(temp_db) + "-shm")):
             if leftover.exists():
@@ -145,10 +157,6 @@ def rebuild_index(runs_root: Path, db_path: Path) -> dict:
                     leftover.unlink()
                 except OSError:
                     pass
-        try:
-            marker.unlink()
-        except FileNotFoundError:
-            pass
     return {
         "index_schema_version": INDEX_SCHEMA_VERSION,
         "registered_runs": discover_runs(runs_root),

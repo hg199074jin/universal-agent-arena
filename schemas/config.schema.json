@@ -35,6 +35,18 @@
               "string",
               "null"
             ]
+          },
+          "cli_entry": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agent_dir": {
+            "type": [
+              "string",
+              "null"
+            ]
           }
         }
       }

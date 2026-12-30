@@ -1056,12 +1056,33 @@ def _apply_strategy(
             lead = members[0]
             lead_claim = next(item for item in included if item["claim_id"] == lead)
             others = members[1:]
+            # CR-030: the lead's own slot must never appear as ITS OWN
+            # corroboration (a second claim from the lead's slot used to put
+            # the lead slot in the list), and the merged claims' evidence_refs
+            # union into the delivered claim so provenance survives the merge.
+            lead_slot = slots.get(lead)
             lead_claim["corroborated_by"] = sorted(
-                {str(slots.get(claim_id)) for claim_id in others}
+                {
+                    str(slots.get(claim_id))
+                    for claim_id in others
+                    if slots.get(claim_id) is not None and slots.get(claim_id) != lead_slot
+                }
             )
+            if lead_claim.get("evidence_refs") is None:
+                lead_claim["evidence_refs"] = []
+            lead_refs = lead_claim["evidence_refs"]
             for claim_id in others:
                 target = next(item for item in included if item["claim_id"] == claim_id)
                 target_source = snapshot_by_id.get(claim_id) or {}
+                for ref in target_source.get("evidence_refs") or []:
+                    # CR-030: only refs that satisfy the delivery contract
+                    # (an object quoting a non-empty excerpt) union in —
+                    # anchor-only refs would fail delivery validation.
+                    if not isinstance(ref, dict) or not str(ref.get("excerpt") or "").strip():
+                        continue
+                    marker = json.dumps(ref, sort_keys=True, ensure_ascii=False)
+                    if marker not in {json.dumps(existing, sort_keys=True, ensure_ascii=False) for existing in lead_refs}:
+                        lead_refs.append(ref)
                 for limitation in target_source.get("limitations") or []:
                     if limitation not in lead_claim["limitations"]:
                         lead_claim["limitations"].append(limitation)

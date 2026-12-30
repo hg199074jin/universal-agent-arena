@@ -95,16 +95,41 @@ def _load_existing(root: Path, case_id: str) -> dict:
     return found
 
 
+def _tombstoned_refs(path: Path) -> set[tuple[str, str]]:
+    """(case_id, version) pairs tombstoned by the catalog stream (CR-027).
+
+    A GOLDEN_CASE_CONFIRMED event snapshots ``case.tombstoned`` at confirm
+    time; a case tombstoned AFTER confirmation still looks live to any
+    consumer that only reads the confirm payload. The TOMBSTONED events are
+    the authority.
+    """
+    refs: set[tuple[str, str]] = set()
+    if not path.exists():
+        return refs
+    for record in replay_events(path):
+        event = record.event
+        if event.get("kind") != "GOLDEN_CASE_TOMBSTONED":
+            continue
+        payload = event.get("payload") or {}
+        refs.add((str(payload.get("case_id")), str(payload.get("version"))))
+    return refs
+
+
 def _check_split_conflicts(root: Path, proposed: dict, exclude: str | None) -> None:
     path = catalog_stream_path(root)
     if not path.exists():
         return
+    tombstoned = _tombstoned_refs(path)
     for record in replay_events(path):
         event = record.event
         if event.get("kind") != "GOLDEN_CASE_CONFIRMED":
             continue
         payload = event.get("payload") or {}
         if exclude is not None and payload.get("case_id") == exclude:
+            continue
+        # CR-027: a case tombstoned after confirmation must not guard split
+        # conflicts — its ref is dead, so a same-bucket proposal is legitimate.
+        if (str(payload.get("case_id")), str(payload.get("version"))) in tombstoned:
             continue
         other = payload.get("case") or {}
         if other.get("tombstoned"):
@@ -255,8 +280,10 @@ refused; the oracle hash must match the persisted current version.
         confirmed["input_snapshot_ref"] = input_snapshot_ref
 
     # Persist the immutable artifact under the private data root.
+    # CR-027: exist_ok — a crashed confirm that left the (empty) directory
+    # behind must not make every retry fail with FileExistsError.
     artifact_dir = cases_root(root, case_id) / version
-    artifact_dir.mkdir(mode=0o700)
+    artifact_dir.mkdir(mode=0o700, exist_ok=True)
     _write_artifact(artifact_dir / "case.json", confirmed)
 
     append_event(
@@ -386,15 +413,23 @@ def _write_artifact(path: Path, payload: dict) -> None:
 
 
 def load_confirmed_splits(root: Path) -> dict[str, set[str]]:
-    """case_id -> split buckets over CONFIRMED golden cases (D-T03)."""
+    """case_id -> split buckets over CONFIRMED golden cases (D-T03).
+
+    CR-027: tombstoned (case_id, version) refs are excluded — a tombstoned
+    case must not keep occupying its split bucket (or blocking legitimate
+    reuse) after deletion.
+    """
     path = catalog_stream_path(root)
     buckets: dict[str, set[str]] = {"dev": set(), "holdout": set(), "cross_project": set()}
     if not path.exists():
         return buckets
+    tombstoned = _tombstoned_refs(path)
     for record in replay_events(path):
         event = record.event
         payload = event.get("payload") or {}
         if event.get("kind") == "GOLDEN_CASE_CONFIRMED":
+            if (str(payload.get("case_id")), str(payload.get("version"))) in tombstoned:
+                continue
             case = payload.get("case") or {}
             split = case.get("split")
             if split in buckets:

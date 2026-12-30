@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import secrets
+import socket
 import threading
 import time
 import uuid
@@ -608,9 +609,15 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
 
     def _check_host(self) -> None:
         host = self.headers.get("Host", "")
-        expected = {f"127.0.0.1:{self.server.server_port}", f"localhost:{self.server.server_port}"}
+        port = self.server.server_port
+        expected = {f"127.0.0.1:{port}", f"localhost:{port}"}
         if self.app.host == "127.0.0.1":
-            expected.add(f"127.0.0.1:{self.server.server_port}")
+            expected.add(f"127.0.0.1:{port}")
+        if self.app.host == "::1":
+            # CR-028: the server is bound to the IPv6 loopback only, so only
+            # the bracketed IPv6 Host header is legitimate (a Host header
+            # never resolves to both families).
+            expected = {f"[::1]:{port}"}
         if host not in expected:
             raise ApiError(403, "HOST_DENIED", "host not allowed")
 
@@ -2196,10 +2203,10 @@ A run that failed/was cancelled/tombstoned is never reported completed
         return 201, {"version": record["version"], "trigger": record["trigger"]}
 
     def _apply_impl(self, root, run_id: str, body: dict):
+        # CR-030: approve/apply are CLI-only (the handler 403s them), so only
+        # the plan/preview/verify callables are imported here.
         from ..delivery.build_apply import (
             ApplyError,
-            apply_plan,
-            approve_apply,
             plan_apply,
             verify_apply,
         )
@@ -2345,17 +2352,12 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 return 200, {"mode": "preview", "plan_hash": plan_hash, "note": "preview records no writes"}
             approvals_dir = run_dir / "apply" / "approvals"
             approval_path = approvals_dir / f"{plan['plan_hash']}.json"
-            if mode == "approve":
-                payload = approve_apply(plan, reason=str(body.get("approve", {}).get("reason", "operator")))
-                self._persist_json(approval_path, payload)
-                self._emit_apply_event(run_dir, payload, "APPROVED")
-                return 202, payload
+            # CR-030: the former approve/apply bodies here were UNREACHABLE —
+            # the CLI_ONLY 403 above already refuses both modes before any
+            # plan bookkeeping (ADR-R03).
             if not approval_path.exists():
                 raise ApplyError("unapproved: no persisted approval for this plan")
             approval = json.loads(approval_path.read_text(encoding="utf-8"))
-            if mode == "apply":
-                payload = apply_plan(repo, plan, approval, run_dir=run_dir)
-                return 202, payload
             acceptance_argv = (manifest.get("config") or {}).get("acceptance_argv")
             if not (isinstance(acceptance_argv, list) and acceptance_argv):
                 acceptance_argv = None
@@ -2971,11 +2973,23 @@ A run that failed/was cancelled/tombstoned is never reported completed
         self._error(ApiError(405, "METHOD_NOT_ALLOWED", "method not allowed"))
 
 
+class _ThreadingHTTPServerV6(ThreadingHTTPServer):
+    """CR-028: AF_INET6 twin so ``--host ::1`` binds the IPv6 loopback.
+
+    The default ThreadingHTTPServer is AF_INET; passing the IPv6 literal
+    raised socket.gaierror before this subclass existed, so the documented
+    ``::1`` entry of the loopback allowlist was unusable.
+    """
+
+    address_family = socket.AF_INET6
+
+
 def create_server(root: str | Path, host: str = "127.0.0.1", port: int = 0, scoped_run: str | None = None) -> ThreadingHTTPServer:
     if host not in {"127.0.0.1", "localhost", "::1"}:
         raise ValueError("web is loopback-only; refusing non-loopback host")
     app = ArenaApp(root, host=host, port=port, scoped_run=scoped_run)
-    server = ThreadingHTTPServer((host, port), ArenaRequestHandler)
+    server_class = _ThreadingHTTPServerV6 if host == "::1" else ThreadingHTTPServer
+    server = server_class((host, port), ArenaRequestHandler)
     server.app = app  # type: ignore[attr-defined]
     server.daemon_threads = True
     return server
@@ -2984,4 +2998,7 @@ def create_server(root: str | Path, host: str = "127.0.0.1", port: int = 0, scop
 def issue_startup_url(server: ThreadingHTTPServer) -> str:
     app: ArenaApp = server.app  # type: ignore[attr-defined]
     port = server.server_port
-    return f"http://127.0.0.1:{port}/#code={app.startup_code}"
+    # CR-028: an IPv6 literal must be bracketed in a URL, or the startup link
+    # (and its origin checks) point at a malformed address.
+    host_display = "[::1]" if app.host == "::1" else "127.0.0.1"
+    return f"http://{host_display}:{port}/#code={app.startup_code}"

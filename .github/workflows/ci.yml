@@ -1,0 +1,32 @@
+# CR-025: minimal CI — byte-compile plus the Python unittest suite on Python
+# 3.12 / ubuntu-latest.
+#
+# NOTE (tests/browser): the seven-page real-browser acceptance in
+# tests/browser/ needs Playwright Chromium (`npm ci` inside tests/browser, a
+# local Chromium install) and is NOT part of this workflow. The one unittest
+# that drives a real browser (tests/e2e/test_s26_full_chain.py browser leg)
+# skips itself cleanly when ARENA_SKIP_BROWSER_LEG=1, which this workflow sets
+# below; the same test still exercises the full HTTP/Python chain.
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    env:
+      ARENA_SKIP_BROWSER_LEG: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Byte-compile all sources
+        run: python3 -m compileall -q scripts tests
+
+      - name: Run the unittest suite
+        run: PYTHONPATH=scripts python3 -m unittest discover -s tests -t . -p 'test_*.py'

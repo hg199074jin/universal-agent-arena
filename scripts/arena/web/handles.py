@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -33,10 +34,25 @@ def _load(root: Path) -> dict:
 def _save(root: Path, data: dict) -> None:
     path = _store_path(root)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
-    tmp.chmod(0o600)
-    os.replace(tmp, path)
+    # CR-030: a FIXED .tmp name let two concurrent registrations overwrite
+    # each other's temp file (interleaved writes, lost handles). Unique temp
+    # name + the store's companion lock serialize read-modify-write cycles.
+    from ..runtime.locks import StreamWriteLock
+
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    os.close(fd)
+    tmp = Path(tmp_name)
+    try:
+        with StreamWriteLock(path):
+            tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
+            tmp.chmod(0o600)
+            os.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
 
 
 def register_handle(root: str | Path, target: str | Path, *, kind: str = "input", label: str | None = None) -> dict:

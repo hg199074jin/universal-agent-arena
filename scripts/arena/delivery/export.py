@@ -506,14 +506,24 @@ def _render_pdf(doc: dict) -> bytes:
     tounicode_number = font_number + 3
     descriptor_number = font_number + 2
     cid_number = font_number + 1
+    # CR-027: the PDF spec caps ONE beginbfchar block at 100 entries; a
+    # delivery citing more distinct characters wrote a single oversized block
+    # that strict CMap parsers reject. Emit chunks of at most 100.
+    bfchar_blocks: list[str] = []
+    for start in range(0, len(chars), 100):
+        chunk = chars[start:start + 100]
+        bfchar_blocks.append(
+            f"{len(chunk)} beginbfchar\n"
+            + "".join(f"<{code:04X}> <{code:04X}>\n" for code in chunk)
+            + "endbfchar\n"
+        )
     tounicode = (
         "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n"
         "/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n"
         "/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n"
         "1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n"
-        f"{len(chars)} beginbfchar\n"
-        + "".join(f"<{code:04X}> <{code:04X}>\n" for code in chars)
-        + "endbfchar\nendcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
+        + "".join(bfchar_blocks)
+        + "endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
     ).encode("utf-8")
     objects.append(
         f"<< /Type /Font /Subtype /Type0 /BaseFont /{PDF_FONT} "

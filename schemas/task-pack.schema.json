@@ -57,8 +57,49 @@
     "license": {
       "type": "string"
     },
-    "hash": {
+    "title": {
       "type": "string"
+    },
+    "description": {
+      "type": "string"
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "limits": {
+      "type": "object",
+      "properties": {
+        "max_files": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_file_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_total_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeout_seconds": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "delivery_strategy": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "winner",
+        "fusion",
+        null
+      ]
     }
   }
 }

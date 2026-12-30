@@ -253,5 +253,106 @@ class EmittedRecordMatchesSchemaTests(unittest.TestCase):
         self.assertIn("L3", schema["properties"]["layer"]["enum"])
 
 
+class ProducerVsPublishedSchemaTests(unittest.TestCase):
+    """CR-024: the published schemas must accept what the producers emit, and
+    describe exactly the fields the loaders read — otherwise the contract is
+    decorative and drift goes unnoticed (the failure mode F19 already fixed
+    for the event/baseline/judge-review schemas)."""
+
+    def _schema(self, name):
+        return json.loads((SCHEMA_DIR / name).read_text())
+
+    def test_a_production_plan_satisfies_the_execution_plan_schema(self):
+        from arena.schema import _validate
+        from arena.strategy.planner import build_execution_plan
+
+        plan = build_execution_plan(
+            task_text="reconcile the ledger",
+            input_hash="a" * 64,
+            workspace_type="Document",
+            race_type=None,
+            review_depth="Standard",
+            strategy="race",
+            permissions={"network": False, "shell": False},
+            limits={"max_concurrency": 2},
+            risk=None,
+        )
+        schema = self._schema("execution-plan.schema.json")
+        _validate(plan, schema, "$")
+        packed = build_execution_plan(
+            task_text="reconcile the ledger",
+            input_hash="a" * 64,
+            workspace_type="Document",
+            race_type=None,
+            review_depth="Standard",
+            strategy="race",
+            permissions={"network": False, "shell": False},
+            limits={"max_concurrency": 2},
+            risk=None,
+            pack_ref="contract-risk@1.0.0",
+            pack_hash="b" * 64,
+        )
+        _validate(packed, schema, "$")
+        # The newly published fields must carry what the planner computed.
+        self.assertEqual(packed["role_plan_hash"], packed["execution_plan"]["role_plan_hash"])
+        self.assertEqual(packed["pack_hash"], packed["execution_plan"]["pack_hash"])
+
+    def test_agent_config_with_cli_entry_and_agent_dir_satisfies_the_config_schema(self):
+        schema = self._schema("config.schema.json")
+        agent_schema = schema["properties"]["agents"]["additionalProperties"]
+        declared = set(agent_schema["properties"])
+        self.assertIn("cli_entry", declared)
+        self.assertIn("agent_dir", declared)
+        # The loader's accepted agent keys (config.py is authoritative) must
+        # all be declared: config schema agents.* is additionalProperties
+        # false, so an undeclared key the loader reads would be rejected.
+        loader_agent_keys = {"command", "enabled", "model", "effort", "cli_entry", "agent_dir"}
+        self.assertLessEqual(loader_agent_keys, declared)
+        agent = {"command": "claude", "enabled": True, "model": None,
+                 "effort": None, "cli_entry": "claude", "agent_dir": "/tools/claude"}
+        from arena.schema import _validate
+
+        _validate(agent, agent_schema, "$.agents.claude")
+
+    def test_task_pack_schema_matches_the_loader_contract(self):
+        from arena.taskpacks.loader import PACK_DOC_KEYS
+
+        schema = self._schema("task-pack.schema.json")
+        declared = set(schema["properties"])
+        # Every field the loader accepts is described by the schema...
+        self.assertLessEqual(set(PACK_DOC_KEYS), declared)
+        # ...and the stale "hash" field (never a pack.yaml key; the pack hash
+        # is computed, not declared) is gone.
+        self.assertNotIn("hash", declared)
+        from arena.schema import _validate
+
+        doc = {
+            "id": "contract-risk", "version": "1.0.0",
+            "min_core_version": "1.5.0", "workspace_type": "Document",
+            "roles": ["worker"], "rubric": "r",
+            "evidence_rules": "er", "assertions": ["a"],
+            "permissions": {"network": False}, "acceptance_refs": ["a.md"],
+            "license": "internal", "title": "t", "description": "d",
+            "tags": ["audit"], "limits": {"max_files": 4},
+            "delivery_strategy": "winner",
+        }
+        _validate(doc, schema, "$")
+
+    def test_every_builtin_pack_result_template_satisfies_the_worker_schema(self):
+        """CR-023: output-templates/result.json is handed to workers as the
+        shape to fill in; a template violating the worker-result contract
+        (legacy keys ``pack``/``unresolved``) teaches workers to emit records
+        the schema rejects."""
+        from arena.schema import load_worker_schema, validate_worker_result
+
+        schema = load_worker_schema(SCHEMA_DIR / "worker-result.schema.json")
+        template_paths = sorted((ROOT / "packs").glob("*/1.0.0/output-templates/result.json"))
+        self.assertEqual(len(template_paths), 6, "all six builtin packs ship a result template")
+        for path in template_paths:
+            with self.subTest(pack=path.parent.parent.name):
+                template = json.loads(path.read_text(encoding="utf-8"))
+                validate_worker_result(template, schema)
+
+
 if __name__ == "__main__":
     unittest.main()

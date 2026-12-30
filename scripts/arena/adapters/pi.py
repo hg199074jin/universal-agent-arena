@@ -109,7 +109,10 @@ class PiAdapter(BaseAdapter):
                     error = str(message.get("errorMessage") or f"assistant_{stop_reason}")
                 elif stop_reason == "length":
                     error = "reasoning_token_cap"
-                elif stop_reason in {"stop", "length", "toolUse", "tool_use"}:
+                # CR-026: stop_reason is lowercased above, so "toolUse" never
+                # matched; and "length" was unreachable (the branch above
+                # already returned). Compare lowercase only.
+                elif stop_reason in {"stop", "tooluse", "tool_use"}:
                     error = ""
             elif kind == "auto_retry_end" and event.get("success") is False:
                 error = str(event.get("finalError") or "auto_retry_failed")

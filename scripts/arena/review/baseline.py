@@ -36,6 +36,7 @@ two views that could diverge.
 from __future__ import annotations
 
 import hashlib
+import csv
 import json
 import math
 import os
@@ -222,7 +223,15 @@ def _derive_payments(
         id_column = _column(columns, _ID_COLUMNS)
         status_column = _column(columns, _STATUS_COLUMNS)
         for anchor in anchors_by_path.get(relative_path, []):
-            cells = str(anchor.get("excerpt_or_value") or "").split(",")
+            # CR-027: anchors are serialized with csv.writer — parse them back
+            # with csv.reader, not a naive split(","). A quoted cell that
+            # contains a comma split at the wrong positions and every such
+            # row was silently skipped as "width mismatch".
+            excerpt = str(anchor.get("excerpt_or_value") or "")
+            try:
+                cells = next(csv.reader([excerpt])) if excerpt else []
+            except (csv.Error, StopIteration):
+                cells = []
             if len(cells) != len(columns):
                 limitations.append(f"{relative_path}: a row did not match the header width and was skipped")
                 continue

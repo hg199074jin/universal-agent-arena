@@ -168,8 +168,6 @@ class ResultParsingTests(unittest.TestCase):
         self.assertFalse(determine_quorum(4, 4)["partial_quorum"])
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class BuildSnapshotParsingTests(unittest.TestCase):
@@ -264,3 +262,7 @@ class ResultLimitTests(unittest.TestCase):
             parsed = parse_worker_result(self.run, "claude", Path("schemas/worker-result.schema.json"))
         self.assertFalse(parsed.schema_valid)
         self.assertTrue(any("json_too_deep" in error for error in parsed.errors))
+
+
+if __name__ == "__main__":
+    unittest.main()

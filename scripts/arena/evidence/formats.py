@@ -104,9 +104,13 @@ def read_text(path: Path | str, *, line_start: int | None = None, line_end: int 
             "char_end": char_start + len(excerpt),
             "section": None,
         }
-        if len(lines) > MAX_READ_LINES:
-            locator_payload["line_end"] = start + MAX_READ_LINES - 1
-            truncated = True
+        # CR-027: truncation means the REQUESTED range extended past the
+        # capped end — not merely that the FILE is large. A bounded read of
+        # lines 2-4 inside a huge file is complete: recompute truncation for
+        # the served range instead of inheriting the whole-file flag.
+        truncated = (line_end or len(lines)) > end
+        if truncated:
+            locator_payload["line_end"] = end
         return ParsedRange(
             ok=True,
             text=excerpt,
@@ -204,12 +208,16 @@ def csv_reader(
         row = rows[index]
     else:
         header = rows[0]
-        for row_number, row in enumerate(rows[1:], start=1):
-            if column_name in row:
-                index = row_number
-                break
-        if index is None:
+        # CR-027: a column-only lookup resolves against the HEADER. The old
+        # code scanned DATA rows for any row whose cells contained the name
+        # and reported that arbitrary row — business prose containing the
+        # column name silently shadowed the real column.
+        if column_name not in header:
             return _fail(f"column not found: {column_name}")
+        if len(rows) < 2:
+            return _fail("csv has no data rows")
+        index = 1
+        row = rows[1]
     excerpt = ",".join(row)
     locator_payload = {
         "path": str(path),

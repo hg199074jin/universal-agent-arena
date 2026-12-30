@@ -9,9 +9,6 @@ from __future__ import annotations
 from typing import Any
 
 
-EFFORT_ORDER = ("low", "medium", "high", "xhigh")
-DEFAULT_SUPPORTED_EFFORTS = ("low", "medium", "high")
-GLM54_SUPPORTED_EFFORTS = ("low", "high")
 REASONING_FAILURE_REASONS = frozenset({
     "reasoning_timeout",
     "reasoning_token_cap",
@@ -29,10 +26,12 @@ def supported_efforts(model: str) -> tuple[str, ...]:
     GLM 5.4 exposes only low and high. It must never acquire a synthetic medium
     tier merely because the generic ladder contains one.
     """
+    # CR-030: consult the declaration with the NORMALIZED name — the raw
+    # string (unstripped, un-lowercased) missed the table.
     normalized = _normalized_model(model)
-    from arena.runtime.model_evidence import supported_efforts as declared_efforts
+    from ..runtime.model_evidence import supported_efforts as declared_efforts
 
-    return declared_efforts(model) or ()
+    return declared_efforts(normalized) or ()
 
 
 def _has_evidence(value: Any) -> bool:

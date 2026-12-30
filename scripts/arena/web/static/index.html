@@ -168,7 +168,7 @@
         <summary>实时事件（SSE，可折叠）</summary>
         <ol id="evidence-list" aria-live="polite"></ol>
       </details>
-      <noscript>本页需要 JavaScript；CLI 可用 arena replay。</noscript>
+      <noscript>本页需要 JavaScript；CLI 的 arena replay 用于把某个匿名槽位作为新 attempt 重跑，不是本页 SSE 事件流的只读等价。</noscript>
     </section>
   </template>
   <template id="delivery-template">
@@ -219,7 +219,7 @@
         <p id="delivery-export-status" role="status" aria-live="polite"></p>
         <ul id="delivery-export-list"></ul>
       </div>
-      <noscript>本页需要 JavaScript；CLI 可用 arena deliver / arena export。</noscript>
+      <noscript>本页需要 JavaScript；交付版本用 CLI arena deliver 管理，导出（Word/Excel/PDF/Markdown/JSON）通过 Web 页面或 Python API 完成，没有独立 arena export 子命令。</noscript>
     </section>
   </template>
   <template id="agents-template">

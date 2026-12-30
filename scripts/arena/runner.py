@@ -111,10 +111,6 @@ def _set_run_state(run: Run, state: str, *, reason: str | None = None) -> None:
     run.save_public_status()
 
 
-def _adapter(worker_id: str) -> BaseAdapter:
-    return ADAPTERS[worker_id]()
-
-
 def start_run(
     root: str | Path,
     task_path: str | Path,
@@ -140,8 +136,9 @@ def start_run(
     if review_depth is not None:
         config.review_depth = review_depth
     config.validate()
-    if config.review_depth == "Deep" and config.strategy not in {"review", "debate", "team", "hybrid"}:
-        raise ConfigError("Deep review requires strategy=review, debate, team or hybrid (config gate)")
+    # CR-030: the former "Deep requires review/debate/team/hybrid" guard here
+    # was dead — config.validate() one line above already refuses team/hybrid
+    # Deep with the stricter frozen set {review, debate}.
     if config.review_depth == "Standard" and config.strategy == "debate":
         raise ConfigError("debate strategy requires review_depth=Deep")
     from .preflight import run_contract_preflight
@@ -155,6 +152,15 @@ def start_run(
     task_text = Path(task_path).read_text(encoding="utf-8")
     workspace_type = workspace_type or config.workspace_type
     selected = select_workers(config, quick=quick, rotation=rotation)
+    # CR-026: an enabled agent with no registered adapter must be refused
+    # BEFORE create_run() — otherwise the run directory is created and then
+    # _adapter(worker_id) crashes with a bare KeyError, leaking a half-built
+    # run the recovery paths then have to explain.
+    unknown = [name for name in selected if name not in ADAPTERS]
+    if unknown:
+        raise ConfigError(
+            "enabled agent(s) have no registered adapter: " + ", ".join(sorted(unknown))
+        )
     for name, agent in config.agents.items():
         agent.enabled = name in selected
     run_config = config
@@ -1133,14 +1139,21 @@ def cancel_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
             slot=slot,
             attempt_id=attempt_id,
         )
-    try:
-        cleaned = (
-            cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", "")))
-            if entry
-            else False  # unknown cleanup is never eligible
-        )
-    except Exception:  # fault-injection or OS error: cleanup uncertain
-        cleaned = False
+    if worker.get("status") == "PENDING" and not entry:
+        # CR-026: a PENDING slot never spawned a process — there is nothing to
+        # clean, so the cancel is trivially verified. Falling through to
+        # cleaned=False produced INTERRUPTED, and PENDING->INTERRUPTED is not
+        # a legal attempt edge, so every pending-slot cancel raised StateError.
+        cleaned = True
+    else:
+        try:
+            cleaned = (
+                cancel_process(int(entry.get("pid", 0)), str(entry.get("start_token", "")))
+                if entry
+                else False  # unknown cleanup is never eligible
+            )
+        except Exception:  # fault-injection or OS error: cleanup uncertain
+            cleaned = False
     _validate_attempt_outcome(
         worker.get("status") or "RUNNING", "CANCELLED" if cleaned else "INTERRUPTED"
     )
@@ -1394,6 +1407,9 @@ def replay_slot(
             raise SlotError("failed attempt model evidence is missing or unreadable")
         correlation = attempt_evidence.get("magpie_correlation") if isinstance(attempt_evidence, dict) else None
         previous_observed = attempt_evidence.get("observed") if isinstance(attempt_evidence, dict) else None
+        # CR-030: the effective model the adapter would launch (agent override
+        # -> policy override), not the raw agent config field.
+        effective_model = _adapter(worker_id).selected_model(frozen_config)
         if (
             not isinstance(correlation, dict)
             or correlation.get("status") != "matched"
@@ -1402,17 +1418,17 @@ def replay_slot(
             or correlation.get("served_efforts") != ["high"]
             or not isinstance(correlation.get("models"), list)
             or len(correlation.get("models", [])) != 1
-            or not models_match(frozen_config.agents[worker_id].model, correlation["models"][0])
+            or not models_match(effective_model, correlation["models"][0])
             or not isinstance(previous_observed, dict)
             or previous_observed.get("source") != "magpie_usage_log"
             or previous_observed.get("effort") != "high"
-            or not models_match(frozen_config.agents[worker_id].model, previous_observed.get("model"))
+            or not models_match(effective_model, previous_observed.get("model"))
         ):
             raise SlotError("failed attempt actual high effort/model is not proven by Magpie evidence")
         current_effort = previous_observed["effort"]
         planned_from_effort = current_effort
         plan = plan_effort_downgrade(
-            frozen_config.agents[worker_id].model or "",
+            effective_model or "",
             current_effort or "",
             reason_code or "",
             evidence,
@@ -1799,11 +1815,13 @@ def _auto_downgrade_once(run: Run, root: str | Path, config: ArenaConfig, result
             or correlation.get("served_efforts") != ["high"]
             or not isinstance(correlation.get("models"), list)
             or len(correlation.get("models", [])) != 1
-            or not models_match(config.agents[worker_id].model, correlation["models"][0])
+            # CR-030: compare the EFFECTIVE model (agent override -> policy
+            # override), not the raw agent config field.
+            or not models_match(_adapter(worker_id).selected_model(config), correlation["models"][0])
             or not isinstance(observed, dict)
             or observed.get("source") != "magpie_usage_log"
             or observed.get("effort") != "high"
-            or not models_match(config.agents[worker_id].model, observed.get("model"))
+            or not models_match(_adapter(worker_id).selected_model(config), observed.get("model"))
         ):
             continue
         prior = sum(
@@ -1873,7 +1891,9 @@ def _auto_downgrade_once(run: Run, root: str | Path, config: ArenaConfig, result
                 attempt_id=str(attempt_id),
             )
             run.save_manifest()
-            break
+            # CR-030: one worker's refused replay must not abort the loop —
+            # the remaining eligible workers still get their downgrade.
+            continue
         fresh = load_run(root, run.manifest["run_id"])
         run.manifest = fresh.manifest
         run.slot_to_worker = fresh.slot_to_worker
@@ -2044,7 +2064,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             )
         )
 
-    def _slot_cancel_committed_on_disk(worker_id: str) -> bool:
+    def _slot_cancel_committed_on_disk(worker_id: str) -> tuple[bool, bool | None]:
         # cancel_slot() runs in ANOTHER process. Its CANCELLED manifest write can
         # race this runner's own write, so the durable CANCEL_REQUESTED event is
         # the authority: once it exists the slot is cancelled for good.
@@ -2052,11 +2072,13 @@ def run_existing(root: str | Path, run_id: str) -> None:
             disk = load_run(root, run_id)
             worker_state = (disk.manifest["workers"].get(worker_id) or {}).get("status")
             if worker_state == "CANCELLED":
-                return True
+                return True, True
             events_path = disk.run_dir / "events.jsonl"
             if not events_path.exists():
-                return False
+                return False, None
             attempt_id = (disk.manifest["workers"].get(worker_id) or {}).get("current_attempt_id") or f"{disk.manifest['run_id']}-{worker_id}-1"
+            requested = False
+            cancelled_verified = None
             for line in events_path.read_text(encoding="utf-8").splitlines():
                 try:
                     event = json.loads(line)
@@ -2064,18 +2086,36 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     continue
                 payload = event.get("payload") or {}
                 if event.get("kind") == "CANCEL_REQUESTED" and payload.get("attempt_id") == attempt_id:
-                    return True
-            return False
+                    requested = True
+                elif (
+                    event.get("kind") == "ATTEMPT_CANCELLED"
+                    and payload.get("attempt_id") == attempt_id
+                ):
+                    # CR-026: the committed event is the cleanup fact — never
+                    # infer cleanup_verified=True from CANCEL_REQUESTED alone.
+                    cancelled_verified = bool(payload.get("cleanup_verified"))
+            if cancelled_verified is not None:
+                return True, cancelled_verified
+            return requested, None
         except Exception:
-            return False
+            return False, None
 
     def on_update(worker_id: str, status: str) -> None:
         if status in {"CANCELLED", "INTERRUPTED"}:
             update_worker_status(run, worker_id, status=status)
             return
-        if _slot_cancel_committed_on_disk(worker_id) or run.manifest["workers"][worker_id].get("status") == "CANCELLED":
+        committed, cancel_verified = _slot_cancel_committed_on_disk(worker_id)
+        if committed or run.manifest["workers"][worker_id].get("status") == "CANCELLED":
+            # CR-026: cleanup_verified comes from the committed ATTEMPT_CANCELLED
+            # event. While only CANCEL_REQUESTED exists the cancel is still in
+            # flight: the slot leaves the pool as INTERRUPTED with unverified
+            # cleanup instead of a fabricated verified CANCELLED.
             run.manifest["workers"][worker_id].update(
-                {"status": "CANCELLED", "cleanup_verified": True, "eligible": False}
+                {
+                    "status": "CANCELLED" if cancel_verified else "INTERRUPTED",
+                    "cleanup_verified": bool(cancel_verified),
+                    "eligible": False,
+                }
             )
             run.save_manifest()
             update_public_status(run)
@@ -2300,8 +2340,11 @@ def run_existing(root: str | Path, run_id: str) -> None:
         _validate_attempt_outcome("RUNNING", result.status)
         # A slot cancel can commit while this worker is being killed; the dead
         # process then reports FAILED, which must not undo the operator's
-        # CANCELLED. The durable CANCEL_REQUESTED is the authority.
-        if _slot_cancel_committed_on_disk(result.worker_id):
+        # cancel. The durable ATTEMPT_CANCELLED event is the authority for the
+        # cleanup fact — CANCEL_REQUESTED alone proves intent, not cleanup
+        # (CR-026: never fabricate cleanup_verified=True from intent).
+        cancelled, cancel_verified = _slot_cancel_committed_on_disk(result.worker_id)
+        if cancelled and cancel_verified:
             result.status = "CANCELLED"
             worker.update(
                 {
@@ -2310,6 +2353,21 @@ def run_existing(root: str | Path, run_id: str) -> None:
                     "reason": "slot_cancel",
                     "elapsed_seconds": result.elapsed_seconds,
                     "cleanup_verified": True,
+                    "eligible": False,
+                    "logs": result.log_paths,
+                }
+            )
+        elif cancelled:
+            # CANCEL_REQUESTED seen but the cancel outcome is not committed
+            # (or reported unverified cleanup): keep the operator's cancel,
+            # record the process fact honestly.
+            worker.update(
+                {
+                    "status": result.status,
+                    "returncode": result.returncode,
+                    "reason": result.reason or "slot_cancel",
+                    "elapsed_seconds": result.elapsed_seconds,
+                    "cleanup_verified": bool(cancel_verified),
                     "eligible": False,
                     "logs": result.log_paths,
                 }

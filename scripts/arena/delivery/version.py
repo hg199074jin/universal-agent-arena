@@ -620,6 +620,35 @@ def _mark_delivery_ready_locked(
             known = json.loads(known_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             known = []
+    # CR-027: the authoritative READY facts are the DELIVERY_READY events in
+    # the event stream. A stale or missing .versions index must not leave
+    # older READY versions exportable as current — replay the stream and
+    # supersede those versions as well.
+    known_ids = {
+        (str(item.get("delivery_id")), int(item.get("version", 0) or 0))
+        for item in known
+    }
+    try:
+        from ..runtime.events import replay as _replay_events
+
+        ready_records = _replay_events(context.run_dir / "events.jsonl")
+    except Exception:
+        ready_records = []
+    for ready_record in ready_records:
+        event = ready_record.event
+        if event.get("kind") != "DELIVERY_READY":
+            continue
+        payload = event.get("payload") or {}
+        if str(payload.get("delivery_id")) != str(delivery_id):
+            continue
+        try:
+            ready_version = int(payload.get("version", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if ready_version >= version or (str(delivery_id), ready_version) in known_ids:
+            continue
+        known_ids.add((str(delivery_id), ready_version))
+        known.append({"delivery_id": delivery_id, "version": ready_version})
     for item in known:
         if item.get("delivery_id") != delivery_id:
             continue

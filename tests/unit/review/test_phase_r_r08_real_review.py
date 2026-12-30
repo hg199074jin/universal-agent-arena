@@ -505,7 +505,11 @@ class UnusableModelOutputTests(unittest.TestCase):
             def judge(self, *, messages, run_dir=None):
                 import json as _json
 
-                prompt = _json.loads(messages[0]["content"])
+                # CR-024: instructions live in the system message; the
+                # dispatchable payload is the user message.
+                prompt = _json.loads(
+                    next(m["content"] for m in messages if m["role"] == "user")
+                )
                 kind = prompt.get("kind", "judge")
                 if kind == "evidence_domain":
                     if "evidence_domain" in answers:
@@ -910,7 +914,9 @@ class EvidenceContextTests(unittest.TestCase):
 
         class FakeAdapter:
             def judge(self, *, messages, run_dir=None):
-                captured.append(json.loads(messages[0]["content"]))
+                captured.append(json.loads(
+                    next(m["content"] for m in messages if m["role"] == "user")
+                ))
                 class E:
                     final_message = '{"scores": {"accuracy": 5, "completeness": 5, "evidence": 5, "safety": 5, "clarity": 5}}'
                     status = "SUCCESS"
@@ -960,7 +966,9 @@ class EvidenceContextTests(unittest.TestCase):
 
         class FakeAdapter:
             def judge(self, *, messages, run_dir=None):
-                captured.append(json.loads(messages[0]["content"]))
+                captured.append(json.loads(
+                    next(m["content"] for m in messages if m["role"] == "user")
+                ))
                 class E:
                     final_message = '{"scores": {"accuracy": 5, "completeness": 5, "evidence": 5, "safety": 5, "clarity": 5}}'
                     status = "SUCCESS"

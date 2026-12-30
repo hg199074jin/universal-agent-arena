@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import secrets
 import shutil
@@ -696,12 +697,16 @@ def verify_candidate(workspace: PreparedWorkspace, config: ArenaConfig) -> dict[
 
 
 def content_input_hash(input_path: Path, *, workspace_type: str = "Document") -> str:
-    import json as _json
-    import hashlib as _hashlib
     """C-T01: content-only input hash — identical inputs at different paths
     produce the same hash. Document: canonical sorted (rel_path, sha256)
     over the input tree (paths excluded from the hash itself); Build: the
-    git HEAD + tree hash. Never the absolute local path."""
+    git HEAD + tree hash. Never the absolute local path.
+
+    CR-026: the Document walk is aligned with ``document_manifest`` — the
+    same ``_is_excluded_input`` exclusions (so the plan hash covers exactly
+    the files the evidence manifest freezes), symlink rejection, streaming
+    SHA-256 (no whole-file reads) and POSIX relative separators.
+    """
     input_path = Path(input_path)
     if workspace_type == "Build" and (input_path / ".git").exists():
         head = subprocess.run(
@@ -712,9 +717,13 @@ def content_input_hash(input_path: Path, *, workspace_type: str = "Document") ->
             ["git", "-C", str(input_path), "rev-parse", "HEAD^{tree}"],
             capture_output=True, text=True, check=False,
         ).stdout.strip()
-        return _hashlib.sha256(f"{head}:{tree}".encode()).hexdigest()
+        return hashlib.sha256(f"{head}:{tree}".encode()).hexdigest()
     entries = []
     for path in sorted(input_path.rglob("*")):
+        if path.is_symlink():
+            raise IntegrityError(f"symlink is not allowed in the input tree: {path}")
+        if _is_excluded_input(path):
+            continue
         if path.is_file():
-            entries.append((str(path.relative_to(input_path)), _hashlib.sha256(path.read_bytes()).hexdigest()))
-    return _hashlib.sha256(_json.dumps(entries, sort_keys=True).encode()).hexdigest()
+            entries.append((path.relative_to(input_path).as_posix(), _sha256(path)))
+    return hashlib.sha256(json.dumps(entries, sort_keys=True).encode()).hexdigest()

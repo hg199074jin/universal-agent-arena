@@ -1,4 +1,24 @@
-# Universal Agent Arena v3.0.0
+# Universal Agent Arena v3.1.0
+
+Release date: 2026-12
+Version: `3.1.0` (`scripts/arena/version.py`)
+
+## What this release is
+
+v3.1.0 packages the runtime as a distributable root Skill (see the repository
+`SKILL.md` and `skills/`), adds the Task Pack import/confirm/registry flow
+(hard-disabled by default via `ARENA_DISABLE_UNVALIDATED_PACKS`), and hardens
+storage, review, delivery and the Web workbench. CLI contract notes:
+
+- `arena start` takes the input at `--input /path/to/clone` for BOTH workspace
+  types; for code work pass `--workspace-type Build` (the legacy `--repo`
+  start flag no longer exists; `--repo` remains an `arena apply` flag).
+- Delivery decisions are `accept/reject/amend/override`
+  (`arena decision --decision-type …`).
+- The seven-page Web workbench and CLI share the same frozen plan hash; the
+  Skill entry drives the same Python API.
+
+## v3.0.0 (historical)
 
 Release date: 2026-12-06
 Platform claim: **macOS real, stable** (Mac-first); Windows V3 **not certified**.
@@ -91,7 +111,7 @@ python3 scripts/arena.py start --task TASK.md --input ./input \
 Build:
 
 ```bash
-python3 scripts/arena.py start --task TASK.md --repo /path/to/clone \
+python3 scripts/arena.py start --task TASK.md --input /path/to/clone \
   --workspace-type Build --strategy direct --review-depth Standard \
   --config config/agents.local.json --root .
 # Review the frozen diff, approve the exact plan hash, then apply/verify.

@@ -80,7 +80,12 @@ def build_judge_packet(run: Run, root: str | Path) -> Path:
     if not blind_map:
         blind_map = {chr(ord("A") + index): worker_id for index, worker_id in enumerate(sorted(eligible))}
     _atomic_write(run.run_dir / "blind-map.json", json.dumps(blind_map, indent=2, sort_keys=True) + "\n")
-    identities = list(run.manifest["workers"]) + ["Claude Code", "Codex", "Antigravity", "OpenCode"]
+    # CR-030: every registered adapter's display/product name must be in the
+    # redaction list — a packet built for a grok/pi/stepcode run leaked those
+    # names because only the four launch adapters were listed.
+    identities = list(run.manifest["workers"]) + [
+        "Claude Code", "Codex", "Antigravity", "OpenCode", "Grok CLI", "Pi", "StepCode",
+    ]
     paths = [str(run.run_dir), str(run.manifest.get("source_root") or "")]
     try:
         runtime = json.loads((run.run_dir / "worker-runtime.json").read_text(encoding="utf-8"))
@@ -183,9 +188,11 @@ def freeze_verdict(run: Run, verdict_text: str, scorecard: dict[str, Any]) -> No
     judge_reviews_hash = _judge_reviews_hash(run)
     if run.manifest.get("review_depth") == "Deep" and strategy in {"review", "debate"}:
         # R11b binds the hashes the Deep review chain PRODUCES (baseline,
-        # arbitration, judge reviews). Team/Hybrid Deep runs freeze with their
-        # own bounds (strategy-aware quorum + gate.py) — binding hashes they
-        # never produce would deadlock their freeze.
+        # arbitration, judge reviews). CR-030 (stale comment removed): team/
+        # hybrid + Deep is REFUSED at config validation since RC09/CR-013, so
+        # this branch only ever executes for review|debate — the old note
+        # about Team/Hybrid freezing "with their own bounds" described a
+        # configuration that can no longer exist.
         if not (baseline_hash and arbitration_hash and judge_reviews_hash):
             raise JudgePacketError("HASH_BINDING_INCOMPLETE: Deep verdict must bind baseline/arbitration/judge_review hashes")
     if strategy in {"review", "debate"}:

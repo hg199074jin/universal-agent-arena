@@ -313,10 +313,15 @@ def _excess_rule(claim: dict, anchors: dict[str, Any], files: list[dict]) -> dic
     rows = _rows(claim, anchors, files)
     contract_match = _CONTRACT_ID_RE.search(statement)
     wanted_contract = f"C{contract_match.group(1)}" if contract_match else None
+    # CR-027: match _duplicate_rule's hygiene — a row whose status says the
+    # money did NOT stay paid (refund/void/cancelled) must not count toward
+    # the paid total; and contract ids are compared normalized (_identity),
+    # so C-01 == C01 == c_1 instead of an exact-string miss.
     paid_rows = [
         row for row in rows
         if _money(row.get("amount")) is not None
-        and (wanted_contract is None or str(row.get("contract") or "") == wanted_contract)
+        and str(row.get("status") or "").lower() not in {"refund", "refunded", "void", "cancel", "cancelled"}
+        and (wanted_contract is None or _identity(row.get("contract")) == _identity(wanted_contract))
     ]
     paid = sum((_money(row.get("amount")) for row in paid_rows), Decimal("0")) if paid_rows else None
     cap = None

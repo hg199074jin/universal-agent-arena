@@ -167,7 +167,8 @@ class InstallRollbackTests(unittest.TestCase):
         self.assertTrue(bytes_after_b.startswith(bytes_after_a), "B rewrite of A-era log bytes")
 
         # Rollback to version A: reads preserved logs, never rewrites them.
-        active.unlink()
+        # CR-029: drop_active removes the junction correctly on Windows too.
+        drop_active(active)
         make_active(active, code_a)
         self.assertEqual(version(), "3.1.0")
         status = run_active("status", run_id)
