@@ -86,6 +86,52 @@ class DocumentWorkspaceTests(unittest.TestCase):
         self.assertIn('"shell"', config)
         self.assertIn('"deny"', config)
 
+    def test_symlinked_output_dir_is_rejected_and_secret_not_copied(self):
+        # CR-001: ws/output -> secret_dir must fail closed. os.walk follows the
+        # symlinked ROOT itself, so freeze would copy the host secret tree into
+        # the frozen snapshot (exfiltration by an untrusted sandboxed worker).
+        workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
+        secret = self.root / "host-secret"
+        secret.mkdir()
+        (secret / "credentials.json").write_text('{"token": "TOP-SECRET"}')
+        workspace = workspaces["claude"]
+        (workspace.cwd / "output").rmdir()
+        try:
+            (workspace.cwd / "output").symlink_to(secret)
+        except OSError:
+            self.skipTest("symlink creation requires privileges on this platform")
+        with self.assertRaises(IntegrityError):
+            freeze_workspace(workspace)
+        snapshots = list(workspace.archive_dir.glob("snapshot/**"))
+        self.assertFalse(
+            any(path.is_file() for path in snapshots),
+            "secret content must never be copied into the snapshot",
+        )
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "os.mkfifo is POSIX-only")
+    def test_fifo_in_output_fails_closed_instead_of_hanging(self):
+        # CR-001: cp/open on a FIFO blocks forever; freeze must lstat-reject it.
+        workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
+        workspace = workspaces["claude"]
+        os.mkfifo(workspace.cwd / "output" / "pipe")
+        with self.assertRaises(IntegrityError):
+            freeze_workspace(workspace)
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "os.mkfifo is POSIX-only")
+    def test_fifo_swapped_into_input_fails_closed_at_verify(self):
+        # A worker replaces a prepared input file with a FIFO: re-hashing must
+        # refuse it instead of blocking on open(). (The prepared input dir is
+        # read-only, so the swap simulation first relaxes the directory bit.)
+        workspaces = prepare_document_workspaces(self.root / "runs", self.source, self.config, "# Task")
+        workspace = workspaces["claude"]
+        target = workspace.cwd / "input" / "contract.md"
+        (workspace.cwd / "input").chmod(0o755)
+        target.chmod(0o644)
+        target.unlink()
+        os.mkfifo(target)
+        with self.assertRaises(IntegrityError):
+            freeze_workspace(workspace)
+
 
 class BuildWorkspaceTests(unittest.TestCase):
     def setUp(self):

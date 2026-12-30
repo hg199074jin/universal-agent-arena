@@ -140,10 +140,13 @@ class StreamWriteLock:
 
 
 class ReadBoundary:
-    """Short hold of the SAME companion lock: pins committed bytes, then releases.
+    """Pins the committed byte boundary and HOLDS the companion lock until exit.
 
-    Writers cannot append while a boundary is pinned, and readers never observe
-    a line a writer is still emitting.
+    CR-06 (audit CR-006): the bounded prefix read must happen while the same
+    lock as appenders/recoverers is held, or a concurrent in-place truncation
+    can race the read and a reader can observe a half-truncated stream. The
+    lock is short-held (read a bounded prefix, then release) — never spanned
+    across model calls or subprocess waits.
     """
 
     def __init__(self, stream: Path, timeout: float = 10.0):
@@ -156,8 +159,9 @@ class ReadBoundary:
         try:
             if self.stream.exists():
                 self.committed_bytes = self._committed_size()
-        finally:
+        except BaseException:
             self._companion.release()
+            raise
         return self
 
     def _committed_size(self) -> int:

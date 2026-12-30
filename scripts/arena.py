@@ -25,6 +25,30 @@ from arena.runner import RunRecoveryError, cancel_run, run_existing, start_run, 
 from arena.version import __version__
 
 
+def _validate_run_id(run_id: str) -> str:
+    """CR-009: every CLI run_id is a path segment under <root>/runs.
+
+    Validation uses the catalog's strict rule and is repeated here so no
+    handler can build a path from an unvalidated segment.
+    """
+    from arena.storage.catalog import RegistrationError, validate_run_id as _validate
+
+    try:
+        return _validate(run_id)
+    except RegistrationError as exc:
+        raise RunRecoveryError(str(exc)) from exc
+
+
+def _run_dir(args) -> Path:
+    """The validated <root>/runs/<run_id> directory for a CLI handler."""
+    root = Path(args.root)
+    run_id = _validate_run_id(args.run_id)
+    run_dir = (root / "runs" / run_id).resolve()
+    if not run_dir.is_relative_to((root / "runs").resolve()):
+        raise RunRecoveryError(f"run path escapes the runs root: {run_id!r}")
+    return run_dir
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="arena", description="Universal Agent Arena local runner")
     parser.add_argument("--version", action="version", version=__version__)
@@ -533,6 +557,7 @@ def main(argv=None) -> int:
                     for item in handles.list_handles(Path(args.root).resolve())
                 ]
             if args.recover_run:
+                _validate_run_id(args.recover_run)
                 payload["recovery"] = recovery.recover_run(runs_root, args.recover_run)
             if args.rebuild_index:
                 payload["rebuild"] = projection.rebuild_index(runs_root, db_path)
@@ -588,13 +613,22 @@ def main(argv=None) -> int:
         return 0 if preflight_passed(report) else 2
     if args.command == "reveal":
         from arena.judge_packet import reveal
+        try:
+            _validate_run_id(args.run_id)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         print(json.dumps(reveal(args.root, args.run_id), ensure_ascii=False))
         return 0
     if args.command == "verify":
         if args.anchor or args.claim:
             from arena.evidence.checks import check_accuracy, check_existence, record_check, resolve_evidence_root
 
-            run_dir = Path(args.root) / "runs" / args.run_id
+            try:
+                run_dir = _run_dir(args)
+            except RunRecoveryError as exc:
+                print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+                return 2
             anchors_path = run_dir / "evidence" / "anchors.json"
             if not anchors_path.exists():
                 print(json.dumps({"error": "no frozen evidence snapshot for this run"}))
@@ -651,6 +685,11 @@ def main(argv=None) -> int:
             print(json.dumps({"error": "verify requires --slot/--finding or --anchor/--claim"}))
             return 2
         from arena.judge_packet import verify_evidence
+        try:
+            _validate_run_id(args.run_id)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         print(json.dumps(verify_evidence(args.root, args.run_id, args.slot, args.finding), ensure_ascii=False))
         return 0
     if args.command == "deliver":
@@ -663,7 +702,11 @@ def main(argv=None) -> int:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
             return 2
 
-        run_dir = Path(args.root) / "runs" / args.run_id
+        try:
+            run_dir = _run_dir(args)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         context = RunContext(run_dir)
         try:
             strategy = resolve_delivery_strategy(run_dir, args.delivery_strategy)
@@ -791,7 +834,12 @@ def main(argv=None) -> int:
     if args.command == "escalate":
         from arena.strategy.escalation import EscalationError, record_escalation
 
-        manifest_path = Path(args.root) / "runs" / args.run_id / "manifest.json"
+        try:
+            run_dir = _run_dir(args)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        manifest_path = run_dir / "manifest.json"
         manifest = {}
         if manifest_path.exists():
             try:
@@ -800,11 +848,12 @@ def main(argv=None) -> int:
                 manifest = {}
         try:
             record = record_escalation(
-                Path(args.root) / "runs" / args.run_id,
+                run_dir,
                 run_id=args.run_id,
                 reason=args.reason,
                 trigger=args.trigger,
                 run_state=manifest.get("run_state"),
+                runs_root=Path(args.root) / "runs",
             )
         except EscalationError as exc:
             print(json.dumps({"error": str(exc)}, ensure_ascii=False))
@@ -1068,7 +1117,11 @@ def main(argv=None) -> int:
         import arena.runner as _runner
         import arena.runtime.lifecycle as _lifecycle
 
-        run = _runner.load_run(args.root, args.run_id)
+        try:
+            run = _runner.load_run(args.root, args.run_id)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         if run.manifest.get("strategy") != "team":
             print(json.dumps({"error": "integration decision applies to team runs only"}, ensure_ascii=False))
             return 2
@@ -1103,7 +1156,12 @@ def main(argv=None) -> int:
     if args.command == "decision":
         from arena.delivery.version import DecisionError, RunContext, create_decision
 
-        context = RunContext(Path(args.root) / "runs" / args.run_id)
+        try:
+            run_dir = _run_dir(args)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
+        context = RunContext(run_dir)
         try:
             decision = create_decision(
                 context,
@@ -1129,7 +1187,11 @@ def main(argv=None) -> int:
         )
 
         repo = Path(args.repo)
-        run_dir = Path(args.root) / "runs" / args.run_id
+        try:
+            run_dir = _run_dir(args)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         patches = {}
         for pair in args.patch:
             path, _, content = pair.partition("=")
@@ -1275,7 +1337,11 @@ def main(argv=None) -> int:
     if args.command == "freeze":
         from arena.judge_packet import freeze_verdict
         from arena.runner import load_run
-        run = load_run(args.root, args.run_id)
+        try:
+            run = load_run(args.root, args.run_id)
+        except RunRecoveryError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         scorecard = json.loads(Path(args.scorecard).read_text(encoding="utf-8"))
         freeze_verdict(run, Path(args.verdict).read_text(encoding="utf-8"), scorecard)
         print(json.dumps({"run_id": args.run_id, "frozen": True}))

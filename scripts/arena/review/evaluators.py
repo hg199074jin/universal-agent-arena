@@ -70,6 +70,73 @@ class EvaluatorOutputError(RuntimeError):
     """The model/adapter answer is not usable for the role — never a verdict."""
 
 
+#: CR-004: keys whose values carry blind candidate identity (raw worker ids,
+#: attempt ids of the form ``<run>-<worker>-1``). They are removed from judge
+#: prompts; an ``attempt_id`` string value is replaced by a deterministic
+#: opaque ref so intra-prompt correlation still works.
+_IDENTITY_KEYS = frozenset({"worker_id", "source_attempt_id"})
+
+
+def _opaque_ref(value: str) -> str:
+    import hashlib
+
+    return "att-" + hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
+
+
+def _worker_ref(worker_id: str) -> str:
+    import hashlib
+
+    return "worker-" + hashlib.sha256(worker_id.encode("utf-8")).hexdigest()[:12]
+
+
+def sanitize_identity(value: Any, worker_ids: frozenset[str] | set[str] = frozenset()) -> Any:
+    """Deep-copy a judge payload with blind identity removed (CR-004).
+
+    Judge prompts are serialized JSON sent to an external model. A pre-reveal
+    payload must never carry a raw ``worker_id`` — as a key name (e.g. legacy
+    per-worker acceptance maps), under ``source_attempt_id``/``attempt_id``,
+    or as a bare string value. ``worker_ids`` are the run's known worker ids
+    (from the bound run manifest / slot map); anything matching one is replaced
+    by a deterministic opaque ref. Structured content is preserved.
+    """
+    if isinstance(value, dict):
+        cleaned: dict[str, Any] = {}
+        for key, item in value.items():
+            if isinstance(key, str) and key in _IDENTITY_KEYS:
+                continue
+            if isinstance(key, str) and key in worker_ids:
+                cleaned[_worker_ref(key)] = sanitize_identity(item, worker_ids)
+                continue
+            if isinstance(key, str) and key == "attempt_id" and isinstance(item, str) and item:
+                cleaned[key] = _opaque_ref(item)
+                continue
+            cleaned[key] = sanitize_identity(item, worker_ids)
+        return cleaned
+    if isinstance(value, list):
+        return [sanitize_identity(item, worker_ids) for item in value]
+    if isinstance(value, tuple):
+        return [sanitize_identity(item, worker_ids) for item in value]
+    if isinstance(value, str) and value in worker_ids:
+        return _worker_ref(value)
+    return value
+
+
+def _run_worker_ids(run: Any) -> frozenset[str]:
+    """The run's raw worker ids, collected from manifest + slot map."""
+    ids: set[str] = set()
+    if run is None:
+        return frozenset()
+    manifest = getattr(run, "manifest", None)
+    if isinstance(manifest, dict):
+        workers = manifest.get("workers")
+        if isinstance(workers, dict):
+            ids.update(key for key in workers if isinstance(key, str))
+    slot_to_worker = getattr(run, "slot_to_worker", None)
+    if isinstance(slot_to_worker, dict):
+        ids.update(value for value in slot_to_worker.values() if isinstance(value, str))
+    return frozenset(ids)
+
+
 def _parse_json_object(text: str) -> dict:
     """Strict: the whole answer must be one JSON object (code fences allowed)."""
     if not isinstance(text, str) or not text.strip():
@@ -603,9 +670,14 @@ class HttpJudgeEvaluator:
                 claims=supplied_claims,
                 snapshot_id=payload.get("snapshot_id"),
             )
+        # CR-004: the payload may embed blind identity (claim lineage
+        # ``source_attempt_id`` from the snapshot, per-attempt ids in verdicts,
+        # worker-keyed baseline entries). It is sanitized — not mutated — right
+        # before serialization so the internal snapshots keep their lineage.
         prompt = json.dumps(
             {"instruction": JUDGE_SCHEMA_HINT, "kind": kind, "role": role,
-             "evidence_context": context, "input": payload},
+             "evidence_context": context,
+             "input": sanitize_identity(payload, _run_worker_ids(self.run))},
             ensure_ascii=False, sort_keys=True,
         )
         # Only pass the transactional kwargs when a real run is bound — a

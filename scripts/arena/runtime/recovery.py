@@ -137,8 +137,18 @@ def scan_runs(runs_root: Path) -> dict:
 
 
 def recover_run(runs_root: Path, run_id: str) -> dict:
-    """Explicit recovery of one run's torn tail. Corrupt complete lines fail closed."""
-    stream = Path(runs_root) / run_id / "events.jsonl"
+    """Explicit recovery of one run's torn tail. Corrupt complete lines fail closed.
+
+    CR-009: the caller-supplied run_id is a path segment — it is validated and
+    the resolved stream must stay inside the runs root.
+    """
+    from ..storage.catalog import validate_run_id
+
+    validate_run_id(run_id)
+    runs_root = Path(runs_root)
+    stream = runs_root / run_id / "events.jsonl"
+    if not stream.resolve().is_relative_to(runs_root.resolve()):
+        raise EventStreamError(f"run stream escapes the runs root: {run_id!r}")
     if not stream.exists():
         raise EventStreamError(f"run stream not found: {stream}")
     result = recover(stream)

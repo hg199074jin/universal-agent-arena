@@ -429,7 +429,17 @@ def _read_json_view(path: Path, timeout: float = 2.0) -> Any:
 
 def load_run(root: str | Path, run_id: str) -> Run:
     root = Path(root)
+    # CR-009: run_id is a caller-supplied path segment; a traversal id must
+    # never resolve outside the runs root.
+    from .storage.catalog import RegistrationError, validate_run_id
+
+    try:
+        validate_run_id(run_id)
+    except RegistrationError as exc:
+        raise RunRecoveryError(str(exc)) from exc
     run_dir = root / "runs" / run_id
+    if not run_dir.resolve().is_relative_to((root / "runs").resolve()):
+        raise RunRecoveryError(f"run path escapes the runs root: {run_id!r}")
     manifest = _read_json_view(run_dir / "manifest.json")
     slot_to_worker = _read_json_view(run_dir / "progress-map.json")
     return Run(
@@ -1911,11 +1921,15 @@ def run_existing(root: str | Path, run_id: str) -> None:
     def on_update_with_telemetry(worker_id: str, status: str) -> None:
         on_update(worker_id, status)
         if telemetry is not None:
+            slot = slot_by_worker.get(worker_id, "?")
             telemetry.record(
-                slot=slot_by_worker.get(worker_id, "?"),
+                slot=slot,
                 kind="WORKER_STATUS",
                 summary=status,
-                attempt_id=f"{run.manifest['run_id']}-{worker_id}-1",
+                # CR-004: telemetry is replayed to public SSE subscribers. The
+                # attempt id must stay anonymous until blind reveal — the raw
+                # worker_id would disclose which agent sits behind each slot.
+                attempt_id=f"{run.manifest['run_id']}-slot-{slot}-1",
             )
 
     attempt_ids: dict[str, str] = {}

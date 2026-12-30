@@ -62,11 +62,21 @@ def register_handle(root: str | Path, target: str | Path, *, kind: str = "input"
     return {"handle": handle_id, "kind": kind, "label": label}
 
 
-def resolve_handle(root: str | Path, handle_id: str) -> dict:
+def resolve_handle(root: str | Path, handle_id: str, *, expected_kind: str | None = None) -> dict:
+    """Resolve an opaque handle id; ``expected_kind`` pins the handle class.
+
+    CR-003: callers consume handle paths in role-specific ways (an ``input``
+    path becomes task material, a ``config`` path becomes run configuration).
+    Without a kind check an untrusted ``input`` handle could be smuggled in as
+    ``config_ref`` (arbitrary command lines via agents.<name>.command) or a
+    ``config`` handle as task input (local config disclosure).
+    """
     data = _load(root)
     entry = data.get("handles", {}).get(handle_id)
     if not entry:
         raise HandleError("unknown handle")
+    if expected_kind is not None and entry.get("kind") != expected_kind:
+        raise HandleError(f"handle kind mismatch: expected {expected_kind}")
     path = Path(entry["path"])
     if not path.exists():
         raise HandleError("handle target is no longer available")

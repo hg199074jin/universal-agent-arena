@@ -12,14 +12,16 @@ from .config import ArenaConfig
 from .runtime.locks import StreamWriteLock
 
 # Which config keys each CLI's expectation may carry.
+# CR-005: this map MUST stay aligned with _CHECKERS below — an advertised key
+# without a checker turned model_expectations into a KeyError at preflight
+# time. grok/pi/stepcode have no verified preflight handler, so an
+# expectation for them is refused at config load (config.validate) and, as
+# defense in depth, reported as a clean error by run_model_preflight.
 EXPECTED_KEYS: dict[str, set[str]] = {
     "codex": {"model", "reasoning_effort"},
     "agy": {"model"},
     "claude": {"model", "effort"},
-    "grok": {"model", "effort"},
     "opencode": {"model", "effort"},
-    "pi": {"model", "effort"},
-    "stepcode": {"model", "effort"},
 }
 
 
@@ -160,14 +162,20 @@ def _read_toml_scalar(head: str, key: str) -> str | None:
     return match.group(1).strip("\"'")
 
 
-def _write_toml_scalar(head: str, tail: str, key: str, value: str) -> str:
-    new_line = f'{key} = "{value}"\n'
+def _write_toml_scalar(head: str, key: str, value: str) -> str:
+    """Write one top-level scalar into the head region ONLY (CR-005).
+
+    The caller concatenates ``head + tail`` exactly once. ``json.dumps``
+    produces a TOML-safe basic string (proper escaping of quotes/backslashes/
+    control characters); f-string interpolation of raw values did not.
+    """
+    new_line = f"{key} = {json.dumps(value, ensure_ascii=False)}"
     pattern = re.compile(rf"^{re.escape(key)}\s*=\s*(\"[^\"]*\"|'[^']*')[^\n]*$", re.MULTILINE)
     if pattern.search(head):
-        return pattern.sub(lambda _m: new_line.rstrip("\n"), head, count=1) + tail
+        return pattern.sub(lambda _m: new_line, head, count=1)
     if head and not head.endswith("\n"):
         head += "\n"
-    return head + new_line + tail
+    return head + new_line + "\n"
 
 
 def _check_codex(expectation: dict[str, str], *, repair: bool = False) -> dict:
@@ -188,7 +196,9 @@ def _check_codex(expectation: dict[str, str], *, repair: bool = False) -> dict:
         if current == desired:
             continue
         mismatches.append(f"{toml_key}: {current!r} -> {desired!r}")
-        new_head = _write_toml_scalar(new_head, tail, toml_key, desired)
+        # CR-005: rewrite the head only; `tail` is appended exactly once at
+        # write time (appending per key duplicated every [section] body).
+        new_head = _write_toml_scalar(new_head, toml_key, desired)
         changed.append(toml_key)
     if not changed:
         return {"status": "ok", "detail": "codex defaults match expectations"}
@@ -199,7 +209,15 @@ def _check_codex(expectation: dict[str, str], *, repair: bool = False) -> dict:
             "detail": "; ".join(mismatches) + " (check-only; run preflight --repair to fix)",
         }
     _repair(path, lambda: _atomic_write(path, new_head + tail))
-    readback_head, _ = _toml_top_level_head(path.read_text(encoding="utf-8"))
+    readback = path.read_text(encoding="utf-8")
+    # CR-005: a repair that corrupts the file is an error, never a silent pass.
+    try:
+        import tomllib
+
+        tomllib.loads(readback)
+    except (tomllib.TOMLDecodeError, ValueError) as exc:
+        return {"status": "error", "detail": f"codex repair produced invalid TOML: {exc}"}
+    readback_head, _ = _toml_top_level_head(readback)
     if any(_read_toml_scalar(readback_head, key) != expectation.get(field) for field, key in key_by_field.items() if expectation.get(field) is not None):
         return {"status": "error", "detail": "codex repair read-back mismatch"}
     return {"status": "fixed", "changed": changed, "detail": "; ".join(mismatches)}
@@ -241,10 +259,31 @@ def _check_claude(expectation: dict[str, str], *, repair: bool = False) -> dict:
     data, _, error = _check_json_model(path, "claude")
     if error:
         return {"status": "error", "detail": error}
+    # CR-005: an effort expectation is not silently ignored — the Claude CLI
+    # effort control is not verified by this checker, so reporting it as "ok"
+    # would fabricate a verified contract.
+    if expectation.get("effort"):
+        return {
+            "status": "error",
+            "detail": (
+                "claude effort expectations are not supported by preflight "
+                "(no verified effort control); configure model-only expectations"
+            ),
+        }
     desired = expectation.get("model")
     current = data.get("model")
     if current == desired:
         return {"status": "ok", "detail": "claude default model matches expectation"}
+    if desired is None:
+        # CR-005: never write "model": null — an omitted expectation must not
+        # erase the operator's configured model.
+        return {
+            "status": "error",
+            "detail": (
+                f"claude expectation has no model but settings.json sets {current!r}; "
+                "preflight refuses to clear a configured model"
+            ),
+        }
     if not repair:
         return {"status": "mismatch", "changed": ["model"], "detail": f"model: {current!r} -> {desired!r} (check-only)"}
     data["model"] = desired
@@ -268,8 +307,21 @@ def _check_opencode(expectation: dict[str, str], *, repair: bool = False) -> dic
         changed.append("model")
         details.append(f"model: {current_model!r} -> {desired_model!r}")
     desired_effort = expectation.get("effort")
-    if desired_effort and desired_model and "/" in desired_model:
-        provider, model_id = desired_model.split("/", 1)
+    variant_ref = None
+    if desired_effort:
+        # CR-005: effort-only expectations resolve against the CURRENT model,
+        # so an operator can pin just the effort variant.
+        target_model = desired_model or current_model
+        if not target_model or "/" not in target_model:
+            return {
+                "status": "error",
+                "detail": (
+                    "opencode effort expectation requires a provider-qualified model "
+                    "(provider/model); none is configured"
+                ),
+            }
+        variant_ref = target_model
+        provider, model_id = target_model.split("/", 1)
         providers = data.setdefault("providers", {})
         entry = providers.setdefault(provider, {})
         models = entry.setdefault("models", {})
@@ -300,8 +352,26 @@ def _check_opencode(expectation: dict[str, str], *, repair: bool = False) -> dic
 
     _repair(path, write)
     readback, _, readback_error = _check_json_model(path, "opencode")
-    if readback_error or readback.get("model") != desired_model:
+    expected_model = desired_model or current_model
+    if readback_error or readback.get("model") != expected_model:
         return {"status": "error", "detail": "opencode repair read-back mismatch"}
+    if variant_ref is not None:
+        # CR-005: verify the variant's reasoning_effort survived the write.
+        provider, model_id = variant_ref.split("/", 1)
+        providers = readback.get("providers")
+        model_def = (
+            providers.get(provider, {}).get("models", {}).get(model_id, {})
+            if isinstance(providers, dict) and isinstance(providers.get(provider), dict)
+            else {}
+        )
+        variants = model_def.get("variants") if isinstance(model_def, dict) else None
+        matched = isinstance(variants, list) and any(
+            isinstance(v, dict) and v.get("id") == desired_effort
+            and (v.get("body") or {}).get("reasoning_effort") == desired_effort
+            for v in variants
+        )
+        if not matched:
+            return {"status": "error", "detail": f"opencode repair read-back variant#{desired_effort} mismatch"}
     return {"status": "fixed", "changed": changed, "detail": "; ".join(details)}
 
 
@@ -324,7 +394,17 @@ def run_model_preflight(config: ArenaConfig, *, repair: bool = False) -> dict:
         if agent_id not in config.agents or not config.agents[agent_id].enabled:
             report[agent_id] = {"status": "skipped_disabled", "detail": "worker is not enabled"}
             continue
-        entry = _CHECKERS[agent_id](expectation, repair=repair)
+        checker = _CHECKERS.get(agent_id)
+        if checker is None:
+            # CR-005: a missing handler is a clean reported error, never a
+            # KeyError that escapes the preflight contract.
+            entry = {
+                "status": "error",
+                "detail": f"no preflight handler for agent {agent_id!r}; "
+                "model_expectations only supports " + ", ".join(sorted(_CHECKERS)),
+            }
+        else:
+            entry = checker(expectation, repair=repair)
         report[agent_id] = entry
         if entry["status"] in {"error", "mismatch"}:
             failures.append(f"{agent_id}: {entry['detail']}")

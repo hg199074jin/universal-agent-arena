@@ -421,16 +421,19 @@ class ArenaApp:
         if not input_handle:
             raise ApiError(422, "MISSING_INPUT", "input_handle is required")
         try:
-            input_entry = resolve_handle(self.root, input_handle)
+            input_entry = resolve_handle(self.root, input_handle, expected_kind="input")
             input_path = Path(input_entry["path"])
         except HandleError as exc:
             raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
         task_text = body.get("task_text")
         if task_text is None and body.get("task_handle"):
             try:
-                task_path = Path(resolve_handle(self.root, body["task_handle"])["path"])
+                task_path = Path(resolve_handle(self.root, body["task_handle"], expected_kind="input")["path"])
             except HandleError as exc:
                 raise ApiError(422, "INVALID_TASK", str(exc))
+            # CR-003: a directory handle must never reach read_text() as a 500.
+            if not task_path.is_file():
+                raise ApiError(422, "INVALID_TASK", "task_handle must reference a regular file")
             task_text = task_path.read_text(encoding="utf-8")
         if not isinstance(task_text, str) or not task_text.strip():
             raise ApiError(422, "MISSING_TASK", "task_text or task_handle is required")
@@ -438,7 +441,7 @@ class ArenaApp:
         config_path = None
         if body.get("config_ref"):
             try:
-                config_path = Path(resolve_handle(self.root, body["config_ref"])["path"])
+                config_path = Path(resolve_handle(self.root, body["config_ref"], expected_kind="config")["path"])
             except HandleError as exc:
                 raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
         resolved = resolve_config(config_path, root=self.root)
@@ -1072,8 +1075,8 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 return
             match = re.fullmatch(r"/api/v1/agents", path)
             if method == "GET" and match:
-                self._session()
-                self._send_json(200, self._agents_impl())
+                session = self._session()
+                self._send_json(200, self._agents_impl(session))
                 return
             match = re.fullmatch(r"/api/v1/runs/([A-Za-z0-9._-]+)/escalate", path)
             if method == "POST" and match:
@@ -1596,6 +1599,12 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         record["download_url"] = f"/api/v1/runs/{run_id}/exports/{record['export_id']}"
         return 201, record
 
+    #: CR-004: identity-bearing fields a pre-reveal usage payload must omit.
+    _USAGE_IDENTITY_KEYS = frozenset({
+        "worker_id", "attempt_id", "requested", "observed", "request_id",
+        "session_id", "magpie_correlation", "raw_usage",
+    })
+
     def _usage_payload(self, root, run_id: str) -> dict:
         """Run usage (actual/estimated/unknown honestly visible, C-T11)."""
         from ..runtime.usage import load_usage
@@ -1603,10 +1612,40 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         run_dir = Path(root) / "runs" / run_id
         records = load_usage(run_dir)
         unknown_cost = [r for r in records if r.get("cost_status") == "unknown"]
+        # CR-004: until the blind reveal, usage records must stay anonymous —
+        # attempt ids (and any embedded worker id) disclose which agent sits
+        # behind each slot. Aggregate token/cost/duration/status stay intact.
+        if _run_manifest(root, run_id).get("blind_state") == "REVEALED":
+            return {
+                "records": records,
+                "unknown_cost_records": len(unknown_cost),
+                "identity_redacted": False,
+                "note": "unknown costs are visible as null + warnings — never recorded as 0",
+            }
+        redacted: list[dict] = []
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            item = {
+                key: value for key, value in record.items()
+                if key not in self._USAGE_IDENTITY_KEYS
+            }
+            extra = item.get("extra")
+            if isinstance(extra, dict):
+                item["extra"] = {
+                    key: value for key, value in extra.items()
+                    if key not in self._USAGE_IDENTITY_KEYS
+                }
+            item["identity_redacted"] = True
+            redacted.append(item)
         return {
-            "records": records,
+            "records": redacted,
             "unknown_cost_records": len(unknown_cost),
-            "note": "unknown costs are visible as null + warnings — never recorded as 0",
+            "identity_redacted": True,
+            "note": (
+                "unknown costs are visible as null + warnings — never recorded as 0; "
+                "attempt/worker identity is omitted until the blind reveal"
+            ),
         }
 
     def _plans_impl(self, root, body: dict):
@@ -1619,7 +1658,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         if not input_hash and body.get("input_handle"):
             # Content hash computed server-side from the authorized handle.
             try:
-                entry = resolve_handle(root, body["input_handle"])
+                entry = resolve_handle(root, body["input_handle"], expected_kind="input")
                 from ..workspaces import content_input_hash
 
                 input_hash = content_input_hash(Path(entry["path"]), workspace_type=workspace_type)
@@ -1631,7 +1670,7 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
         config_path = None
         if isinstance(body.get("config_ref"), str) and body["config_ref"].strip():
             try:
-                config_path = Path(resolve_handle(root, body["config_ref"])["path"])
+                config_path = Path(resolve_handle(root, body["config_ref"], expected_kind="config")["path"])
             except HandleError as exc:
                 raise ApiError(403, "HANDLE_UNAUTHORIZED", str(exc))
         resolved = resolve_config(config_path, root=root)
@@ -1943,7 +1982,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
             raise ApiError(422, "GOLDEN_TOMBSTONE_REFUSED", str(exc))
         return record
 
-    def _agents_impl(self) -> dict:
+    def _agents_impl(self, session=None) -> dict:
         """GET /agents: effective, safe capability/config view.
 
         Three facts stay separate (T04), exactly as the runner records them per
@@ -1955,9 +1994,16 @@ A run that failed/was cancelled/tombstoned is never reported completed
 
         Never returns credentials, commands or private paths: only booleans and
         the effective model/effort strings the operator already configured.
+
+        CR-004/RC05: evidence aggregation is session-scoped — a SCOPED_READ_ONLY
+        session never sees model evidence from a run outside its explicit
+        grant, and no session sees ``observed`` evidence from a run whose blind
+        identity is not yet revealed (the slot→agent mapping is still sealed).
         """
         from ..config import default_config, resolve_config
 
+        scoped = bool(getattr(session, "scoped_readonly", False))
+        granted = set(getattr(session, "run_ids", set()) or set()) if scoped else None
         config_source = "default"
         config_error = None
         expectations: dict = {}
@@ -1981,10 +2027,15 @@ A run that failed/was cancelled/tombstoned is never reported completed
             runs_root.glob("*/manifest.json"), key=lambda path: path.stat().st_mtime, reverse=True
         ) if runs_root.is_dir() else []
         for manifest_path in candidates:
+            run_id = manifest_path.parent.name
+            if scoped and run_id not in granted:
+                continue  # RC05: a scoped session never aggregates foreign runs
             try:
                 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 continue
+            if manifest.get("blind_state") != "REVEALED":
+                continue  # CR-004: observed evidence is identity until reveal
             # Attempt-scoped evidence lives on the worker record (observed may
             # differ per attempt); the manifest-level copy is the run-start
             # snapshot. Prefer the worker's current record, fall back to the
@@ -2002,7 +2053,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
             for agent_id, record in evidence.items():
                 if agent_id in latest or not isinstance(record, dict):
                     continue
-                latest[agent_id] = {"run_id": manifest_path.parent.name, **record}
+                latest[agent_id] = {"run_id": run_id, **record}
             if len(latest) >= len(agents_config):
                 break
 
@@ -2090,6 +2141,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 model_combination_diff=body.get("model_combination_diff"),
                 substitute_not_equivalent=bool(body.get("substitute_not_equivalent")),
                 run_state=manifest.get("run_state"),
+                runs_root=Path(root) / "runs",
             )
         except EscalationError as exc:
             from ..runtime.events import append as append_event
@@ -2766,6 +2818,10 @@ A run that failed/was cancelled/tombstoned is never reported completed
             raise ApiError(422, "INVALID_CURSOR", "invalid Last-Event-ID")
         stream = run_dir / "events.jsonl"
         telemetry_path = run_dir / "telemetry.jsonl"
+        # CR-004: before the blind reveal, telemetry must not carry identity.
+        # The runner now emits slot-based attempt ids, but older/foreign
+        # telemetry lines are sanitized here as well (defense in depth).
+        blind = _run_manifest(self.app.root, run_id).get("blind_state") != "REVEALED"
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Cache-Control", "no-store")
@@ -2795,6 +2851,12 @@ A run that failed/was cancelled/tombstoned is never reported completed
                             entry = json.loads(line)
                         except json.JSONDecodeError:
                             continue
+                        if blind and isinstance(entry, dict):
+                            entry.pop("worker_id", None)
+                            if entry.get("attempt_id"):
+                                entry["attempt_id"] = (
+                                    f"{run_id}-slot-{entry.get('slot', '?')}-1"
+                                )
                         self.wfile.write(
                             f"event: telemetry\ndata: {json.dumps(entry, ensure_ascii=False)}\n\n".encode()
                         )

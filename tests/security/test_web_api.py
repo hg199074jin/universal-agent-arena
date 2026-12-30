@@ -271,24 +271,10 @@ class WebApiTests(unittest.TestCase):
         _, data = self.create_run()
         run_id = data["run_id"]
         self.wait_for_judge(run_id)
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
-        connection.request(
-            "GET",
-            f"/api/v1/runs/{run_id}/events",
-            headers={"Cookie": self.cookie, "Last-Event-ID": "0", "Origin": self.base},
-        )
-        response = connection.getresponse()
-        self.assertEqual(response.status, 200)
-        chunk = b""
-        while len(chunk) < 4096:
-            data_bytes = response.read(1)
-            if not data_bytes:
-                break
-            chunk += data_bytes
-            if b"event: public_state" in chunk and chunk.endswith(b"\n\n"):
-                break
-        connection.close()
-        text = chunk.decode()
+        text = self._read_sse_frames(run_id)
+        # Read PAST the first public_state frame: every public frame and every
+        # telemetry frame in the stream must stay free of worker identity and
+        # private paths.
         self.assertIn("event: public_state", text)
         self.assertNotIn("claude", text)
         self.assertNotIn(str(self.root), text)
@@ -313,6 +299,142 @@ class WebApiTests(unittest.TestCase):
             csrf=False,
         )
         self.assertEqual(status, 403)
+
+    # ---- CR-003: handle kind confusion ----
+    def test_config_handle_as_input_handle_is_unauthorized(self):
+        self.login()
+        status, body, _ = self.request(
+            "POST",
+            "/api/v1/runs",
+            {
+                "task_text": "# Task\n",
+                "input_handle": self.config_handle,  # a config handle, not input
+                "config_ref": self.config_handle,
+                "workspace_type": "Document",
+                "create_key": "kind-1",
+            },
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "HANDLE_UNAUTHORIZED")
+
+    def test_input_handle_as_config_ref_is_unauthorized(self):
+        self.login()
+        status, body, _ = self.request(
+            "POST",
+            "/api/v1/runs",
+            {
+                "task_text": "# Task\n",
+                "input_handle": self.input_handle,
+                "config_ref": self.input_handle,  # an input handle as config
+                "workspace_type": "Document",
+                "create_key": "kind-2",
+            },
+        )
+        self.assertEqual(status, 403)
+        self.assertEqual(body["error_code"], "HANDLE_UNAUTHORIZED")
+        self.assertIn("kind mismatch", body.get("message", "") + body.get("detail", ""))
+
+    def test_directory_input_handle_as_task_handle_is_422(self):
+        self.login()
+        dir_handle = handles.register_handle(self.root, self.source, kind="input")["handle"]
+        status, body, _ = self.request(
+            "POST",
+            "/api/v1/runs",
+            {
+                "input_handle": self.input_handle,
+                "task_handle": dir_handle,  # a DIRECTORY, never a task file
+                "config_ref": self.config_handle,
+                "workspace_type": "Document",
+                "create_key": "kind-3",
+            },
+        )
+        self.assertEqual(status, 422)
+        self.assertEqual(body["error_code"], "INVALID_TASK")
+
+    def test_resolve_handle_rejects_kind_mismatch_directly(self):
+        with self.assertRaises(handles.HandleError) as ctx:
+            handles.resolve_handle(self.root, self.input_handle, expected_kind="config")
+        self.assertIn("kind mismatch", str(ctx.exception))
+        entry = handles.resolve_handle(self.root, self.input_handle, expected_kind="input")
+        self.assertEqual(entry["kind"], "input")
+
+    # ---- CR-004: pre-reveal identity redaction ----
+    def _read_sse_frames(self, run_id: str) -> str:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        connection.request(
+            "GET",
+            f"/api/v1/runs/{run_id}/events",
+            headers={"Cookie": self.cookie, "Last-Event-ID": "0", "Origin": self.base},
+        )
+        response = connection.getresponse()
+        self.assertEqual(response.status, 200)
+        chunks = []
+        while True:
+            data_bytes = response.read(1024)
+            if not data_bytes:
+                break
+            chunks.append(data_bytes)
+        connection.close()
+        return b"".join(chunks).decode()
+
+    def test_sse_telemetry_frames_carry_no_worker_identity_pre_reveal(self):
+        import time as _time
+
+        self.login()
+        _, data = self.create_run()
+        run_id = data["run_id"]
+        self.wait_for_judge(run_id)
+        # Plant a raw-identity telemetry line the way pre-fix runners did: the
+        # SSE layer must sanitize it while the blind state is still sealed.
+        run_dir = self.root / "runs" / run_id
+        with (run_dir / "telemetry.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({
+                "run_id": run_id, "slot": "A", "attempt_id": f"{run_id}-claude-1",
+                "worker_id": "claude", "kind": "WORKER_STATUS", "observed_at": _time.time(),
+                "summary": "RUNNING",
+            }) + "\n")
+        frames = self._read_sse_frames(run_id)
+        self.assertIn("event: telemetry", frames)
+        self.assertIn("event: public_state", frames)
+        self.assertNotIn("claude", frames)
+        self.assertNotIn(f"{run_id}-claude-1", frames)
+        self.assertIn(f"{run_id}-slot-A-1", frames)
+
+    def test_usage_payload_redacts_attempt_identity_pre_reveal(self):
+        self.login()
+        _, data = self.create_run()
+        run_id = data["run_id"]
+        self.wait_for_judge(run_id)
+        run_dir = self.root / "runs" / run_id
+        with (run_dir / "usage.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(json.dumps({
+                "schema_version": "arena.runtime.usage/1.0", "run_id": run_id,
+                "strategy": "race", "scope": "worker", "attempt_id": f"{run_id}-claude-1",
+                "tokens_status": "unknown", "cost_status": "unknown",
+                "tokens_actual": None, "cost_actual_usd": None, "duration_seconds": 1.5,
+                "extra": {"worker_id": "claude", "request_id": "req-1"},
+            }) + "\n")
+        status, body, _ = self.request("GET", f"/api/v1/runs/{run_id}/usage")
+        self.assertEqual(status, 200)
+        self.assertTrue(body["identity_redacted"])
+        rendered = json.dumps(body)
+        self.assertNotIn("claude", rendered)
+        self.assertNotIn(f"{run_id}-claude-1", rendered)
+        self.assertNotIn("req-1", rendered)
+        planted = body["records"][-1]
+        self.assertEqual(planted["duration_seconds"], 1.5)
+        self.assertTrue(planted["identity_redacted"])
+        self.assertNotIn("attempt_id", planted)
+        # After the reveal, the same records keep their identity (by design).
+        manifest_path = run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["blind_state"] = "REVEALED"
+        manifest["run_state"] = "COMPLETED"
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        status, body, _ = self.request("GET", f"/api/v1/runs/{run_id}/usage")
+        self.assertEqual(status, 200)
+        self.assertFalse(body["identity_redacted"])
+        self.assertIn("attempt_id", json.dumps(body))
 
 
 if __name__ == "__main__":

@@ -35,13 +35,32 @@ def record_escalation(
     model_combination_diff: dict[str, Any] | None = None,
     substitute_not_equivalent: bool = False,
     run_state: str | None = None,
+    runs_root: Path | None = None,
 ) -> dict[str, Any]:
-    """Versioned escalation record; refuses once the verdict is frozen."""
+    """Versioned escalation record; refuses once the verdict is frozen.
+
+    CR-009: ``run_id`` is a caller-supplied path segment; it is validated and
+    (when the runs root is supplied) the resolved run_dir must stay inside it.
+    """
+    from ..storage.catalog import RegistrationError, validate_run_id
+
+    try:
+        validate_run_id(run_id)
+    except RegistrationError as exc:
+        raise EscalationError(str(exc)) from exc
     if trigger not in ESCALATION_TRIGGERS:
         raise EscalationError(f"unknown escalation trigger: {trigger}")
     if run_state in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED", "INTEGRATION_REJECTED"}:
         raise EscalationError(f"escalation refused: run state {run_state} is terminal")
     root = Path(run_dir)
+    if runs_root is not None:
+        resolved_root = Path(runs_root).resolve()
+        if not root.resolve().is_relative_to(resolved_root):
+            raise EscalationError(f"run directory escapes the runs root: {run_id!r}")
+        if root.name != run_id:
+            raise EscalationError(
+                f"run directory does not match run_id: {root.name!r} != {run_id!r}"
+            )
     existing = []
     escalations_dir = root / "escalations"
     if escalations_dir.exists():

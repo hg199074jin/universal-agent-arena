@@ -246,7 +246,17 @@ def create_trial(
 
 
 def link_trial_run(root: Path, *, track_id: str, version: str, trial: dict, run_id: str) -> None:
-    """TRIAL_LINKED in BOTH streams: run stream (back-link) and catalog (discovery)."""
+    """TRIAL_LINKED in BOTH streams: run stream (back-link) and catalog (discovery).
+
+    CR-009: run_id is a caller-supplied path segment; it is validated and the
+    resolved run directory must stay inside <root>/runs.
+    """
+    from ..storage.catalog import validate_run_id
+
+    validate_run_id(run_id)
+    run_dir = (Path(root) / "runs" / run_id).resolve()
+    if not run_dir.is_relative_to((Path(root) / "runs").resolve()):
+        raise ValueError(f"run path escapes the runs root: {run_id!r}")
     append_event(
         data_root(root) / "tracks-catalog.jsonl",
         "TRIAL_LINKED",
@@ -257,7 +267,7 @@ def link_trial_run(root: Path, *, track_id: str, version: str, trial: dict, run_
         visibility="private",
     )
     # P0-6: the back-link ALSO lands in the RUN event stream (D-T09 recompute).
-    run_events = Path(root) / "runs" / run_id / "events.jsonl"
+    run_events = run_dir / "events.jsonl"
     run_events.parent.mkdir(parents=True, exist_ok=True)
     append_event(
         run_events,
@@ -268,7 +278,7 @@ def link_trial_run(root: Path, *, track_id: str, version: str, trial: dict, run_
         run_id=run_id,
         visibility="private",
     )
-    run_manifest_path = Path(root) / "runs" / run_id / "manifest.json"
+    run_manifest_path = run_dir / "manifest.json"
     if run_manifest_path.is_file():
         manifest = json.loads(run_manifest_path.read_text(encoding="utf-8"))
         manifest.setdefault("trial_ref", {"track_id": track_id, "version": version, "trial_id": trial["trial_id"]})

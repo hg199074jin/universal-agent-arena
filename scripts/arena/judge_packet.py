@@ -394,7 +394,19 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
         relative = str(evidence.get("relative_path") or "")
         locator = evidence.get("locator")
         excerpt = str(evidence.get("excerpt_or_value") or "")
-        if not relative or relative.startswith("/") or ".." in Path(relative).parts:
+        # CR-009: evidence paths must be plain POSIX relatives. A Windows path
+        # (``\\``, a drive letter like ``C:/``) would traverse on a Windows
+        # host even though POSIX ``Path`` treats it as one name here.
+        from pathlib import PureWindowsPath
+
+        if (
+            not relative
+            or relative.startswith("/")
+            or relative.startswith("\\")
+            or "\\" in relative
+            or ".." in Path(relative).parts
+            or PureWindowsPath(relative).drive
+        ):
             checks.append({"relative_path": relative, "status": "rejected", "reason": "path_not_relative"})
             overall = "rejected"
             continue
@@ -415,9 +427,17 @@ def verify_evidence(root: str | Path, run_id: str, slot: str, finding_id: str) -
                 overall = "rejected"
                 continue
         else:
-            source = run.run_dir / "workers" / worker_id / "snapshot" / relative
+            # CR-009: the Build snapshot is the only allowed root — the
+            # resolved source must stay inside it even after symlink/`..`
+            # games the simple parts check cannot see.
+            snapshot_root = run.run_dir / "workers" / worker_id / "snapshot"
+            source = snapshot_root / relative
             if not source.exists() or source.is_symlink():
                 checks.append({"relative_path": relative, "status": "rejected", "reason": "file_missing_or_symlink"})
+                overall = "rejected"
+                continue
+            if not source.resolve().is_relative_to(snapshot_root.resolve()):
+                checks.append({"relative_path": relative, "status": "rejected", "reason": "path_escapes_snapshot"})
                 overall = "rejected"
                 continue
         text = source.read_text(errors="replace", encoding="utf-8")

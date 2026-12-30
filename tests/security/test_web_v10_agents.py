@@ -78,12 +78,13 @@ class AgentEffectiveConfigTests(unittest.TestCase):
         _, session = self.request("GET", "/api/v1/session")
         self.csrf = session["csrf_token"]
 
-    def _run_with_evidence(self, name: str, evidence: dict):
+    def _run_with_evidence(self, name: str, evidence: dict, *, blind_state: str = "REVEALED"):
         run_dir = self.root / "runs" / name
         run_dir.mkdir(parents=True)
         (run_dir / "manifest.json").write_text(json.dumps({
             "run_id": name,
             "run_state": "JUDGING",
+            "blind_state": blind_state,
             "model_evidence": evidence,
         }))
 
@@ -134,6 +135,7 @@ class AgentEffectiveConfigTests(unittest.TestCase):
         (run_dir / "manifest.json").write_text(json.dumps({
             "run_id": "run-attempt",
             "run_state": "JUDGING",
+            "blind_state": "REVEALED",
             "model_evidence": {"claude": {
                 "requested": {"model": "browser-test-model", "effort": "high", "source": "agent_config"},
                 "configured": {"expectation": None, "preflight": None, "source": "not_configured"},
@@ -150,6 +152,76 @@ class AgentEffectiveConfigTests(unittest.TestCase):
         agent = {item["agent_id"]: item for item in body["agents"]}["claude"]
         self.assertEqual(agent["observed"]["reason"], "cli_envelope_not_exposed")
         self.assertEqual(agent["verification"]["status"], "configured_only")
+
+    def test_sealed_run_never_contributes_observed_evidence(self):
+        # CR-004: before the blind reveal the slot→agent mapping is sealed —
+        # an "observed" model tied to an agent id IS that mapping, so a run
+        # whose blind_state is not REVEALED must contribute nothing.
+        self._run_with_evidence("run-sealed", {
+            "claude": {
+                "requested": {"model": "sealed-requested", "effort": None, "source": "agent_config"},
+                "configured": {"expectation": None, "preflight": None, "source": "not_configured"},
+                "observed": {"model": "sealed-observed", "provider": "local", "source": "cli_envelope"},
+            },
+        }, blind_state="SEALED")
+        status, body = self.request("GET", "/api/v1/agents")
+        self.assertEqual(status, 200, body)
+        agent = {item["agent_id"]: item for item in body["agents"]}["claude"]
+        self.assertNotIn("sealed-observed", json.dumps(body))
+        self.assertEqual(agent["verification"]["status"], "configured_only")
+        self.assertEqual(agent["observed"]["reason"], "no_run_evidence")
+
+    def test_scoped_session_sees_only_its_granted_run_evidence(self):
+        # CR-004/RC05: a SCOPED_READ_ONLY session must never aggregate model
+        # evidence from runs outside its explicit grant.
+        from arena.runtime.events import append as append_event
+
+        def _seed(name: str) -> None:
+            append_event(
+                self.root / "runs" / name / "events.jsonl",
+                "RUN_CREATED",
+                {"task_hash": "a" * 64, "workspace_type": "Document", "race_type": "Mission",
+                 "requested_workers": 0, "create_key": f"create:{name}"},
+                idempotency_key=f"create:{name}", stream_id=name, run_id=name,
+            )
+
+        self._run_with_evidence("granted-run", {
+            "claude": {
+                "requested": {"model": "granted-requested", "effort": None, "source": "agent_config"},
+                "configured": {"expectation": None, "preflight": None, "source": "not_configured"},
+                "observed": {"model": "granted-observed", "provider": "local", "source": "cli_envelope"},
+            },
+        })
+        self._run_with_evidence("foreign-run", {
+            "claude": {
+                "requested": {"model": "foreign-requested", "effort": None, "source": "agent_config"},
+                "configured": {"expectation": None, "preflight": None, "source": "not_configured"},
+                "observed": {"model": "foreign-observed", "provider": "local", "source": "cli_envelope"},
+            },
+        })
+        _seed("granted-run")
+        _seed("foreign-run")
+        # Re-login via the scoped endpoint: this server is not scoped, so a
+        # plain session would be full-operator. Build a scoped server instead.
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=5)
+        self.server = create_server(self.root, scoped_run="granted-run")
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_port
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.cookie = None
+        self.csrf = None
+        self.last_headers = {}
+        self._login()
+        status, body = self.request("GET", "/api/v1/agents")
+        self.assertEqual(status, 200, body)
+        self.assertIn("granted-observed", json.dumps(body))
+        self.assertNotIn("foreign-observed", json.dumps(body))
+        agent = {item["agent_id"]: item for item in body["agents"]}["claude"]
+        self.assertEqual(agent["verification"]["observed_model"], "granted-observed")
+        self.assertEqual(agent["verification"]["run_id"], "granted-run")
 
     def test_no_run_evidence_never_claims_verified(self):
         status, body = self.request("GET", "/api/v1/agents")

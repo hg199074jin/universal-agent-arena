@@ -105,6 +105,50 @@ class CanaryAdapterTests(unittest.TestCase):
         with self.assertRaises(ExternalEgressUnauthorized):
             HttpApiAdapter(config)
 
+    def test_external_plaintext_http_endpoint_is_refused_even_with_egress(self):
+        # CR-007: credentials must never cross an unencrypted external hop.
+        os.environ[CANARY_ENDPOINT_ENV] = "http://api.example.test"
+        with self.assertRaises(HttpApiError) as ctx:
+            HttpApiConfig.from_config(self._config({"allow_external_egress": True}))
+        self.assertIn("must use https", str(ctx.exception))
+
+    def test_loopback_http_endpoint_still_allowed(self):
+        os.environ[CANARY_ENDPOINT_ENV] = f"http://localhost:{self.port}"
+        config = HttpApiConfig.from_config(self._config())
+        self.assertTrue(config.is_loopback_endpoint)
+
+    def test_loopback_request_ignores_ambient_proxy_env(self):
+        # CR-007: HTTP_PROXY/HTTPS_PROXY must be ignored for loopback targets —
+        # a proxy would otherwise receive judge payloads and the auth header.
+        # Port 1 on loopback has no listener: if the proxy env were honoured,
+        # urllib would try to CONNECT through it and the request would fail.
+        os.environ[CANARY_ENDPOINT_ENV] = f"http://127.0.0.1:{self.port}"
+        for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY"):
+            os.environ[name] = "http://127.0.0.1:1"
+        try:
+            adapter = HttpApiAdapter(self._config())
+            envelope = adapter.judge(messages=[{"role": "user", "content": "evaluate"}])
+            self.assertEqual(envelope.status, "SUCCESS")
+            self.assertEqual(envelope.final_message, "judged")
+        finally:
+            for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ALL_PROXY"):
+                os.environ.pop(name, None)
+
+    def test_no_egress_config_ignores_ambient_proxy_env(self):
+        # Same guarantee for an external https endpoint when external egress
+        # is authorized: the default (egress=false) opener pins direct
+        # connections. Loopback mock proves the opener never consults a proxy.
+        os.environ[CANARY_ENDPOINT_ENV] = f"http://127.0.0.1:{self.port}"
+        os.environ["HTTPS_PROXY"] = "http://127.0.0.1:1"
+        os.environ["https_proxy"] = "http://127.0.0.1:1"
+        try:
+            adapter = HttpApiAdapter(self._config({"allow_external_egress": False}))
+            envelope = adapter.judge(messages=[{"role": "user", "content": "evaluate"}])
+            self.assertEqual(envelope.status, "SUCCESS")
+        finally:
+            os.environ.pop("HTTPS_PROXY", None)
+            os.environ.pop("https_proxy", None)
+
     def test_userinfo_endpoint_rejected(self):
         os.environ[CANARY_ENDPOINT_ENV] = "https://user:pass@api.example.test"
         with self.assertRaises(HttpApiError):

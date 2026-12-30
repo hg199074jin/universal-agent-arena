@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -41,6 +42,17 @@ V1_NORMALIZER_VERSION = "2"
 COMPARISON_FORMAT_VERSION = "2"
 SYNTHETIC_WORKER = Path(__file__).resolve().parents[3] / "tests" / "support" / "synthetic_agent.py"
 ARM_KINDS = {"v3-direct", "v1", "v3-hybrid"}
+
+#: CR-009: user-supplied identifiers become path segments (artifact names,
+#: ``arm-<trial>`` directories, ``agent-<worker>.py`` wrappers). They must be
+#: simple names — no traversal, no separators, no drive characters.
+SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def _safe_id(value: str, *, what: str) -> str:
+    if not SAFE_ID_RE.match(value) or ".." in value:
+        raise ComparisonError(f"invalid {what}: {value!r} (must match {SAFE_ID_RE.pattern})")
+    return value
 
 
 class ComparisonError(RuntimeError):
@@ -194,13 +206,16 @@ def spec_from_dict(
         raise ComparisonError("at least one arm is required")
     arms: list[ArmSpec] = []
     for entry in raw_arms:
-        name = str(entry.get("name") or "").upper()
+        name = _safe_id(str(entry.get("name") or "").upper(), what="arm name")
         kind = str(entry.get("kind") or "")
         if not name:
             raise ComparisonError("each arm needs a name")
         if kind not in ARM_KINDS:
             raise ComparisonError(f"arm {name}: kind must be one of {sorted(ARM_KINDS)}")
-        workers = tuple(str(worker) for worker in entry.get("workers") or ())
+        workers = tuple(
+            _safe_id(str(worker), what=f"arm {name} worker")
+            for worker in entry.get("workers") or ()
+        )
         if not workers:
             raise ComparisonError(f"arm {name}: at least one worker is required")
         statements = {
@@ -226,6 +241,9 @@ def spec_from_dict(
         raise ComparisonError("v1_sha must be a full 40-character commit SHA")
     canonical = json.dumps(data, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     comparison_id = str(data.get("comparison_id") or "cmp" + _sha256_bytes(canonical.encode())[:16])
+    # CR-009: a supplied comparison_id names the artifact file; validate it.
+    if data.get("comparison_id"):
+        _safe_id(comparison_id, what="comparison_id")
     return ComparisonSpec(
         comparison_id=comparison_id,
         task_text=task_text,
@@ -329,7 +347,12 @@ def _write_arm_assets(arm_root: Path, spec: ComparisonSpec, arm: ArmSpec) -> dic
     bin_dir.mkdir(parents=True, exist_ok=True)
     wrappers: dict[str, Path] = {}
     for worker in arm.workers:
+        # CR-009: worker ids become file names — the resolved targets must
+        # stay inside the arm root (spec ids are validated in parse_spec; this
+        # containment check also covers programmatic ArmSpec construction).
         worker_spec = arm_root / f"spec-{worker}.json"
+        if not worker_spec.resolve().is_relative_to(arm_root.resolve()):
+            raise ComparisonError(f"worker id escapes the arm root: {worker!r}")
         _write_json(worker_spec, {
             "summary": f"synthetic {arm.name} arm result from {worker}",
             "findings": [
@@ -347,6 +370,8 @@ def _write_arm_assets(arm_root: Path, spec: ComparisonSpec, arm: ArmSpec) -> dic
 # interpreter that is already executing this comparison. It also drops the
 # dependency on a `python3` binary being on PATH.
         wrapper = bin_dir / f"agent-{worker}.py"
+        if not wrapper.resolve().is_relative_to(bin_dir.resolve()):
+            raise ComparisonError(f"worker id escapes the wrapper bin dir: {worker!r}")
         wrapper.write_text(
             "#!/usr/bin/env python3\n"
             "import os, subprocess, sys\n"
@@ -1332,6 +1357,8 @@ def run_comparison(
     scoring_root = base_root / "scoring"
     scoring_root.mkdir(parents=True, exist_ok=True)
     artifact = base_root / f"comparison-{spec.comparison_id}.json"
+    if not artifact.resolve().is_relative_to(base_root.resolve()):
+        raise ComparisonError(f"comparison_id escapes the base root: {spec.comparison_id!r}")
     if artifact.exists():
         raise ComparisonError(
             f"comparison artifact already exists and is never overwritten: {artifact}"
@@ -1361,6 +1388,8 @@ def run_comparison(
         for repeat in range(1, spec.repeats + 1):
             trial_id = f"{arm.name}-r{repeat}"
             arm_root = base_root / f"arm-{trial_id}"
+            if not arm_root.resolve().is_relative_to(base_root.resolve()):
+                raise ComparisonError(f"arm name escapes the base root: {arm.name!r}")
             arm_root.mkdir(parents=True, exist_ok=True)
             (arm_root / "task.md").write_text(spec.task_text, encoding="utf-8")
             if arm.kind == "v1" and not v1_available:
@@ -1542,6 +1571,8 @@ def import_comparison(
     scoring_root = base_root / "scoring"
     scoring_root.mkdir(parents=True, exist_ok=True)
     artifact = base_root / f"comparison-{spec.comparison_id}.json"
+    if not artifact.resolve().is_relative_to(base_root.resolve()):
+        raise ComparisonError(f"comparison_id escapes the base root: {spec.comparison_id!r}")
     if artifact.exists():
         raise ComparisonError(
             f"comparison artifact already exists and is never overwritten: {artifact}"

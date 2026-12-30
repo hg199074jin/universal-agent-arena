@@ -438,8 +438,16 @@ def _fsync_backup(stream: Path, tail: bytes) -> Path:
 
 
 def _truncate_to(stream: Path, complete: bytes) -> None:
-    with stream.open("wb") as handle:
-        handle.write(complete)
+    """CR-006: truncate IN PLACE — never rewrite via open("wb").
+
+    ``open("wb")`` truncates the file to 0 BEFORE the complete prefix is
+    rewritten, so a crash (or a concurrent bounded reader) between the two
+    steps loses the authoritative stream. ``r+b`` + ``truncate`` keeps the
+    committed prefix bytes untouched and the same inode; the file must already
+    exist because ``tail`` is non-empty.
+    """
+    with stream.open("r+b") as handle:
+        handle.truncate(len(complete))
         handle.flush()
         os.fsync(handle.fileno())
 

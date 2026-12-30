@@ -23,6 +23,7 @@ from .base import BaseAdapter, Capability, Envelope
 DEFAULT_TIMEOUT_SECONDS = 120
 DEFAULT_MAX_OUTPUT_BYTES = 1024 * 1024
 PROFILES = {"openai": "openai-compatible", "anthropic": "anthropic-compatible"}
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
 class HttpApiError(RuntimeError):
@@ -77,7 +78,12 @@ class HttpApiConfig:
             raise HttpApiError("http_api endpoint must not carry userinfo")
         if parsed.scheme not in {"http", "https"}:
             raise HttpApiError("http_api endpoint must be http(s)")
-        is_loopback = parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+        is_loopback = parsed.hostname in LOOPBACK_HOSTS
+        # CR-007: an external plaintext endpoint is refused EVEN when external
+        # egress is authorized — credentials must never cross an unencrypted
+        # hop; only loopback may speak plain http.
+        if not is_loopback and parsed.scheme != "https":
+            raise HttpApiError("external http_api endpoint must use https")
         if not is_loopback and not raw.get("allow_external_egress", False):
             raise ExternalEgressUnauthorized(
                 "external endpoint requires allow_external_egress=true and explicit authorization"
@@ -119,6 +125,11 @@ class HttpApiConfig:
         if not key:
             raise HttpApiError(f"api key env var is not set: {self.api_key_env}")
         return key
+
+    @property
+    def is_loopback_endpoint(self) -> bool:
+        parsed = urllib.request.urlparse(self.endpoint)
+        return parsed.hostname in LOOPBACK_HOSTS
 
 
 class HttpApiAdapter(BaseAdapter):
@@ -184,7 +195,15 @@ class HttpApiAdapter(BaseAdapter):
         request = urllib.request.Request(
             self.config.request_url(path), data=data, headers=self._headers(), method="POST"
         )
-        opener = urllib.request.build_opener(_RefuseRedirects)
+        # CR-007: loopback targets and unauthorized-egress configs must NEVER
+        # consult ambient proxy env (HTTP_PROXY/HTTPS_PROXY): a proxy would
+        # otherwise receive — and can replay or log — judge payloads and the
+        # Authorization header. The empty ProxyHandler pins direct connections.
+        handlers: list[urllib.request.BaseHandler] = []
+        if self.config.is_loopback_endpoint or not self.config.allow_external_egress:
+            handlers.append(urllib.request.ProxyHandler({}))
+        handlers.append(_RefuseRedirects)
+        opener = urllib.request.build_opener(*handlers)
         deadline = time.monotonic() + max(0.0, float(timeout))
         with opener.open(request, timeout=max(0.001, float(timeout))) as response:
             # Read max+1: an over-limit body is REFUSED, never silently
