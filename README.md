@@ -9,7 +9,7 @@ An on-demand, local multi-CLI arena: independent agents execute the same task, a
 ## 版本与分发基线
 
 - **历史冻结 core 基线**：标签 `stable-2026-12-30`（commit `d48580b19426380973e7f55948a7e870a9dba365`，Git tree `824b9e08197c3b57f0070331de7b22ffbe9bb15e`），运行器版本 `3.0.0`。该 tag 为旧嵌套 Skill 布局，**根目录没有 `SKILL.md`**；不得移动或覆盖。
-- **新根级完整分发包**：运行器版本 `3.1.0`（`scripts/arena/version.py`）。根 `SKILL.md` 让 CC Switch 将完整仓库作为单个 Skill 包安装/更新。正式发布状态及对应标签以 [GitHub Releases](https://github.com/hg199074jin/universal-agent-arena/releases) 为准。
+- **新根级完整分发包**：运行器版本 `3.1.1`（`scripts/arena/version.py`）。根 `SKILL.md` 让 CC Switch 将完整仓库作为单个 Skill 包安装/更新。正式发布状态及对应标签以 [GitHub Releases](https://github.com/hg199074jin/universal-agent-arena/releases) 为准。
 - 历史标签 `v3.0.0` 同样保留不动；后续版本不得移动或覆盖既有稳定标签。
 - 未验收的分支不是正式版本；固定版本前核对其实际 tag 与发布说明。
 
@@ -288,4 +288,4 @@ python3 "$ARENA_CODE_ROOT/scripts/arena.py" web --root "$ARENA_DATA_ROOT"
 - [运行时与 Orca 兼容性研究](docs/research/runtime-and-orca-compatibility.md)
 - [历史 V3 发布说明](RELEASE_NOTES.md)（历史记录，不代表当前最新稳定基线）
 
-Owner: [hg199074jin](https://github.com/hg199074jin) · License: TBD
+Owner: [hg199074jin](https://github.com/hg199074jin) · License: [MIT](LICENSE)
