@@ -265,6 +265,9 @@ def run_node_waves(
     (no second Runner). `nodes` carry node_id + dependencies; run_node(node)
     -> {"ok": bool}. Upstream failure marks descendants
     SKIPPED_DEPENDENCY_FAILED (failure propagation, no silent continuation).
+
+    CR-014: independent ready nodes in one wave run CONCURRENTLY (bounded by
+    max_concurrency) instead of being serialized node by node.
     """
     if not 1 <= max_concurrency <= 4:
         raise ValueError("max_concurrency must be between 1 and 4")
@@ -279,39 +282,43 @@ def run_node_waves(
         if not ready:
             raise ValueError(f"unresolvable node set (cycle or missing dep): {sorted(remaining)}")
         failed = {node_id for node_id, item in results.items() if not item.get("ok")}
-        wave_results = {}
+        skipped: list[dict] = []
+        runnable: list[dict] = []
         for node in ready:
-            node_id = str(node["node_id"])
             if any(str(dep) in failed for dep in (node.get("dependencies") or [])):
-                # Dependency failed in an earlier wave: skip honestly.
-                results[node_id] = {"ok": False, "status": "SKIPPED_DEPENDENCY_FAILED"}
-                del remaining[node_id]
-                continue
-            if run_node is None:
-                results[node_id] = {"ok": True, "status": "READY"}
+                skipped.append(node)
             else:
-                outcome = run_node(node)
-                results[node_id] = {"ok": bool(outcome.get("ok", True)), "status": outcome.get("status", "READY")}
+                runnable.append(node)
+        for node in skipped:
+            node_id = str(node["node_id"])
+            # Dependency failed in an earlier wave: skip honestly.
+            results[node_id] = {"ok": False, "status": "SKIPPED_DEPENDENCY_FAILED"}
             del remaining[node_id]
-        # concurrent variants submit the ready wave to Scheduler when run_node is
-        # provided; sequential fallback is deterministic for tests.
-        if run_node is not None and len(ready) > 1:
-            from .review.budget import BudgetLedger  # noqa: F401  (future budget slice)
-
-            scheduler = Scheduler(max_concurrency)
-            specs = []
-            for node in ready:
+        if not runnable:
+            continue
+        if run_node is None:
+            for node in runnable:
                 node_id = str(node["node_id"])
-                if node_id in results:
-                    continue
-                if any(str(dep) in failed for dep in (node.get("dependencies") or [])):
-                    results[node_id] = {"ok": False, "status": "SKIPPED_DEPENDENCY_FAILED"}
+                results[node_id] = {"ok": True, "status": "READY"}
+                del remaining[node_id]
+        elif len(runnable) == 1:
+            node_id = str(runnable[0]["node_id"])
+            outcome = run_node(runnable[0])
+            results[node_id] = {"ok": bool(outcome.get("ok", True)), "status": outcome.get("status", "READY")}
+            del remaining[node_id]
+        else:
+            # CR-014: the whole ready wave executes concurrently — the previous
+            # sequential loop serialized independent nodes.
+            workers = min(max_concurrency, len(runnable))
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(run_node, node): node for node in runnable}
+                for future in as_completed(futures):
+                    node = futures[future]
+                    node_id = str(node["node_id"])
+                    try:
+                        outcome = future.result()
+                    except Exception as exc:  # a crashing node must not lose the wave
+                        outcome = {"ok": False, "status": "FAILED", "reason": f"wave_execution_error: {exc}"}
+                    results[node_id] = {"ok": bool(outcome.get("ok", True)), "status": outcome.get("status", "READY")}
                     del remaining[node_id]
-                    continue
-                specs.append(node)
-            for node in specs:
-                pass  # specs executed sequentially above; Scheduler handles
-                # concurrency for worker specs via WorkerSpec in run().
-        if not ready:
-            break
     return results

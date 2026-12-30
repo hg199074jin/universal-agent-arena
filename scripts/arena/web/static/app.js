@@ -196,12 +196,27 @@ async function showRun(runId) {
   document.getElementById("run-id").textContent = runId;
   const list = document.getElementById("slot-list");
   const cancel = document.getElementById("cancel-run");
+  // CR-011: run mutations are strict CAS — expected_version comes from the
+  // latest GET /api/v1/runs/<id> poll (status.version). A POST with "{}"
+  // used to fail with 422 MISSING_EXPECTED_VERSION.
+  let runVersion = 0;
+  const postWithVersion = async (path) => {
+    let version = runVersion;
+    try {
+      // Refresh right before the mutation so the version is not stale.
+      const status = await api(`/api/v1/runs/${runId}`);
+      version = Number(status.version || 0);
+      runVersion = version;
+    } catch (err) { /* keep the cached version */ }
+    return api(path, { method: "POST", body: JSON.stringify({ expected_version: version }) });
+  };
   cancel.onclick = async () => {
-    try { await api(`/api/v1/runs/${runId}/cancel`, { method: "POST", body: "{}" }); } catch (err) { alert(err.message); }
+    try { await postWithVersion(`/api/v1/runs/${runId}/cancel`); } catch (err) { alert(err.message); }
   };
   const poll = async () => {
     try {
       const status = await api(`/api/v1/runs/${runId}`);
+      runVersion = Number(status.version || 0);
       document.getElementById("run-state").textContent = status.state;
       list.replaceChildren();
       for (const [slot, info] of Object.entries(status.workers || {})) {
@@ -209,12 +224,12 @@ async function showRun(runId) {
         const slotCancel = el("button", "取消此槽");
         slotCancel.type = "button";
         slotCancel.onclick = async () => {
-          try { await api(`/api/v1/runs/${runId}/slots/${slot}/cancel`, { method: "POST", body: "{}" }); } catch (err) { alert(err.message); }
+          try { await postWithVersion(`/api/v1/runs/${runId}/slots/${slot}/cancel`); } catch (err) { alert(err.message); }
         };
         const replay = el("button", "重跑此槽");
         replay.type = "button";
         replay.onclick = async () => {
-          try { await api(`/api/v1/runs/${runId}/slots/${slot}/replay`, { method: "POST", body: "{}" }); } catch (err) { alert(err.message); }
+          try { await postWithVersion(`/api/v1/runs/${runId}/slots/${slot}/replay`); } catch (err) { alert(err.message); }
         };
         item.appendChild(slotCancel);
         item.appendChild(replay);

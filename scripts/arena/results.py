@@ -97,6 +97,21 @@ def _extract_json_candidates(text: str) -> list[Any]:
     return unique
 
 
+def _resolve_snapshot_file(snapshot: Path, name: str, workspace_type: str | None) -> Path:
+    """CR-012: resolve one worker output file inside the frozen snapshot.
+
+    Build workers write under ``output/`` inside their worktree, so the frozen
+    snapshot carries ``output/result.json`` / ``output/report.md`` first; a
+    snapshot-root copy (legacy/synthetic workers) still wins when present.
+    Document snapshots keep the files at the snapshot root.
+    """
+    if workspace_type == "Build":
+        candidate = snapshot / "output" / name
+        if candidate.exists():
+            return candidate
+    return snapshot / name
+
+
 def parse_worker_result(
     run: Run,
     worker_id: str,
@@ -105,12 +120,8 @@ def parse_worker_result(
 ) -> ParsedResult:
     schema = load_worker_schema(schema_path)
     snapshot = run.run_dir / "workers" / worker_id / "snapshot"
-    if run.manifest.get("workspace_type") == "Build":
-        result_path = snapshot / "output" / "result.json"
-        if not result_path.exists():
-            result_path = snapshot / "result.json"
-    else:
-        result_path = snapshot / "result.json"
+    workspace_type = run.manifest.get("workspace_type")
+    result_path = _resolve_snapshot_file(snapshot, "result.json", workspace_type)
     parsed = ParsedResult(worker_id=worker_id, parse_status="no_usable_result", schema_valid=False)
     candidate: Any = None
     if result_path.exists():
@@ -175,7 +186,7 @@ def parse_worker_result(
         return parsed
     parsed.result = candidate
     parsed.schema_valid = True
-    report_path = snapshot / "report.md"
+    report_path = _resolve_snapshot_file(snapshot, "report.md", workspace_type)
     if report_path.exists():
         report = report_path.read_text(errors="replace", encoding="utf-8")
         summary = str(candidate.get("summary") or "")
@@ -304,9 +315,19 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
             result_path.write_text(json.dumps(parsed.result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
             result_path.chmod(0o600)
             markdown = run.run_dir / "workers" / worker_id / "result.md"
-            source_report = run.run_dir / "workers" / worker_id / "snapshot" / "report.md"
+            source_report = _resolve_snapshot_file(
+                run.run_dir / "workers" / worker_id / "snapshot",
+                "report.md",
+                run.manifest.get("workspace_type"),
+            )
             if source_report.exists():
-                markdown.write_text(source_report.read_text(errors="replace", encoding="utf-8"))
+                # CR-012: UTF-8 in, LF-normalized out — a Build report living
+                # under snapshot/output/report.md is found like result.json.
+                markdown.write_text(
+                    source_report.read_text(errors="replace", encoding="utf-8"),
+                    encoding="utf-8",
+                    newline="\n",
+                )
             else:
                 markdown.write_text(
                     "# Report missing\n\nThe worker did not provide report.md. The structured result.json is preserved separately; no summary has been substituted as a full report.\n",

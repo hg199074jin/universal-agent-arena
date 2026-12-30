@@ -30,6 +30,11 @@ from .handles import HandleError, list_handles, resolve_handle
 MAX_BODY_BYTES = 1024 * 1024
 SSE_POLL_SECONDS = 0.5
 SSE_MAX_SECONDS = 60
+# CR-010: each stream pins a handler thread plus file reads for up to
+# SSE_MAX_SECONDS; loopback single-operator UIs open one or two streams, so a
+# small bound turns saturation into an explicit 429 instead of unbounded
+# thread/memory growth.
+SSE_MAX_CONCURRENT_STREAMS = 8
 
 
 class ApiError(Exception):
@@ -306,6 +311,8 @@ class ArenaApp:
         self._lock = threading.Lock()
         self._create_locks: dict[str, threading.Lock] = {}
         self._mutation_locks: dict[str, threading.Lock] = {}
+        # CR-010: bounded SSE concurrency (429 TOO_MANY_STREAMS when full).
+        self.sse_stream_slots = threading.BoundedSemaphore(SSE_MAX_CONCURRENT_STREAMS)
         # R13/ADR-R01: an explicitly authorized CLI run may be pre-granted to
         # the first Web session (scoped one-shot — never blanket access).
         self.scoped_run = scoped_run
@@ -583,6 +590,10 @@ class ArenaApp:
 class ArenaRequestHandler(BaseHTTPRequestHandler):
     server_version = "arena"
     sys_version = ""
+    # CR-010: bound stalled readers/writers. The socket timeout applies per
+    # operation; SSE streams stay healthy because they write a heartbeat every
+    # SSE_POLL_SECONDS and never block on a read while streaming.
+    timeout = 30
 
     def log_message(self, fmt, *args):  # no logs with identity/path leakage
         return
@@ -661,7 +672,26 @@ class ArenaRequestHandler(BaseHTTPRequestHandler):
                 )
 
     def _read_json(self) -> dict:
-        length = int(self.headers.get("Content-Length") or 0)
+        # CR-010: the body length is untrusted input. A negative value used to
+        # bypass the size cap and read(-1) blocked/reader-unbounded memory; a
+        # non-integer crashed into a 500. Fail closed with 400 instead.
+        transfer_encoding = (self.headers.get("Transfer-Encoding") or "").strip().lower()
+        if transfer_encoding and transfer_encoding != "identity":
+            raise ApiError(
+                400, "INVALID_CONTENT_LENGTH", "chunked transfer encoding is not supported",
+            )
+        length_headers = self.headers.get_all("Content-Length") or []
+        if len({value.strip() for value in length_headers}) > 1:
+            raise ApiError(400, "INVALID_CONTENT_LENGTH", "conflicting Content-Length headers")
+        if not length_headers or not length_headers[0].strip():
+            length = 0
+        else:
+            try:
+                length = int(length_headers[0].strip())
+            except ValueError:
+                raise ApiError(400, "INVALID_CONTENT_LENGTH", "Content-Length must be an integer")
+            if length < 0:
+                raise ApiError(400, "INVALID_CONTENT_LENGTH", "Content-Length must not be negative")
         if length > MAX_BODY_BYTES:
             raise ApiError(413, "BODY_TOO_LARGE", "request body too large")
         raw = self.rfile.read(length) if length else b""
@@ -2807,6 +2837,24 @@ A run that failed/was cancelled/tombstoned is never reported completed
         self.app.sessions.logout(session.session_token)
         self._send_json(204, {})
 
+    def _stream_session_alive(self) -> bool:
+        """CR-010: re-validate the session INSIDE the stream loop.
+
+        Logout or TTL expiry must close an open stream immediately instead of
+        keeping an authorized feed alive for SSE_MAX_SECONDS.
+        """
+        cookie = self.headers.get("Cookie", "")
+        name = cookie_name(self.app.instance_id)
+        for part in cookie.split(";"):
+            key, _, value = part.strip().partition("=")
+            if key == name and value:
+                try:
+                    self.app.sessions.session_by_token(value)
+                    return True
+                except ExchangeError:
+                    return False
+        return False
+
     def _stream_events(self, run_id: str) -> None:
         run_dir = self.app.root / "runs" / run_id
         if not (run_dir / "events.jsonl").exists():
@@ -2822,45 +2870,80 @@ A run that failed/was cancelled/tombstoned is never reported completed
         # The runner now emits slot-based attempt ids, but older/foreign
         # telemetry lines are sanitized here as well (defense in depth).
         blind = _run_manifest(self.app.root, run_id).get("blind_state") != "REVEALED"
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-store")
-        self.end_headers()
-        deadline = time.monotonic() + SSE_MAX_SECONDS
-        telemetry_seen = 0
+        # CR-010: bounded SSE concurrency — refuse with 429 before any stream
+        # headers when the semaphore is exhausted.
+        if not self.app.sse_stream_slots.acquire(blocking=False):
+            raise ApiError(429, "TOO_MANY_STREAMS", "too many concurrent event streams")
         try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            deadline = time.monotonic() + SSE_MAX_SECONDS
+            # CR-010: incremental tailing. events.jsonl grew a full re-parse
+            # (replay_events re-verifies the whole hash chain) and telemetry a
+            # full re-read every SSE_POLL_SECONDS — O(size × polls) per
+            # client. Both files are now read from byte offsets, parsing only
+            # newly appended complete lines.
+            events_offset = 0
+            telemetry_offset = 0
+
+            def _read_complete_lines(path, offset):
+                """Return (new_offset, [complete lines appended since offset])."""
+                try:
+                    with path.open("rb") as handle:
+                        handle.seek(offset)
+                        chunk = handle.read()
+                except OSError:
+                    return offset, []
+                newline = chunk.rfind(b"\n")
+                if newline == -1:
+                    return offset, []  # partial line: wait for the rest
+                lines = chunk[: newline + 1].splitlines()
+                return offset + newline + 1, lines
+
             while time.monotonic() < deadline:
-                for record in replay_events(stream):
-                    if record.seq <= cursor:
+                if not self._stream_session_alive():
+                    return
+                events_offset, event_lines = _read_complete_lines(stream, events_offset)
+                for line in event_lines:
+                    if not line.strip():
                         continue
-                    if record.event.get("visibility") != "public":
+                    try:
+                        event = json.loads(line.decode("utf-8", errors="replace"))
+                    except json.JSONDecodeError:
+                        continue
+                    if not isinstance(event, dict):
+                        continue
+                    seq = event.get("seq")
+                    if not isinstance(seq, int) or seq <= cursor:
+                        continue
+                    if event.get("visibility") != "public":
                         continue
                     data = json.dumps(
-                        {"seq": record.seq, "kind": record.event["kind"], "run_id": run_id,
-                         "slot": record.event.get("public_slot"), "payload": record.payload},
+                        {"seq": seq, "kind": event.get("kind"), "run_id": run_id,
+                         "slot": event.get("public_slot"), "payload": event.get("payload")},
                         ensure_ascii=False,
                     )
-                    self.wfile.write(f"id: {record.seq}\nevent: public_state\ndata: {data}\n\n".encode())
+                    self.wfile.write(f"id: {seq}\nevent: public_state\ndata: {data}\n\n".encode())
                     self.wfile.flush()
-                    cursor = record.seq
-                if telemetry_path.exists():
-                    lines = telemetry_path.read_text(errors="replace", encoding="utf-8").splitlines()
-                    for line in lines[telemetry_seen:]:
-                        telemetry_seen += 1
-                        try:
-                            entry = json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
-                        if blind and isinstance(entry, dict):
-                            entry.pop("worker_id", None)
-                            if entry.get("attempt_id"):
-                                entry["attempt_id"] = (
-                                    f"{run_id}-slot-{entry.get('slot', '?')}-1"
-                                )
-                        self.wfile.write(
-                            f"event: telemetry\ndata: {json.dumps(entry, ensure_ascii=False)}\n\n".encode()
-                        )
-                        self.wfile.flush()
+                    cursor = seq
+                telemetry_offset, telemetry_lines = _read_complete_lines(telemetry_path, telemetry_offset)
+                for line in telemetry_lines:
+                    try:
+                        entry = json.loads(line.decode("utf-8", errors="replace"))
+                    except json.JSONDecodeError:
+                        continue
+                    if blind and isinstance(entry, dict):
+                        entry.pop("worker_id", None)
+                        if entry.get("attempt_id"):
+                            entry["attempt_id"] = (
+                                f"{run_id}-slot-{entry.get('slot', '?')}-1"
+                            )
+                    self.wfile.write(
+                        f"event: telemetry\ndata: {json.dumps(entry, ensure_ascii=False)}\n\n".encode()
+                    )
+                    self.wfile.flush()
                 self.wfile.write(b": heartbeat\n\n")
                 self.wfile.flush()
                 manifest = _run_manifest(self.app.root, run_id)
@@ -2869,6 +2952,8 @@ A run that failed/was cancelled/tombstoned is never reported completed
                 time.sleep(SSE_POLL_SECONDS)
         except (BrokenPipeError, ConnectionResetError):
             return
+        finally:
+            self.app.sse_stream_slots.release()
 
     def do_GET(self):
         self._route("GET")

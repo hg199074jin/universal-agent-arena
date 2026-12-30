@@ -58,9 +58,12 @@ def build_parser() -> argparse.ArgumentParser:
     start.add_argument("--task", required=True)
     start.add_argument("--input", required=True)
     start.add_argument("--config")
-    start.add_argument("--workspace-type", choices=["Document", "Build"], default="Document")
-    start.add_argument("--review-depth", choices=["Standard", "Deep"], default="Standard")
-    start.add_argument("--strategy", choices=["direct", "review", "race", "debate", "team", "hybrid"], default="race")
+    # CR-013: defaults are None — a config file's workspace_type/review_depth/
+    # strategy must survive `arena start` without repeating flags; an explicit
+    # flag overrides the config, absence never overwrites it.
+    start.add_argument("--workspace-type", choices=["Document", "Build"], default=None)
+    start.add_argument("--review-depth", choices=["Standard", "Deep"], default=None)
+    start.add_argument("--strategy", choices=["direct", "review", "race", "debate", "team", "hybrid"], default=None)
     start.add_argument("--plan-hash", default=None)
     start.add_argument("--pack", default=None, help="task pack <id>[@<version>]")
     start.add_argument("--quick", action="store_true")
@@ -412,6 +415,22 @@ def _emit_apply_event(run_dir: Path, kind: str, payload: dict, key: str) -> None
     )
 
 
+def apply_start_overrides(config, args) -> str:
+    """CR-013: an explicit CLI flag overrides the resolved config; absence
+    never overwrites it.
+
+    With sentinel argparse defaults ("Standard"/"race"/"Document") a config
+    that set debate/Deep/Build was silently clobbered unless every flag was
+    repeated. Returns the EFFECTIVE workspace_type for this start.
+    """
+    if getattr(args, "review_depth", None) is not None:
+        config.review_depth = args.review_depth
+    if getattr(args, "strategy", None) is not None:
+        config.strategy = args.strategy
+    workspace_type = getattr(args, "workspace_type", None) or config.workspace_type
+    return workspace_type
+
+
 def main(argv=None) -> int:
     args = build_parser().parse_args(argv)
     if args.command == "start":
@@ -419,11 +438,8 @@ def main(argv=None) -> int:
         config = resolved.config
         # Phase C: CLI overrides land on the resolved config BEFORE start_run
         # validates it (a debate config + --review-depth Deep must start).
-        if args.review_depth != "Standard":
-            config.review_depth = args.review_depth
-        # Phase C: strategy override from the CLI (validated by argparse choices).
-        if args.strategy != "race":
-            config.strategy = args.strategy
+        # CR-013: absent flags keep the config's own values.
+        workspace_type = apply_start_overrides(config, args)
         preflight_report = None
         if config.model_expectations:
             try:
@@ -449,10 +465,10 @@ def main(argv=None) -> int:
             try:
                 expected = _planner.build_execution_plan(
                     task_text=Path(args.task).read_text(encoding="utf-8"),
-                    input_hash=_workspaces.content_input_hash(Path(args.input), workspace_type=args.workspace_type),
-                    workspace_type=args.workspace_type,
+                    input_hash=_workspaces.content_input_hash(Path(args.input), workspace_type=workspace_type),
+                    workspace_type=workspace_type,
                     race_type=config.race_type,
-                    review_depth=args.review_depth,
+                    review_depth=config.review_depth,
                     strategy=config.strategy,
                     permissions={},
                     limits={},
@@ -473,8 +489,8 @@ def main(argv=None) -> int:
                 args.task,
                 args.input,
                 config=config,
-                workspace_type=args.workspace_type,
-                review_depth=args.review_depth,
+                workspace_type=workspace_type,
+                review_depth=config.review_depth,
                 quick=args.quick,
                 rotation=args.rotation,
                 allow_dirty=args.allow_dirty,
