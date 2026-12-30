@@ -1,6 +1,7 @@
 """Phase R / R10-R12: persistent mappings, unified aggregation, three-arm."""
 import json
 import subprocess
+import os
 import sys
 import tempfile
 import unittest
@@ -19,7 +20,7 @@ from arena.benchmark.mappings import (
 
 class R10MappingTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -163,7 +164,7 @@ class R10MappingTests(unittest.TestCase):
 
 class R11AggregationTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -267,8 +268,8 @@ class R11AggregationTests(unittest.TestCase):
         proc = subprocess.run(
             [sys.executable, str(Path(__file__).resolve().parents[3] / "scripts" / "arena.py"),
              "history", "--cohort", "production", "--root", str(self.tmp.name), "--out", str(Path(self.tmp.name) / "report.json")],
-            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
-            env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=Path(__file__).resolve().parents[3],
+            env={"PYTHONPATH": "scripts", "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", ""))},
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads((Path(self.tmp.name) / "report.json").read_text())

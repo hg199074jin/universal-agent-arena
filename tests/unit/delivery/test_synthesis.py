@@ -14,7 +14,7 @@ from arena.review.support import record_support
 
 class SynthesisTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         self.context = RunContext(self.run_dir)
         create_decision(self.context, claim_id="c1", decision_type="accept", reason="supported by A1")

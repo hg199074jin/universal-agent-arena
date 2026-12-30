@@ -14,6 +14,38 @@ RESULT_LIMIT_BYTES = 8 * 1024 * 1024  # frozen threshold (g0-closure P1-07)
 MAX_JSON_DEPTH = 64
 
 
+def _normalized_overlap_text(text: str) -> str:
+    """Casefold and remove whitespace/punctuation for abstract consistency checks."""
+    return re.sub(r"[\W_]+", "", text.casefold())
+
+
+def _report_matches_summary(summary: str, report: str) -> bool:
+    """A JSON summary is usually an abstract, not a verbatim paragraph in report.md.
+
+    Requiring literal substring containment misclassified detailed, consistent
+    reports as conflicts and replaced them with the short summary.  Compare
+    character-bigram coverage instead: an unrelated report has little overlap,
+    while a genuinely related report rephrases the same concepts.  This is only
+    a publication-safety heuristic; the JSON remains the authoritative result.
+    """
+    normalized_summary = _normalized_overlap_text(summary)
+    normalized_report = _normalized_overlap_text(report)
+    if not normalized_summary or normalized_summary in normalized_report:
+        return True
+    if len(normalized_summary) == 1:
+        return normalized_summary in normalized_report
+    summary_bigrams = {
+        normalized_summary[index:index + 2]
+        for index in range(len(normalized_summary) - 1)
+    }
+    report_bigrams = {
+        normalized_report[index:index + 2]
+        for index in range(len(normalized_report) - 1)
+    }
+    coverage = len(summary_bigrams & report_bigrams) / len(summary_bigrams)
+    return coverage >= 0.5
+
+
 def _json_depth(value, depth: int = 0) -> int:
     if isinstance(value, dict):
         return max([depth] + [_json_depth(child, depth + 1) for child in value.values()])
@@ -32,6 +64,8 @@ class ParsedResult:
     result: dict[str, Any] | None = None
     file_error: str | None = None
     report_conflict: bool = False
+    report_warning: str | None = None
+    report_present: bool = False
     errors: list[str] = field(default_factory=list)
 
 
@@ -143,9 +177,16 @@ def parse_worker_result(
     parsed.schema_valid = True
     report_path = snapshot / "report.md"
     if report_path.exists():
-        report = report_path.read_text(errors="replace")
+        report = report_path.read_text(errors="replace", encoding="utf-8")
         summary = str(candidate.get("summary") or "")
-        parsed.report_conflict = bool(summary and summary not in report)
+        parsed.report_present = bool(report.strip())
+        parsed.report_conflict = bool(summary and parsed.report_present and not _report_matches_summary(summary, report))
+        if parsed.report_conflict:
+            parsed.report_warning = "summary_report_low_overlap; original report preserved for judge review"
+        elif not parsed.report_present:
+            parsed.report_warning = "report_empty; original report preserved for judge review"
+    else:
+        parsed.report_warning = "report_missing"
     return parsed
 
 
@@ -222,6 +263,8 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
         worker["parse_degraded"] = parsed.parse_degraded
         worker["unstructured_fallback"] = parsed.unstructured_fallback
         worker["report_conflict"] = parsed.report_conflict
+        worker["report_warning"] = parsed.report_warning
+        worker["report_present"] = parsed.report_present
         worker["parse_errors"] = parsed.errors
         verification_status = worker.get("verification_status")
         eligibility = worker_eligible(
@@ -233,10 +276,15 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
             workspace_type=run.manifest.get("workspace_type"),
             postrun_verification=worker.get("postrun_verification"),
         )
+        if worker.get("downgraded"):
+            evidence = (worker.get("model_evidence") or {}).get("verification") or {}
+            if evidence.get("business_usable") is not True:
+                eligibility["eligible"] = False
+                eligibility["reasons"].append("DOWNGRADE_EVIDENCE_UNQUALIFIED")
         worker["eligible"] = eligibility["eligible"]
         worker["eligibility"] = eligibility
         active_attempt = worker.get("status") in {"PENDING", "STARTING", "RUNNING"}
-        attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}:{worker_id}:1"
+        attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}-{worker_id}-1"
         if lifecycle_ok and not active_attempt and attempt_id not in frozen_attempts:
             lifecycle.append_run_event(
                 run,
@@ -253,14 +301,18 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
             )
         if parsed.result is not None:
             result_path = run.run_dir / "workers" / worker_id / "result.json"
-            result_path.write_text(json.dumps(parsed.result, indent=2, ensure_ascii=False) + "\n")
+            result_path.write_text(json.dumps(parsed.result, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
             result_path.chmod(0o600)
             markdown = run.run_dir / "workers" / worker_id / "result.md"
             source_report = run.run_dir / "workers" / worker_id / "snapshot" / "report.md"
-            if source_report.exists() and not parsed.report_conflict:
-                markdown.write_text(source_report.read_text(errors="replace"))
+            if source_report.exists():
+                markdown.write_text(source_report.read_text(errors="replace", encoding="utf-8"))
             else:
-                markdown.write_text(f"# {parsed.result.get('summary', 'Result')}\n")
+                markdown.write_text(
+                    "# Report missing\n\nThe worker did not provide report.md. The structured result.json is preserved separately; no summary has been substituted as a full report.\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
             markdown.chmod(0o600)
         if eligibility["eligible"]:
             valid_count += 1
@@ -274,6 +326,25 @@ def finalize_results(run: Run, root: str | Path) -> dict[str, Any]:
         integration_ok=run.manifest.get("team_integration_ok") if run.manifest.get("strategy") == "team" else None,
         candidate_groups=_candidate_baseline_groups(run),
     )
+    evidence_entries = [
+        (worker.get("model_evidence") or {}).get("verification")
+        for worker in run.manifest["workers"].values()
+        if worker.get("eligible")
+    ]
+    if run.manifest.get("model_evidence") is not None or any(evidence_entries):
+        strict_count = sum(1 for entry in evidence_entries if entry and entry.get("strict_rank_eligible"))
+        strict_groups = set()
+        for worker in run.manifest["workers"].values():
+            entry = (worker.get("model_evidence") or {}).get("verification") or {}
+            observed = (worker.get("model_evidence") or {}).get("observed") or {}
+            if worker.get("eligible") and entry.get("strict_rank_eligible"):
+                from .runtime.model_evidence import normalize_model
+
+                strict_groups.add((normalize_model(observed.get("model")), observed.get("effort")))
+        quorum["strict_rank_candidate_count"] = strict_count
+        quorum["ranking_scope"] = "verified_fixed_effort_only"
+        if strict_count < valid_count or len(strict_groups) > 1:
+            quorum["ranking_allowed"] = False
     run.manifest["quorum"] = quorum
     run.manifest["state"] = "RESULTS_FROZEN"
     run.save_manifest()

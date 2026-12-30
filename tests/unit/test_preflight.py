@@ -74,7 +74,7 @@ class TomlScalarTests(unittest.TestCase):
 
 class CodexCheckTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.path = Path(self.tmp.name) / "config.toml"
         self.path.write_text(CODEX_SAMPLE, encoding="utf-8")
         patcher = patch("arena.preflight.codex_config_path", return_value=self.path)
@@ -118,7 +118,7 @@ class CodexCheckTests(unittest.TestCase):
 
 class AgyCheckTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.path = Path(self.tmp.name) / "settings.json"
         self.path.write_text(json.dumps({"trustedWorkspaces": ["C:\\Users\\x"], "model": "gemini-4-carbon-high"}), encoding="utf-8")
         patcher = patch("arena.preflight.agy_settings_path", return_value=self.path)
@@ -159,14 +159,14 @@ class RunPreflightTests(unittest.TestCase):
         self.assertEqual(run_model_preflight(default_config()), {})
 
     def test_disabled_worker_expectation_is_skipped(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             missing = Path(tmp) / "none.toml"
             with patch("arena.preflight.codex_config_path", return_value=missing):
                 report = run_model_preflight(self._config({"codex": {"model": "x"}}, codex_enabled=False))
         self.assertEqual(report["codex"]["status"], "skipped_disabled")
 
     def test_error_raises_preflight_error_with_report(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             missing = Path(tmp) / "none.toml"
             with patch("arena.preflight.codex_config_path", return_value=missing):
                 config = self._config({"codex": {"model": "x"}})
@@ -175,7 +175,7 @@ class RunPreflightTests(unittest.TestCase):
         self.assertEqual(ctx.exception.report["codex"]["status"], "error")
 
     def test_run_default_check_only_blocks_and_repair_opt_in_fixes(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "config.toml"
             path.write_text('model = "old-model"\n')
             config = self._config({"codex": {"model": "new-model"}})
@@ -195,7 +195,7 @@ class RunPreflightTests(unittest.TestCase):
 
 class ClaudeCheckTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.path = Path(self.tmp.name) / "settings.json"
         self.path.write_text(json.dumps({"model": "stepfun/step-5[1m]", "env": {"ANTHROPIC_BASE_URL": "x"}}), encoding="utf-8")
         patcher = patch("arena.preflight.claude_settings_path", return_value=self.path)
@@ -223,7 +223,7 @@ class ClaudeCheckTests(unittest.TestCase):
 
 class OpenCodeCheckTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.path = Path(self.tmp.name) / "opencode.json"
         self.path.write_text(json.dumps({
             "model": "magpie/group/deepseek-pool",
@@ -361,7 +361,7 @@ class ExpectationValidationTests(unittest.TestCase):
 
 class OpenCodeJsoncTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.dir = Path(self.tmp.name)
         self.path = self.dir / "opencode.jsonc"
         self.path.write_text(
@@ -397,7 +397,7 @@ class OpenCodeJsoncTests(unittest.TestCase):
 
 class BackupSafetyTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.path = Path(self.tmp.name) / "settings.json"
         self.path.write_text('{"model": "x"}\n', encoding="utf-8")
 

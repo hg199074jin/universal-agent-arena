@@ -1,8 +1,9 @@
-"""Delivery synthesis: only decided claims, consistent MD/JSON, blind preview.
+"""Delivery synthesis: verified claims, consistent MD/JSON, blind preview.
 
-Winner/fusion strategies may only carry claims with a recorded Decision;
-rejected claims never revive; newly appearing claims are re-verified or
-marked unresolved. The blind preview is an anonymous projection — operator
+Winner keeps the winning slot; Document fusion also admits reviewed claims
+whose frozen L3/L4 record is supported and sufficient, without inventing an
+operator Decision. Rejected claims never revive; newly appearing claims are
+re-verified or marked unresolved. The blind preview is an anonymous projection — operator
 identity is visible to the operator only; ``blind_compromised`` records the
 fact ``not_strictly_blind`` without blocking delivery from the anonymous
 projection (delivery is refused only when no anonymous projection is
@@ -61,12 +62,9 @@ def _apply_legacy_ids(
         if isinstance(legacy, str) and legacy:
             by_legacy.setdefault(legacy, []).append(claim_id)
     resolved: dict[str, dict] = {}
-    # Exact canonical ids are resolved FIRST and never overwritten by a legacy
-    # mapping. A run can hold both (an early decision on the legacy id the
-    # operator saw, a later one on the canonical id); the specific decision is
-    # the more recent, better-bound statement of intent, and letting a legacy
-    # mapping clobber it would resurrect content the operator had since
-    # re-decided against.
+    # Exact canonical ids are resolved first. When a legacy mapping targets the
+    # same claim, the later authoritative timestamp wins; a same-timestamp reject
+    # fails closed over an accept.
     for claim_id, decision in decided.items():
         if claim_id in snapshot_claims:
             resolved[claim_id] = decision
@@ -74,8 +72,18 @@ def _apply_legacy_ids(
         if claim_id in snapshot_claims:
             continue
         candidates = by_legacy.get(claim_id, [])
-        if len(candidates) == 1 and candidates[0] not in resolved:
-            resolved[candidates[0]] = decision
+        if len(candidates) == 1:
+            canonical = candidates[0]
+            existing = resolved.get(canonical)
+            decision_time = str(decision.get("timestamp") or "")
+            existing_time = str((existing or {}).get("timestamp") or "")
+            same_time_reject = (
+                decision_time == existing_time
+                and decision.get("decision_type") == "reject"
+                and (existing or {}).get("decision_type") != "reject"
+            )
+            if existing is None or decision_time > existing_time or same_time_reject:
+                resolved[canonical] = decision
         elif len(candidates) != 1:
             resolved[claim_id] = decision  # ambiguous or unknown: reported as-is
     return resolved
@@ -102,7 +110,7 @@ def _reviewed_snapshot(run_dir: Path) -> dict | None:
         existing.setdefault("snapshot_source", "review")
         return existing
     try:
-        manifest = json.loads((Path(run_dir) / "manifest.json").read_text())
+        manifest = json.loads((Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         manifest = {}
     if not isinstance(manifest, dict):
@@ -118,7 +126,115 @@ def _reviewed_snapshot(run_dir: Path) -> dict | None:
     return materialised
 
 
-def _claim_content(claim: dict) -> dict[str, Any]:
+def _workspace_type(run_dir: Path) -> str:
+    try:
+        manifest = json.loads((Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return "Document"
+    if not isinstance(manifest, dict):
+        return "Document"
+    return str(manifest.get("workspace_type") or "Document")
+
+
+def default_delivery_strategy(run_dir: Path) -> str:
+    """Explicit strategy wins; discovery work opts into fusion, else winner."""
+    if _workspace_type(run_dir) == "Build":
+        return "winner"
+    try:
+        manifest = json.loads((Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = {}
+    explicit = manifest.get("delivery_strategy") if isinstance(manifest, dict) else None
+    if explicit in {"winner", "fusion"}:
+        return explicit
+    pack = manifest.get("pack") if isinstance(manifest, dict) else None
+    pack_strategy = pack.get("delivery_strategy") if isinstance(pack, dict) else None
+    if pack_strategy in {"winner", "fusion"}:
+        return pack_strategy
+    return "winner"
+
+
+def resolve_delivery_strategy(run_dir: Path, requested: str | None = None) -> str:
+    """Single delivery-strategy gate shared by config, packs, CLI and Web."""
+    if requested is not None and requested not in {"winner", "fusion"}:
+        raise ValueError("delivery_strategy must be winner or fusion")
+    if _workspace_type(run_dir) == "Build":
+        if requested == "fusion":
+            raise ValueError("Build delivery always uses winner; fusion is not allowed")
+        return "winner"
+    if requested is not None:
+        return requested
+    return default_delivery_strategy(run_dir)
+
+
+def _claim_provenance(run_dir: Path, claim: dict, support: dict | None = None) -> dict[str, Any]:
+    """Source and verification metadata without extending the delivery schema."""
+    from ..review.support import SupportError, load_support
+
+    snapshot_hash = ""
+    try:
+        from ..review.claims import latest_snapshot
+
+        snapshot = latest_snapshot(run_dir)
+        snapshot_hash = str((snapshot or {}).get("snapshot_sha256") or "")
+    except Exception:
+        snapshot_hash = ""
+    if support is None:
+        try:
+            support = load_support(run_dir, str(claim.get("claim_id") or ""), snapshot_hash)
+        except SupportError:
+            support = None
+    slot = claim.get("public_slot")
+    attempt_id = claim.get("source_attempt_id")
+    support = support or {}
+    attempt_ref = None
+    if attempt_id:
+        attempt_ref = "attempt-" + hashlib.sha256(str(attempt_id).encode("utf-8")).hexdigest()[:12]
+    return {
+        "public_slot": slot,
+        "worker": None,
+        "source_finding_id": claim.get("source_finding_id"),
+        "attempt_ref": attempt_ref,
+        "snapshot_sha256": snapshot_hash,
+        "support_status": support.get("support_status"),
+        "sufficiency_status": support.get("sufficiency_status"),
+        "support_hash": support.get("support_hash"),
+        "evaluator_source": support.get("evaluator_source"),
+        "counter_evidence": list(claim.get("counter_evidence") or []),
+        "rejected_refs": list(claim.get("rejected_refs") or []),
+        "unresolved_refs": list(claim.get("unresolved_refs") or []),
+    }
+
+
+def _provenance_limitations(provenance: dict[str, Any] | None) -> list[str]:
+    if not provenance:
+        return []
+    lines = []
+    source = "、".join(
+        str(value) for value in (
+            provenance.get("public_slot"),
+            provenance.get("source_finding_id"),
+            provenance.get("attempt_ref"),
+        ) if value
+    )
+    if source:
+        lines.append(f"来源: {source}")
+    verification = "、".join(
+        str(value) for value in (
+            provenance.get("support_status"),
+            provenance.get("sufficiency_status"),
+            provenance.get("evaluator_source"),
+            provenance.get("support_hash"),
+        ) if value
+    )
+    if verification:
+        lines.append(f"核验: {verification}")
+    if provenance.get("counter_evidence"):
+        lines.append("反证: " + "、".join(str(item) for item in provenance["counter_evidence"]))
+    return lines
+
+
+def _claim_content(claim: dict, provenance: dict[str, Any] | None = None) -> dict[str, Any]:
     """The business content a delivery row must carry (10 §5).
 
     Every field comes from the reviewed snapshot; nothing is re-derived from
@@ -141,6 +257,8 @@ def _claim_content(claim: dict) -> dict[str, Any]:
                 "check_status": ref.get("check_status"),
             }
         )
+    limitations = list(claim.get("limitations") or [])
+    limitations.extend(_provenance_limitations(provenance))
     return {
         "statement": claim.get("statement"),
         "subject": claim.get("subject"),
@@ -153,7 +271,7 @@ def _claim_content(claim: dict) -> dict[str, Any]:
         "severity": claim.get("severity"),
         "evidence_refs": refs,
         "check_ids": list(claim.get("check_ids") or []),
-        "limitations": list(claim.get("limitations") or []),
+        "limitations": limitations,
         "recommendation": claim.get("recommendation"),
         "claim_status": claim.get("status"),
         "public_slot": claim.get("public_slot"),
@@ -210,13 +328,14 @@ def assemble_delivery(
     context: RunContext,
     *,
     delivery_id: str,
-    delivery_strategy: str = "winner",
+    delivery_strategy: str | None = None,
 ) -> tuple[dict[str, Any], str, dict[str, Any]]:
     """Assemble the document + markdown + validation WITHOUT allocating a version."""
     run_dir = context.run_dir
     from .version import validate_delivery_id
 
     validate_delivery_id(delivery_id)
+    delivery_strategy = resolve_delivery_strategy(run_dir, delivery_strategy)
     decided = _decided_claims(context)
     snapshot = _reviewed_snapshot(run_dir)
     snapshot_claims = {
@@ -244,6 +363,7 @@ def assemble_delivery(
     withdrawn = withdrawn | (retired_by_chief & set(snapshot_claims))
     # Gap detection reads the REVIEWED claim set — never a workers/ glob.
     undecided = set(snapshot_claims) - set(decided)
+    unresolved_from_decisions: set[str] = set()
 
     claims_md: list[str] = []
     claims_json: list[dict[str, Any]] = []
@@ -285,6 +405,7 @@ def assemble_delivery(
             )
             continue
         if source is None:
+            unresolved_from_decisions.add(claim_id)
             # A decision without a reviewed claim cannot be delivered as a fact:
             # there is no verified content behind it.
             review_log.append(
@@ -314,6 +435,7 @@ def assemble_delivery(
         decision_snapshot = decision.get("snapshot_sha256")
         current_snapshot = (snapshot or {}).get("snapshot_sha256")
         if decision_snapshot and current_snapshot and decision_snapshot != current_snapshot:
+            unresolved_from_decisions.add(claim_id)
             review_log.append(
                 {
                     "claim_id": claim_id,
@@ -350,6 +472,7 @@ def assemble_delivery(
         else:
             support_error = None
         if support is None:
+            unresolved_from_decisions.add(claim_id)
             review_log.append(
                 {
                     "claim_id": claim_id,
@@ -372,6 +495,7 @@ def assemble_delivery(
             )
             continue
         if support.get("statement_hash") != statement_hash(str(source.get("statement") or "")):
+            unresolved_from_decisions.add(claim_id)
             review_log.append(
                 {
                     "claim_id": claim_id,
@@ -393,6 +517,7 @@ def assemble_delivery(
             support.get("support_status") != "supported"
             or support.get("sufficiency_status") != "sufficient"
         ):
+            unresolved_from_decisions.add(claim_id)
             review_log.append(
                 {
                     "claim_id": claim_id,
@@ -428,6 +553,7 @@ def assemble_delivery(
             or not source.get("evidence_refs")
             or (source.get("rejected_refs") and not source.get("evidence_refs"))
         ):
+            unresolved_from_decisions.add(claim_id)
             review_log.append(
                 {
                     "claim_id": claim_id,
@@ -445,12 +571,54 @@ def assemble_delivery(
                 }
             )
             continue
-        content = _claim_content(source)
+        content = _claim_content(source, _claim_provenance(run_dir, source, support))
         content["claim_id"] = claim_id
         content["status"] = "included"
         content["decision"] = decision
         claims_json.append(content)
         review_log.append({"claim_id": claim_id, "status": "included", "decision": decision})
+
+    # Document fusion is evidence-led: a reviewed, supported and sufficient
+    # claim does not need a fabricated operator acceptance to reach the body.
+    # Winner/Build keep the original decision requirement.
+    if delivery_strategy == "fusion" and _workspace_type(run_dir) == "Document":
+        from ..review.support import SupportError, load_support, statement_hash
+
+        current_snapshot = str((snapshot or {}).get("snapshot_sha256") or "")
+        verified_without_decision: set[str] = set()
+        unresolved_decision_ids = set(decided) - set(snapshot_claims)
+        for claim_id in sorted(undecided):
+            source = snapshot_claims.get(claim_id)
+            if not source or claim_id in withdrawn or source.get("status") != "accepted":
+                continue
+            if source.get("legacy_claim_id") in unresolved_decision_ids:
+                continue
+            try:
+                support = load_support(run_dir, claim_id, current_snapshot)
+            except SupportError:
+                support = None
+            if not support or support.get("statement_hash") != statement_hash(str(source.get("statement") or "")):
+                continue
+            if support.get("support_status") != "supported" or support.get("sufficiency_status") != "sufficient":
+                continue
+            if not source.get("evidence_refs"):
+                continue
+            provenance = _claim_provenance(run_dir, source, support)
+            content = _claim_content(source, provenance)
+            content["claim_id"] = claim_id
+            content["status"] = "included"
+            content["decision"] = None
+            content["strategy_basis"] = "verified_fusion"
+            claims_json.append(content)
+            review_log.append({
+                "claim_id": claim_id,
+                "status": "included_verified_fusion",
+                "decision": None,
+                "note": "reviewed L3/L4 supported and sufficient; no operator decision was invented",
+                "provenance": provenance,
+            })
+            verified_without_decision.add(claim_id)
+        undecided -= verified_without_decision
 
     # F6: the strategy must actually SELECT claims, not merely label them
     # (10 §5 "不能仅改 strategy 标签"). Winner keeps only the winning slot's
@@ -459,6 +627,11 @@ def assemble_delivery(
     strategy_report = _apply_strategy(
         delivery_strategy, claims_json, review_log, run_dir, snapshot
     )
+    strategy_report["claim_provenance"] = {
+        claim_id: _claim_provenance(run_dir, source)
+        for claim_id, source in snapshot_claims.items()
+    }
+    strategy_report["scorecard"] = _scorecard_selection_report(run_dir)
     # Markdown and the document body are built from the SAME filtered set, so
     # the formats cannot diverge (10 §5 "从同源生成").
     for content in claims_json:
@@ -503,6 +676,18 @@ def assemble_delivery(
             {"claim_id": claim_id, "status": "unresolved", "note": "no operator decision recorded"}
         )
 
+    # Preserve counter-evidence and source metadata for every disposition in
+    # the review log. The delivery claim schema intentionally stays unchanged.
+    for entry in review_log:
+        source = snapshot_claims.get(entry.get("claim_id"))
+        if not source:
+            continue
+        provenance = _claim_provenance(run_dir, source)
+        entry["provenance"] = provenance
+        if provenance.get("counter_evidence"):
+            suffix = "反证: " + "、".join(str(item) for item in provenance["counter_evidence"])
+            entry["note"] = (str(entry.get("note") or "") + "；" + suffix).strip("；")
+
     blind = _anonymous_projection(run_dir)
     if blind is None:
         raise RuntimeError("delivery refused: no anonymous projection is possible (blind state compromised)")
@@ -527,11 +712,15 @@ def assemble_delivery(
         "strategy_report": strategy_report,
         "blind_compromised": _blind_compromised(run_dir),
         "anonymous_projection": True,
-        "unresolved_claims": sorted(undecided - withdrawn),
+        "unresolved_claims": sorted((undecided | unresolved_from_decisions) - withdrawn),
     }
     strategy_lines = [f"- 交付策略: {delivery_strategy}（选择方式 {strategy_report.get('selection')}）"]
     if strategy_report.get("winning_slot"):
         strategy_lines.append(f"- 胜出候选槽位: {strategy_report['winning_slot']}")
+    if strategy_report.get("scorecard", {}).get("near_tie"):
+        strategy_lines.append("- 分差较小: 分数仅用于选择代表，不作精确排名宣称")
+    else:
+        strategy_lines.append("- 分数仅用于选择代表，不作精确排名宣称")
     if strategy_report.get("review_correction_claims"):
         strategy_lines.append(
             "- 复核阶段新增并已验证的主张（不属于任何候选槽位，随胜出者正文交付）: "
@@ -583,7 +772,7 @@ def assemble_delivery(
         "",
         "## Preview scope",
         "- Anonymous projection: candidate identities are sealed; operator identity is operator-visible only.",
-        f"- unresolved (re-verification required): {', '.join(sorted(undecided - withdrawn)) or 'none'}",
+        f"- unresolved (re-verification required): {', '.join(sorted((undecided | unresolved_from_decisions) - withdrawn)) or 'none'}",
     ]
     md_text = "\n".join(md) + "\n"
     # F16: validate BEFORE a version is allocated. Allocating first meant a
@@ -593,10 +782,22 @@ def assemble_delivery(
     # deliverable. Validation reads only the claim rows, so it needs no version.
     from .validation import validate_delivery
 
+    accepted_but_unsupported = any(
+        claim.get("status") == "unresolved"
+        and (claim.get("decision") or {}).get("decision_type") in {"accept", "amend", "override"}
+        and bool(claim.get("statement"))
+        for claim in doc.get("claims", [])
+    )
+    if not doc.get("body_claims") and accepted_but_unsupported and _workspace_type(run_dir) == "Build":
+        raise RuntimeError("delivery refused: no supported body claims")
     validation = validate_delivery(context, doc)
     doc["validation"] = validation
     if not validation["valid"]:
         raise RuntimeError(f"delivery validation failed: {validation['problems']}")
+    if validation.get("acceptance_status") == "pending":
+        md_text += "\n## 任务专用验收\n\n状态：pending。下列标准已冻结，但尚未由任务专用验收执行或独立评审确认；不得把结构通过当作事实验收通过。\n"
+        for criterion in validation["fact_checks"]["criteria"]:
+            md_text += f"- {criterion['criterion']}\n"
     return doc, md_text, validation
 
 
@@ -607,7 +808,10 @@ def _write_artifact(path: Path, text: str) -> None:
 
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex[:12]}.tmp")
-    with open(tmp, "w", encoding="utf-8") as handle:
+    # newline="": `text` is hashed as delivered, so the file must hold exactly
+    # those bytes. Without it Windows rewrites LF to CRLF and the stored
+    # json_file_sha256/md_file_sha256 no longer match the artifact.
+    with open(tmp, "w", encoding="utf-8", newline="") as handle:
         handle.write(text)
         handle.flush()
         os.fsync(handle.fileno())
@@ -627,11 +831,12 @@ def build_delivery(
     context: RunContext,
     *,
     delivery_id: str,
-    delivery_strategy: str = "winner",
+    delivery_strategy: str | None = None,
     expected_version: int | None = None,
 ) -> dict[str, Any]:
     from .version import create_delivery_version, mark_delivery_ready
 
+    delivery_strategy = resolve_delivery_strategy(context.run_dir, delivery_strategy)
     doc, md_text, validation = assemble_delivery(
         context,
         delivery_id=delivery_id,
@@ -687,7 +892,7 @@ def _blind_compromised(run_dir: Path) -> bool:
     if not manifest_path.exists():
         return False
     try:
-        manifest = json.loads(manifest_path.read_text())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return False
     return bool(manifest.get("blind_compromised"))
@@ -697,13 +902,45 @@ def _winning_slot(run_dir: Path) -> str | None:
     """The slot the frozen scorecard names as winner, if it names one."""
     scorecard = Path(run_dir) / "judge" / "scorecard.json"
     try:
-        payload = json.loads(scorecard.read_text())
+        payload = json.loads(scorecard.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(payload, dict):
         return None
     slot = payload.get("winner_slot") or payload.get("winner")
     return slot if isinstance(slot, str) and slot else None
+
+
+def _scorecard_selection_report(run_dir: Path) -> dict[str, Any]:
+    """Describe scorecard use without inventing a statistical ranking claim."""
+    try:
+        payload = json.loads((Path(run_dir) / "judge" / "scorecard.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {"selection_role": "representative_only", "near_tie": False, "precision_claim": "not_established"}
+    if not isinstance(payload, dict):
+        return {"selection_role": "representative_only", "near_tie": False, "precision_claim": "not_established"}
+    raw_scores = payload.get("scores") if isinstance(payload.get("scores"), dict) else payload
+    numeric: dict[str, float] = {}
+    for slot, value in raw_scores.items():
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            continue
+        slot_text = str(slot)
+        if not ((len(slot_text) == 1 and slot_text.isalpha()) or slot_text.startswith("S")):
+            continue
+        numeric[slot_text] = float(value)
+    ordered = sorted(numeric.values(), reverse=True)
+    margin = ordered[0] - ordered[1] if len(ordered) >= 2 else None
+    threshold = payload.get("minimum_meaningful_margin")
+    near_tie = payload.get("near_tie") is True or (
+        margin is not None and isinstance(threshold, (int, float))
+        and not isinstance(threshold, bool) and margin < float(threshold)
+    )
+    return {
+        "selection_role": "representative_only",
+        "near_tie": bool(near_tie),
+        "margin": margin,
+        "precision_claim": "near_tie_no_precise_ranking" if near_tie else "representative_only_no_precise_ranking",
+    }
 
 
 def _apply_strategy(
@@ -805,8 +1042,13 @@ def _apply_strategy(
     if strategy == "fusion":
         for claim in claims_json:
             if claim.get("status") == "included":
-                claim["strategy_basis"] = "fusion"
+                if not claim.get("strategy_basis"):
+                    claim["strategy_basis"] = "fusion"
         merged_groups: list[dict[str, Any]] = []
+        snapshot_by_id = {
+            row.get("claim_id"): row for row in (snapshot or {}).get("claims") or []
+            if isinstance(row, dict)
+        }
         for group in _fusion_groups(included, preferred_slot=winner_slot):
             members = [claim_id for claim_id in group["claim_ids"] if claim_id in slots]
             if len(members) < 2:
@@ -819,6 +1061,14 @@ def _apply_strategy(
             )
             for claim_id in others:
                 target = next(item for item in included if item["claim_id"] == claim_id)
+                target_source = snapshot_by_id.get(claim_id) or {}
+                for limitation in target_source.get("limitations") or []:
+                    if limitation not in lead_claim["limitations"]:
+                        lead_claim["limitations"].append(limitation)
+                for counter in target_source.get("counter_evidence") or []:
+                    note = f"反证: {counter}"
+                    if note not in lead_claim["limitations"]:
+                        lead_claim["limitations"].append(note)
                 _exclude_by_strategy(
                     target,
                     review_log,
@@ -882,7 +1132,7 @@ def _exclude_by_strategy(
         entry for entry in review_log
         if not (
             entry.get("claim_id") == claim["claim_id"]
-            and entry.get("status") == "included"
+            and entry.get("status") in {"included", "included_verified_fusion"}
         )
     ]
     review_log.append(
@@ -948,7 +1198,7 @@ def _anonymous_projection(run_dir: Path) -> dict | None:
     if not verdict.exists() or not scorecard.exists():
         return None
     try:
-        payload = json.loads(scorecard.read_text())
+        payload = json.loads(scorecard.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     anonymous = {

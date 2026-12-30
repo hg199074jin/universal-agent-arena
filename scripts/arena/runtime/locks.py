@@ -69,7 +69,15 @@ class _CompanionLock:
         fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
         try:
             if os.name == "nt" and os.fstat(fd).st_size == 0:  # pragma: no cover
-                os.write(fd, b"0")  # locking needs a byte on Windows
+                try:
+                    os.write(fd, b"0")  # locking needs a byte on Windows
+                except OSError:
+                    # Another handle already owns byte 0 and truncated the file
+                    # to zero in between (ERROR_LOCK_VIOLATION surfaces as
+                    # PermissionError). The byte is only a convenience: the lock
+                    # below is what serializes, and the owner writes its
+                    # metadata as soon as it holds the lock.
+                    pass
             deadline = time.monotonic() + self.timeout
             while True:
                 if _try_lock(fd):
@@ -93,9 +101,16 @@ class _CompanionLock:
             }
         ).encode("utf-8")
         try:
-            os.ftruncate(fd, 0)
+            if os.name == "nt":  # pragma: no cover - Windows only
+                # Never truncate to zero on Windows: a zero-length lock file
+                # makes a concurrent waiter re-create byte 0 under our own byte
+                # lock (ERROR_LOCK_VIOLATION). A fixed-width record keeps the
+                # file non-empty for its whole lifetime.
+                payload = payload[:255].ljust(256, b" ")
             os.lseek(fd, 0, os.SEEK_SET)
             os.write(fd, payload)
+            if os.fstat(fd).st_size > len(payload):
+                os.ftruncate(fd, len(payload))
         except OSError:
             pass  # diagnostics only
 

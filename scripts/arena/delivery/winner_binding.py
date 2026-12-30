@@ -36,7 +36,7 @@ class WinnerBindingError(RuntimeError):
 
 def _read_json(path: Path, *, what: str) -> dict:
     try:
-        payload = json.loads(path.read_text())
+        payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise WinnerBindingError(f"{what} is unreadable ({exc})")
     if not isinstance(payload, dict):
@@ -183,11 +183,11 @@ def produce_winner_binding(run_dir: Path) -> dict:
         raise WinnerBindingError(
             f"the winning worker {worker!r} recorded no diff; there is nothing to bind"
         )
-    diff_text = diff_path.read_text(errors="replace")
+    diff_text = diff_path.read_text(errors="replace", encoding="utf-8")
 
     head_path = worker_dir / "source-head.txt"
     if head_path.exists():
-        base_head = head_path.read_text().strip()
+        base_head = head_path.read_text(encoding="utf-8").strip()
     else:
         base_head = _source_head_from_runtime(run_dir, worker, manifest)
     if not base_head:
@@ -263,7 +263,7 @@ def produce_winner_binding(run_dir: Path) -> dict:
         target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         target.write_text(
             json.dumps({"winner": worker, "base_head": base_head, "unsupported": unsupported},
-                       indent=2, sort_keys=True) + "\n"
+                       indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
         )
         listed = ", ".join(item["path"] for item in unsupported[:8])
         raise WinnerBindingError(
@@ -287,7 +287,7 @@ def produce_winner_binding(run_dir: Path) -> dict:
     target = run_dir / "apply" / "winner-binding.json"
     target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = target.with_name(target.name + f".{__import__('os').getpid()}.tmp")
-    tmp.write_text(json.dumps(binding, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
+    tmp.write_text(json.dumps(binding, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     tmp.chmod(0o600)
     tmp.replace(target)
     return binding

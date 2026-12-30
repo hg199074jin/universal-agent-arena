@@ -15,7 +15,7 @@ from .rubric import validate_rubric
 
 
 def _load_json(path: Path) -> Any:
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def run_rule_judge(run_dir: Path, rubric: dict[str, Any], *, max_judge_requests: int = 16) -> dict[str, Any]:

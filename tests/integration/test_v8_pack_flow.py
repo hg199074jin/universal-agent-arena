@@ -27,7 +27,7 @@ TASK = "# Task\nReconcile the seeded ledger.\n"
 
 class WebPackImportFlowTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         # Keep the worker alive long enough to observe the injected pack (the
         # runner removes workspaces when the run finalizes).

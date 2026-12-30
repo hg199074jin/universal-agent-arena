@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from arena.config import default_config
+from arena.config import default_config, select_workers
 from arena.evidence.ingest import ingest_snapshot
 from arena.evidence.workspace_evidence import place_evidence
 from arena.workspaces import freeze_workspace, prepare_build_workspaces, prepare_document_workspaces
@@ -22,7 +22,7 @@ def git(repo, *args):
 
 class DocumentEvidencePlacementTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -86,7 +86,7 @@ def _sha(path: Path) -> str:
 
 class BuildEvidencePlacementTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.repo = self.root / "repo"
         self.repo.mkdir()
@@ -127,7 +127,7 @@ class BuildEvidencePlacementTests(unittest.TestCase):
     def test_multi_worker_build_ingest_ignores_linked_worktree_git_files(self):
         workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
         roots = [workspace.cwd for workspace in workspaces.values()]
-        self.assertEqual(len(roots), 4)
+        self.assertEqual(len(roots), len(select_workers(default_config())))
         for root in roots:
             self.assertTrue((root / ".git").is_file(), "linked worktrees use a .git file")
         snapshot = ingest_snapshot(self.root / "runs" / "run-1", roots)

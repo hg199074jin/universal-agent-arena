@@ -18,9 +18,39 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def make_active(active: Path, target: Path) -> None:
+    """Point the ``active`` install at one code version.
+
+    POSIX uses a symlink. Windows symlinks need SeCreateSymbolicLink (Developer
+    Mode or an elevated shell) and raise WinError 1314 without it, but a
+    directory *junction* serves the same purpose and can be created by an
+    ordinary user — so the fixture keeps testing the upgrade/rollback contract
+    instead of skipping the only end-to-end install test on Windows.
+    """
+    if os.name != "nt":
+        active.symlink_to(target)
+        return
+    result = subprocess.run(
+        ["cmd", "/c", "mklink", "/J", str(active), str(target)],
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+    if result.returncode != 0:
+        raise unittest.SkipTest(
+            "no symlink privilege and no junction support: "
+            f"{result.stdout}{result.stderr}".strip()
+        )
+
+
+def drop_active(active: Path) -> None:
+    if os.name == "nt":
+        os.rmdir(active)  # junctions are removed with rmdir, not unlink
+    else:
+        active.unlink()
+
+
 class InstallRollbackTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name) / "arena-root"
         self.root.mkdir()
         self.home = Path(self.tmp.name) / "home"
@@ -35,7 +65,7 @@ class InstallRollbackTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(CLI), *args, "--root", str(self.root)],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=120,
             env=self.env,
         )
@@ -77,18 +107,18 @@ class InstallRollbackTests(unittest.TestCase):
         shutil.copytree(ROOT / "schemas", code_b / "schemas")
         (code_b / "scripts" / "arena" / "version.py").write_text('__version__ = "3.0.1"\n')
         active = self.root / "active"
-        active.symlink_to(code_a)
+        make_active(active, code_a)
 
         def run_active(*args):
             return subprocess.run(
                 [sys.executable, str(active / "scripts" / "arena.py"), *args, "--root", str(self.root)],
-                capture_output=True, text=True, timeout=120, env=self.env,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, env=self.env,
             )
 
         def version():
             result = subprocess.run(
                 [sys.executable, str(active / "scripts" / "arena.py"), "--version"],
-                capture_output=True, text=True, timeout=60, env=self.env,
+                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=self.env,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             return result.stdout.strip()
@@ -114,8 +144,8 @@ class InstallRollbackTests(unittest.TestCase):
         prefix_hash = hashlib.sha256(bytes_after_a).hexdigest()
 
         # Upgrade to version B and append authoritative events under B.
-        active.unlink()
-        active.symlink_to(code_b)
+        drop_active(active)
+        make_active(active, code_b)
         self.assertEqual(version(), "3.0.1")
         append_code = (
             "import sys\n"
@@ -129,7 +159,7 @@ class InstallRollbackTests(unittest.TestCase):
             "print('appended')\n"
         )
         appended = subprocess.run(
-            [sys.executable, "-c", append_code], capture_output=True, text=True, timeout=60, env=self.env
+            [sys.executable, "-c", append_code], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, env=self.env
         )
         self.assertEqual(appended.returncode, 0, appended.stderr)
         bytes_after_b = events.read_bytes()
@@ -138,7 +168,7 @@ class InstallRollbackTests(unittest.TestCase):
 
         # Rollback to version A: reads preserved logs, never rewrites them.
         active.unlink()
-        active.symlink_to(code_a)
+        make_active(active, code_a)
         self.assertEqual(version(), "3.0.0")
         status = run_active("status", run_id)
         self.assertEqual(status.returncode, 0, status.stderr)

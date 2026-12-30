@@ -77,7 +77,7 @@ class RuleLayerFilterTests(unittest.TestCase):
     """P1-4: L3/L4 records never alter B-a Rule Judge scores."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         evidence = self.run_dir / "evidence"
         evidence.mkdir()
@@ -113,7 +113,7 @@ class DeepArbitrationTests(unittest.TestCase):
     """P0-3: deep review records real arbitrations; freeze gate reads the disk."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         _deep_seed(self.run_dir)
 
@@ -141,7 +141,7 @@ class ApplySemanticsTests(unittest.TestCase):
     """P0-2: apply writes plan content; verify really verifies; no rollback."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.repo = self.root / "repo"
         self.repo.mkdir()
@@ -213,7 +213,7 @@ class BudgetSemanticsTests(unittest.TestCase):
         # P2-3/RC09: exhaustion must stop the required role chain (never raise
         # mid-stage) and record REVIEW_BUDGET_REACHED. The first challenger
         # consumes the only logical call; the second is refused.
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             run_dir = _deep_seed(Path(tmp))
             report = run_deep_review(
                 run_dir, planned_logical_calls=1, hard_cap=1,
@@ -250,7 +250,7 @@ class DeepOrderingTests(unittest.TestCase):
 
         from arena.review.baseline import freeze_baseline
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             run_dir = Path(tmp)
             first = freeze_baseline(run_dir, candidate_hash="c1" * 16)
             second = freeze_baseline(run_dir, candidate_hash="c1" * 16)

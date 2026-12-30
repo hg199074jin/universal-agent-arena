@@ -24,7 +24,7 @@ from arena.review.deep import DeepReport, _evidence_domain_stage
 
 class WithdrawnClaimBatchTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         evidence = self.run_dir / "evidence"
         evidence.mkdir()
@@ -110,7 +110,7 @@ class MixedReferenceTests(unittest.TestCase):
     """
 
     def _run_dir(self) -> Path:
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         run_dir = Path(tmp.name)
         review = run_dir / "review"

@@ -10,7 +10,7 @@ from arena.storage import catalog
 
 class CatalogTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.catalog = catalog.catalog_path(self.root)
 
@@ -134,7 +134,7 @@ class CatalogTests(unittest.TestCase):
 
 class IntentTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.stream = Path(self.tmp.name) / "run.jsonl"
 
     def tearDown(self):

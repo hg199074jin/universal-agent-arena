@@ -130,7 +130,7 @@ class RunContext:
                     raise DecisionError("a DECISION_RECORDED event is tampered")
                 decisions[str(decision.get("decision_id"))] = decision
         if self.decisions_path.exists():
-            for line in self.decisions_path.read_text().splitlines():
+            for line in self.decisions_path.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
                     continue
                 try:
@@ -149,7 +149,7 @@ class RunContext:
         return ordered
 
     def load_manifest(self) -> dict:
-        return json.loads((self.run_dir / "manifest.json").read_text())
+        return json.loads((self.run_dir / "manifest.json").read_text(encoding="utf-8"))
 
 
 def _reviewed_snapshot_hash(run_dir: Path) -> str | None:
@@ -322,7 +322,7 @@ def _create_decision_locked(
     try:
         existing_projection = {
             json.loads(line).get("decision_id")
-            for line in context.decisions_path.read_text().splitlines()
+            for line in context.decisions_path.read_text(encoding="utf-8").splitlines()
             if line.strip()
         } if context.decisions_path.exists() else set()
     except json.JSONDecodeError:
@@ -380,7 +380,7 @@ def _create_delivery_version_locked(
     previous_versions_path = context.deliveries_dir / ".versions"
     known: list[dict] = []
     if previous_versions_path.exists():
-        known = json.loads(previous_versions_path.read_text())
+        known = json.loads(previous_versions_path.read_text(encoding="utf-8"))
     known_for_delivery = [item for item in known if item.get("delivery_id") == delivery_id]
     latest = max((int(item.get("version", 0)) for item in known_for_delivery), default=0)
     # The event stream wins over a stale projection: a crash between the record
@@ -465,7 +465,7 @@ def delivery_version_record(context: RunContext, *, delivery_id: str, version: i
     """
     main_path = context.deliveries_dir / f"{delivery_id}-v{int(version)}.json"
     try:
-        main = json.loads(main_path.read_text())
+        main = json.loads(main_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         main = None
     if main is not None and not isinstance(main, dict):
@@ -485,7 +485,7 @@ def delivery_version_record(context: RunContext, *, delivery_id: str, version: i
         marker_path = context.deliveries_dir / f"{delivery_id}-v{int(version)}-superseded.json"
         if marker_path.exists():
             try:
-                marker = json.loads(marker_path.read_text())
+                marker = json.loads(marker_path.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 marker = None
             if isinstance(marker, dict):
@@ -501,7 +501,7 @@ def delivery_version_record(context: RunContext, *, delivery_id: str, version: i
             f"{delivery_id}-v{int(version)}-superseded.json"
         )
         try:
-            marker = json.loads(marker_path.read_text())
+            marker = json.loads(marker_path.read_text(encoding="utf-8"))
             marker_hash = _file_sha256(marker_path)
         except (OSError, json.JSONDecodeError, ValueError):
             raise DeliveryError(
@@ -617,7 +617,7 @@ def _mark_delivery_ready_locked(
     known: list[dict] = []
     if known_path.exists():
         try:
-            known = json.loads(known_path.read_text())
+            known = json.loads(known_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             known = []
     for item in known:
@@ -648,7 +648,7 @@ def _supersede_locked(
     marker_path = context.deliveries_dir / f"{delivery_id}-v{int(version)}-superseded.json"
     if marker_path.exists():
         try:
-            existing = json.loads(marker_path.read_text())
+            existing = json.loads(marker_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             existing = None
         if isinstance(existing, dict) and existing.get("state") == DELIVERY_STATE_SUPERSEDED:

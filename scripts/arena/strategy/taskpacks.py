@@ -20,7 +20,7 @@ def pack_worker_view(pack_dir: Path, *, excluded_dirs: tuple[str, ...] = ("oracl
     pack_dir = Path(pack_dir)
     if not (pack_dir / "pack.yaml").is_file():
         raise PackInjectionError("pack.yaml missing")
-    doc = json.loads((pack_dir / "pack.yaml").read_text())
+    doc = json.loads((pack_dir / "pack.yaml").read_text(encoding="utf-8"))
     view: dict[str, Any] = {
         "pack_id": doc.get("id"),
         "version": doc.get("version"),
@@ -28,8 +28,8 @@ def pack_worker_view(pack_dir: Path, *, excluded_dirs: tuple[str, ...] = ("oracl
         "evidence_rules": doc.get("evidence_rules"),
         "assertions": doc.get("assertions"),
     }
-    task_template = (pack_dir / "task-template.md").read_text() if (pack_dir / "task-template.md").is_file() else ""
-    worker_instructions = (pack_dir / "worker-instructions.md").read_text() if (pack_dir / "worker-instructions.md").is_file() else ""
+    task_template = (pack_dir / "task-template.md").read_text(encoding="utf-8") if (pack_dir / "task-template.md").is_file() else ""
+    worker_instructions = (pack_dir / "worker-instructions.md").read_text(encoding="utf-8") if (pack_dir / "worker-instructions.md").is_file() else ""
     view["task_template"] = task_template
     view["worker_instructions"] = worker_instructions
     view["fixtures"] = _relative_files(pack_dir / "fixtures", excluded_dirs)
@@ -64,7 +64,7 @@ def _scan_for_oracle_leak(view: dict[str, Any]) -> list[str]:
 def resolve_pack(root: Path, pack_ref: str) -> tuple[Path, dict]:
     """Resolve '<pack_id>[@<version>]' against runtime (<root>/packs) then
     built-in (<repo>/packs) packs; validate + freeze its hash."""
-    from ..taskpacks.loader import PackError, compute_pack_hash, validate_pack
+    from ..taskpacks.loader import PackError, compute_pack_hash, load_acceptance_refs, validate_pack
 
     # R14: hard DISABLE switch — unvalidated packs never enter runs unless
     # the operator explicitly lifts it (fail-closed default off).
@@ -102,11 +102,15 @@ def resolve_pack(root: Path, pack_ref: str) -> tuple[Path, dict]:
         if not candidate.resolve().is_relative_to(base.resolve()):
             raise PackInjectionError(f"pack path escapes its base: {pack_ref!r}")
         try:
-            doc = __import__("json").loads((candidate / "pack.yaml").read_text())
+            doc = __import__("json").loads((candidate / "pack.yaml").read_text(encoding="utf-8"))
             validate_pack(doc, candidate, source=source)
         except (PackError, ValueError, OSError) as exc:
             raise PackInjectionError(f"pack {pack_ref} is not usable: {exc}") from exc
         doc["pack_hash"] = compute_pack_hash(candidate)
+        try:
+            doc["acceptance"] = load_acceptance_refs(candidate, doc.get("acceptance_refs"))
+        except PackError as exc:
+            raise PackInjectionError(f"pack {pack_ref} acceptance is not usable: {exc}") from exc
         doc["source"] = source
         if source == "runtime":
             # S21: a registered pack is hash-verified on read. Tampered content

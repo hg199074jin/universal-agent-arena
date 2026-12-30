@@ -124,7 +124,7 @@ def _row_key(anchor: dict) -> tuple[int, str]:
 
 def _load_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
 
@@ -1279,7 +1279,7 @@ def freeze_baseline(
     baseline_hash = baseline_content_hash(content)
 
     if baseline_path.exists():
-        existing = json.loads(baseline_path.read_text())
+        existing = json.loads(baseline_path.read_text(encoding="utf-8"))
         # Input-scoped idempotency only: identical content returns the frozen
         # record; different content means the INPUTS moved and a new version is
         # required. A different CANDIDATE is never a reason to refuse — that
@@ -1344,7 +1344,7 @@ def load_baseline(run_dir: Path | str) -> dict | None:
 
     path = Path(run_dir) / "review" / "baseline" / "baseline.json"
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(data, dict):
@@ -1453,7 +1453,7 @@ def judge_review(
     review bound to two candidates at once. The record stores it once.
     """
     run_dir = Path(run_dir)
-    baseline = json.loads((run_dir / "review" / "baseline" / "baseline.json").read_text())
+    baseline = json.loads((run_dir / "review" / "baseline" / "baseline.json").read_text(encoding="utf-8"))
     if snapshot_sha256 is not None and snapshot_sha256 != candidate_hash:
         raise ValueError(
             "a judge review binds ONE candidate: candidate_hash and snapshot_sha256 "

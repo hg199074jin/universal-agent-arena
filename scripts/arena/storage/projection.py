@@ -100,7 +100,7 @@ def rebuild_index(runs_root: Path, db_path: Path) -> dict:
     """
     marker = _marker(db_path)
     marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text(json.dumps({"pid": os.getpid(), "started_at": time.time()}))
+    marker.write_text(json.dumps({"pid": os.getpid(), "started_at": time.time()}), encoding="utf-8", newline="\n")
     temp_db = db_path.with_name(db_path.name + ".tmp-" + uuid.uuid4().hex[:8])
     try:
         with _index_lock(db_path, timeout=_REBUILD_LOCK_TIMEOUT):

@@ -62,6 +62,8 @@ class WorkerResult:
     stdout_bytes: int = 0
     stderr_bytes: int = 0
     elapsed_seconds: float = 0.0
+    started_at: float | None = None
+    finished_at: float | None = None
     cleanup_verified: bool = True
     attempts: int = 1
     observed_concurrency: int = 1
@@ -128,12 +130,12 @@ class Scheduler:
     def _record_pid(self, path: Path, worker_id: str, pid: int, start_token: str) -> None:
         with self._lock:
             try:
-                data = json.loads(path.read_text())
+                data = json.loads(path.read_text(encoding="utf-8"))
             except (FileNotFoundError, json.JSONDecodeError):
                 data = {}
             data[worker_id] = {"pid": pid, "start_token": start_token}
             tmp = path.with_suffix(path.suffix + ".tmp")
-            tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+            tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
             os.chmod(tmp, 0o600)
             os.replace(tmp, path)
 
@@ -153,6 +155,7 @@ class Scheduler:
             stdout_file.close()
             stderr_file.close()
         started = time.monotonic()
+        started_at = time.time()
         status = "FAILED"
         reason = ""
         returncode = None
@@ -162,6 +165,15 @@ class Scheduler:
                 try:
                     spec.on_launch()
                 except Exception as exc:  # noqa: BLE001 - refusal is the contract
+                    # A refused launch starts no process, so nothing else will
+                    # ever write this log; record why the slot failed instead
+                    # of leaving an empty stderr next to a FAILED worker.
+                    try:
+                        stderr_path.write_text(
+                            "launch_refused: %s\n" % (exc,), encoding="utf-8"
+                        )
+                    except OSError:
+                        pass
                     return WorkerResult(
                         worker_id=spec.worker_id,
                         returncode=None,
@@ -231,6 +243,8 @@ class Scheduler:
                 stdout_bytes=original_stdout_bytes,
                 stderr_bytes=original_stderr_bytes,
                 elapsed_seconds=round(time.monotonic() - started, 3),
+                started_at=started_at,
+                finished_at=time.time(),
                 cleanup_verified=cleanup_verified,
                 envelope=envelope,
                 log_paths={"stdout": str(stdout_path), "stderr": str(stderr_path)},

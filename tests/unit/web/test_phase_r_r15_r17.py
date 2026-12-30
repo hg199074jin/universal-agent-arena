@@ -1,5 +1,6 @@
 """Phase R / R15-R17: evidence claims pane, delivery Web, workbench data."""
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -9,7 +10,7 @@ from arena.web.app import create_server
 
 class R15R17WebTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.server = create_server(self.root)
         import threading
@@ -184,13 +185,14 @@ class R15R17WebTests(unittest.TestCase):
     def test_history_web_hits_unified_aggregation(self):
         # R-T47: CLI history and Web history/metrics share one aggregation.
         import subprocess
+        import os
         import sys
 
         proc = subprocess.run(
             [sys.executable, str(Path(__file__).resolve().parents[3] / "scripts" / "arena.py"),
              "history", "--cohort", "production", "--root", str(self.root)],
-            capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
-            env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=Path(__file__).resolve().parents[3],
+            env={"PYTHONPATH": "scripts", "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", ""))},
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         payload = json.loads(proc.stdout)
@@ -226,7 +228,7 @@ class R11WebCliParityTests(unittest.TestCase):
     def setUp(self):
         import threading
 
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.server = create_server(self.root)
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
@@ -324,8 +326,8 @@ class R11WebCliParityTests(unittest.TestCase):
             proc = subprocess.run(
                 [sys.executable, str(Path(__file__).resolve().parents[3] / "scripts" / "arena.py"),
                  "history", "--cohort", cohort_name, "--root", str(self.root)],
-                capture_output=True, text=True, cwd=Path(__file__).resolve().parents[3],
-                env={"PYTHONPATH": "scripts", "PATH": "/usr/bin:/bin"},
+                capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=Path(__file__).resolve().parents[3],
+                env={"PYTHONPATH": "scripts", "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", ""))},
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             cli = json.loads(proc.stdout)

@@ -63,7 +63,7 @@ def record_dispute(
         # crash — but a record whose stored content disagrees with the id is
         # tampered and still refused.
         try:
-            existing = json.loads(path.read_text())
+            existing = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             raise RuntimeError(f"dispute {dispute_id} exists but is unreadable")
         if not isinstance(existing, dict) or existing.get("dispute_id") != dispute_id:
@@ -71,7 +71,7 @@ def record_dispute(
         if sorted(existing.get("positions") or []) != sorted(positions):
             raise RuntimeError(f"dispute {dispute_id} exists with different positions")
         return existing
-    path.write_text(json.dumps(dispute, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    path.write_text(json.dumps(dispute, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     _append_event(
         run_dir,
         "DISPUTE_RECORDED",
@@ -145,7 +145,7 @@ def arbitrate(
             # The identical verdict is already the newest record: reuse it
             # rather than writing a duplicate version of the same decision.
             try:
-                existing = json.loads(latest.read_text())
+                existing = json.loads(latest.read_text(encoding="utf-8"))
             except (OSError, json.JSONDecodeError):
                 existing = None
             candidate_hash = hashlib.sha256(json.dumps(bound, sort_keys=True).encode()).hexdigest()[:32]
@@ -164,7 +164,7 @@ def arbitrate(
     # crashing; any difference is refused.
     if path.exists():
         try:
-            existing = json.loads(path.read_text())
+            existing = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             raise ValueError(f"arbitration version {version} exists but is unreadable")
         if isinstance(existing, dict) and existing.get("arbitration_hash") == record["arbitration_hash"]:
@@ -177,7 +177,7 @@ def arbitrate(
         key=f"arbitration:{run_dir.name}:{dispute_id}:{version}",
     )
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    tmp.write_text(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
     return record
@@ -198,7 +198,7 @@ def rejected_claim_ids(run_dir: Path, *, snapshot_sha256: str | None = None) -> 
     newest: dict[str, tuple[int, dict]] = {}
     for path in sorted(arbitration_dir.glob("*-v*.json")):
         try:
-            record = json.loads(path.read_text())
+            record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             continue
         if not isinstance(record, dict):

@@ -39,7 +39,7 @@ def _config(strategy="race", workers=("claude",)):
 
 class _Case(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -57,7 +57,7 @@ class PlanHashCliTests(_Case):
     def _cli(self, *args):
         return subprocess.run(
             [sys.executable, str(CLI), *args, "--root", str(self.root)],
-            capture_output=True, text=True, timeout=120,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
         )
 
     def test_mismatched_plan_hash_is_refused(self):
@@ -148,7 +148,7 @@ class TeamIntegrationCliTests(_Case):
         result = subprocess.run(
             [sys.executable, str(CLI), "integrate", run_id, "--decision", "accept",
              "--reason", "operator integrated the two subtasks", "--root", str(self.root)],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
         self.assertEqual(json.loads(result.stdout)["integration"], "accept")
@@ -164,7 +164,7 @@ class TeamIntegrationCliTests(_Case):
         result = subprocess.run(
             [sys.executable, str(CLI), "integrate", run_id, "--decision", "reject",
              "--reason", "integration failed", "--root", str(self.root)],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
         )
         self.assertEqual(result.returncode, 0)
         manifest = json.loads((self.root / "runs" / run_id / "manifest.json").read_text())
@@ -383,7 +383,7 @@ class WebPlanHashFlowTests(WebPackAndPlanTests):
         cli = subprocess.run(
             [sys.executable, str(CLI), "plan", "--task", str(self.task), "--input", str(self.source),
              "--strategy", "race", "--root", str(self.root)],
-            capture_output=True, text=True, timeout=60,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60,
             env={"PYTHONPATH": "scripts"},
         )
         self.assertEqual(cli.returncode, 0, cli.stderr or cli.stdout)
@@ -469,7 +469,7 @@ class IntegrateGuardTests(_Case):
     def _cli(self, *args):
         return subprocess.run(
             [sys.executable, str(CLI), *args, "--root", str(self.root)],
-            capture_output=True, text=True, timeout=120,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
         )
 
     def test_double_integrate_refused(self):
@@ -516,7 +516,7 @@ class DeepReviewEntryTests(_Case):
             [sys.executable, str(CLI), "start", "--task", str(self.task), "--input", str(self.source),
              "--config", str(self._config_file()), "--strategy", "debate",
              "--review-depth", "Deep", "--root", str(self.root)],
-            capture_output=True, text=True, timeout=180,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
             env={**os.environ, "PYTHONPATH": "scripts"},
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
@@ -542,7 +542,7 @@ class DeepReviewEntryTests(_Case):
             [sys.executable, str(CLI), "start", "--task", str(self.task), "--input", str(self.source),
              "--config", str(config_path), "--strategy", "debate", "--review-depth", "Deep",
              "--root", str(self.root)],
-            capture_output=True, text=True, timeout=180,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
             env={**{k: v for k, v in os.environ.items() if k != "ARENA_CONFIG"}, "PYTHONPATH": "scripts"},
         )
         self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
@@ -580,7 +580,7 @@ class DeepReviewEntryTests(_Case):
              "--config", str(config_path), "--strategy", "hybrid",
              "--review-depth", "Deep",
              "--root", str(self.root)],
-            capture_output=True, text=True, timeout=180,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180,
             env={**{k: v for k, v in os.environ.items() if k != "ARENA_CONFIG"}, "PYTHONPATH": "scripts"},
         )
         self.assertEqual(result.returncode, 2, result.stderr or result.stdout)

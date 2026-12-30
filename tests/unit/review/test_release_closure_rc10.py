@@ -14,6 +14,7 @@ The pre-RC10 defects this file pins down:
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -36,7 +37,7 @@ FALSE = "供应商当期余额为零"
 
 class _Base(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -494,6 +495,7 @@ class LayerSeparationTests(_LayerBase):
 
     def test_compare_import_cli_is_the_human_entrypoint(self):
         import subprocess
+        import os
         import sys
 
         run_dir = self.root / "run-cli-import"
@@ -530,8 +532,8 @@ class LayerSeparationTests(_LayerBase):
             [sys.executable, str(repo / "scripts" / "arena.py"), "compare", "import",
              "--spec", str(spec_path), "--arms", str(arms_path),
              "--root", str(self.root / "cli-imported"), "--json"],
-            capture_output=True, text=True, cwd=repo,
-            env={"PYTHONPATH": str(repo / "scripts"), "PATH": "/usr/bin:/bin"},
+            capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=repo,
+            env={"PYTHONPATH": str(repo / "scripts"), "PATH": ("/usr/bin:/bin" if os.name != "nt" else os.environ.get("PATH", ""))},
         )
         self.assertEqual(proc.returncode, 0, proc.stderr)
         report = json.loads(proc.stdout)

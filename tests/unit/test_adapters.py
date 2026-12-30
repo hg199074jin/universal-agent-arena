@@ -13,7 +13,7 @@ from arena.config import default_config
 
 class AdapterTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.workspace = Path(self.tmp.name)
         self.config = default_config()
         self.config.max_turns = 12

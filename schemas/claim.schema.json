@@ -29,6 +29,9 @@
       "type": ["string", "null"],
       "description": "The worker's original claim_id when it differs from the canonical identity; null when the finding carried no claim_id."
     },
+    "source_attempt_id": {
+      "type": ["string", "null"]
+    },
     "source_finding_id": {
       "type": ["string", "null"]
     },

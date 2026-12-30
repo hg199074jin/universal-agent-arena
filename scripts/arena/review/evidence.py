@@ -43,7 +43,7 @@ MAX_DETERMINISTIC_REF_CHECKS = 10000
 
 def _load_json(path: Path) -> Any:
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return None
 
@@ -750,7 +750,7 @@ def run_review(
     review_dir = run_dir / "review"
     review_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     (review_dir / "report.json").write_text(
-        json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+        json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
     )
     (review_dir / "report.json").chmod(0o600)
     return report
@@ -769,7 +769,7 @@ def finalize_deep_review(run_dir: Path, deep_report: Any) -> dict[str, Any]:
     run_dir = Path(run_dir)
     path = run_dir / "review" / "report.json"
     try:
-        report = json.loads(path.read_text())
+        report = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise RuntimeError(f"review report is not readable: {exc}") from exc
     if not isinstance(report, dict):
@@ -889,7 +889,7 @@ def finalize_deep_review(run_dir: Path, deep_report: Any) -> dict[str, Any]:
     }
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    tmp.write_text(json.dumps(report, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
     return report

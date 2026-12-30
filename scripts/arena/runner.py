@@ -3,6 +3,8 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import math
+import re
 import signal
 import os
 import subprocess
@@ -16,11 +18,14 @@ from .adapters.agy import AgyAdapter
 from .adapters.base import BaseAdapter
 from .adapters.claude import ClaudeAdapter
 from .adapters.codex import CodexAdapter
+from .adapters.grok import GrokAdapter
 from .adapters.opencode import OpenCodeAdapter
+from .adapters.pi import PiAdapter
+from .adapters.stepcode import StepCodeAdapter
 from .config import ArenaConfig, ConfigError, config_from_dict, default_config, load_config, select_workers
 from .manifest import Run, create_run, update_public_status, update_worker_status
 from .process import cancel_process, pid_start_token
-from .scheduler import Scheduler, WorkerSpec
+from .scheduler import Scheduler, WorkerResult, WorkerSpec
 from .workspaces import (
     PreparedWorkspace,
     freeze_workspace,
@@ -32,8 +37,11 @@ from .workspaces import (
 ADAPTERS: dict[str, type[BaseAdapter]] = {
     "claude": ClaudeAdapter,
     "codex": CodexAdapter,
+    "grok": GrokAdapter,
     "agy": AgyAdapter,
     "opencode": OpenCodeAdapter,
+    "pi": PiAdapter,
+    "stepcode": StepCodeAdapter,
 }
 TERMINAL_STATES = {
     "COMPLETED", "FAILED", "PARTIAL", "CANCELLED", "INTERRUPTED", "AWAITING_JUDGE",
@@ -61,7 +69,7 @@ _ATTEMPT_STATE_BY_STATUS = {
 def _atomic_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     tmp.chmod(0o600)
     os.replace(tmp, path)
 
@@ -136,12 +144,15 @@ def start_run(
         raise ConfigError("Deep review requires strategy=review, debate, team or hybrid (config gate)")
     if config.review_depth == "Standard" and config.strategy == "debate":
         raise ConfigError("debate strategy requires review_depth=Deep")
+    from .preflight import run_contract_preflight
+
+    contract_preflight = run_contract_preflight(config)
     if config.model_expectations and preflight_report is None:
         # CLI-only callers may skip the CLI-level preflight; never start without one.
         from .preflight import run_model_preflight
 
         preflight_report = run_model_preflight(config)
-    task_text = Path(task_path).read_text()
+    task_text = Path(task_path).read_text(encoding="utf-8")
     workspace_type = workspace_type or config.workspace_type
     selected = select_workers(config, quick=quick, rotation=rotation)
     for name, agent in config.agents.items():
@@ -155,6 +166,8 @@ def start_run(
         review_depth=review_depth,
     )
     run.manifest["config_source"] = config_source or {"source": "caller", "path": None}
+    run.manifest["delivery_strategy"] = run_config.delivery_strategy
+    run.manifest["model_contract_preflight"] = contract_preflight
     if quick:
         rotation_record = {
             "requested": True,
@@ -174,7 +187,7 @@ def start_run(
         except Exception as exc:  # rotation is auditable but must not fake success
             rotation_record["rotation_error"] = str(exc)
         run.manifest["quick_rotation"] = rotation_record
-    (run.run_dir / "task.md").write_text(task_text)
+    (run.run_dir / "task.md").write_text(task_text, encoding="utf-8", newline="\n")
     (run.run_dir / "task.md").chmod(0o444)
     if preflight_report:
         run.manifest["model_preflight"] = preflight_report
@@ -182,9 +195,10 @@ def start_run(
     model_evidence: dict[str, dict] = {}
     for worker_id in selected:
         agent = run_config.agents[worker_id]
+        adapter = _adapter(worker_id)
         requested = {
-            "model": agent.model,
-            "effort": agent.effort,
+            "model": adapter.selected_model(run_config),
+            "effort": adapter.selected_effort(run_config),
             "source": "agent_config" if (agent.model or agent.effort) else "inherit",
         }
         expectation = (config.model_expectations or {}).get(worker_id)
@@ -300,6 +314,8 @@ def start_run(
             "version": pack_doc.get("version"),
             "pack_hash": pack_doc.get("pack_hash"),
             "source": pack_doc.get("source"),
+            "delivery_strategy": pack_doc.get("delivery_strategy"),
+            "acceptance": pack_doc.get("acceptance") or {"hash": None, "files": []},
         }
         for workspace in workspaces.values():
             inject_pack_into_workspace(workspace.cwd, pack_files)
@@ -393,11 +409,29 @@ def start_run(
     return run.manifest["run_id"]
 
 
+def _read_json_view(path: Path, timeout: float = 2.0) -> Any:
+    """Read a JSON view written by os.replace() in another process.
+
+    On Windows os.replace() leaves the replaced file delete-pending for a few
+    milliseconds; an open() in that window is denied (ERROR_ACCESS_DENIED ->
+    PermissionError). POSIX rename() needs no such retry, and a genuinely
+    unreadable file still raises once the deadline passes.
+    """
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except PermissionError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)
+
+
 def load_run(root: str | Path, run_id: str) -> Run:
     root = Path(root)
     run_dir = root / "runs" / run_id
-    manifest = json.loads((run_dir / "manifest.json").read_text())
-    slot_to_worker = json.loads((run_dir / "progress-map.json").read_text())
+    manifest = _read_json_view(run_dir / "manifest.json")
+    slot_to_worker = _read_json_view(run_dir / "progress-map.json")
     return Run(
         run_dir=run_dir,
         manifest_path=run_dir / "manifest.json",
@@ -429,7 +463,7 @@ def _refresh_manifest_view(run: Run) -> None:
     from the view.
     """
     try:
-        fresh = json.loads(run.manifest_path.read_text())
+        fresh = json.loads(run.manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return
     if isinstance(fresh, dict):
@@ -492,7 +526,7 @@ def cancel_run(root: str | Path, run_id: str) -> dict[str, Any]:
     cleaned = True
     pids_path = run.run_dir / "worker-pids.json"
     try:
-        worker_pids = json.loads(pids_path.read_text())
+        worker_pids = json.loads(pids_path.read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         worker_pids = {}
     try:
@@ -762,7 +796,7 @@ def _review_recorded(run: Run) -> bool:
     returns (or records its honest INCOMPLETE).
     """
     try:
-        report = json.loads((run.run_dir / "review" / "report.json").read_text())
+        report = json.loads((run.run_dir / "review" / "report.json").read_text(encoding="utf-8"))
     except (OSError, ValueError, RecursionError):
         return False
     if not isinstance(report, dict):
@@ -793,7 +827,7 @@ def _count_resolved_arbitrations(arbitration_dir) -> int:
     resolved = 0
     for path in directory.glob("*.json"):
         try:
-            record = json.loads(path.read_text())
+            record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError, RecursionError):
             # Every unreadable-artifact class, named explicitly:
             #  OSError             - I/O failure
@@ -823,6 +857,7 @@ def _reset_attempt_model_evidence(worker: dict) -> None:
     """A new attempt starts with fresh attempt-scoped evidence (GA-005/T04)."""
     worker["model"] = None
     worker["provider"] = None
+    worker["effort"] = None
     worker["final_message"] = ""
     worker["usage"] = None
     evidence = worker.setdefault("model_evidence", {})
@@ -835,17 +870,32 @@ def _apply_attempt_model_evidence(worker: dict, envelope, attempt_root: Path) ->
     if envelope is not None:
         worker["model"] = getattr(envelope, "model", None)
         worker["provider"] = getattr(envelope, "provider", None)
+        worker["effort"] = None
         worker["usage"] = getattr(envelope, "usage", None)
         worker["final_message"] = getattr(envelope, "final_message", "")
-        observed = {"model": worker["model"], "provider": worker["provider"]}
+        observed = {
+            "model": worker["model"],
+            "provider": worker["provider"],
+            "effort": None,
+            "reported_effort": getattr(envelope, "effort", None),
+        }
         if observed["model"] is None:
             observed["reason"] = "cli_envelope_not_exposed"
         else:
             observed["source"] = "cli_envelope"
+        observed["reason"] = "cli_envelope_not_exposed" if observed["model"] is None else "observed_effort_unknown"
     else:
         _reset_attempt_model_evidence(worker)
-        observed = {"model": None, "provider": None, "reason": "cli_envelope_not_exposed"}
+        worker["effort"] = None
+        observed = {"model": None, "provider": None, "effort": None, "reason": "cli_envelope_not_exposed"}
     evidence["observed"] = observed
+    from .runtime.model_evidence import verify_model_evidence
+
+    evidence["verification"] = verify_model_evidence(
+        evidence.get("requested") or {},
+        observed,
+        downgraded=bool(worker.get("downgraded")),
+    )
     attempt_root.mkdir(parents=True, exist_ok=True)
     _atomic_json(
         attempt_root / "model-evidence.json",
@@ -853,8 +903,132 @@ def _apply_attempt_model_evidence(worker: dict, envelope, attempt_root: Path) ->
             "requested": evidence.get("requested"),
             "configured": evidence.get("configured"),
             "observed": observed,
+            "verification": evidence.get("verification"),
         },
     )
+
+
+def _record_attempt_usage(run: Run, result, attempt_id: str) -> None:
+    """Record one worker attempt without turning unknown usage into zero."""
+    from .runtime.usage import record_usage
+    import shutil
+
+    attempt_root = run.run_dir / "attempts" / attempt_id
+    try:
+        attempt_root.mkdir(parents=True, exist_ok=True)
+        for log_kind, target_name in (("stdout", "stdout.raw"), ("stderr", "stderr.log")):
+            source = (getattr(result, "log_paths", None) or {}).get(log_kind)
+            target = attempt_root / target_name
+            if source and Path(source).is_file() and not target.exists():
+                shutil.copyfile(source, target)
+    except OSError as exc:
+        run.manifest["workers"][result.worker_id]["usage_warning"] = f"attempt log preservation failed: {exc}"
+
+    envelope = result.envelope
+    usage = getattr(envelope, "usage", None) if envelope is not None else None
+    usage = usage if isinstance(usage, dict) else {}
+    def numeric(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0 or not math.isfinite(value):
+            return None
+        return value
+
+    input_tokens = numeric(usage.get("input", usage.get("prompt_tokens")))
+    output_tokens = numeric(usage.get("output", usage.get("completion_tokens")))
+    total_tokens = numeric(usage.get("totalTokens", usage.get("total_tokens")))
+    if total_tokens is None and input_tokens is not None and output_tokens is not None:
+        total_tokens = input_tokens + output_tokens
+    cost = usage.get("cost") if isinstance(usage.get("cost"), dict) else {}
+    cost_estimate = numeric(cost.get("total"))
+    worker = run.manifest["workers"][result.worker_id]
+    from .runtime.magpie_usage import correlate_magpie_usage
+
+    session_id = getattr(envelope, "session_id", None)
+    try:
+        correlation = correlate_magpie_usage(
+            session_id,
+            started_at=getattr(result, "started_at", None),
+            finished_at=getattr(result, "finished_at", None),
+        )
+    except Exception as exc:
+        correlation = {"status": "unknown", "reason": f"correlation_error: {exc}", "request_count": 0}
+    if correlation["status"] == "matched":
+        evidence = worker.setdefault("model_evidence", {})
+        observed = evidence.setdefault("observed", {})
+        complete = (
+            correlation.get("efforts_complete") is True
+            and correlation.get("models_complete") is True
+        )
+        served_efforts = correlation.get("served_efforts") or []
+        served_models = correlation.get("models") or []
+        unique_effort = (
+            correlation.get("efforts_complete") is True
+            and len(served_efforts) == 1
+        )
+        unique_model = (
+            correlation.get("models_complete") is True
+            and len(served_models) == 1
+        )
+        observed["effort"] = served_efforts[0] if unique_effort else None
+        observed["model"] = served_models[0] if unique_model else None
+        observed["source"] = "magpie_usage_log"
+        if unique_effort and unique_model:
+            observed.pop("reason", None)
+        elif not complete:
+            observed["reason"] = "magpie_usage_incomplete"
+        else:
+            observed["reason"] = "magpie_usage_ambiguous"
+        from .runtime.model_evidence import verify_model_evidence
+
+        evidence["verification"] = verify_model_evidence(
+            evidence.get("requested") or {},
+            observed,
+            downgraded=bool(worker.get("downgraded")),
+        )
+        _atomic_json(
+            attempt_root / "model-evidence.json",
+            {
+                "requested": evidence.get("requested"),
+                "configured": evidence.get("configured"),
+                "observed": observed,
+                "verification": evidence["verification"],
+                "magpie_correlation": correlation,
+            },
+        )
+    try:
+        json.dumps(usage, allow_nan=False)
+        raw_usage = usage or None
+    except (TypeError, ValueError):
+        raw_usage = None
+    try:
+        record_usage(
+            run.run_dir,
+            run_id=run.manifest["run_id"],
+            strategy=str(run.manifest.get("strategy") or "race"),
+            scope="worker_attempt",
+            attempt_id=attempt_id,
+            api_requests=None,
+            cli_invocations=1,
+            tokens_actual=total_tokens,
+            tokens_status="actual" if total_tokens is not None else "unknown",
+            cost_actual_usd=None,
+            cost_estimate_usd=cost_estimate,
+            cost_status="estimated" if cost_estimate is not None else "unknown",
+            duration_seconds=result.elapsed_seconds,
+            concurrency=result.observed_concurrency,
+            extra={
+                "worker_id": result.worker_id,
+                "status": result.status,
+                "reason": result.reason,
+                "requested": (worker.get("model_evidence") or {}).get("requested"),
+                "observed": (worker.get("model_evidence") or {}).get("observed"),
+                "request_id": getattr(envelope, "request_id", None),
+                "session_id": session_id,
+                "magpie_correlation": correlation,
+                "raw_usage": raw_usage,
+            },
+        )
+    except Exception as exc:
+        worker["usage_warning"] = f"attempt usage recording failed: {exc}"
 
 
 def _heartbeat_loop(run: Run, attempt_ids: dict[str, str], pid_file: Path, interval: int, stop_event: threading.Event) -> None:
@@ -863,7 +1037,7 @@ def _heartbeat_loop(run: Run, attempt_ids: dict[str, str], pid_file: Path, inter
 
     while not stop_event.wait(interval):
         try:
-            entries = json.loads(Path(pid_file).read_text())
+            entries = json.loads(Path(pid_file).read_text(encoding="utf-8"))
         except (FileNotFoundError, json.JSONDecodeError, OSError):
             continue
         for worker_id, entry in entries.items():
@@ -929,13 +1103,13 @@ def cancel_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     if run.manifest.get("state") in TERMINAL_STATES:
         raise SlotError("run is already terminal")
     try:
-        entries = json.loads((run.run_dir / "worker-pids.json").read_text())
+        entries = json.loads((run.run_dir / "worker-pids.json").read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         entries = {}
     entry = entries.get(worker_id)
     from .runtime import lifecycle
 
-    attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}:{worker_id}:1"
+    attempt_id = worker.get("current_attempt_id") or f"{run.manifest['run_id']}-{worker_id}-1"
     # GA-006: slot cancel intent is durable before any signal.
     if lifecycle.has_event_stream(run):
         lifecycle.append_run_event(
@@ -973,7 +1147,23 @@ def cancel_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     return _slot_view(run, slot)
 
 
-def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
+def _normalized_failure_reason(value: Any) -> str | None:
+    text = str(value or "").lower()
+    for code in ("reasoning_timeout", "reasoning_token_cap", "reasoning_budget_cap"):
+        if re.search(rf"(?<![a-z_]){code}(?![a-z_])", text):
+            return code
+    return None
+
+
+def replay_slot(
+    root: str | Path,
+    run_id: str,
+    slot: str,
+    *,
+    effort_override: str | None = None,
+    downgrade_context: dict | None = None,
+    finalize: bool = True,
+) -> dict[str, Any]:
     """Re-run one slot as a NEW attempt on the same baseline (T17).
 
     Original attempt artifacts are preserved under attempts/<attempt_id>; the
@@ -994,24 +1184,126 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     worker = run.manifest["workers"][worker_id]
     if worker.get("status") in {"PENDING", "STARTING", "RUNNING"}:
         raise SlotError("slot has an active attempt; cancel it before replay")
+    retry_of = worker.get("current_attempt_id")
     from .runtime import lifecycle
     from .runtime.events import replay as replay_events
 
     events = replay_events(run.run_dir / "events.jsonl") if lifecycle.has_event_stream(run) else []
+    previous_worker_snapshot = copy.deepcopy(worker)
+    if downgrade_context:
+        from .strategy.effort_policy import plan_effort_downgrade
+        from .runtime.model_evidence import models_match
+
+        frozen_config = config_from_dict(run.manifest["config"])
+        policy = frozen_config.effort_downgrade
+        if policy.get("mode") != "business" or policy.get("authorized") is not True:
+            raise SlotError("effort downgrade requires authorized business mode")
+        if policy.get("max_auto_downgrades", 0) < 1:
+            raise SlotError("automatic effort downgrade is disabled by policy")
+        authorization_ref = downgrade_context.get("authorization_ref")
+        if not authorization_ref or authorization_ref != policy.get("authorization_ref"):
+            raise SlotError("downgrade authorization reference is missing or mismatched")
+        reason_code = downgrade_context.get("reason_code")
+        if reason_code not in policy.get("allowed_reason_codes", []):
+            raise SlotError("failure reason is not allowed by the downgrade policy")
+        finished_attempt_ids = {
+            record.payload.get("attempt_id"): record.payload.get("reason")
+            for record in events
+            if record.event["kind"] == "WORKER_FINISHED"
+        }
+        if worker.get("cleanup_verified") is not True:
+            raise SlotError("effort downgrade requires verified worker cleanup")
+        if retry_of not in finished_attempt_ids:
+            raise SlotError("effort downgrade requires terminal WORKER_FINISHED evidence")
+        prior = sum(
+            1
+            for record in events
+            if record.event["kind"] == "REPLAY_REQUESTED"
+            and record.payload.get("slot") == slot
+            and record.payload.get("to_effort")
+            and record.payload.get("attempt_id") in finished_attempt_ids
+        )
+        evidence = downgrade_context.get("evidence")
+        if isinstance(evidence, str):
+            try:
+                evidence = json.loads(evidence)
+            except json.JSONDecodeError:
+                evidence = None
+        if not isinstance(evidence, dict) or evidence.get("attempt_id") != retry_of:
+            raise SlotError("downgrade evidence must bind the failed attempt_id")
+        if evidence.get("reason_code") != reason_code:
+            raise SlotError("downgrade evidence reason_code does not match policy request")
+        if worker.get("status") not in {"FAILED", "TIMEOUT"}:
+            raise SlotError("only a failed or timed-out attempt may be downgraded")
+        if _normalized_failure_reason(worker.get("reason")) != reason_code:
+            raise SlotError("failure reason is not confirmed by the structured worker result")
+        log_ref = evidence.get("log_ref")
+        log_excerpt = evidence.get("log_excerpt")
+        if log_ref not in {"stdout.raw", "stderr.log"}:
+            raise SlotError("downgrade evidence log_ref must be stdout.raw or stderr.log")
+        if not isinstance(log_excerpt, str) or len(log_excerpt.strip()) < 8 or reason_code not in log_excerpt:
+            raise SlotError("downgrade evidence must include log_ref and log_excerpt")
+        attempt_dir = (run.run_dir / "attempts" / retry_of).resolve()
+        log_path = (attempt_dir / log_ref).resolve()
+        if attempt_dir not in log_path.parents or not log_path.is_file():
+            raise SlotError("downgrade evidence log_ref is outside the failed attempt")
+        if log_excerpt not in log_path.read_text(encoding="utf-8", errors="replace"):
+            raise SlotError("downgrade evidence log_excerpt was not found in the failed attempt log")
+        try:
+            attempt_evidence = json.loads((attempt_dir / "model-evidence.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            raise SlotError("failed attempt model evidence is missing or unreadable")
+        correlation = attempt_evidence.get("magpie_correlation") if isinstance(attempt_evidence, dict) else None
+        previous_observed = attempt_evidence.get("observed") if isinstance(attempt_evidence, dict) else None
+        if (
+            not isinstance(correlation, dict)
+            or correlation.get("status") != "matched"
+            or correlation.get("efforts_complete") is not True
+            or correlation.get("models_complete") is not True
+            or correlation.get("served_efforts") != ["high"]
+            or not isinstance(correlation.get("models"), list)
+            or len(correlation.get("models", [])) != 1
+            or not models_match(frozen_config.agents[worker_id].model, correlation["models"][0])
+            or not isinstance(previous_observed, dict)
+            or previous_observed.get("source") != "magpie_usage_log"
+            or previous_observed.get("effort") != "high"
+            or not models_match(frozen_config.agents[worker_id].model, previous_observed.get("model"))
+        ):
+            raise SlotError("failed attempt actual high effort/model is not proven by Magpie evidence")
+        current_effort = previous_observed["effort"]
+        planned_from_effort = current_effort
+        plan = plan_effort_downgrade(
+            frozen_config.agents[worker_id].model or "",
+            current_effort or "",
+            reason_code or "",
+            evidence,
+            prior,
+            True,
+            True,  # the existing pre-launch reservation remains the budget authority
+        )
+        if plan["status"] != "planned":
+            raise SlotError(f"effort downgrade refused: {plan['reason']}")
+        if plan["to_effort"] != effort_override:
+            raise SlotError("effort override does not match the next supported tier")
+        planned_from_effort = plan["from_effort"]
+    elif effort_override:
+        raise SlotError("effort override requires an authorized downgrade context")
     previous_attempts = [
         record.payload.get("attempt_no", 1)
         for record in events
         if record.event["kind"] == "ATTEMPT_CREATED" and record.payload.get("slot") == slot
     ]
     attempt_no = (max(previous_attempts) if previous_attempts else 0) + 1
-    attempt_id = f"{run.manifest['run_id']}:{worker_id}:{attempt_no}"
-    retry_of = worker.get("current_attempt_id")
+    attempt_id = f"{run.manifest['run_id']}-{worker_id}-{attempt_no}"
     config = config_from_dict(run.manifest["config"])
-    runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
+    base_effort = config.agents[worker_id].effort
+    if effort_override:
+        config.agents[worker_id].effort = effort_override
+    runtime = json.loads((run.run_dir / "worker-runtime.json").read_text(encoding="utf-8"))
     item = next((entry for entry in runtime["workers"] if entry["worker_id"] == worker_id), None)
     if item is None:
         raise SlotError("worker runtime record missing")
-    task_text = (run.run_dir / "task.md").read_text()
+    task_text = (run.run_dir / "task.md").read_text(encoding="utf-8")
     attempt_root = run.run_dir / "attempts" / attempt_id
     if run.manifest["workspace_type"] == "Document":
         workspaces = prepare_document_workspaces(attempt_root, Path(run.manifest["source_root"]), config, task_text)
@@ -1085,6 +1377,27 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
                     "observed": observed,
                 },
             )
+    if downgrade_context:
+        worker["downgraded"] = True
+        adapter = _adapter(worker_id)
+        evidence = worker.setdefault("model_evidence", {})
+        evidence["requested"] = {
+            "model": adapter.selected_model(config),
+            "effort": adapter.selected_effort(config),
+            "source": "downgrade_policy",
+            "base_effort": (evidence.get("requested") or {}).get("effort"),
+            "downgrade_of": retry_of,
+            "reason_code": downgrade_context.get("reason_code"),
+            "authorization_ref": downgrade_context.get("authorization_ref"),
+        }
+    if not downgrade_context:
+        worker["downgraded"] = False
+        adapter = _adapter(worker_id)
+        worker.setdefault("model_evidence", {})["requested"] = {
+            "model": adapter.selected_model(config),
+            "effort": adapter.selected_effort(config),
+            "source": "agent_config",
+        }
     _reset_attempt_model_evidence(worker)  # GA-005: fresh attempt facts, no inheritance
     if lifecycle.has_event_stream(run):
         lifecycle.append_run_event(
@@ -1095,6 +1408,10 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
                 "slot": slot,
                 "attempt_no": attempt_no,
                 "retry_of": retry_of,
+                "from_effort": planned_from_effort if downgrade_context else None,
+                "to_effort": effort_override,
+                "reason_code": (downgrade_context or {}).get("reason_code"),
+                "authorization_ref": (downgrade_context or {}).get("authorization_ref"),
                 "task_hash": run.manifest["task_sha256"],
                 "config_hash": config_hash,
             },
@@ -1110,6 +1427,10 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
                 "slot": slot,
                 "attempt_no": attempt_no,
                 "retry_of": retry_of,
+                "from_effort": planned_from_effort if downgrade_context else None,
+                "to_effort": effort_override,
+                "reason_code": (downgrade_context or {}).get("reason_code"),
+                "authorization_ref": (downgrade_context or {}).get("authorization_ref"),
                 "config_hash": config_hash,
             },
             key=f"attempt-created:{attempt_id}",
@@ -1130,6 +1451,22 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
         heartbeat_stop.set()
         heartbeat_thread.join(timeout=2)
     if result.launch_refused:
+        run.manifest["workers"][worker_id] = previous_worker_snapshot
+        if lifecycle.has_event_stream(run):
+            lifecycle.append_run_event(
+                run,
+                "ATTEMPT_ABORTED_BEFORE_LAUNCH",
+                {
+                    "attempt_id": attempt_id,
+                    "slot": slot,
+                    "retry_of": retry_of,
+                    "reason": result.reason,
+                },
+                key=f"attempt-aborted:{attempt_id}",
+                slot=slot,
+                attempt_id=attempt_id,
+            )
+        run.save_manifest()
         raise SlotError(f"replay launch refused: {result.reason}")
     if lifecycle.has_event_stream(run):
         lifecycle.append_run_event(
@@ -1176,6 +1513,7 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
         _apply_attempt_model_evidence(worker, result.envelope, attempt_root)
     else:
         _apply_attempt_model_evidence(worker, None, attempt_root)
+    _record_attempt_usage(run, result, attempt_id)
     try:
         frozen = freeze_workspace(workspace)
         verification = verify_candidate(frozen, config)
@@ -1199,6 +1537,16 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
         worker["verification"] = {"status": "INTEGRITY_FAILED", "reason": str(exc)}
         run.manifest["integrity_events"].append({"worker": worker_id, "type": "REPLAY_FREEZE_FAILED", "detail": str(exc)})
     run.save_manifest()
+    if not finalize:
+        run.save_public_status()
+        return {
+            "run_id": run.manifest["run_id"],
+            "slot": slot,
+            "attempt_id": attempt_id,
+            "attempt_no": attempt_no,
+            "quorum": None,
+            "worker_state": worker.get("status"),
+        }
     from .results import finalize_results
 
     quorum = finalize_results(run, root)
@@ -1221,9 +1569,149 @@ def replay_slot(root: str | Path, run_id: str, slot: str) -> dict[str, Any]:
     }
 
 
+def _auto_downgrade_once(run: Run, root: str | Path, config: ArenaConfig, results: list[WorkerResult]) -> None:
+    """Authorized business-only, evidence-gated one-step effort downgrade."""
+    policy = config.effort_downgrade
+    if policy.get("mode") != "business" or policy.get("authorized") is not True:
+        return
+    if policy.get("max_auto_downgrades", 0) < 1:
+        return
+    from .runtime import lifecycle
+    from .runtime.events import replay as replay_events
+    from .runtime.model_evidence import models_match
+    from .strategy.effort_policy import plan_effort_downgrade
+
+    root = Path(root).resolve()
+    slot_by_worker = {worker: slot for slot, worker in run.slot_to_worker.items()}
+    events = replay_events(run.run_dir / "events.jsonl") if lifecycle.has_event_stream(run) else []
+    finished = {
+        record.payload.get("attempt_id")
+        for record in events
+        if record.event["kind"] == "WORKER_FINISHED"
+    }
+    for result in results:
+        worker_id = result.worker_id
+        worker = run.manifest["workers"][worker_id]
+        if worker.get("status") not in {"FAILED", "TIMEOUT"} or worker.get("downgraded"):
+            continue
+        attempt_id = worker.get("current_attempt_id")
+        if not attempt_id or worker.get("cleanup_verified") is not True or attempt_id not in finished:
+            continue
+        reason_code = _normalized_failure_reason(worker.get("reason"))
+        if reason_code not in policy.get("allowed_reason_codes", []):
+            continue
+        attempt_dir = run.run_dir / "attempts" / str(attempt_id)
+        try:
+            attempt_evidence = json.loads((attempt_dir / "model-evidence.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        correlation = attempt_evidence.get("magpie_correlation") if isinstance(attempt_evidence, dict) else None
+        observed = attempt_evidence.get("observed") if isinstance(attempt_evidence, dict) else None
+        if (
+            not isinstance(correlation, dict)
+            or correlation.get("status") != "matched"
+            or correlation.get("efforts_complete") is not True
+            or correlation.get("models_complete") is not True
+            or correlation.get("served_efforts") != ["high"]
+            or not isinstance(correlation.get("models"), list)
+            or len(correlation.get("models", [])) != 1
+            or not models_match(config.agents[worker_id].model, correlation["models"][0])
+            or not isinstance(observed, dict)
+            or observed.get("source") != "magpie_usage_log"
+            or observed.get("effort") != "high"
+            or not models_match(config.agents[worker_id].model, observed.get("model"))
+        ):
+            continue
+        prior = sum(
+            1
+            for record in events
+            if record.event["kind"] == "REPLAY_REQUESTED"
+            and record.payload.get("slot") == slot_by_worker.get(worker_id)
+            and record.payload.get("to_effort")
+            and record.payload.get("attempt_id") in finished
+        )
+        plan = plan_effort_downgrade(
+            config.agents[worker_id].model or "",
+            "high",
+            reason_code,
+            {"attempt_id": attempt_id},
+            prior,
+            True,
+            True,
+        )
+        if plan["status"] != "planned":
+            continue
+        log_ref = None
+        log_excerpt = None
+        for candidate in ("stdout.raw", "stderr.log"):
+            path = attempt_dir / candidate
+            if not path.is_file():
+                continue
+            for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+                excerpt = line.strip()
+                if reason_code in excerpt and len(excerpt) >= 8:
+                    log_ref, log_excerpt = candidate, excerpt
+                    break
+            if log_ref:
+                break
+        if not log_ref:
+            continue
+        try:
+            replay_slot(
+                root,
+                run.manifest["run_id"],
+                slot_by_worker[worker_id],
+                effort_override=plan["to_effort"],
+                downgrade_context={
+                    "reason_code": reason_code,
+                    "authorization_ref": policy.get("authorization_ref"),
+                    "evidence": {
+                        "attempt_id": attempt_id,
+                        "reason_code": reason_code,
+                        "log_ref": log_ref,
+                        "log_excerpt": log_excerpt,
+                    },
+                },
+                finalize=False,
+            )
+        except Exception as exc:
+            lifecycle.append_run_event(
+                run,
+                "AUTO_DOWNGRADE_SKIPPED",
+                {
+                    "worker_id": worker_id,
+                    "attempt_id": attempt_id,
+                    "reason_code": reason_code,
+                    "detail": str(exc),
+                },
+                key=f"auto-downgrade-skipped:{attempt_id}",
+                slot=slot_by_worker.get(worker_id),
+                attempt_id=str(attempt_id),
+            )
+            run.save_manifest()
+            break
+        fresh = load_run(root, run.manifest["run_id"])
+        run.manifest = fresh.manifest
+        run.slot_to_worker = fresh.slot_to_worker
+        lifecycle.append_run_event(
+            run,
+            "AUTO_DOWNGRADE_COMPLETED",
+            {
+                "worker_id": worker_id,
+                "from_attempt": attempt_id,
+                "to_effort": plan["to_effort"],
+                "reason_code": reason_code,
+            },
+            key=f"auto-downgrade-completed:{attempt_id}",
+            slot=slot_by_worker.get(worker_id),
+            attempt_id=str(attempt_id),
+        )
+        run.save_manifest()
+
+
 def _cleanup_worker_groups(run: Run) -> None:
     try:
-        entries = json.loads((run.run_dir / "worker-pids.json").read_text())
+        entries = json.loads((run.run_dir / "worker-pids.json").read_text(encoding="utf-8"))
     except (FileNotFoundError, json.JSONDecodeError):
         return
     for entry in entries.values():
@@ -1261,7 +1749,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
     elif canonical not in {None, "QUEUED", "RUNNING"} and run.manifest.get("state") not in {"RUNNING", "STARTING"}:
         raise RunRecoveryError(f"_run refused: run state {canonical} is not recoverable")
-    runtime = json.loads((run.run_dir / "worker-runtime.json").read_text())
+    runtime = json.loads((run.run_dir / "worker-runtime.json").read_text(encoding="utf-8"))
     config = config_from_dict(run.manifest["config"])
     strategy = str(run.manifest.get("strategy") or "race")
     active_ids = [
@@ -1330,7 +1818,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
         if item["worker_id"] not in active_ids:
             continue
         worker_id = item["worker_id"]
-        attempt_id = f"{run.manifest['run_id']}:{worker_id}:1"
+        attempt_id = f"{run.manifest['run_id']}-{worker_id}-1"
         workspace = PreparedWorkspace(
             worker_id=worker_id,
             cwd=Path(item["cwd"]),
@@ -1372,7 +1860,42 @@ def run_existing(root: str | Path, run_id: str) -> None:
             )
         )
 
+    def _slot_cancel_committed_on_disk(worker_id: str) -> bool:
+        # cancel_slot() runs in ANOTHER process. Its CANCELLED manifest write can
+        # race this runner's own write, so the durable CANCEL_REQUESTED event is
+        # the authority: once it exists the slot is cancelled for good.
+        try:
+            disk = load_run(root, run_id)
+            worker_state = (disk.manifest["workers"].get(worker_id) or {}).get("status")
+            if worker_state == "CANCELLED":
+                return True
+            events_path = disk.run_dir / "events.jsonl"
+            if not events_path.exists():
+                return False
+            attempt_id = (disk.manifest["workers"].get(worker_id) or {}).get("current_attempt_id") or f"{disk.manifest['run_id']}-{worker_id}-1"
+            for line in events_path.read_text(encoding="utf-8").splitlines():
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                payload = event.get("payload") or {}
+                if event.get("kind") == "CANCEL_REQUESTED" and payload.get("attempt_id") == attempt_id:
+                    return True
+            return False
+        except Exception:
+            return False
+
     def on_update(worker_id: str, status: str) -> None:
+        if status in {"CANCELLED", "INTERRUPTED"}:
+            update_worker_status(run, worker_id, status=status)
+            return
+        if _slot_cancel_committed_on_disk(worker_id) or run.manifest["workers"][worker_id].get("status") == "CANCELLED":
+            run.manifest["workers"][worker_id].update(
+                {"status": "CANCELLED", "cleanup_verified": True, "eligible": False}
+            )
+            run.save_manifest()
+            update_public_status(run)
+            return
         update_worker_status(run, worker_id, status=status)
         # R01: worker updates must not rewrite run state — RUNNING was already
         # committed through the event path; only the heartbeat view moves here.
@@ -1392,7 +1915,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 slot=slot_by_worker.get(worker_id, "?"),
                 kind="WORKER_STATUS",
                 summary=status,
-                attempt_id=f"{run.manifest['run_id']}:{worker_id}:1",
+                attempt_id=f"{run.manifest['run_id']}-{worker_id}-1",
             )
 
     attempt_ids: dict[str, str] = {}
@@ -1401,7 +1924,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
             worker_id = item["worker_id"]
             if worker_id not in active_ids:
                 continue  # terminal attempt: never recreate or overwrite
-            attempt_id = f"{run.manifest['run_id']}:{worker_id}:1"
+            attempt_id = f"{run.manifest['run_id']}-{worker_id}-1"
             attempt_ids[worker_id] = attempt_id
             run.manifest["workers"][worker_id]["current_attempt_id"] = attempt_id
             lifecycle.append_run_event(
@@ -1443,7 +1966,15 @@ def run_existing(root: str | Path, run_id: str) -> None:
 
     def on_result(result) -> None:
         worker = run.manifest["workers"][result.worker_id]
-        attempt_id = attempt_ids.get(result.worker_id) or f"{run.manifest['run_id']}:{result.worker_id}:1"
+        attempt_id = attempt_ids.get(result.worker_id) or f"{run.manifest['run_id']}-{result.worker_id}-1"
+        worker.update({
+            "status": result.status,
+            "returncode": result.returncode,
+            "reason": result.reason,
+            "elapsed_seconds": result.elapsed_seconds,
+            "cleanup_verified": result.cleanup_verified,
+            "logs": result.log_paths,
+        })
         _apply_attempt_model_evidence(
             worker, result.envelope, run.run_dir / "attempts" / attempt_id
         )
@@ -1553,7 +2084,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 "logs": result.log_paths,
             })
             attempt_id = attempt_ids.get(
-                result.worker_id, f"{run.manifest['run_id']}:{result.worker_id}:1"
+                result.worker_id, f"{run.manifest['run_id']}-{result.worker_id}-1"
             )
             if lifecycle_ok:
                 lifecycle.append_run_event(
@@ -1572,20 +2103,38 @@ def run_existing(root: str | Path, run_id: str) -> None:
             run.save_public_status()
             continue
         _validate_attempt_outcome("RUNNING", result.status)
-        worker.update(
-            {
-                "status": result.status,
-                "returncode": result.returncode,
-                "reason": result.reason,
-                "elapsed_seconds": result.elapsed_seconds,
-                "cleanup_verified": result.cleanup_verified,
-                "logs": result.log_paths,
-            }
-        )
+        # A slot cancel can commit while this worker is being killed; the dead
+        # process then reports FAILED, which must not undo the operator's
+        # CANCELLED. The durable CANCEL_REQUESTED is the authority.
+        if _slot_cancel_committed_on_disk(result.worker_id):
+            result.status = "CANCELLED"
+            worker.update(
+                {
+                    "status": "CANCELLED",
+                    "returncode": result.returncode,
+                    "reason": "slot_cancel",
+                    "elapsed_seconds": result.elapsed_seconds,
+                    "cleanup_verified": True,
+                    "eligible": False,
+                    "logs": result.log_paths,
+                }
+            )
+        else:
+            worker.update(
+                {
+                    "status": result.status,
+                    "returncode": result.returncode,
+                    "reason": result.reason,
+                    "elapsed_seconds": result.elapsed_seconds,
+                    "cleanup_verified": result.cleanup_verified,
+                    "logs": result.log_paths,
+                }
+            )
         attempt_root = run.run_dir / "attempts" / attempt_ids.get(
-            result.worker_id, f"{run.manifest['run_id']}:{result.worker_id}:1"
+            result.worker_id, f"{run.manifest['run_id']}-{result.worker_id}-1"
         )
         _apply_attempt_model_evidence(worker, result.envelope, attempt_root)
+        _record_attempt_usage(run, result, attempt_ids[result.worker_id])
         try:
             frozen = freeze_workspace(workspaces[result.worker_id])
             verification = verify_candidate(frozen, config)
@@ -1631,6 +2180,7 @@ def run_existing(root: str | Path, run_id: str) -> None:
                 usage={"returncode": result.returncode},
                 error_class=(result.reason or result.status or None),
             )
+    _auto_downgrade_once(run, root, config, results)
     if telemetry is not None:
         telemetry.close()
         record_summary(
@@ -1988,7 +2538,7 @@ def _freeze_shared_baseline(run) -> None:
         try:
             import json as _json
 
-            summary = _json.loads((run.run_dir / "evidence" / "manifest-summary.json").read_text())
+            summary = _json.loads((run.run_dir / "evidence" / "manifest-summary.json").read_text(encoding="utf-8"))
         except Exception:
             summary = {}
         freeze_baseline(

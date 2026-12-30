@@ -67,6 +67,7 @@ PACK_DOC_KEYS = {
     "id", "version", "min_core_version", "workspace_type", "roles", "rubric",
     "evidence_rules", "assertions", "permissions", "acceptance_refs", "license",
     "title", "description", "tags", "limits",
+    "delivery_strategy",
 }
 PERMISSION_KEYS = {"network", "shell"}
 LIMIT_KEYS = {"max_files", "max_file_bytes", "max_total_bytes", "timeout_seconds"}
@@ -123,11 +124,17 @@ def _manifest_digest(rows: list[tuple[str, str]]) -> str:
 
 def compute_pack_hash(pack_dir: Path) -> str:
     """Deterministic hash over sorted (rel_path, file_sha256) — hashing file
-    CONTENTS only, so the self-referential 'hash' field cannot influence it."""
+    CONTENTS only, so the self-referential 'hash' field cannot influence it.
+
+    Paths go in as POSIX (``as_posix``): the in-memory manifest is built from
+    payload names that always use ``/``, so a directory walk on Windows must
+    normalize its ``\\`` separators or the published hash can never match the
+    preview hash.
+    """
     rows: list[tuple[str, str]] = []
     for path in sorted(Path(pack_dir).rglob("*")):
         if path.is_file():
-            rows.append((str(path.relative_to(pack_dir)),
+            rows.append((path.relative_to(pack_dir).as_posix(),
                          hashlib.sha256(path.read_bytes()).hexdigest()))
     return _manifest_digest(rows)
 
@@ -229,6 +236,8 @@ def validate_pack(
         raise PackError(f"pack requires core >= {doc['min_core_version']} (unsupported/unknown version)")
     if doc["workspace_type"] not in {"Document", "Build"}:
         raise PackError("workspace_type must be Document or Build")
+    if doc.get("delivery_strategy") not in {None, "winner", "fusion"}:
+        raise PackError("delivery_strategy must be winner or fusion")
     roles = doc["roles"]
     if not roles or not isinstance(roles, list):
         raise PackError("roles must be a non-empty list")
@@ -263,6 +272,69 @@ def validate_pack(
         if template.suffix.lower() in BANNED_EXTENSIONS:
             raise PackError(f"template carries a banned executable extension: {template.name}")
     return doc
+
+
+def load_acceptance_refs(pack_dir: Path, refs: Any) -> dict[str, Any]:
+    """Read host-only acceptance criteria and freeze their content hashes.
+
+    Acceptance files are never part of ``pack_worker_files``. Paths use the
+    same fail-closed rules as imported pack entries, and sealed oracle /
+    golden-case directories are rejected explicitly.
+    """
+    if refs is None:
+        return {"hash": None, "files": []}
+    if not isinstance(refs, list) or not all(isinstance(item, str) for item in refs):
+        raise PackError("acceptance_refs must be a list of strings")
+    pack_dir = Path(pack_dir)
+    rows: list[dict[str, Any]] = []
+    for ref in refs:
+        name = _check_entry_name(ref)
+        if any(part.casefold() in SEALED_DIRS for part in _path_parts(name)):
+            raise PackError(f"acceptance_refs may not expose sealed content: {name!r}")
+        path = pack_dir.joinpath(*_path_parts(name))
+        if not path.resolve().is_relative_to(pack_dir.resolve()):
+            raise PackError(f"acceptance_ref escapes the pack: {name!r}")
+        if not path.is_file():
+            raise PackError(f"acceptance_ref is missing: {name!r}")
+        raw = path.read_bytes()
+        if len(raw) > MAX_FILE_BYTES:
+            raise PackError(f"acceptance_ref is too large: {name!r}")
+        try:
+            content = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise PackError(f"acceptance_ref is not UTF-8: {name!r}") from exc
+        rows.append({
+            "path": name,
+            "content": content,
+            "bytes": len(raw),
+            "sha256": hashlib.sha256(raw).hexdigest(),
+        })
+    rows.sort(key=lambda row: _path_parts(row["path"]))
+    digest = hashlib.sha256(json.dumps(
+        [[row["path"], row["sha256"]] for row in rows], sort_keys=True
+    ).encode("utf-8")).hexdigest()
+    return {"hash": digest, "files": rows}
+
+
+def _validate_acceptance_files(files: list[tuple[str, bytes]], refs: Any) -> None:
+    if refs is None:
+        return
+    if not isinstance(refs, list) or not all(isinstance(item, str) for item in refs):
+        raise PackError("acceptance_refs must be a list of strings")
+    by_name = {name: raw for name, raw in files}
+    for ref in refs:
+        name = _check_entry_name(ref)
+        if any(part.casefold() in SEALED_DIRS for part in _path_parts(name)):
+            raise PackError(f"acceptance_refs may not expose sealed content: {name!r}")
+        if name not in by_name:
+            raise PackError(f"acceptance_ref is missing: {name!r}")
+        raw = by_name[name]
+        if len(raw) > MAX_FILE_BYTES:
+            raise PackError(f"acceptance_ref is too large: {name!r}")
+        try:
+            raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise PackError(f"acceptance_ref is not UTF-8: {name!r}") from exc
 
 
 # --------------------------------------------------------------------------- #
@@ -449,6 +521,7 @@ def preview_pack(
     files = _decode_payload(pack_bytes)
     manifest = _normalized_manifest(files)
     doc = _pack_doc(files, authorization_ref=authorization_ref)
+    _validate_acceptance_files(files, doc.get("acceptance_refs"))
     if pack_id is not None and doc["id"] != pack_id:
         raise PackError("pack.yaml id does not match the requested pack_id")
     if version is not None and doc["version"] != version:
@@ -502,29 +575,56 @@ def preview_pack(
 # --------------------------------------------------------------------------- #
 @contextmanager
 def _exclusive_lock(path: Path, *, timeout: float = 10.0) -> Iterator[None]:
-    """Companion lock so two imports cannot race the same pack_id/version."""
+    """Companion lock so two imports cannot race the same pack_id/version.
+
+    Uses POSIX flock where available and msvcrt.locking on Windows (the same
+    two-platform scheme as arena.runtime.locks), so pack import works on both.
+    """
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
-    try:
-        try:
-            import fcntl
-        except ImportError as exc:  # pragma: no cover - Windows is BLOCKED_EXTERNAL
-            raise PackError("pack import requires POSIX file locking") from exc
-        deadline = time.monotonic() + timeout
-        while True:
+
+    def _try_lock() -> bool:
+        if os.name == "nt":
+            import msvcrt
+
             try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                if time.monotonic() >= deadline:
-                    raise PackError("pack import lock timeout")
-                time.sleep(0.05)
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                return True
+            except OSError:
+                return False
+        import fcntl
+
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except BlockingIOError:
+            return False
+
+    def _unlock() -> None:
+        if os.name == "nt":
+            import msvcrt
+
+            try:
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+            return
+        import fcntl
+
+        fcntl.flock(fd, fcntl.LOCK_UN)
+
+    try:
+        deadline = time.monotonic() + timeout
+        while not _try_lock():
+            if time.monotonic() >= deadline:
+                raise PackError("pack import lock timeout")
+            time.sleep(0.05)
         yield
     finally:
         try:
-            import fcntl
-
-            fcntl.flock(fd, fcntl.LOCK_UN)
+            _unlock()
         except Exception:
             pass
         os.close(fd)
@@ -603,6 +703,7 @@ def import_pack(
     files = _decode_payload(pack_bytes)
     manifest = _normalized_manifest(files)
     doc = _pack_doc(files, authorization_ref=authorization_ref)
+    _validate_acceptance_files(files, doc.get("acceptance_refs"))
     if doc["id"] != pack_id or doc["version"] != version:
         raise PackError("pack.yaml id/version do not match the request")
     pack_hash = _manifest_digest([(row["path"], row["sha256"]) for row in manifest])
@@ -735,6 +836,7 @@ def confirm_pack(
         raise PackError("confirm payload differs from the previewed payload")
     files = _decode_payload(pack_bytes)
     doc = _pack_doc(files, authorization_ref=record.get("authorization_ref") or "bound-token")
+    _validate_acceptance_files(files, doc.get("acceptance_refs"))
     if doc["id"] != record.get("pack_id") or doc["version"] != record.get("version"):
         raise PackError("confirm payload pack.yaml differs from the preview")
 

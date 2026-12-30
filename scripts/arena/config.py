@@ -18,6 +18,8 @@ class AgentConfig:
     enabled: bool = True
     model: str | None = None
     effort: str | None = None
+    cli_entry: str | None = None
+    agent_dir: str | None = None
 
 
 @dataclass
@@ -83,6 +85,7 @@ class ArenaConfig:
     race_type: str = "Mission"
     workspace_type: str = "Document"
     review_depth: str = "Standard"
+    delivery_strategy: str | None = None
     # BA03: review strategy (race keeps Gate A semantics; review adds the
     # Rule + Evidence/Domainjudge precondition before verdict freeze, R11a).
     strategy: str = "race"
@@ -126,6 +129,15 @@ class ArenaConfig:
     # credentials ONLY from env (never workspace env, never logs).
     http_api: dict[str, Any] | None = None
     model_expectations: dict[str, dict[str, str]] | None = None
+    effort_downgrade: dict[str, Any] = field(
+        default_factory=lambda: {
+            "mode": "strict",
+            "authorized": False,
+            "authorization_ref": None,
+            "max_auto_downgrades": 0,
+            "allowed_reason_codes": [],
+        }
+    )
 
     def validate(self) -> None:
         if not self.agents:
@@ -195,6 +207,8 @@ class ArenaConfig:
             raise ConfigError("workspace_type must be Document or Build")
         if self.review_depth not in {"Standard", "Deep"}:
             raise ConfigError("review_depth must be Standard or Deep")
+        if self.delivery_strategy not in {None, "winner", "fusion"}:
+            raise ConfigError("delivery_strategy must be winner, fusion, or null")
         if self.review_depth == "Deep" and self.strategy not in {"review", "debate"}:
             raise ConfigError(
                 "Deep review requires strategy=review or debate; team/hybrid Deep has "
@@ -266,6 +280,26 @@ class ArenaConfig:
                 for key, value in expectation.items():
                     if not isinstance(value, str) or not value.strip():
                         raise ConfigError(f"model_expectations.{agent_id}.{key} must be a non-empty string")
+        if not isinstance(self.effort_downgrade, dict):
+            raise ConfigError("effort_downgrade must be an object")
+        if self.effort_downgrade.get("mode") not in {"strict", "business"}:
+            raise ConfigError("effort_downgrade.mode must be strict or business")
+        if not isinstance(self.effort_downgrade.get("authorized"), bool):
+            raise ConfigError("effort_downgrade.authorized must be boolean")
+        if self.effort_downgrade.get("mode") == "business" and not self.effort_downgrade.get("authorized"):
+            raise ConfigError("business effort downgrade requires explicit authorization")
+        if self.effort_downgrade.get("mode") == "business":
+            authorization_ref = self.effort_downgrade.get("authorization_ref")
+            if not isinstance(authorization_ref, str) or not authorization_ref.strip():
+                raise ConfigError("business effort downgrade requires authorization_ref")
+        max_downgrades = self.effort_downgrade.get("max_auto_downgrades", 0)
+        if not isinstance(max_downgrades, int) or isinstance(max_downgrades, bool) or max_downgrades < 0:
+            raise ConfigError("effort_downgrade.max_auto_downgrades must be a non-negative integer")
+        if max_downgrades > 1:
+            raise ConfigError("effort_downgrade.max_auto_downgrades cannot exceed 1")
+        reasons = self.effort_downgrade.get("allowed_reason_codes", [])
+        if not isinstance(reasons, list) or not all(isinstance(item, str) for item in reasons):
+            raise ConfigError("effort_downgrade.allowed_reason_codes must be an array of strings")
         if self.quick_workers is not None:
             if len(self.quick_workers) != 2 or len(set(self.quick_workers)) != 2:
                 raise ConfigError("quick_workers must contain exactly two distinct ids")
@@ -281,6 +315,8 @@ class ArenaConfig:
                     "enabled": agent.enabled,
                     "model": agent.model,
                     "effort": agent.effort,
+                    "cli_entry": agent.cli_entry,
+                    "agent_dir": agent.agent_dir,
                 }
                 for name, agent in self.agents.items()
             },
@@ -319,6 +355,7 @@ class ArenaConfig:
             "race_type": self.race_type,
             "workspace_type": self.workspace_type,
             "review_depth": self.review_depth,
+            "delivery_strategy": self.delivery_strategy,
             "strategy": self.strategy,
             "review": self.review,
             "deep": self.deep,
@@ -328,6 +365,7 @@ class ArenaConfig:
             "capability_probe": self.capability_probe,
             "http_api": self.http_api,
             "model_expectations": self.model_expectations,
+            "effort_downgrade": self.effort_downgrade,
         }
 
 
@@ -407,9 +445,9 @@ def config_from_dict(data: dict[str, Any]) -> ArenaConfig:
             for name, agent_data in value.items():
                 if not isinstance(agent_data, dict):
                     raise ConfigError(f"agent {name} must be an object")
-                if set(agent_data) - {"command", "enabled", "model", "effort"}:
+                if set(agent_data) - {"command", "enabled", "model", "effort", "cli_entry", "agent_dir"}:
                     raise ConfigError(f"unknown fields for agent {name}")
-                for key in ("model", "effort"):
+                for key in ("model", "effort", "cli_entry", "agent_dir"):
                     value = agent_data.get(key)
                     if value is not None and (not isinstance(value, str) or not value.strip()):
                         raise ConfigError(f"agent {name}.{key} must be a non-empty string or null")
@@ -418,6 +456,8 @@ def config_from_dict(data: dict[str, Any]) -> ArenaConfig:
                     enabled=agent_data.get("enabled", True),
                     model=agent_data.get("model"),
                     effort=agent_data.get("effort"),
+                    cli_entry=agent_data.get("cli_entry"),
+                    agent_dir=agent_data.get("agent_dir"),
                 )
             config.agents = agents
         elif key == "timeouts":
@@ -433,7 +473,7 @@ def config_from_dict(data: dict[str, Any]) -> ArenaConfig:
 def load_config(path: str | Path) -> ArenaConfig:
     config_path = Path(path)
     try:
-        data = json.loads(config_path.read_text())
+        data = json.loads(config_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise ConfigError(f"cannot load config: {exc}") from exc
     return config_from_dict(data)

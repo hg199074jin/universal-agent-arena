@@ -20,7 +20,7 @@ FAKE_AGENT = Path(__file__).resolve().parents[2] / "tests" / "fixtures" / "fake-
 
 class BbEndpointSecurityTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -168,7 +168,7 @@ class ArtifactPreviewAuthTests(unittest.TestCase):
     not read another session's run artifact by deterministic file id."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()

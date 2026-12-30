@@ -28,6 +28,73 @@ def _sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+class _OfficeRenderer:
+    """Render a docx/xlsx to a PNG through whatever real renderer this host has.
+
+    macOS has Quick Look (qlmanage). Windows has no built-in thumbnail CLI, so
+    the render goes through LibreOffice (headless docx→pdf) and then poppler's
+    pdftoppm — still a real layout render, never a stub. The ``kind`` attribute
+    is recorded in the evidence file so a reviewer can tell which engine drew
+    the pixels.
+    """
+
+    def __init__(self, out_dir: Path, kind: str, command: str) -> None:
+        self.out_dir = out_dir
+        self.kind = kind
+        self.command = command
+
+    def __call__(self, path: Path) -> Path:
+        if self.kind == "quicklook":
+            proc = subprocess.run(
+                [self.command, "-t", "-s", "1200", "-o", str(self.out_dir), str(path)],
+                capture_output=True, text=True, timeout=120,
+            )
+            if proc.returncode != 0:
+                raise AssertionError(proc.stderr)
+            return self.out_dir / f"{path.name}.png"
+        pdf = self.out_dir / f"{path.stem}.pdf"  # LibreOffice keeps the source stem
+        # A private profile: a shared LibreOffice profile is locked by any
+        # other instance (including a stale one), which turns a valid render
+        # into a spurious non-zero exit.
+        profile = (self.out_dir / "lo-profile").as_uri()
+        proc = subprocess.run(
+            [self.command, f"-env:UserInstallation={profile}",
+             "--headless", "--convert-to", "pdf",
+             "--outdir", str(self.out_dir), str(path)],
+            capture_output=True, text=True, timeout=180,
+        )
+        if proc.returncode != 0 or not pdf.is_file():
+            raise AssertionError(f"soffice render failed: {proc.stdout}{proc.stderr}")
+        pdftoppm = shutil.which("pdftoppm")
+        if pdftoppm is None:
+            raise unittest.SkipTest("pdftoppm is required to rasterise the LibreOffice PDF")
+        stem = self.out_dir / f"{path.stem}-office"
+        proc = subprocess.run(
+            [pdftoppm, "-f", "1", "-l", "1", "-png", "-r", "110", "-scale-to", "1200",
+             str(pdf), str(stem)],
+            capture_output=True, text=True, timeout=120,
+        )
+        if proc.returncode != 0:
+            raise AssertionError(proc.stderr)
+        produced = sorted(self.out_dir.glob(f"{path.stem}-office*.png"))
+        if not produced:
+            raise AssertionError(f"no page image for {path.name}")
+        return produced[0]
+
+
+def _office_renderer(out_dir: Path) -> _OfficeRenderer:
+    qlmanage = shutil.which("qlmanage")
+    if qlmanage:
+        return _OfficeRenderer(out_dir, "quicklook", qlmanage)
+    for name in ("soffice", "libreoffice", "zcode-soffice"):
+        command = shutil.which(name)
+        if command:
+            return _OfficeRenderer(out_dir, "libreoffice", command)
+    raise unittest.SkipTest(
+        "no Office renderer available (need macOS qlmanage or LibreOffice soffice)"
+    )
+
+
 def _make_ready(out: Path, doc: dict) -> None:
     delivery_id = doc["delivery_id"]
     version = doc["version"]
@@ -35,9 +102,11 @@ def _make_ready(out: Path, doc: dict) -> None:
     doc_dir.mkdir(parents=True, exist_ok=True)
     json_text = json.dumps(doc, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     md_text = f"# Delivery {delivery_id} v{version}\n"
-    (doc_dir / f"v{version}.json").write_text(json_text)
-    (doc_dir / f"v{version}.md").write_text(md_text)
-    (out / f"{delivery_id}-v{version}.json").write_text(json.dumps({
+    # UTF-8 + LF on every platform: the recorded hashes are of these strings,
+    # and Windows text mode would write CRLF (and the locale codec).
+    (doc_dir / f"v{version}.json").write_text(json_text, encoding="utf-8", newline="\n")
+    (doc_dir / f"v{version}.md").write_text(md_text, encoding="utf-8", newline="\n")
+    record = {
         "delivery_id": delivery_id,
         "version": version,
         "state": "READY",
@@ -45,12 +114,15 @@ def _make_ready(out: Path, doc: dict) -> None:
             "json_file_sha256": _sha(json_text.encode()),
             "md_file_sha256": _sha(md_text.encode()),
         },
-    }))
+    }
+    (out / f"{delivery_id}-v{version}.json").write_text(
+        json.dumps(record), encoding="utf-8", newline="\n"
+    )
 
 
 class LongOfficeBundleTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.out = self.root / "deliveries"
         claims = []
@@ -124,7 +196,7 @@ class LongOfficeBundleTests(unittest.TestCase):
         pdfinfo = shutil.which("pdfinfo")
         pdftotext = shutil.which("pdftotext")
         pdffonts = shutil.which("pdffonts")
-        self.assertTrue(all((pdfinfo, pdftotext, pdffonts)), "poppler tools are required")
+        self.assertTrue(all((pdfinfo, pdftotext)), "poppler pdfinfo/pdftotext are required")
         info = subprocess.run(
             [pdfinfo, str(self._path("pdf"))], capture_output=True, text=True, check=True,
         ).stdout
@@ -137,28 +209,36 @@ class LongOfficeBundleTests(unittest.TestCase):
         for needle in ("C001", "C080", "C081", "1080.00", "9999.00"):
             self.assertIn(needle, text, f"pdf lost {needle}")
         self.assertIn("长段落", text)
-        fonts = subprocess.run(
-            [pdffonts, str(self._path("pdf"))], capture_output=True, text=True, check=True,
-        ).stdout
-        self.assertIn("STSong-Light", fonts)
-        self.assertIn("UniGB-UCS2-H", fonts)
-        # The standard CJK font is not embedded: the text layer is the
-        # deliverable and the export record says so, not a visual-fidelity claim.
-        font_row = re.search(
-            r"^STSong-Light\s+.*?UniGB-UCS2-H\s+(?P<emb>yes|no)\s+"
-            r"(?P<sub>yes|no)\s+(?P<uni>yes|no)\b",
-            fonts,
-            re.MULTILINE,
-        )
-        self.assertIsNotNone(font_row, fonts)
-        self.assertEqual(font_row.group("emb"), "no", "font embedding claim changed")
-        self.assertEqual(font_row.group("uni"), "yes", "Unicode text layer must remain")
+        if pdffonts:
+            fonts = subprocess.run(
+                [pdffonts, str(self._path("pdf"))], capture_output=True, text=True, check=True,
+            ).stdout
+            self.assertIn("STSong-Light", fonts)
+            self.assertIn("UniGB-UCS2-H", fonts)
+            # The standard CJK font is not embedded: the text layer is the
+            # deliverable and the export record says so, not a visual-fidelity claim.
+            font_row = re.search(
+                r"^STSong-Light\s+.*?UniGB-UCS2-H\s+(?P<emb>yes|no)\s+"
+                r"(?P<sub>yes|no)\s+(?P<uni>yes|no)\b",
+                fonts,
+                re.MULTILINE,
+            )
+            self.assertIsNotNone(font_row, fonts)
+            self.assertEqual(font_row.group("emb"), "no", "font embedding claim changed")
+            self.assertEqual(font_row.group("uni"), "yes", "Unicode text layer must remain")
+        else:
+            # Poppler's pdffonts is not part of every toolchain (it is absent
+            # from the Windows bundle, which ships pdfinfo/pdftotext/pdftoppm).
+            # The export writes font dictionaries uncompressed, so the same
+            # three facts are provable straight from the file bytes.
+            raw = self._path("pdf").read_bytes()
+            self.assertIn(b"STSong-Light", raw, "base font changed")
+            self.assertIn(b"UniGB-UCS2-H", raw, "Unicode encoding changed")
+            self.assertNotIn(b"/FontFile", raw, "the standard CJK font must not be embedded")
 
     def test_word_excel_and_pdf_actually_render_to_pixels(self):
-        qlmanage = shutil.which("qlmanage")
         pdftoppm = shutil.which("pdftoppm")
         pdfinfo = shutil.which("pdfinfo")
-        self.assertIsNotNone(qlmanage, "macOS Quick Look is unavailable")
         self.assertIsNotNone(pdftoppm, "pdftoppm is unavailable")
         self.assertIsNotNone(pdfinfo, "pdfinfo is unavailable")
         pdf_info = subprocess.run(
@@ -169,15 +249,10 @@ class LongOfficeBundleTests(unittest.TestCase):
         )
         render_dir = self.root / "render"
         render_dir.mkdir()
-        rendered = {}
-        for fmt, name in (("word", "word-preview.png"), ("excel", "excel-preview.png")):
-            proc = subprocess.run(
-                [qlmanage, "-t", "-s", "1200", "-o", str(render_dir), str(self._path(fmt))],
-                capture_output=True, text=True, timeout=120,
-            )
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            produced = render_dir / f"{self._path(fmt).name}.png"
-            self.assertTrue(produced.is_file(), f"{fmt} produced no Quick Look render")
+        renderer, rendered = _office_renderer(render_dir), {}
+        for fmt in ("word", "excel"):
+            produced = renderer(self._path(fmt))
+            self.assertTrue(produced.is_file(), f"{fmt} produced no render")
             self.assertGreater(produced.stat().st_size, 10_000, f"{fmt} render is blank")
             rendered[fmt] = produced
         for page in (1, 2):
@@ -203,13 +278,13 @@ class LongOfficeBundleTests(unittest.TestCase):
         ):
             shutil.copy2(produced, EVIDENCE / name)
         (EVIDENCE / "render-status.json").write_text(json.dumps({
-            "word": "quicklook_rendered",
-            "excel": "quicklook_rendered",
+            "word": f"{renderer.kind}_rendered",
+            "excel": f"{renderer.kind}_rendered",
             "pdf": "pdftoppm_rendered",
             "pdf_pages": pdf_pages,
             "pdf_font": "STSong-Light / UniGB-UCS2-H (not embedded; text layer authoritative)",
             "synthetic": True,
-        }, indent=2) + "\n")
+        }, indent=2) + "\n", encoding="utf-8", newline="\n")
 
 
 if __name__ == "__main__":

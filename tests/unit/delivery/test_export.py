@@ -76,7 +76,7 @@ def pdf_text_layer(path: Path) -> str:
 
 class ExportTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.out = Path(self.tmp.name) / "out"
         make_ready(self.out, DOC)
 
@@ -184,7 +184,7 @@ class ExportRoundTripTests(unittest.TestCase):
     a measured render status."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.out = Path(self.tmp.name) / "out"
 
     def tearDown(self):

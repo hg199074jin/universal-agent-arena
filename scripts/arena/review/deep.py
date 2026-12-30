@@ -104,7 +104,7 @@ def run_deep_review(
 
     _manifest = {}
     try:
-        _manifest = json.loads((run_dir / "manifest.json").read_text())
+        _manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         _manifest = {}
     _task_hash = ""
@@ -114,7 +114,7 @@ def run_deep_review(
         pass
     _summary = {}
     try:
-        _summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text())
+        _summary = json.loads((run_dir / "evidence" / "manifest-summary.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         _summary = {}
     _frozen = load_baseline(run_dir)
@@ -382,7 +382,7 @@ def _record_deep_support(
     from .support import SupportError, evaluate_support, record_support
 
     try:
-        summary_doc = json.loads((Path(run_dir) / "evidence" / "manifest-summary.json").read_text())
+        summary_doc = json.loads((Path(run_dir) / "evidence" / "manifest-summary.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         summary_doc = {}
     files = [
@@ -420,7 +420,7 @@ def _record_deep_support(
 
 def _anchors_doc(run_dir: Path) -> dict:
     try:
-        anchors = json.loads((Path(run_dir) / "evidence" / "anchors.json").read_text())
+        anchors = json.loads((Path(run_dir) / "evidence" / "anchors.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
     return anchors if isinstance(anchors, dict) else {}
@@ -500,7 +500,7 @@ def _rubric_for(run_dir: Path) -> dict:
     from .rubric import build_rubric
 
     try:
-        manifest = json.loads((Path(run_dir) / "manifest.json").read_text())
+        manifest = json.loads((Path(run_dir) / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         manifest = {}
     return build_rubric(str((manifest or {}).get("workspace_type") or "Document"))
@@ -511,7 +511,7 @@ def _deterministic_verification(run_dir: Path) -> dict:
     if not summary_path.exists():
         return {"ran": False, "reason": "no frozen evidence snapshot"}
     try:
-        summary = json.loads(summary_path.read_text())
+        summary = json.loads(summary_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {"ran": False, "reason": "evidence snapshot unreadable"}
     checks = summary.get("checks") or []
@@ -551,7 +551,7 @@ def _anchor_ids(run_dir: Path) -> set[str]:
     """The frozen anchor set — every cited ref is verified against it."""
     anchors_path = run_dir / "evidence" / "anchors.json"
     try:
-        anchors = json.loads(anchors_path.read_text())
+        anchors = json.loads(anchors_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return set()
     return set(anchors) if isinstance(anchors, dict) else set()
@@ -599,7 +599,7 @@ def _write_record(path: Path, payload: dict) -> None:
     event stream): challenge/correction records the Web payload reads."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    tmp.write_text(json.dumps(payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     os.chmod(tmp, 0o600)
     os.replace(tmp, path)
 

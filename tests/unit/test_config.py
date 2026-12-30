@@ -49,7 +49,7 @@ class ConfigTests(unittest.TestCase):
             config.validate()
 
     def test_secret_fields_are_rejected_from_loaded_config(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "config.json"
             path.write_text(json.dumps({"api_key": "must-not-load"}))
             with self.assertRaises(ConfigError):

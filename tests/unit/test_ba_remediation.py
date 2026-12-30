@@ -23,7 +23,7 @@ class ReviewBudgetTests(unittest.TestCase):
     """P1-2: anchors are not judge requests; csv presence is not a duplicate."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         evidence = self.run_dir / "evidence"
         evidence.mkdir()
@@ -89,7 +89,7 @@ class DeliveryVersioningTests(unittest.TestCase):
     and emits DELIVERY_VALIDATED."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         judge = self.run_dir / "judge"
         judge.mkdir()
@@ -158,7 +158,7 @@ class WorkerResultAnchorTests(unittest.TestCase):
 
 class FormatHonestyTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):
@@ -204,7 +204,8 @@ class FormatHonestyTests(unittest.TestCase):
         ]
         render_readable_view(view_dir, sources)
         view = view_dir / "F1.md"
-        self.assertEqual(stat.S_IMODE(view.stat().st_mode), 0o600)
+        if os.name != "nt":  # POSIX mode bits are not enforced on Windows
+            self.assertEqual(stat.S_IMODE(view.stat().st_mode), 0o600)
         self.assertLessEqual(view.stat().st_size, 2 * 1024 * 1024)
         self.assertTrue(any("truncated" in limitation for limitation in sources[0]["coverage_limitations"]))
 
@@ -235,7 +236,7 @@ class FormatHonestyTests(unittest.TestCase):
 
 class EvidenceRootTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):

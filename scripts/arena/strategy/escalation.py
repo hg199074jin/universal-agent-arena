@@ -46,7 +46,7 @@ def record_escalation(
     escalations_dir = root / "escalations"
     if escalations_dir.exists():
         existing = [
-            json.loads(path.read_text())
+            json.loads(path.read_text(encoding="utf-8"))
             for path in sorted(escalations_dir.glob("v*/record.json"))
         ]
     version = max((int(item.get("version", 0)) for item in existing), default=0) + 1
@@ -65,7 +65,7 @@ def record_escalation(
     }
     target = escalations_dir / f"v{version}"
     target.mkdir(parents=True, exist_ok=True, mode=0o700)
-    (target / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
+    (target / "record.json").write_text(json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
     _emit_escalated(run_dir, record)
     _persist_manifest_summary(Path(run_dir) / "manifest.json", record)
     return record
@@ -74,7 +74,7 @@ def record_escalation(
 def _persist_manifest_summary(manifest_path: Path, record: dict[str, Any]) -> None:
     """manifest['escalations'] grows append-only (frozen candidates untouched)."""
     try:
-        manifest = json.loads(manifest_path.read_text())
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         if isinstance(manifest, dict):
             escalations = manifest.setdefault("escalations", [])
             escalations.append(

@@ -14,7 +14,7 @@ from arena.evidence.formats import pdf_text, read_xlsx  # noqa: E402
 
 class FixtureTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.paths = build(self.root)
 

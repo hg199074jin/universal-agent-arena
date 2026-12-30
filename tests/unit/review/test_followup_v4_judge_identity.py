@@ -56,7 +56,7 @@ class ValidatorUnionTypeTests(unittest.TestCase):
 
 class JudgeReviewIdentityTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         freeze_baseline(self.run_dir, rubric=build_rubric("Document"))
 
@@ -117,13 +117,13 @@ class JudgeReviewIdentityTests(unittest.TestCase):
 class BaselineRecordSchemaTests(unittest.TestCase):
     def test_a_production_baseline_satisfies_its_published_schema(self):
         """The Deep path freezes with NO candidate hash (09 §C)."""
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             record = freeze_baseline(Path(tmp), rubric=build_rubric("Document"))
         self.assertIsNone(record["candidate_hash"])
         _validate(record, _schema("baseline.schema.json"), "$")
 
     def test_a_baseline_with_a_candidate_hash_satisfies_the_same_schema(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             record = freeze_baseline(
                 Path(tmp), candidate_hash="e" * 32, rubric=build_rubric("Document")
             )

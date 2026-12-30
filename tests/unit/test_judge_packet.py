@@ -42,7 +42,7 @@ def result_with_identity():
 
 class JudgePacketTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -121,7 +121,7 @@ class JudgePacketTests(unittest.TestCase):
             [sys.executable, str(cli), "verify", self.run.manifest["run_id"], "--slot", slot, "--finding", "F-1", "--root", str(self.root)],
             check=True,
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
         self.assertEqual(json.loads(verified.stdout)["status"], "verified")
         verdict = self.root / "verdict.md"
@@ -132,13 +132,13 @@ class JudgePacketTests(unittest.TestCase):
             [sys.executable, str(cli), "freeze", self.run.manifest["run_id"], "--verdict", str(verdict), "--scorecard", str(scorecard), "--root", str(self.root)],
             check=True,
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
         revealed = subprocess.run(
             [sys.executable, str(cli), "reveal", self.run.manifest["run_id"], "--root", str(self.root)],
             check=True,
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
         self.assertEqual(set(json.loads(revealed.stdout)["mapping"].values()), {"claude", "codex"})
 

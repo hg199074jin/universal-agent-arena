@@ -15,7 +15,7 @@ from arena.review.evidence import review_required, run_evidence_judge
 
 class EvidenceJudgeTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         self.evidence = self.run_dir / "evidence"
         self.evidence.mkdir()

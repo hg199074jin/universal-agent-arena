@@ -15,7 +15,7 @@ from arena.runner import load_run, status_run
 
 class R01AuthorityTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
         transition_run(self.run, "PREFLIGHT")

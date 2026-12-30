@@ -35,7 +35,7 @@ from arena.runtime.events import append, replay
 
 class Rc03EventTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run = create_run(Path(self.tmp.name), task_sha256="a" * 64, workspace_type="Document")
         self.stream = lifecycle.run_stream(self.run)
 
@@ -103,7 +103,7 @@ class Rc03EventTests(unittest.TestCase):
 
 class Rc03ArtifactTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
 
     def tearDown(self):
@@ -182,7 +182,7 @@ class Rc03ArtifactTests(unittest.TestCase):
 
 class Rc03DeliveryTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         self.context = RunContext(self.run_dir)
         self.deliveries = self.run_dir / "deliveries"
@@ -193,8 +193,10 @@ class Rc03DeliveryTests(unittest.TestCase):
     def _ready(self, delivery_id: str, version: int, text: str) -> dict:
         directory = self.deliveries / delivery_id
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / f"v{version}.json").write_text(text)
-        (directory / f"v{version}.md").write_text(text)
+        # LF on every platform: the hashes below are of `text`, and Windows
+        # text mode would write CRLF.
+        (directory / f"v{version}.json").write_text(text, newline="\n")
+        (directory / f"v{version}.md").write_text(text, newline="\n")
         return mark_delivery_ready(
             self.context, delivery_id=delivery_id, version=version,
             artifact_hashes={

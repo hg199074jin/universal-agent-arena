@@ -2,6 +2,7 @@
 import os
 import subprocess
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
@@ -37,7 +38,7 @@ class CleanupPredicateTests(unittest.TestCase):
 
 class FixtureIsolationTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.fixture = self.root / "fixtures"
         self.fixture.mkdir()
@@ -56,7 +57,7 @@ class FixtureIsolationTests(unittest.TestCase):
         git(repo, "add", "main.py")
         git(repo, "commit", "-qm", "init")
         config = default_config()
-        config.acceptance_argv = ["python3", "-c", "print('ok')"]
+        config.acceptance_argv = [sys.executable, "-c", "print('ok')"]
         workspaces = prepare_build_workspaces(self.root / "runs", repo, config, "# Task")
         workspace = next(iter(workspaces.values()))
         result = verify_candidate_isolated(workspace, config, acceptance_fixture_dir=self.fixture)

@@ -8,6 +8,7 @@ this suite does NOT self-certify that part.
 import json
 import subprocess
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
@@ -18,7 +19,7 @@ FAKE_AGENT = ROOT / "tests" / "fixtures" / "fake-cli" / "fake_agent.py"
 
 class BaCliAcceptanceTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -36,9 +37,9 @@ class BaCliAcceptanceTests(unittest.TestCase):
 
     def cli(self, *args, timeout=60):
         proc = subprocess.run(
-            ["python3", str(ARENA), *args, "--root", str(self.root)],
+            [sys.executable, str(ARENA), *args, "--root", str(self.root)],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=timeout,
             cwd=str(ROOT),
         )

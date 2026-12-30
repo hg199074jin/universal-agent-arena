@@ -3,6 +3,7 @@ import json
 import os
 import subprocess
 import tempfile
+import sys
 import unittest
 from pathlib import Path
 
@@ -15,7 +16,7 @@ FAKE_AGENT = ROOT / "tests" / "fixtures" / "fake-cli" / "fake_agent.py"
 
 class BuildRunTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.repo = self.root / "repo"
         self.repo.mkdir()
@@ -42,7 +43,7 @@ class BuildRunTests(unittest.TestCase):
             "claude": AgentConfig(command=str(FAKE_AGENT), enabled=True),
             "codex": AgentConfig(command=str(FAKE_AGENT), enabled=True),
         }
-        config.acceptance_argv = ["python3", "-c", "print('ok')"]
+        config.acceptance_argv = [sys.executable, "-c", "print('ok')"]
         run_id = start_run(self.root, self.task, self.repo, config, workspace_type="Build")
         final = wait_run(self.root, run_id, timeout=60)
         self.assertEqual(final["state"], "AWAITING_JUDGE", final)

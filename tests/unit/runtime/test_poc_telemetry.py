@@ -11,7 +11,7 @@ from arena.storage import catalog
 
 class TelemetryTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run_dir = self.root / "runs" / "run-1"
         self.run_dir.mkdir(parents=True)

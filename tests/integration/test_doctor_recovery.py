@@ -22,7 +22,7 @@ FAKE_AGENT = ROOT / "tests" / "fixtures" / "fake-cli" / "fake_agent.py"
 
 class DoctorIntegrationTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -43,7 +43,7 @@ class DoctorIntegrationTests(unittest.TestCase):
             [sys.executable, str(CLI), "doctor", "--root", str(self.root), "--rebuild-index"],
             check=True,
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
         )
         payload = json.loads(result.stdout)
         self.assertIn(run_id, payload["registered_runs"])

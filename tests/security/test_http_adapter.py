@@ -41,7 +41,7 @@ class CanaryHandler(BaseHTTPRequestHandler):
 
 class CanaryAdapterTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), CanaryHandler)
         self.port = self.server.server_address[1]
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)

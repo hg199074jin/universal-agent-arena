@@ -143,7 +143,7 @@ class RoleAwareEvaluator:
 
 class R08RealReviewTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run_dir = _seed_run(self.root)
 
@@ -395,7 +395,7 @@ class ProductionWiringTests(unittest.TestCase):
     HTTP adapter is configured — and honestly nothing when it is not."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.saved = {k: os.environ.get(k) for k in ("ARENA_JUDGE_ENDPOINT", "ARENA_JUDGE_KEY")}
 
@@ -479,7 +479,7 @@ class UnusableModelOutputTests(unittest.TestCase):
     (I2)."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run_dir = _seed_run(self.root)
         from arena.review.evaluators import HttpJudgeEvaluator
@@ -645,7 +645,7 @@ class PersistenceTests(unittest.TestCase):
     be persisted — the Web review payload reads disk, not the in-memory report."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run_dir = _seed_run(self.root)
 
@@ -846,7 +846,7 @@ class EvidenceContextTests(unittest.TestCase):
     refs — and never candidate identity."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run_dir = _seed_run(self.root)
 
@@ -993,7 +993,7 @@ class RunnerProductionChainTests(unittest.TestCase):
     adapter is configured, and fails honestly when the endpoint is down."""
 
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -1059,7 +1059,7 @@ class ArbitrationCountRobustnessTests(unittest.TestCase):
     def test_non_object_and_malformed_artifacts_are_not_resolved(self):
         from arena.runner import _count_resolved_arbitrations
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             directory = Path(tmp)
             bodies = {
                 "a.json": '{"resolution": "accepted"}',
@@ -1105,7 +1105,7 @@ class ArbitrationCountRobustnessTests(unittest.TestCase):
             ('{}', 0),
         ):
             with self.subTest(body=body):
-                with tempfile.TemporaryDirectory() as tmp:
+                with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
                     (Path(tmp) / "x.json").write_text(body)
                     self.assertEqual(_count_resolved_arbitrations(Path(tmp)), expected)
 

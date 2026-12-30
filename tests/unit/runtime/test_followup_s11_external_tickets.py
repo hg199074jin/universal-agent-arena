@@ -22,7 +22,7 @@ from arena.runtime.tickets import (
 
 class ExternalTicketTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
         self.run.run_dir.mkdir(parents=True, exist_ok=True)

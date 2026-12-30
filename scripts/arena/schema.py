@@ -39,7 +39,7 @@ def load_worker_schema(path: str | Path) -> dict[str, Any]:
     if not schema_path.exists():
         schema_path = Path(__file__).resolve().parents[2] / "schemas" / "worker-result.schema.json"
     try:
-        schema = json.loads(schema_path.read_text())
+        schema = json.loads(schema_path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
         raise SchemaError(f"cannot load worker schema: {exc}") from exc
     _check_keywords(schema, "$")

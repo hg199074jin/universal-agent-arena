@@ -174,7 +174,7 @@ class BudgetLedger:
         if self._ledger_path is None:
             return
         try:
-            data = json.loads(self._ledger_path.read_text())
+            data = json.loads(self._ledger_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             return
         if not isinstance(data, dict):
@@ -554,7 +554,7 @@ class BudgetLedger:
         started = self._started_at
         if self._ledger_path is not None:
             try:
-                data = json.loads(self._ledger_path.read_text())
+                data = json.loads(self._ledger_path.read_text(encoding="utf-8"))
                 value = data.get("wall_started_at")
                 # R09 I2: JSON may round-trip an epoch as int or float.
                 if isinstance(value, (int, float)) and not isinstance(value, bool):

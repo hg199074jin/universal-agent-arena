@@ -188,7 +188,7 @@ def _copy_tree(
 
 
 def _write_readonly(path: Path, text: str) -> None:
-    path.write_text(text)
+    path.write_text(text, encoding="utf-8", newline="\n")
     path.chmod(0o444)
 
 
@@ -200,7 +200,7 @@ def _write_worker_schema(workspace: Path) -> None:
     schema_path = Path(__file__).resolve().parents[2] / "schemas" / "worker-result.schema.json"
     if not schema_path.exists():
         raise SetupError("worker-result.schema.json is missing from ARENA_ROOT")
-    _write_readonly(workspace / "worker-result.schema.json", schema_path.read_text())
+    _write_readonly(workspace / "worker-result.schema.json", schema_path.read_text(encoding="utf-8"))
 
 
 def _hash_prepared(workspace: Path) -> dict[str, str]:
@@ -550,7 +550,7 @@ def freeze_workspace(workspace: PreparedWorkspace) -> PreparedWorkspace:
             workspace.archive_dir / ".diff-index",
         )
         workspace.diff_path = workspace.archive_dir / "diff.patch"
-        workspace.diff_path.write_text(diff)
+        workspace.diff_path.write_text(diff, encoding="utf-8", newline="\n")
         test_diff = _diff_with_untracked(
             workspace.cwd,
             workspace.source_head,
@@ -573,7 +573,7 @@ def freeze_workspace(workspace: PreparedWorkspace) -> PreparedWorkspace:
             ],
         )
         workspace.test_diff_path = workspace.archive_dir / "test-changes.patch"
-        workspace.test_diff_path.write_text(test_diff)
+        workspace.test_diff_path.write_text(test_diff, encoding="utf-8", newline="\n")
         snapshot_dir = workspace.archive_dir / "snapshot"
         if snapshot_dir.exists():
             shutil.rmtree(snapshot_dir)
@@ -614,7 +614,7 @@ def verify_candidate(workspace: PreparedWorkspace, config: ArenaConfig) -> dict[
         tests_modified = bool(
             workspace.test_diff_path
             and workspace.test_diff_path.exists()
-            and workspace.test_diff_path.read_text(errors="replace").strip()
+            and workspace.test_diff_path.read_text(errors="replace", encoding="utf-8").strip()
         )
         return {
             "status": "PASSED" if proc.returncode == 0 else "FAILED",

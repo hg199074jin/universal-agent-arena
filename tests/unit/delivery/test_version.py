@@ -17,7 +17,7 @@ from arena.delivery.version import (
 
 class VersionTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = Path(self.tmp.name)
         self.context = RunContext(self.run_dir)
 

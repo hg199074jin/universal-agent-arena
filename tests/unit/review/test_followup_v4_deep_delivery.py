@@ -89,7 +89,7 @@ class _DeepRun:
     """A real run directory: real anchors, real eligible frozen candidates."""
 
     def __init__(self, root: Path):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = root
         source = Path(self.tmp.name) / "input"
         source.mkdir(parents=True)
@@ -760,7 +760,7 @@ class ProductionCorrectionValidationTests(unittest.TestCase):
         """
         from arena.review.claims import snapshot_v1, snapshot_v2
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             run_dir = Path(tmp) / "run"
             (run_dir / "workers" / "claude").mkdir(parents=True)
             (run_dir / "evidence").mkdir(parents=True)
@@ -812,7 +812,7 @@ class ProductionCorrectionValidationTests(unittest.TestCase):
     def test_bare_anchor_id_new_claim_is_refused_by_v2_itself(self):
         from arena.review.claims import snapshot_v1, snapshot_v2
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             root = Path(tmp)
             run_dir = root / "run"
             (run_dir / "workers" / "claude").mkdir(parents=True)

@@ -45,7 +45,7 @@ WORKER = textwrap.dedent(
 
 class CrossProcessBudgetTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.ledger_path = self.root / "budget-ledger.json"
         self.barrier = self.root / "barrier"

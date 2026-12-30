@@ -49,7 +49,7 @@ def _server(answers: list[dict], capture: list[dict]):
 
 class ToolScopeTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run = create_run(self.root, task_sha256="a" * 64, workspace_type="Document")
         self.workspace = self.run.run_dir / "workspaces" / "claude" / "input"

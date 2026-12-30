@@ -35,7 +35,7 @@ class R18DomContractTests(unittest.TestCase):
         from arena.web.app import create_server
         import threading
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             server = create_server(Path(tmp))
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()

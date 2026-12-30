@@ -203,7 +203,7 @@ def _validated_id(value: Any, field_name: str) -> str:
 
 def _run_id_from(run_dir: Path) -> str:
     try:
-        manifest = json.loads((run_dir / "manifest.json").read_text())
+        manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return run_dir.name
     value = manifest.get("run_id")
@@ -405,7 +405,7 @@ class EvidenceToolScope:
                 if root.is_dir() and not root.is_symlink():
                     roots.append(root)
         try:
-            runtime = json.loads((Path(self.run_dir) / "worker-runtime.json").read_text())
+            runtime = json.loads((Path(self.run_dir) / "worker-runtime.json").read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             runtime = {}
         workers = runtime.get("workers") if isinstance(runtime, dict) else None
@@ -628,7 +628,7 @@ class EvidenceToolScope:
         allowed: set[str] = set()
         runtime_path = Path(self.run_dir) / "worker-runtime.json"
         try:
-            runtime = json.loads(runtime_path.read_text())
+            runtime = json.loads(runtime_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
             runtime = {}
         if isinstance(runtime, dict):
@@ -651,7 +651,7 @@ class EvidenceToolScope:
         candidates: list[dict[str, Any]] = []
         checks_path = Path(self.run_dir) / "evidence" / "checks.jsonl"
         try:
-            for line in checks_path.read_text().splitlines():
+            for line in checks_path.read_text(encoding="utf-8").splitlines():
                 if not line.strip():
                     continue
                 item = json.loads(line)

@@ -86,7 +86,7 @@ class _Verdicts:
 
 class R04RealVerdictTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.run_dir = _seed(self.root)
 
@@ -121,7 +121,7 @@ class R04RealVerdictTests(unittest.TestCase):
 
     def test_verdicts_are_not_order_derived(self):
         low = run_deep_review(self.run_dir, judge_evaluator=_Verdicts("contradicted"))
-        with tempfile.TemporaryDirectory() as other:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as other:
             other_dir = _seed(Path(other))
             high = run_deep_review(other_dir, judge_evaluator=_Verdicts("supported"))
         low_support = {v["support"] for v in low.evidence_domain["claims"].values()}

@@ -16,7 +16,7 @@ SCHEMA_DIR = ROOT / "schemas"
 class EnvelopeSchemaTests(unittest.TestCase):
     def test_generated_event_contains_every_required_envelope_field(self):
         schema = json.loads((SCHEMA_DIR / "event.schema.json").read_text())
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             stream = Path(tmp) / "events.jsonl"
             record = append(stream, "RUN_CREATED", {"task_hash": "a" * 64}, idempotency_key="k1")
         for field in schema["required"]:
@@ -122,7 +122,7 @@ class EmittedRecordMatchesSchemaTests(unittest.TestCase):
         return json.loads((SCHEMA_DIR / name).read_text())
 
     def _run_with_claim(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.addCleanup(tmp.cleanup)
         run_dir = Path(tmp.name) / "run"
         run_dir.mkdir(parents=True)

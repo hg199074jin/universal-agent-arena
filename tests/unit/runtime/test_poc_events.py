@@ -41,7 +41,7 @@ def _forge(record: dict, **changes) -> str:
 
 class ChainTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.stream = Path(self.tmp.name) / "run.jsonl"
 
     def tearDown(self):
@@ -210,7 +210,7 @@ class ChainTests(unittest.TestCase):
 
 class LockSemanticsTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.stream = Path(self.tmp.name) / "run.jsonl"
 
     def tearDown(self):
@@ -264,6 +264,9 @@ class LockSemanticsTests(unittest.TestCase):
         nested = Path(self.tmp.name) / "deliveries" / ".versions"
         with locks.StreamWriteLock(nested, timeout=5):
             pass
+        if os.name == "nt":
+            # Windows has no group/world bits: directory access is ACL-based.
+            self.skipTest("POSIX mode bits are not enforced on Windows")
         mode = nested.parent.stat().st_mode
         self.assertEqual(mode & 0o077, 0, f"parent mode {oct(mode)} is group/world accessible")
 
@@ -292,7 +295,7 @@ class LockSemanticsTests(unittest.TestCase):
 
 class TwoProcessTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.stream = Path(self.tmp.name) / "run.jsonl"
 
     def tearDown(self):
@@ -333,7 +336,7 @@ class BbTelemetryIsolationTests(unittest.TestCase):
 
         from arena.runtime import events, telemetry
 
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             run_dir = Path(tmp)
             stream = run_dir / "events.jsonl"
             for kind in (

@@ -171,7 +171,7 @@ class RolePlanTests(unittest.TestCase):
 
 class DeepExecutionTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.run_dir = _seed(Path(self.tmp.name))
 
     def tearDown(self):

@@ -295,7 +295,7 @@ def finalize(root: Path, run_id: str) -> dict:
             "--verdict", str(verdict_path), "--scorecard", str(scorecard_path),
             "--root", str(root),
         ],
-        cwd=str(REPO), env=environment, capture_output=True, text=True,
+        cwd=str(REPO), env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if proc.returncode != 0:
         raise SystemExit(
@@ -326,7 +326,7 @@ def finalize(root: Path, run_id: str) -> dict:
     # history page reads this index (no hand-edited JSON).
     index_proc = subprocess.run(
         [sys.executable, str(REPO / "scripts" / "arena.py"), "doctor", "--rebuild-index", "--root", str(root)],
-        cwd=str(REPO), env=environment, capture_output=True, text=True,
+        cwd=str(REPO), env=environment, capture_output=True, text=True, encoding="utf-8", errors="replace",
     )
     if index_proc.returncode != 0:
         raise SystemExit(f"index rebuild failed: {index_proc.stdout} {index_proc.stderr}")

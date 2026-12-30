@@ -14,7 +14,7 @@ FAKE = ROOT / "tests" / "fixtures" / "fake-cli" / "fake_agent_findings.py"
 
 class CliCompatibilityTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
         self.source = self.root / "source"
         self.source.mkdir()
@@ -31,7 +31,7 @@ class CliCompatibilityTests(unittest.TestCase):
         result = subprocess.run(
             [sys.executable, str(CLI), *args, "--root", str(self.root)],
             capture_output=True,
-            text=True,
+            text=True, encoding="utf-8", errors="replace",
             timeout=120,
         )
         if check:

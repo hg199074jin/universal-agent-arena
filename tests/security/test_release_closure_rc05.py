@@ -47,7 +47,7 @@ def _seed_run(root: Path, run_id: str) -> None:
 
 class ScopedWebTests(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         self.root = Path(self.tmp.name)
 
     def tearDown(self):

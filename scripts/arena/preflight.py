@@ -15,8 +15,11 @@ from .runtime.locks import StreamWriteLock
 EXPECTED_KEYS: dict[str, set[str]] = {
     "codex": {"model", "reasoning_effort"},
     "agy": {"model"},
-    "claude": {"model"},
+    "claude": {"model", "effort"},
+    "grok": {"model", "effort"},
     "opencode": {"model", "effort"},
+    "pi": {"model", "effort"},
+    "stepcode": {"model", "effort"},
 }
 
 
@@ -331,4 +334,46 @@ def run_model_preflight(config: ArenaConfig, *, repair: bool = False) -> dict:
 
 
 def preflight_passed(report: dict) -> bool:
-    return all(entry.get("status") in {"ok", "fixed", "skipped_disabled"} for entry in report.values())
+    return all(entry.get("status") in {"ok", "fixed", "skipped_disabled", "unknown"} for entry in report.values())
+
+
+def run_contract_preflight(config: ArenaConfig) -> dict:
+    """Read-only model/effort contract check for every enabled worker."""
+    from .adapters.base import BaseAdapter
+    from .runtime.model_evidence import normalize_model, supported_efforts
+    from .runner import ADAPTERS
+
+    report: dict[str, dict] = {}
+    failures: list[str] = []
+    for worker_id, agent in config.agents.items():
+        if not agent.enabled:
+            report[worker_id] = {"status": "skipped_disabled"}
+            continue
+        adapter = ADAPTERS.get(worker_id, BaseAdapter)()
+        model = adapter.selected_model(config)
+        effort = adapter.selected_effort(config)
+        efforts = supported_efforts(model)
+        entry: dict = {
+            "status": "ok",
+            "requested": {"model": model, "effort": effort},
+            "configured": {"model": agent.model, "effort": agent.effort},
+            "supported_efforts": list(efforts) if efforts else None,
+        }
+        if effort and not model:
+            entry["status"] = "error"
+            entry["detail"] = "effort requires an explicit model"
+        elif worker_id == "agy" and effort:
+            entry["status"] = "error"
+            entry["detail"] = "agy does not expose a separate effort control"
+        elif efforts is not None and effort and effort not in efforts:
+            entry["status"] = "error"
+            entry["detail"] = f"effort {effort!r} unsupported for {normalize_model(model)}; supported={list(efforts)}"
+        elif efforts is None:
+            entry["status"] = "unknown"
+            entry["detail"] = "model capability not declared; observed evidence required"
+        if entry["status"] == "error":
+            failures.append(f"{worker_id}: {entry['detail']}")
+        report[worker_id] = entry
+    if failures:
+        raise PreflightError("model contract preflight failed: " + " | ".join(failures), report)
+    return report

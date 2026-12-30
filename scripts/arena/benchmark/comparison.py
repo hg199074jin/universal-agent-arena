@@ -342,11 +342,16 @@ def _write_arm_assets(arm_root: Path, spec: ComparisonSpec, arm: ArmSpec) -> dic
                 for statement in arm.statements.get(worker, ())
             ],
         })
-        wrapper = bin_dir / f"agent-{worker}.sh"
+        # A Python launcher rather than a /bin/sh shim: POSIX runs it through the
+# shebang, and Windows (which cannot exec a script) runs it through the same
+# interpreter that is already executing this comparison. It also drops the
+# dependency on a `python3` binary being on PATH.
+        wrapper = bin_dir / f"agent-{worker}.py"
         wrapper.write_text(
-            "#!/bin/sh\n"
-            f'export ARENA_SYNTH_SPEC="{worker_spec}"\n'
-            f'exec /usr/bin/env python3 "{SYNTHETIC_WORKER}" "$@"\n',
+            "#!/usr/bin/env python3\n"
+            "import os, subprocess, sys\n"
+            f"os.environ['ARENA_SYNTH_SPEC'] = {str(worker_spec)!r}\n"
+            f"raise SystemExit(subprocess.call([sys.executable, {str(SYNTHETIC_WORKER)!r}] + sys.argv[1:]))\n",
             encoding="utf-8",
         )
         wrapper.chmod(0o755)
