@@ -14,6 +14,8 @@ Skill 会确认任务、输入、Document/Build 类型和评审深度，然后�
 
 下面命令中的 `ARENA_CODE_ROOT` 是包含 `SKILL.md`、`scripts/arena.py`、`schemas/`、`packs/` 的完整代码目录；`ARENA_DATA_ROOT` 是独立私有可写数据目录，保存 `runs/`、catalog、备份及本地 `config/agents.local.json`。请先在 shell 中设置变量并创建数据根；不要把运行状态写入代码目录或 CC Switch 管理的 Skill 目录。
 
+两个根都应按真实路径解析（含符号链接/Junction 目标），数据根不能等于或位于代码根内；本地配置只在目标不存在时复制。更新、迁移、卸载或回滚前必须确认没有运行中的 Arena worker/任务并有可验证备份；旧版状态若存放在将被替换/卸载的目录内，先迁出或复制并验证，不能只依赖自动备份。变更后核对 `--version`，并对同一数据根做只读 `doctor`。
+
 ## 命令行等价流程
 
 ### 1. 准备任务

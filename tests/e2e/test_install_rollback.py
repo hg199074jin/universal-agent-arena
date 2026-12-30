@@ -105,7 +105,7 @@ class InstallRollbackTests(unittest.TestCase):
         shutil.copytree(ROOT / "schemas", code_a / "schemas")
         shutil.copytree(ROOT / "scripts", code_b / "scripts")
         shutil.copytree(ROOT / "schemas", code_b / "schemas")
-        (code_b / "scripts" / "arena" / "version.py").write_text('__version__ = "3.0.1"\n')
+        (code_b / "scripts" / "arena" / "version.py").write_text('__version__ = "3.1.1"\n')
         active = self.root / "active"
         make_active(active, code_a)
 
@@ -123,7 +123,7 @@ class InstallRollbackTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             return result.stdout.strip()
 
-        self.assertEqual(version(), "3.0.0")  # installed version A
+        self.assertEqual(version(), "3.1.0")  # installed version A
         source = self.root / "source"
         source.mkdir()
         (source / "input.md").write_text("synthetic input\n")
@@ -146,14 +146,14 @@ class InstallRollbackTests(unittest.TestCase):
         # Upgrade to version B and append authoritative events under B.
         drop_active(active)
         make_active(active, code_b)
-        self.assertEqual(version(), "3.0.1")
+        self.assertEqual(version(), "3.1.1")
         append_code = (
             "import sys\n"
             f"sys.path.insert(0, {str(code_b / 'scripts')!r})\n"
             "from pathlib import Path\n"
             "from arena.runtime.events import append\n"
             f"append(Path({str(events)!r}), 'DELIVERY_VALIDATED', "
-            "{'fixture': 'b-version', 'version': '3.0.1'}, "
+            "{'fixture': 'b-version', 'version': '3.1.1'}, "
             "idempotency_key='fixture-b-event', "
             f"stream_id={run_id!r}, run_id={run_id!r})\n"
             "print('appended')\n"
@@ -169,7 +169,7 @@ class InstallRollbackTests(unittest.TestCase):
         # Rollback to version A: reads preserved logs, never rewrites them.
         active.unlink()
         make_active(active, code_a)
-        self.assertEqual(version(), "3.0.0")
+        self.assertEqual(version(), "3.1.0")
         status = run_active("status", run_id)
         self.assertEqual(status.returncode, 0, status.stderr)
         self.assertEqual(events.read_bytes(), bytes_after_b)

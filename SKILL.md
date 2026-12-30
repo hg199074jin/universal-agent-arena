@@ -21,12 +21,27 @@ runner and contracts under `scripts/` and `schemas/`, built-in Task Packs under
   files, backups, Web handles, and any local `config/agents.local.json` there.
   Never write runs, configuration, credentials, logs, or other mutable state
   inside `ARENA_CODE_ROOT`: CC Switch may replace that directory on update.
+  Resolve both roots to real paths (including symlink/Junction targets);
+  `ARENA_DATA_ROOT` must not equal or lie inside `ARENA_CODE_ROOT`.
 - Resolve the data root explicitly from the user/Host's project settings or
   instructions. If the code root or data root cannot be confirmed, stop and ask
   the user for the explicit path; do not guess or silently fall back to an old
   global runner.
 - Do not run `git pull`, automatic downloads, or updates while handling an
   ordinary Skill request.
+
+## Update and migration safety
+
+- Before any update, migration, uninstall, or rollback, confirm there is no
+  active Arena worker/run and keep a verified backup of state. If a legacy
+  installation stores config/runs/logs inside the directory that will be
+  replaced or removed, copy/migrate that state outside and verify it first;
+  never rely on the automatic backup alone. After the change, verify
+  `--version` and run read-only `doctor` against the same external data root.
+- A root-level Host entry is loadable only when the selected checkout/tag
+  actually contains this root `SKILL.md`. Rolling back to a legacy tag that
+  lacks it requires restoring the Host entry to that checkout's nested
+  `skills/universal-agent-arena/SKILL.md` and checking runner/data compatibility.
 
 ## Canonical instructions
 
