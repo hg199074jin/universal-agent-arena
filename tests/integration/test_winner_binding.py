@@ -545,3 +545,136 @@ class BindingFaithfulnessTests(unittest.TestCase):
         unsupported = self.run_dir / "apply" / "unsupported-winner-binding.json"
         self.assertTrue(unsupported.exists())
         self.assertIn("blob.bin", unsupported.read_text())
+
+
+class BindingSpecialModeTests(unittest.TestCase):
+    """CR-019: submodule (160000) / symlink (120000) state must never vanish
+    from the binding, and a pure chmod (+x/-x) change must be preserved."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.root = Path(self.tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        git(self.repo, "init", "-q")
+        git(self.repo, "config", "user.name", "Arena")
+        git(self.repo, "config", "user.email", "arena@example.com")
+        (self.repo / "module.py").write_text("VALUE = 1\n", newline="\n")
+        git(self.repo, "add", "module.py")
+        git(self.repo, "commit", "-qm", "init")
+        self.run_dir = self.root / "runs" / "run-special"
+        (self.run_dir / "judge").mkdir(parents=True)
+        (self.run_dir / "judge" / "scorecard.json").write_text(
+            json.dumps({"winner_slot": "A"}), newline="\n")
+        (self.run_dir / "blind-map.json").write_text(json.dumps({"A": "claude"}), newline="\n")
+        (self.run_dir / "manifest.json").write_text(
+            json.dumps({"workspace_type": "Build", "source_root": str(self.repo)}), newline="\n")
+        self.worker = self.run_dir / "workers" / "claude"
+        self.worker.mkdir(parents=True)
+        (self.worker / "diff.patch").write_text("diff --git a/module.py b/module.py\n", newline="\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _commit_gitlink(self, path: str, sha: str) -> str:
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"160000,{sha},{path}")
+        git(self.repo, "commit", "-qm", f"add gitlink {path}")
+        return git(self.repo, "rev-parse", "HEAD")
+
+    def _set_head(self, head: str) -> None:
+        (self.run_dir / "worker-runtime.json").write_text(
+            json.dumps({"workers": [{"worker_id": "claude", "source_head": head}]}), newline="\n")
+
+    def _produce(self):
+        from arena.delivery.winner_binding import produce_winner_binding
+
+        return produce_winner_binding(self.run_dir)
+
+    def test_a_deleted_submodule_blocks_the_binding(self):
+        """Deleting a gitlink is an unsupported operation, not a silent drop."""
+        head = self._commit_gitlink("vendor", "1" * 40)
+        self._set_head(head)
+        snapshot = self.worker / "snapshot"
+        snapshot.mkdir()
+        # module.py is present; the gitlink path is absent -> deletion.
+        (snapshot / "module.py").write_text("VALUE = 1\n", newline="\n")
+
+        with self.assertRaises(Exception) as caught:
+            self._produce()
+        self.assertIn("BLOCKED", str(caught.exception))
+        unsupported = json.loads(
+            (self.run_dir / "apply" / "unsupported-winner-binding.json").read_text()
+        )
+        entry = next(item for item in unsupported["unsupported"] if item["path"] == "vendor")
+        self.assertIn("deletion", entry["reason"])
+        self.assertEqual(entry["base"]["mode"], "160000")
+        self.assertEqual(entry["base"]["kind"], "commit")
+
+    def test_a_replaced_submodule_blocks_the_binding(self):
+        """A gitlink replaced by a regular file is unsupported, not skipped."""
+        head = self._commit_gitlink("vendor", "2" * 40)
+        self._set_head(head)
+        snapshot = self.worker / "snapshot"
+        snapshot.mkdir()
+        (snapshot / "module.py").write_text("VALUE = 1\n", newline="\n")
+        (snapshot / "vendor").write_text("now a regular file\n", newline="\n")
+
+        with self.assertRaises(Exception) as caught:
+            self._produce()
+        self.assertIn("BLOCKED", str(caught.exception))
+        unsupported = json.loads(
+            (self.run_dir / "apply" / "unsupported-winner-binding.json").read_text()
+        )
+        entry = next(item for item in unsupported["unsupported"] if item["path"] == "vendor")
+        self.assertIn("submodule", entry["reason"])
+        self.assertEqual(entry["base_mode"], "160000")
+
+    def test_a_deleted_symlink_is_still_recorded(self):
+        """Regression: the 120000 deletion record survives the reordering."""
+        link = self.repo / "link.md"
+        link.symlink_to(self.repo / "module.py")
+        git(self.repo, "add", "link.md")
+        git(self.repo, "commit", "-qm", "add symlink")
+        head = git(self.repo, "rev-parse", "HEAD")
+        self._set_head(head)
+        snapshot = self.worker / "snapshot"
+        snapshot.mkdir()
+        (snapshot / "module.py").write_text("VALUE = 1\n", newline="\n")
+
+        with self.assertRaises(Exception) as caught:
+            self._produce()
+        self.assertIn("BLOCKED", str(caught.exception))
+        unsupported = json.loads(
+            (self.run_dir / "apply" / "unsupported-winner-binding.json").read_text()
+        )
+        entry = next(item for item in unsupported["unsupported"] if item["path"] == "link.md")
+        self.assertIn("deletion", entry["reason"])
+
+    def test_a_pure_exec_bit_change_is_retained(self):
+        """chmod +x with identical content must still bind — not be skipped."""
+        self._set_head(git(self.repo, "rev-parse", "HEAD"))
+        snapshot = self.worker / "snapshot"
+        snapshot.mkdir()
+        target = snapshot / "module.py"
+        target.write_text("VALUE = 1\n", newline="\n")
+        target.chmod(0o755)
+
+        binding = self._produce()
+
+        self.assertEqual(binding["files"], ["module.py"])
+        self.assertEqual(binding["modes"]["module.py"], 0o755)
+        self.assertEqual(binding["patches"]["module.py"], "VALUE = 1\n")
+        self.assertFalse(binding["no_changes"])
+
+    def test_an_unchanged_non_executable_file_is_still_skipped(self):
+        """Same content, same mode -> unchanged (no phantom operation)."""
+        self._set_head(git(self.repo, "rev-parse", "HEAD"))
+        snapshot = self.worker / "snapshot"
+        snapshot.mkdir()
+        (snapshot / "module.py").write_text("VALUE = 1\n", newline="\n")
+
+        binding = self._produce()
+
+        self.assertEqual(binding["files"], [])
+        self.assertEqual(binding["deletions"], [])
+        self.assertTrue(binding["no_changes"])

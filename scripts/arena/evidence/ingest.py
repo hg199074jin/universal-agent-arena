@@ -599,8 +599,23 @@ def _extract_docx_anchors(path: Path, record: dict, sources: list[dict], limits:
     record["rows"] = parsed.locator_payload.get("block_end", 0)
     if not parsed.ok:
         return
-    blocks = _parse_blocks(path.read_bytes() if False else _document_bytes(path))
+    try:
+        document = _document_bytes(path)
+    except IngestError as exc:
+        record["parse_status"] = "unsupported"
+        record["coverage_limitations"].append(str(exc))
+        return
+    blocks = _parse_blocks(document)
+    emitted = 0
+    limitations: list[str] = []
+
+    def _truncated() -> str:
+        return f"docx anchor coverage truncated at {limits['max_anchors_per_file']} blocks"
+
     for index, block in enumerate(blocks):
+        if emitted >= limits["max_anchors_per_file"]:
+            limitations.append(_truncated())
+            break
         if block["kind"] == "paragraph":
             locator = {
                 "path": record["relative_path"],
@@ -619,31 +634,57 @@ def _extract_docx_anchors(path: Path, record: dict, sources: list[dict], limits:
                     "source_hash": record["sha256"],
                 }
             )
+            emitted += 1
         elif block["kind"] == "table":
             for row_index, row in enumerate(block["rows"]):
+                if emitted >= limits["max_anchors_per_file"]:
+                    limitations.append(_truncated())
+                    break
                 locator = {
-                "path": record["relative_path"],
-                "block_index": index,
-                "section": None,
-                "table_id": block["table_id"],
-                "row": row_index,
+                    "path": record["relative_path"],
+                    "block_index": index,
+                    "section": None,
+                    "table_id": block["table_id"],
+                    "row": row_index,
                 }
                 sources.append(
-                {
-                    "file_id": record["file_id"],
-                    "relative_path": record["relative_path"],
-                    "view_kind": "docx",
-                    "text": parsed.text,
-                    "locator_type": "docx",
-                    "locator_payload": locator,
-                    "excerpt_or_value": "|".join(row),
-                    "source_hash": record["sha256"],
-                }
-            )
+                    {
+                        "file_id": record["file_id"],
+                        "relative_path": record["relative_path"],
+                        "view_kind": "docx",
+                        "text": parsed.text,
+                        "locator_type": "docx",
+                        "locator_payload": locator,
+                        "excerpt_or_value": "|".join(row),
+                        "source_hash": record["sha256"],
+                    }
+                )
+                emitted += 1
+    record["coverage_limitations"].extend(dict.fromkeys(limitations))
 
 
 def _document_bytes(path: Path) -> bytes:
-    import zipfile
+    """CR-017: the DOCX body is read through the SAME bounded ZIP loader as
+    ``read_docx`` — never a raw ``zipfile.read`` that decompresses unbounded."""
+    from .formats import (
+        XLSX_MAX_MEMBER_BYTES,
+        XLSX_MAX_MEMBERS,
+        XLSX_MAX_RATIO,
+        XLSX_MAX_TOTAL_BYTES,
+        load_bounded_zip_members,
+    )
 
-    with zipfile.ZipFile(path) as archive:
-        return archive.read("word/document.xml")
+    members, reason = load_bounded_zip_members(
+        path,
+        max_members=XLSX_MAX_MEMBERS,
+        max_member=XLSX_MAX_MEMBER_BYTES,
+        max_total=XLSX_MAX_TOTAL_BYTES,
+        max_ratio=XLSX_MAX_RATIO,
+        label="docx",
+    )
+    if reason is not None:
+        raise IngestError(f"docx body unreadable: {reason}")
+    document = members.get("word/document.xml")
+    if document is None:
+        raise IngestError("docx has no word/document.xml part")
+    return document

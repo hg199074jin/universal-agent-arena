@@ -35,7 +35,9 @@
     "GH_TOKEN",
     "NPM_TOKEN",
     "PYPI_TOKEN",
-    "DOCKER_PASSWORD"
+    "DOCKER_PASSWORD",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY"
   ],
   "environment_allowlist": null,
   "bootstrap_argv": null,

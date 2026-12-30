@@ -176,6 +176,30 @@ class BuildWorkspaceTests(unittest.TestCase):
         self.assertIn("new.txt", frozen.untracked_files)
         self.assertIn("new file", frozen.diff_path.read_text())
 
+    def test_non_ascii_untracked_file_freezes_cleanly(self):
+        # CR-020: without -z, git quotes non-ASCII paths
+        # ("\"\\346\\226\\260\\345\\242\\236...\""), so a Chinese untracked name
+        # broke ls-files parsing, the fingerprint and the diff. With -z the
+        # real name freezes cleanly.
+        workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
+        workspace = workspaces["codex"]
+        (workspace.cwd / "新增说明.md").write_text("中文说明\n", encoding="utf-8")
+        frozen = freeze_workspace(workspace)
+        self.assertIn("新增说明.md", frozen.untracked_files)
+        self.assertTrue((frozen.snapshot_dir / "新增说明.md").exists())
+        # git diff still quotePath-escapes the display name (cosmetic), but the
+        # diff is produced and carries the real content.
+        self.assertIn("中文说明", frozen.diff_path.read_text())
+
+    def test_non_ascii_sensitive_untracked_file_is_refused(self):
+        # CR-020: the quoted-name form ended in `.md"` / `.pem"` and slipped
+        # past the SENSITIVE_SUFFIXES screen; with -z the suffix is visible.
+        workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")
+        workspace = workspaces["claude"]
+        (workspace.cwd / "密钥.pem").write_text("not a real key\n", encoding="utf-8")
+        with self.assertRaises(IntegrityError):
+            freeze_workspace(workspace)
+
     def test_independent_acceptance_failure_is_not_success(self):
         self.config.acceptance_argv = [sys.executable, "-c", "raise SystemExit(1)"]
         workspaces = prepare_build_workspaces(self.root / "runs", self.repo, self.config, "# Task")

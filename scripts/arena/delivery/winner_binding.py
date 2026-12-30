@@ -212,8 +212,10 @@ def produce_winner_binding(run_dir: Path) -> dict:
 
     for relative, (mode, data) in sorted(snapshot.items()):
         base = base_tree.get(relative)
-        if base is not None and base["kind"] != "blob":
-            continue
+        # CR-019: the special base modes are checked BEFORE the blob-kind skip,
+        # so a submodule (kind=commit, mode=160000) or symlink (120000) that the
+        # candidate modified or replaced BLOCKS the binding instead of silently
+        # vanishing from it.
         if base is not None and base["mode"] in {"120000", "160000"}:
             if base["sha"] != _git_blob_sha(data):
                 unsupported.append({
@@ -222,8 +224,20 @@ def produce_winner_binding(run_dir: Path) -> dict:
                     "base_mode": base["mode"],
                 })
             continue
-        if base is not None and base["sha"] == _git_blob_sha(data):
+        if base is not None and base["kind"] != "blob":
+            unsupported.append({
+                "path": relative,
+                "reason": "non-blob base entry is not supported",
+                "base_kind": base["kind"],
+            })
             continue
+        if base is not None and base["sha"] == _git_blob_sha(data):
+            base_mode = 0o755 if base["mode"] == "100755" else 0o644
+            if base_mode == mode:
+                continue
+            # CR-019: content is unchanged but the executable bit moved
+            # (chmod +x / chmod -x). Skipping here would silently drop the
+            # mode change, so the path still becomes a binding operation.
         try:
             text = data.decode("utf-8")
         except UnicodeDecodeError:
@@ -237,10 +251,12 @@ def produce_winner_binding(run_dir: Path) -> dict:
     for relative, base in sorted(base_tree.items()):
         if _excluded(relative) or relative in snapshot:
             continue
-        if base["kind"] != "blob":
-            continue
+        # CR-019: a deleted symlink/submodule must be recorded (and blocked)
+        # like any other special-mode deletion — checked BEFORE the blob skip.
         if base["mode"] in {"120000", "160000"}:
             excluded_deletions.append(relative)
+            continue
+        if base["kind"] != "blob":
             continue
         deletions.append(relative)
 

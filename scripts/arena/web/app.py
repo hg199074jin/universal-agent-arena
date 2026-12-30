@@ -2148,7 +2148,7 @@ A run that failed/was cancelled/tombstoned is never reported completed
 
     def _escalate_impl(self, root, run_id: str, body: dict):
         """POST /runs/{id}/escalate: versioned escalation inside VERIFYING/JUDGING."""
-        from ..strategy.escalation import EscalationError, record_escalation
+        from ..strategy.escalation import ESCALATION_REFUSED_STATES, EscalationError, record_escalation
 
         manifest_path = Path(root) / "runs" / run_id / "manifest.json"
         if not manifest_path.exists():
@@ -2158,7 +2158,10 @@ A run that failed/was cancelled/tombstoned is never reported completed
             manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ApiError(409, "STREAM_CORRUPT", f"run manifest unreadable: {exc}")
-        if manifest.get("run_state") in {"VERDICT_FROZEN", "COMPLETED", "FAILED", "CANCELLED", "INTEGRATION_REJECTED"}:
+        # CR-022: BLOCKED/INTERRUPTED are terminal too; the authoritative
+        # (event-stream derived) check runs inside record_escalation — this
+        # manifest pre-check only produces the earlier STATE_CONFLICT shape.
+        if manifest.get("run_state") in ESCALATION_REFUSED_STATES:
             raise ApiError(409, "STATE_CONFLICT", "escalation refused: run is terminal")
         try:
             record = record_escalation(

@@ -441,7 +441,12 @@ def _source_fingerprint(repo: Path) -> str:
         _git(repo, "diff", "--binary").stdout,
         _git(repo, "diff", "--cached", "--binary").stdout,
     ]
-    for relative in _git(repo, "ls-files", "--others").stdout.splitlines():
+    # CR-020: ``-z`` + NUL splitting — without it git quotes non-ASCII paths
+    # (\"\\346\\226\\260...\") and both the fingerprint and the sensitive-suffix
+    # check see a mangled name instead of the real one.
+    for relative in _git(repo, "ls-files", "--others", "-z").stdout.split("\x00"):
+        if not relative:
+            continue
         path = repo / relative
         if path.is_file() and not path.is_symlink():
             parts.append(f"{relative}:{_sha256(path)}")
@@ -578,7 +583,14 @@ def freeze_workspace(workspace: PreparedWorkspace) -> PreparedWorkspace:
         for output_file in (workspace.cwd / "output").glob("**/*"):
             if output_file.is_file() and output_file.relative_to(workspace.cwd / "output").as_posix() not in OUTPUT_ALLOWED_FILES:
                 raise IntegrityError(f"unexpected file in output/: {output_file.name}")
-        raw_untracked = _git(workspace.cwd, "ls-files", "--others").stdout.splitlines()
+        # CR-020: ``-z`` + NUL splitting so non-ASCII (e.g. Chinese) untracked
+        # names keep their real path — the quoted form bypassed the
+        # SENSITIVE_SUFFIXES screen and broke the diff/snapshot path matching.
+        raw_untracked = [
+            relative
+            for relative in _git(workspace.cwd, "ls-files", "--others", "-z").stdout.split("\x00")
+            if relative
+        ]
         workspace.untracked_files = [
             relative
             for relative in raw_untracked

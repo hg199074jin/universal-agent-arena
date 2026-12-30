@@ -2,8 +2,10 @@ import json
 import os
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
+from arena.adapters.base import build_workspace_env
 from arena.adapters.claude import ClaudeAdapter
 from arena.adapters.codex import CodexAdapter
 from arena.adapters.agy import AgyAdapter
@@ -115,6 +117,65 @@ class AdapterTests(unittest.TestCase):
                 os.environ.pop("PATH", None)
             else:
                 os.environ["PATH"] = original_path
+
+    def test_windows_denylist_and_http_api_strip_are_case_insensitive(self):
+        # CR-021: Windows env names are case-insensitive. A lowercase config
+        # entry ("openai_api_key") must still strip the UPPERCASE environment
+        # variable the provider actually sets.
+        self.config.environment_denylist = ["gh_token"]
+        self.config.http_api = {"api_key_env": "openai_api_key", "endpoint_env": "judge_endpoint"}
+        os.environ["GH_TOKEN"] = "case-secret"
+        os.environ["OPENAI_API_KEY"] = "provider-secret"
+        os.environ["JUDGE_ENDPOINT"] = "http://127.0.0.1:9"
+        try:
+            with unittest.mock.patch.object(os, "name", "nt"):
+                env = build_workspace_env(self.config, self.workspace)
+            self.assertNotIn("GH_TOKEN", env)
+            self.assertNotIn("OPENAI_API_KEY", env)
+            self.assertNotIn("openai_api_key", env)
+            self.assertNotIn("JUDGE_ENDPOINT", env)
+            self.assertNotIn("judge_endpoint", env)
+        finally:
+            for name in ("GH_TOKEN", "OPENAI_API_KEY", "JUDGE_ENDPOINT"):
+                os.environ.pop(name, None)
+
+    def test_windows_strict_allowlist_keeps_mixed_case_system_entries(self):
+        # CR-021: under strict_allowlist on Windows, "SystemRoot" (mixed case
+        # in the real environment) must survive lowercase allowlist entries.
+        self.config.environment_policy = "strict_allowlist"
+        self.config.environment_denylist = []
+        self.config.environment_allowlist = ["systemroot", "path"]
+        os.environ["SystemRoot"] = "C:\\WINDOWS"
+        try:
+            with unittest.mock.patch.object(os, "name", "nt"):
+                env = build_workspace_env(self.config, self.workspace)
+            self.assertIn("SystemRoot", env)
+            self.assertIn("PATH", env)
+            self.assertEqual(env["PWD"], str(self.workspace))
+        finally:
+            os.environ.pop("SystemRoot", None)
+
+    @unittest.skipIf(os.name == "nt", "POSIX exact-case regression")
+    def test_posix_matching_stays_exact_case(self):
+        # On POSIX "gh_token" must NOT strip the differently-cased GH_TOKEN.
+        self.config.environment_denylist = ["gh_token"]
+        os.environ["GH_TOKEN"] = "case-secret"
+        try:
+            env = build_workspace_env(self.config, self.workspace)
+            self.assertIn("GH_TOKEN", env)
+        finally:
+            os.environ.pop("GH_TOKEN", None)
+
+    def test_example_config_denylist_matches_runtime_defaults(self):
+        # CR-021: the shipped example must carry the same provider keys the
+        # ArenaConfig defaults denylist.
+        import json as json_module
+
+        example_path = Path(__file__).resolve().parents[2] / "config" / "agents.example.json"
+        example = json_module.loads(example_path.read_text(encoding="utf-8"))
+        for name in ("OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+            self.assertIn(name, example["environment_denylist"])
+            self.assertIn(name, default_config().environment_denylist)
 
     def test_parse_and_classify_claude_error_max_turns(self):
         envelope = ClaudeAdapter().parse_output(json.dumps({"is_error": True, "subtype": "error_max_turns", "result": ""}))
