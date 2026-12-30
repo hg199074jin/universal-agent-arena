@@ -9,9 +9,9 @@ An on-demand, local multi-CLI arena: independent agents execute the same task, a
 ## 版本与分发基线
 
 - **历史冻结 core 基线**：标签 `stable-2026-12-30`（commit `d48580b19426380973e7f55948a7e870a9dba365`，Git tree `824b9e08197c3b57f0070331de7b22ffbe9bb15e`），运行器版本 `3.0.0`。该 tag 为旧嵌套 Skill 布局，**根目录没有 `SKILL.md`**；不得移动或覆盖。
-- **新根级完整分发包候选**：运行器版本 `3.1.0`（`scripts/arena/version.py`）。本分支在仓库根增加 `SKILL.md`，让 CC Switch 将完整仓库作为单个 Skill 包安装/更新。该版本尚未创建正式 tag 或 GitHub Release；只有总指挥审核合并并实际发布后，才可称其已发布。不得提前声称 `v3.1.0` tag/Release 已存在。
+- **新根级完整分发包**：运行器版本 `3.1.0`（`scripts/arena/version.py`）。根 `SKILL.md` 让 CC Switch 将完整仓库作为单个 Skill 包安装/更新。正式发布状态及对应标签以 [GitHub Releases](https://github.com/hg199074jin/universal-agent-arena/releases) 为准。
 - 历史标签 `v3.0.0` 同样保留不动；后续版本不得移动或覆盖既有稳定标签。
-- 正式版本号、tag 与 Release 由总指挥审核后确定；未验收分支不是正式发布。
+- 未验收的分支不是正式版本；固定版本前核对其实际 tag 与发布说明。
 
 Windows 与 macOS 已有实际入口、合成/定向验证证据；真实新会话自动加载与真实业务效果仍待自然使用验证。V3 时期的历史认证材料不能替代当前版本的验证结论，也不能据此宣称所有平台、所有 Host 或所有模型都已实测通过。
 
@@ -44,17 +44,17 @@ Windows 与 macOS 已有实际入口、合成/定向验证证据；真实新会�
 export ARENA_CODE_ROOT="/actual/path/to/universal-agent-arena"
 export ARENA_DATA_ROOT="$HOME/arena-data"
 test -f "$ARENA_CODE_ROOT/SKILL.md" || { echo "not a full root-package install"; exit 1; }
-mkdir -p "$ARENA_DATA_ROOT/config"
-python3 - "$ARENA_CODE_ROOT" "$ARENA_DATA_ROOT" <<'PY'
+python3 - "$ARENA_CODE_ROOT" "$ARENA_DATA_ROOT" <<'PY' || exit 1
 import os, sys
 code, data = (os.path.realpath(p) for p in sys.argv[1:3])
-if data == code or data.startswith(code + os.sep):
-    raise SystemExit("ARENA_DATA_ROOT must be outside ARENA_CODE_ROOT")
+if os.path.commonpath([code, data]) in (code, data):
+    raise SystemExit("ARENA_CODE_ROOT and ARENA_DATA_ROOT must not overlap")
 print("code_root =", code)
 print("data_root =", data)
 PY
+mkdir -p "$ARENA_DATA_ROOT/config" || exit 1
 if [ ! -e "$ARENA_DATA_ROOT/config/agents.local.json" ]; then
-  cp "$ARENA_CODE_ROOT/config/agents.example.json" "$ARENA_DATA_ROOT/config/agents.local.json"
+  cp "$ARENA_CODE_ROOT/config/agents.example.json" "$ARENA_DATA_ROOT/config/agents.local.json" || exit 1
 else
   echo "existing agents.local.json preserved"
 fi
@@ -65,19 +65,20 @@ fi
 $env:ARENA_CODE_ROOT = "D:\Agent\universal-agent-arena"
 $env:ARENA_DATA_ROOT = "D:\ArenaData"
 if (-not (Test-Path "$env:ARENA_CODE_ROOT\SKILL.md")) { throw "not a full root-package install" }
-New-Item -ItemType Directory -Force "$env:ARENA_DATA_ROOT\config" | Out-Null
 $paths = @(python -c "import os,sys; print(os.path.realpath(sys.argv[1])); print(os.path.realpath(sys.argv[2]))" $env:ARENA_CODE_ROOT $env:ARENA_DATA_ROOT)
+if ($LASTEXITCODE -ne 0 -or $paths.Count -ne 2) { throw "Cannot resolve code/data roots" }
 $codeReal = $paths[0].Trim().TrimEnd('\')
 $dataReal = $paths[1].Trim().TrimEnd('\')
-if ($dataReal -ieq $codeReal -or $dataReal.StartsWith($codeReal + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw "ARENA_DATA_ROOT must be outside ARENA_CODE_ROOT" }
+if ($dataReal -ieq $codeReal -or $dataReal.StartsWith($codeReal + '\', [System.StringComparison]::OrdinalIgnoreCase) -or $codeReal.StartsWith($dataReal + '\', [System.StringComparison]::OrdinalIgnoreCase)) { throw "ARENA_CODE_ROOT and ARENA_DATA_ROOT must not overlap" }
+New-Item -ItemType Directory -Force "$env:ARENA_DATA_ROOT\config" -ErrorAction Stop | Out-Null
 if (Test-Path "$env:ARENA_DATA_ROOT\config\agents.local.json") {
   Write-Output "existing agents.local.json preserved"
 } else {
-  Copy-Item "$env:ARENA_CODE_ROOT\config\agents.example.json" "$env:ARENA_DATA_ROOT\config\agents.local.json"
+  Copy-Item "$env:ARENA_CODE_ROOT\config\agents.example.json" "$env:ARENA_DATA_ROOT\config\agents.local.json" -ErrorAction Stop
 }
 ```
 
-可用真实路径解析（`realpath`）检查数据根不能等于或位于可替换代码包内，包括符号链接/Junction 解析后的真实目标。上述复制只在目标配置不存在时执行，绝不覆盖既有配置。需要 Grok、Pi、StepCode 或其他模型/命令设置时，在本地 `agents.local.json` 中显式配置并只启用本机已授权 CLI；不要在代码仓库中保存密钥。
+真实路径解析（`realpath`）与重叠检查必须在创建数据目录、复制配置之前成功；代码根与数据根不能相同或互相包含，包括符号链接/Junction 解析后的真实目标。上述复制只在目标配置不存在时执行，绝不覆盖既有配置。需要 Grok、Pi、StepCode 或其他模型/命令设置时，在本地 `agents.local.json` 中显式配置并只启用本机已授权 CLI；不要在代码仓库中保存密钥。
 
 Host 调用时把两个根明确传入：Skill 指令使用根 `SKILL.md` 中的 `ARENA_CODE_ROOT` / `ARENA_DATA_ROOT` 契约；CLI 调用使用 `$ARENA_CODE_ROOT/scripts/arena.py` 并通过 `--root "$ARENA_DATA_ROOT"` 指定数据根。无法确认根路径时停止并请求用户提供，不要回退到旧全局 runner。
 
@@ -149,7 +150,7 @@ CC Switch 负责 Skill 内容更新；Git 路径把整个代码仓库作为完�
 
 ### 首次安装
 
-**新用户的根级入口必须来自实际包含根 `SKILL.md` 的已验收 `main`，或首个实际发布的完整根包正式 Release tag。** `stable-2026-12-30` 与 `v3.0.0` 是根包出现前的旧标签（仅含嵌套 Skill），不能用于根包首次安装。正式 Release 尚未发布时，从已合并且实际含根 `SKILL.md` 的 `main` 安装，但不要声称已有 `v3.1.0` tag/Release；发布后再锁定该已发布 tag。
+**新用户的根级入口必须来自实际包含根 `SKILL.md` 的已验收 `main`，或首个实际发布的完整根包正式 Release tag。** `stable-2026-12-30` 与 `v3.0.0` 是根包出现前的旧标签（仅含嵌套 Skill），不能用于根包首次安装。跟踪已验收的 `main` 可获得后续更新；若要锁定正式版本，先核对 [Releases](https://github.com/hg199074jin/universal-agent-arena/releases) 中实际存在的根包标签，再显式切换该 tag。
 
 ```bash
 git clone https://github.com/hg199074jin/universal-agent-arena.git /path/to/arena-code
