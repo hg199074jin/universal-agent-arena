@@ -67,12 +67,14 @@ CC Switch 管理的 Skill 目录会随安装/更新被整体替换，只能作�
 
 ### 旧嵌套版的迁移
 
-旧版本只有嵌套路径 `skills/universal-agent-arena/SKILL.md`，不含完整代码根。加入根级 `SKILL.md` 后，CC Switch 会把整个仓库当根包发现，旧的嵌套安装不会自动等同于新的完整根包：
+旧版本只有嵌套路径 `skills/universal-agent-arena/SKILL.md`，不含完整代码根。加入根级 `SKILL.md` 后，CC Switch 把仓库根目录当完整根包发现；安装目录名仍取路径最后一段 `universal-agent-arena`。旧安装目录名相同且来源仓库相同，通常会被 CC Switch 识别为同一仓库的既有安装：**检查更新**会按远端新的根包内容哈希比较，确认更新后先备份旧目录，再用完整根包替换旧目录。
 
-1. 在 CC Switch 的“已安装”中确认旧 `universal-agent-arena` 条目，并利用其备份/卸载能力保留回滚副本。
-2. 从仓库安装新的根级 `universal-agent-arena` 完整包到选定 Host。
-3. 检查各 Host 技能目录，确保同一 Host 只启用一份 `universal-agent-arena`；不要同时保留两套同名入口或让两个管理器互相覆盖同一目录。
-4. 若旧版是手工复制或软链接安装，先备份/移出旧目录，再改用 CC Switch 根包或下面的 Git 入口；不要只复制单个 `SKILL.md` 并声称运行器已同步更新。
+可逆迁移步骤：
+
+1. 先确认旧 `universal-agent-arena` 的本地安装/备份位置；CC Switch 的更新与卸载会写入 `~/.cc-switch/skill-backups/`，仍建议先核对关键私有配置和 runs 在外部数据根、不在 Skill 目录。
+2. 在 CC Switch 添加/刷新本仓库后，对已安装的 `universal-agent-arena` 点“检查更新”；若显示可更新，确认后让 CC Switch 备份并替换为根级完整包。
+3. 若未出现可更新项或出现目录冲突，先卸载旧 `universal-agent-arena`（保留自动备份），再从“仓库”安装新的根级完整包；不要手工往旧嵌套目录只补一个 `SKILL.md` 或只复制运行器的零散文件。
+4. 检查各 Host 技能目录，确保同一 Host 只启用一份 `universal-agent-arena`。旧版若为手工复制/软链接，先备份/移出旧目录再改用 CC Switch 根包或下面的 Git 入口；不要让 CC Switch 与 Git 同时覆盖同一目录。
 
 ## 安装与更新（备用/受控：Git 完整仓库）
 
