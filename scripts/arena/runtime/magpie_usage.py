@@ -73,15 +73,35 @@ def correlate_magpie_usage(
         values = [_number(row.get(key)) for row in rows]
         return None if any(value is None for value in values) else sum(values)
 
-    asked = sorted({str(row.get("asked_effort")) for row in rows if row.get("asked_effort")})
-    served = sorted({str(row.get("effort")) for row in rows if row.get("effort")})
+    def non_empty(value: Any) -> bool:
+        return isinstance(value, str) and bool(value.strip())
+
+    asked = sorted({
+        row["asked_effort"].strip()
+        for row in rows
+        if non_empty(row.get("asked_effort"))
+    })
+    effort_values = [
+        row["effort"].strip() if non_empty(row.get("effort")) else None
+        for row in rows
+    ]
+    model_values = [
+        (row["served"].strip() if non_empty(row.get("served")) else row["model"].strip())
+        if non_empty(row.get("served")) or non_empty(row.get("model"))
+        else None
+        for row in rows
+    ]
+    served = sorted({value for value in effort_values if value is not None})
+    models = sorted({value for value in model_values if value is not None})
     return {
         "status": "matched",
         "reason": None,
         "request_count": len(rows),
         "asked_efforts": asked,
         "served_efforts": served,
-        "models": sorted({str(row.get("served") or row.get("model")) for row in rows if row.get("served") or row.get("model")}),
+        "efforts_complete": all(value is not None for value in effort_values),
+        "models_complete": all(value is not None for value in model_values),
+        "models": models,
         "input_tokens": total_if_known("in"),
         "output_tokens": total_if_known("out"),
         "cache_read_tokens": total_if_known("cache_read"),

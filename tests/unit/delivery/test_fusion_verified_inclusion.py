@@ -1,11 +1,20 @@
 """P0-4/P1-7: evidence-led Document fusion and honest acceptance reporting."""
 import json
 import hashlib
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-from arena.delivery.synthesis import _apply_legacy_ids, build_delivery, default_delivery_strategy
+from arena.delivery.synthesis import (
+    _apply_legacy_ids,
+    assemble_delivery,
+    build_delivery,
+    default_delivery_strategy,
+    resolve_delivery_strategy,
+)
 from arena.delivery.version import RunContext, create_decision
 from arena.evidence.ingest import ingest_snapshot
 from arena.manifest import create_run
@@ -14,6 +23,7 @@ from arena.review.rubric import build_rubric
 from arena.review.support import evaluate_support, record_support
 from arena.runtime.events import append
 from arena.schema import _validate
+from arena.web.app import ApiError, ArenaRequestHandler
 
 
 LEDGER = """id,date,contract,invoice,amount,payment_status
@@ -274,6 +284,61 @@ class VerifiedFusionTests(unittest.TestCase):
         self.assertEqual({claim["claim_id"] for claim in doc["body_claims"]}, {f"{a_slot}:F-1"})
         self.assertNotIn(f"{b_slot}:F-2", {claim["claim_id"] for claim in doc["body_claims"]})
         self.assertIn(f"{b_slot}:F-2", doc["unresolved_claims"])
+
+    def test_build_rejects_explicit_fusion_and_ignores_config_or_pack_fusion(self):
+        self.build_fixture()
+        manifest_path = self.run.run_dir / "manifest.json"
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest["workspace_type"] = "Build"
+        manifest["delivery_strategy"] = "fusion"
+        manifest["pack"] = {"delivery_strategy": "fusion"}
+        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual(default_delivery_strategy(self.run.run_dir), "winner")
+        self.assertEqual(resolve_delivery_strategy(self.run.run_dir), "winner")
+        with self.assertRaisesRegex(ValueError, "Build delivery always uses winner"):
+            resolve_delivery_strategy(self.run.run_dir, "fusion")
+        with self.assertRaisesRegex(ValueError, "Build delivery always uses winner"):
+            assemble_delivery(
+                self.context,
+                delivery_id="build-explicit-fusion",
+                delivery_strategy="fusion",
+            )
+        with self.assertRaisesRegex(ValueError, "Build delivery always uses winner"):
+            build_delivery(
+                self.context,
+                delivery_id="build-explicit-fusion",
+                delivery_strategy="fusion",
+            )
+        with self.assertRaises(ApiError) as caught:
+            object.__new__(ArenaRequestHandler)._deliver_impl(
+                self.root,
+                self.run.manifest["run_id"],
+                {"mode": "preview", "delivery_strategy": "fusion"},
+            )
+        self.assertEqual(caught.exception.status, 422)
+        script = Path(__file__).resolve().parents[3] / "scripts" / "arena.py"
+        env = dict(os.environ, PYTHONPATH=str(script.parent))
+        completed = subprocess.run(
+            [
+                sys.executable,
+                str(script),
+                "deliver",
+                self.run.manifest["run_id"],
+                "--mode",
+                "preview",
+                "--delivery-strategy",
+                "fusion",
+                "--root",
+                str(self.root),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+        self.assertEqual(completed.returncode, 2)
+        self.assertIn("Build delivery always uses winner", completed.stdout)
+        self.assertFalse((self.run.run_dir / "deliveries" / "build-explicit-fusion").exists())
 
     def test_real_build_without_support_cannot_emit_empty_ready_delivery(self):
         build_root = self.root / "build-run"

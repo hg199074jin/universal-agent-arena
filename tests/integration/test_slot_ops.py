@@ -8,7 +8,16 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from arena.config import AgentConfig, default_config
-from arena.runner import SlotError, cancel_run, cancel_slot, load_run, replay_slot, start_run, wait_run
+from arena.runner import (
+    SlotError,
+    _auto_downgrade_once,
+    cancel_run,
+    cancel_slot,
+    load_run,
+    replay_slot,
+    start_run,
+    wait_run,
+)
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -127,6 +136,42 @@ class SlotOperationTests(unittest.TestCase):
         self.assertTrue(run.manifest["workers"]["codex"]["current_attempt_id"].endswith("-1"))
         self.assertIn("AUTO_DOWNGRADE_SKIPPED", self.event_kinds(run_id))
 
+    def test_auto_downgrade_requires_verified_cleanup_without_new_attempt(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        self.configure_auto_downgrade()
+        self.config.effort_downgrade["max_auto_downgrades"] = 0
+        os.environ["FAKE_REASONING_FAIL"] = "1"
+        run_id = start_run(self.root, self.task, self.source, config=self.config, workspace_type="Document")
+        wait_run(self.root, run_id, timeout=30)
+        run = load_run(self.root, run_id)
+        worker = run.manifest["workers"]["codex"]
+        self.assertTrue(worker.get("cleanup_verified"))
+        self.assertTrue(worker["current_attempt_id"].endswith("-1"))
+        self.config.effort_downgrade["max_auto_downgrades"] = 1
+        attempts_before = sorted(path.name for path in (run.run_dir / "attempts").iterdir())
+        events_path = run.run_dir / "events.jsonl"
+        events_before = events_path.read_text(encoding="utf-8")
+        for mode in ("false", "missing"):
+            if mode == "false":
+                worker["cleanup_verified"] = False
+            else:
+                worker.pop("cleanup_verified", None)
+            with patch("arena.runner.replay_slot") as replay:
+                _auto_downgrade_once(
+                    run,
+                    self.root,
+                    self.config,
+                    [SimpleNamespace(worker_id="codex")],
+                )
+                replay.assert_not_called()
+            self.assertEqual(
+                sorted(path.name for path in (run.run_dir / "attempts").iterdir()),
+                attempts_before,
+            )
+            self.assertEqual(events_path.read_text(encoding="utf-8"), events_before)
+
     def test_replay_one_slot_creates_new_attempt_and_preserves_old(self):
         # A10: replay is allowed while the run is RUNNING, before CANDIDATES_FROZEN.
         os.environ["FAKE_TOGGLE"] = "fail"  # codex fails fast
@@ -194,7 +239,45 @@ class SlotOperationTests(unittest.TestCase):
             if run.manifest["workers"]["codex"]["status"] in {"SUCCESS", "FAILED"} and "reason" in run.manifest["workers"]["codex"]:
                 break
             time.sleep(0.1)
+        run = load_run(self.root, run_id)
         old_attempt = run.manifest["workers"]["codex"].get("current_attempt_id")
+        from arena.runtime.events import replay as replay_events
+        from arena.runtime import lifecycle
+
+        if not any(
+            record.event["kind"] == "WORKER_FINISHED"
+            and record.payload.get("attempt_id") == old_attempt
+            for record in replay_events(run.run_dir / "events.jsonl")
+        ):
+            with self.assertRaisesRegex(SlotError, "terminal WORKER_FINISHED"):
+                replay_slot(
+                    self.root,
+                    run_id,
+                    slot,
+                    effort_override="low",
+                    downgrade_context={
+                        "reason_code": "reasoning_timeout",
+                        "authorization_ref": "synthetic-issue-9",
+                        "evidence": {"attempt_id": old_attempt},
+                    },
+                )
+            # The sleeping sibling keeps result aggregation open in this
+            # fixture; record the terminal outcome the runner will emit so the
+            # downgrade gate is exercised against an authoritative event.
+            lifecycle.append_run_event(
+                run,
+                "WORKER_FINISHED",
+                {
+                    "attempt_id": old_attempt,
+                    "status": "FAILED",
+                    "reason": "reasoning_timeout: synthetic reasoning token cap",
+                    "exit_code": 1,
+                    "cleanup_verified": True,
+                },
+                key=f"test-worker-finished:{old_attempt}",
+                slot=slot,
+                attempt_id=old_attempt,
+            )
         old_attempt_dir = run.run_dir / "attempts" / old_attempt
         (old_attempt_dir / "stdout.raw").write_text(
             "reasoning_timeout: synthetic reasoning token cap\n",
@@ -202,8 +285,67 @@ class SlotOperationTests(unittest.TestCase):
         )
         (old_attempt_dir / "model-evidence.json").write_text(json.dumps({
             "observed": {"model": "glm-5.4", "effort": "high", "source": "magpie_usage_log"},
-            "magpie_correlation": {"status": "matched", "served_efforts": ["high"]},
+            "magpie_correlation": {
+                "status": "matched",
+                "served_efforts": ["high"],
+                "models": ["glm-5.4"],
+                "efforts_complete": True,
+                "models_complete": True,
+            },
         }), encoding="utf-8")
+        downgrade_context = {
+            "reason_code": "reasoning_timeout",
+            "authorization_ref": "synthetic-issue-9",
+            "evidence": {
+                "attempt_id": old_attempt,
+                "reason_code": "reasoning_timeout",
+                "log_ref": "stdout.raw",
+                "log_excerpt": "reasoning_timeout: synthetic reasoning token cap",
+            },
+        }
+        worker_snapshot = run.manifest["workers"]["codex"]
+        self.assertTrue(worker_snapshot.get("cleanup_verified"))
+        attempts_before = sorted(path.name for path in (run.run_dir / "attempts").iterdir())
+        events_path = run.run_dir / "events.jsonl"
+        events_before = events_path.read_text(encoding="utf-8")
+        for mode in ("false", "missing"):
+            if mode == "false":
+                worker_snapshot["cleanup_verified"] = False
+            else:
+                worker_snapshot.pop("cleanup_verified", None)
+            run.save_manifest()
+            with self.assertRaisesRegex(SlotError, "cleanup"):
+                replay_slot(
+                    self.root,
+                    run_id,
+                    slot,
+                    effort_override="low",
+                    downgrade_context=downgrade_context,
+                )
+        gated = load_run(self.root, run_id)
+        self.assertEqual(gated.manifest["workers"]["codex"]["current_attempt_id"], old_attempt)
+        self.assertEqual(
+            sorted(path.name for path in (run.run_dir / "attempts").iterdir()),
+            attempts_before,
+        )
+        self.assertEqual(events_path.read_text(encoding="utf-8"), events_before)
+        worker_snapshot["cleanup_verified"] = True
+        run.save_manifest()
+        evidence_path = old_attempt_dir / "model-evidence.json"
+        evidence_text = evidence_path.read_text(encoding="utf-8")
+        mismatch = json.loads(evidence_text)
+        mismatch["observed"]["model"] = "different-model"
+        mismatch["magpie_correlation"]["models"] = ["different-model"]
+        evidence_path.write_text(json.dumps(mismatch), encoding="utf-8")
+        with self.assertRaisesRegex(SlotError, "model"):
+            replay_slot(
+                self.root,
+                run_id,
+                slot,
+                effort_override="low",
+                downgrade_context=downgrade_context,
+            )
+        evidence_path.write_text(evidence_text, encoding="utf-8")
         os.environ.pop("FAKE_REASONING_FAIL", None)
         os.environ.pop("FAKE_CLAUDE_SLEEP_SECONDS", None)
         with self.assertRaises(SlotError):
@@ -240,16 +382,7 @@ class SlotOperationTests(unittest.TestCase):
             run_id,
             slot,
             effort_override="low",
-            downgrade_context={
-                    "reason_code": "reasoning_timeout",
-                    "authorization_ref": "synthetic-issue-9",
-                    "evidence": {
-                        "attempt_id": old_attempt,
-                        "reason_code": "reasoning_timeout",
-                        "log_ref": "stdout.raw",
-                        "log_excerpt": "reasoning_timeout: synthetic reasoning token cap",
-                    },
-                },
+            downgrade_context=downgrade_context,
         )
         self.assertEqual(result["attempt_no"], 2)
         run = load_run(self.root, run_id)

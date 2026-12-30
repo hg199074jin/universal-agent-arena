@@ -11,8 +11,7 @@ from .base import BaseAdapter, Envelope, TASK_PROMPT
 class GrokAdapter(BaseAdapter):
     """Grok CLI worker (xAI shell, native PE binary on Windows).
 
-    Connects through the local Magpie gateway via the model entry pinned in
-    ~/.grok/config.toml: magpie/grok/grok-4.7 -> http://127.0.0.1:3425/v1.
+    The gateway/model entry is configured in the user's Grok CLI profile.
     The model is passed explicitly with -m so a drift in the CLI default
     cannot silently change which model races.
     """

@@ -2591,11 +2591,14 @@ A run that failed/was cancelled/tombstoned is never reported completed
         strategy = body.get("delivery_strategy")
         if mode not in {"plan", "preview", "execute"}:
             raise ApiError(422, "UNSUPPORTED_FORMAT", "mode must be plan, preview or execute")
-        from ..delivery.synthesis import assemble_delivery, build_delivery, default_delivery_strategy
+        from ..delivery.synthesis import assemble_delivery, build_delivery, resolve_delivery_strategy
         from ..delivery.version import RunContext, delivery_version_record, validate_delivery_id
 
         run_dir = Path(root) / "runs" / run_id
-        strategy = strategy or default_delivery_strategy(run_dir)
+        try:
+            strategy = resolve_delivery_strategy(run_dir, strategy)
+        except ValueError as exc:
+            raise ApiError(422, "UNSUPPORTED_FORMAT", str(exc))
         if strategy not in {"winner", "fusion"}:
             raise ApiError(422, "UNSUPPORTED_FORMAT", "delivery_strategy must be winner or fusion")
         delivery_id = body.get("delivery_id") or run_id

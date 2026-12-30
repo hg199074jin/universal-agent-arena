@@ -654,7 +654,7 @@ def main(argv=None) -> int:
         print(json.dumps(verify_evidence(args.root, args.run_id, args.slot, args.finding), ensure_ascii=False))
         return 0
     if args.command == "deliver":
-        from arena.delivery.synthesis import assemble_delivery, build_delivery, default_delivery_strategy
+        from arena.delivery.synthesis import assemble_delivery, build_delivery, resolve_delivery_strategy
         from arena.delivery.version import RunContext, delivery_version_record, validate_delivery_id
 
         try:
@@ -665,7 +665,11 @@ def main(argv=None) -> int:
 
         run_dir = Path(args.root) / "runs" / args.run_id
         context = RunContext(run_dir)
-        strategy = args.delivery_strategy or default_delivery_strategy(run_dir)
+        try:
+            strategy = resolve_delivery_strategy(run_dir, args.delivery_strategy)
+        except ValueError as exc:
+            print(json.dumps({"error": str(exc)}, ensure_ascii=False))
+            return 2
         if args.mode in {"plan", "preview"}:
             # Same assembler as execute: a real preview of the body, resolved
             # evidence and validation — never a decisions-file sketch. No

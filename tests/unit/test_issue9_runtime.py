@@ -15,6 +15,43 @@ from arena.runtime.magpie_usage import correlate_magpie_usage
 
 
 class Issue9RuntimeTests(unittest.TestCase):
+    def record_partial_observation(self, rows):
+        config = default_config()
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+            run = create_run(Path(tmp), task_sha256="a" * 64, workspace_type="Document", config=config)
+            usage_path = Path(tmp) / "magpie-usage.jsonl"
+            usage_path.write_text(
+                "\n".join(json.dumps(row) for row in rows) + "\n",
+                encoding="utf-8",
+            )
+            worker = run.manifest["workers"]["claude"]
+            worker["model_evidence"] = {
+                "requested": {"model": "model-a", "effort": "high"},
+                "configured": {"model": "model-a", "effort": "high"},
+                "observed": {"model": "model-a", "effort": "high"},
+            }
+            result = SimpleNamespace(
+                worker_id="claude",
+                envelope=Envelope(
+                    status="SUCCESS",
+                    model="model-a",
+                    usage={},
+                    session_id="s-partial",
+                ),
+                elapsed_seconds=1.0,
+                observed_concurrency=1,
+                status="SUCCESS",
+                reason="",
+                log_paths={},
+            )
+            with patch.dict(os.environ, {"MAGPIE_USAGE_PATH": str(usage_path)}):
+                _record_attempt_usage(run, result, "attempt-partial")
+            persisted = json.loads(
+                (run.run_dir / "attempts" / "attempt-partial" / "model-evidence.json")
+                .read_text(encoding="utf-8")
+            )
+            return worker["model_evidence"], persisted
+
     def test_magpie_correlation_requires_exact_session_match(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             path = Path(tmp) / "usage.jsonl"
@@ -121,6 +158,32 @@ class Issue9RuntimeTests(unittest.TestCase):
             record = load_usage(run.run_dir)[0]
             self.assertIsNone(record["tokens_actual"])
             self.assertEqual(record["tokens_status"], "unknown")
+
+    def test_partial_served_effort_keeps_observed_unknown(self):
+        evidence, persisted = self.record_partial_observation([
+            {"session": "s-partial", "served": "model-a", "effort": "high"},
+            {"session": "s-partial", "served": "model-a"},
+        ])
+        self.assertEqual(evidence["observed"]["model"], "model-a")
+        self.assertIsNone(evidence["observed"]["effort"])
+        self.assertEqual(evidence["observed"]["reason"], "magpie_usage_incomplete")
+        self.assertEqual(evidence["verification"]["status"], "unknown")
+        self.assertFalse(evidence["verification"]["strict_rank_eligible"])
+        self.assertTrue(persisted["magpie_correlation"]["models_complete"])
+        self.assertFalse(persisted["magpie_correlation"]["efforts_complete"])
+
+    def test_partial_served_model_keeps_observed_unknown(self):
+        evidence, persisted = self.record_partial_observation([
+            {"session": "s-partial", "served": "model-a", "effort": "high"},
+            {"session": "s-partial", "effort": "high"},
+        ])
+        self.assertIsNone(evidence["observed"]["model"])
+        self.assertEqual(evidence["observed"]["effort"], "high")
+        self.assertEqual(evidence["observed"]["reason"], "magpie_usage_incomplete")
+        self.assertEqual(evidence["verification"]["status"], "unknown")
+        self.assertFalse(evidence["verification"]["strict_rank_eligible"])
+        self.assertTrue(persisted["magpie_correlation"]["efforts_complete"])
+        self.assertFalse(persisted["magpie_correlation"]["models_complete"])
 
     def test_multiple_magpie_models_do_not_fall_back_to_cli_model(self):
         config = default_config()

@@ -154,6 +154,19 @@ def default_delivery_strategy(run_dir: Path) -> str:
     return "winner"
 
 
+def resolve_delivery_strategy(run_dir: Path, requested: str | None = None) -> str:
+    """Single delivery-strategy gate shared by config, packs, CLI and Web."""
+    if requested is not None and requested not in {"winner", "fusion"}:
+        raise ValueError("delivery_strategy must be winner or fusion")
+    if _workspace_type(run_dir) == "Build":
+        if requested == "fusion":
+            raise ValueError("Build delivery always uses winner; fusion is not allowed")
+        return "winner"
+    if requested is not None:
+        return requested
+    return default_delivery_strategy(run_dir)
+
+
 def _claim_provenance(run_dir: Path, claim: dict, support: dict | None = None) -> dict[str, Any]:
     """Source and verification metadata without extending the delivery schema."""
     from ..review.support import SupportError, load_support
@@ -322,7 +335,7 @@ def assemble_delivery(
     from .version import validate_delivery_id
 
     validate_delivery_id(delivery_id)
-    delivery_strategy = delivery_strategy or default_delivery_strategy(run_dir)
+    delivery_strategy = resolve_delivery_strategy(run_dir, delivery_strategy)
     decided = _decided_claims(context)
     snapshot = _reviewed_snapshot(run_dir)
     snapshot_claims = {
@@ -823,7 +836,7 @@ def build_delivery(
 ) -> dict[str, Any]:
     from .version import create_delivery_version, mark_delivery_ready
 
-    delivery_strategy = delivery_strategy or default_delivery_strategy(context.run_dir)
+    delivery_strategy = resolve_delivery_strategy(context.run_dir, delivery_strategy)
     doc, md_text, validation = assemble_delivery(
         context,
         delivery_id=delivery_id,

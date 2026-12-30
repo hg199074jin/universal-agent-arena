@@ -951,13 +951,32 @@ def _record_attempt_usage(run: Run, result, attempt_id: str) -> None:
         )
     except Exception as exc:
         correlation = {"status": "unknown", "reason": f"correlation_error: {exc}", "request_count": 0}
-    if correlation["status"] == "matched" and len(correlation["served_efforts"]) == 1:
+    if correlation["status"] == "matched":
         evidence = worker.setdefault("model_evidence", {})
         observed = evidence.setdefault("observed", {})
-        observed["effort"] = correlation["served_efforts"][0]
+        complete = (
+            correlation.get("efforts_complete") is True
+            and correlation.get("models_complete") is True
+        )
+        served_efforts = correlation.get("served_efforts") or []
+        served_models = correlation.get("models") or []
+        unique_effort = (
+            correlation.get("efforts_complete") is True
+            and len(served_efforts) == 1
+        )
+        unique_model = (
+            correlation.get("models_complete") is True
+            and len(served_models) == 1
+        )
+        observed["effort"] = served_efforts[0] if unique_effort else None
+        observed["model"] = served_models[0] if unique_model else None
         observed["source"] = "magpie_usage_log"
-        observed.pop("reason", None)
-        observed["model"] = correlation["models"][0] if len(correlation["models"]) == 1 else None
+        if unique_effort and unique_model:
+            observed.pop("reason", None)
+        elif not complete:
+            observed["reason"] = "magpie_usage_incomplete"
+        else:
+            observed["reason"] = "magpie_usage_ambiguous"
         from .runtime.model_evidence import verify_model_evidence
 
         evidence["verification"] = verify_model_evidence(
@@ -1173,6 +1192,7 @@ def replay_slot(
     previous_worker_snapshot = copy.deepcopy(worker)
     if downgrade_context:
         from .strategy.effort_policy import plan_effort_downgrade
+        from .runtime.model_evidence import models_match
 
         frozen_config = config_from_dict(run.manifest["config"])
         policy = frozen_config.effort_downgrade
@@ -1191,6 +1211,10 @@ def replay_slot(
             for record in events
             if record.event["kind"] == "WORKER_FINISHED"
         }
+        if worker.get("cleanup_verified") is not True:
+            raise SlotError("effort downgrade requires verified worker cleanup")
+        if retry_of not in finished_attempt_ids:
+            raise SlotError("effort downgrade requires terminal WORKER_FINISHED evidence")
         prior = sum(
             1
             for record in events
@@ -1234,12 +1258,18 @@ def replay_slot(
         if (
             not isinstance(correlation, dict)
             or correlation.get("status") != "matched"
+            or correlation.get("efforts_complete") is not True
+            or correlation.get("models_complete") is not True
             or correlation.get("served_efforts") != ["high"]
+            or not isinstance(correlation.get("models"), list)
+            or len(correlation.get("models", [])) != 1
+            or not models_match(frozen_config.agents[worker_id].model, correlation["models"][0])
             or not isinstance(previous_observed, dict)
             or previous_observed.get("source") != "magpie_usage_log"
             or previous_observed.get("effort") != "high"
+            or not models_match(frozen_config.agents[worker_id].model, previous_observed.get("model"))
         ):
-            raise SlotError("failed attempt actual high effort is not proven by Magpie evidence")
+            raise SlotError("failed attempt actual high effort/model is not proven by Magpie evidence")
         current_effort = previous_observed["effort"]
         planned_from_effort = current_effort
         plan = plan_effort_downgrade(
@@ -1548,6 +1578,7 @@ def _auto_downgrade_once(run: Run, root: str | Path, config: ArenaConfig, result
         return
     from .runtime import lifecycle
     from .runtime.events import replay as replay_events
+    from .runtime.model_evidence import models_match
     from .strategy.effort_policy import plan_effort_downgrade
 
     root = Path(root).resolve()
@@ -1563,10 +1594,12 @@ def _auto_downgrade_once(run: Run, root: str | Path, config: ArenaConfig, result
         worker = run.manifest["workers"][worker_id]
         if worker.get("status") not in {"FAILED", "TIMEOUT"} or worker.get("downgraded"):
             continue
+        attempt_id = worker.get("current_attempt_id")
+        if not attempt_id or worker.get("cleanup_verified") is not True or attempt_id not in finished:
+            continue
         reason_code = _normalized_failure_reason(worker.get("reason"))
         if reason_code not in policy.get("allowed_reason_codes", []):
             continue
-        attempt_id = worker.get("current_attempt_id")
         attempt_dir = run.run_dir / "attempts" / str(attempt_id)
         try:
             attempt_evidence = json.loads((attempt_dir / "model-evidence.json").read_text(encoding="utf-8"))
@@ -1577,10 +1610,16 @@ def _auto_downgrade_once(run: Run, root: str | Path, config: ArenaConfig, result
         if (
             not isinstance(correlation, dict)
             or correlation.get("status") != "matched"
+            or correlation.get("efforts_complete") is not True
+            or correlation.get("models_complete") is not True
             or correlation.get("served_efforts") != ["high"]
+            or not isinstance(correlation.get("models"), list)
+            or len(correlation.get("models", [])) != 1
+            or not models_match(config.agents[worker_id].model, correlation["models"][0])
             or not isinstance(observed, dict)
             or observed.get("source") != "magpie_usage_log"
             or observed.get("effort") != "high"
+            or not models_match(config.agents[worker_id].model, observed.get("model"))
         ):
             continue
         prior = sum(
